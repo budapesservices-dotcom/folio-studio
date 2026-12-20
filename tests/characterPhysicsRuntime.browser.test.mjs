@@ -290,6 +290,10 @@ function buildCharacterSecondaryMotionHtml() {
 
 
 
+const COMPONENT_CHARACTER_RIGHT_KEYS = Object.freeze([
+  'd', 'l', 'b', 'g', 'i', 'k', 'm', 'n', 'o', 'p', 'q', 'r', 's', 't', 'u', 'v',
+]);
+
 function buildComponentCharacterPhysicsHtml(options = {}) {
   const base = createInitialProject('Component Character Physics Runtime Browser E2E');
   const page = base.pages[0];
@@ -440,11 +444,11 @@ function buildComponentCharacterPhysicsHtml(options = {}) {
       y: 100,
       width: 80,
       height: 128,
-      ...(index === 0
-        ? { characterPhysicsKeyBindings: { left: 'a', right: 'd', jump: 'space' } }
-        : index === 1
-          ? { characterPhysicsKeyBindings: { left: 'j', right: 'l', jump: 'i' } }
-          : {}),
+      characterPhysicsKeyBindings: {
+        left: index === 1 ? 'j' : 'a',
+        right: COMPONENT_CHARACTER_RIGHT_KEYS[index],
+        jump: index === 1 ? 'i' : 'space',
+      },
     };
   });
   const platform = {
@@ -2098,6 +2102,82 @@ describe('Character Physics runtime — browser integration', () => {
           actorCount + ' Component Character Runtime actors mounted for browser performance telemetry',
         );
         await browser.evaluate('window.__FOLIO_SM__.pause();');
+
+        // Exercise every Component scope before collecting performance data:
+        // all actors must mount, land on the same world collider, and receive
+        // only their own configured movement key.
+        const isolation = await browser.evaluate(`(() => {
+          const runtime = window.__FOLIO_SM__;
+          const actorCount = ${actorCount};
+          const rightKeys = ${JSON.stringify(COMPONENT_CHARACTER_RIGHT_KEYS)};
+          const getInstanceId = (index) => index === 0
+            ? 'component-player-one'
+            : index === 1
+              ? 'component-player-two'
+              : 'component-player-' + (index + 1);
+          const readPositions = () => Array.from({ length: actorCount }, (_, index) => {
+            const id = getInstanceId(index) + '__component-physics-hero';
+            const node = document.querySelector('[data-folio-id="' + id + '"]');
+            if (!node) throw new Error('Missing Component Character Runtime actor node: ' + id);
+            return node.getBoundingClientRect().left;
+          });
+
+          for (let frame = 0; frame < 120; frame += 1) runtime.step(16);
+          const initialPhysics = runtime.getCharacterPhysicsSnapshots();
+          const rootMarkers = Array.from({ length: actorCount }, (_, index) => {
+            const id = getInstanceId(index);
+            return Boolean(document.querySelector('[data-folio-component-instance-id="' + id + '"]'));
+          });
+          const uniqueScopeCount = new Set(initialPhysics.map((snapshot) => snapshot.scopeKey)).size;
+          const grounded = initialPhysics.length === actorCount && initialPhysics.every((snapshot) =>
+            snapshot.active === true && snapshot.state.grounded === true &&
+            snapshot.state.groundedColliderId === 'node:component-physics-platform');
+          const cases = [];
+
+          for (let actorIndex = 0; actorIndex < actorCount; actorIndex += 1) {
+            const beforePositions = readPositions();
+            const key = rightKeys[actorIndex];
+            document.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true }));
+            for (let frame = 0; frame < 18; frame += 1) runtime.step(16);
+            const duringPhysics = runtime.getCharacterPhysicsSnapshots();
+            const heldIndices = duringPhysics
+              .map((snapshot, index) => snapshot.input && snapshot.input.held.right ? index : -1)
+              .filter((index) => index >= 0);
+            const duringPositions = readPositions();
+            document.dispatchEvent(new KeyboardEvent('keyup', { key, bubbles: true, cancelable: true }));
+            for (let frame = 0; frame < 120; frame += 1) runtime.step(16);
+            cases.push({
+              actorIndex,
+              key,
+              heldIndices,
+              deltaByActor: duringPositions.map((position, index) => position - beforePositions[index]),
+            });
+          }
+
+          return {
+            actorCount: initialPhysics.length,
+            activeCount: initialPhysics.filter((snapshot) => snapshot.active === true).length,
+            rootMarkerCount: rootMarkers.filter(Boolean).length,
+            uniqueScopeCount,
+            grounded,
+            cases,
+          };
+        })()`);
+
+        expect(isolation.actorCount).toBe(actorCount);
+        expect(isolation.activeCount).toBe(actorCount);
+        expect(isolation.rootMarkerCount).toBe(actorCount);
+        expect(isolation.uniqueScopeCount).toBe(actorCount);
+        expect(isolation.grounded).toBe(true);
+        expect(isolation.cases).toHaveLength(actorCount);
+        for (const scenario of isolation.cases) {
+          expect(scenario.heldIndices).toEqual([scenario.actorIndex]);
+          expect(scenario.deltaByActor[scenario.actorIndex]).toBeGreaterThan(0.5);
+          expect(scenario.deltaByActor.every((delta, index) =>
+            index === scenario.actorIndex || Math.abs(delta) < 0.05,
+          )).toBe(true);
+        }
+
         await browser.send('Emulation.setCPUThrottlingRate', { rate: browserRuntimeCpuThrottleRate });
 
         const hostMetadata = {
