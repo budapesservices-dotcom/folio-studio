@@ -2101,6 +2101,12 @@ describe('Character Physics runtime — browser integration', () => {
             ' && window.__FOLIO_SM__.getCharacterPhysicsSnapshots().length === ' + actorCount,
           actorCount + ' Component Character Runtime actors mounted for browser performance telemetry',
         );
+        await waitFor(
+          browser,
+          'window.__FOLIO_SM__.getCharacterPhysicsSnapshots().length === ' + actorCount +
+            ' && window.__FOLIO_SM__.getCharacterPhysicsSnapshots().every((snapshot) => snapshot.active === true && snapshot.state.grounded === true && snapshot.state.groundedColliderId === "node:component-physics-platform")',
+          actorCount + ' Component Character Runtime actors grounded on the shared platform',
+        );
         await browser.evaluate('window.__FOLIO_SM__.pause();');
 
         // Exercise every Component scope before collecting performance data:
