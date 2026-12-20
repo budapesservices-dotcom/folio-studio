@@ -1,7 +1,7 @@
 import { useMemo } from 'preact/hooks';
 import { getActivePage } from '../../core/document/project';
 import type { DesignNode, DocumentRigPoseInput, FolioDocument, FolioProject } from '../../core/document/types';
-import { evaluateDocumentWithRigsAtTime } from '../../engines/animation';
+import { evaluateDocumentWithRigsAtTime, type FacialAnimationInputsByRigId } from '../../engines/animation';
 import type { EditorTarget } from '../editorContext';
 import type { MainCanvasCommandClient } from '../mainCanvasCommandClient';
 import type { ToolOperationExecutor } from '../toolOperationExecutor';
@@ -42,6 +42,8 @@ export interface UseWorkspaceMotionBridgeOptions {
   mainRigPosesByRigId?: Readonly<DocumentRigPoseInput>;
   /** Optional runtime rig pose input for Component Master canvas rigs. */
   componentRigPosesByRigId?: Readonly<DocumentRigPoseInput>;
+  /** Optional transient facial expression/viseme channels supplied by a workspace authoring surface. */
+  facialAnimationInputsByRigId?: FacialAnimationInputsByRigId;
   /** Optional callback to clear transient live Pose Tool overrides for a workspace scope. */
   onClearTransientRigPoses?: (scope: EditorTarget, filter?: { rigId?: string; boneId?: string }) => void;
 }
@@ -72,6 +74,7 @@ export function useWorkspaceMotionBridge(options: UseWorkspaceMotionBridgeOption
     onNotice,
     mainRigPosesByRigId = EMPTY_RIG_POSES,
     componentRigPosesByRigId = EMPTY_RIG_POSES,
+    facialAnimationInputsByRigId,
     onClearTransientRigPoses,
   } = options;
 
@@ -137,6 +140,7 @@ export function useWorkspaceMotionBridge(options: UseWorkspaceMotionBridgeOption
     activePage: activeMotionPage,
     pageClips: motion.pageClips,
     rigPosesByRigId: activeRigPosesByRigId,
+    facialAnimationInputsByRigId,
     commandClient: activeMotionCommandClient,
     onNotice,
   });

@@ -16,6 +16,7 @@ import {
   setStateMachineParameter,
   stepCharacterRuntimePlayback,
   type CharacterRuntimePlaybackState,
+  type FacialAnimationInputsByRigId,
   type StateMachineRecoveryWarning,
   type StateMachineRuntimeState,
   type StateMachineStepEvent,
@@ -35,6 +36,8 @@ export interface UseStateMachinePlaybackOptions {
   activePage: FolioPage;
   pageClips: readonly AnimationClip[];
   rigPosesByRigId?: Readonly<DocumentRigPoseInput>;
+  /** Transient facial expression/viseme channels supplied by the active authoring or preview surface. */
+  facialAnimationInputsByRigId?: FacialAnimationInputsByRigId;
   commandClient: WorkspaceCommandClient;
   onNotice: (message: string) => void;
 }
@@ -71,6 +74,7 @@ export function useStateMachinePlayback({
   activePage,
   pageClips,
   rigPosesByRigId = EMPTY_RIG_POSES,
+  facialAnimationInputsByRigId,
   commandClient,
   onNotice,
 }: UseStateMachinePlaybackOptions): StateMachinePlaybackController {
@@ -108,6 +112,8 @@ export function useStateMachinePlayback({
   latestMachineRef.current = activeMachine;
   const latestRigPosesRef = useRef<Readonly<DocumentRigPoseInput>>(rigPosesByRigId);
   latestRigPosesRef.current = rigPosesByRigId;
+  const latestFacialAnimationInputsRef = useRef<FacialAnimationInputsByRigId | undefined>(facialAnimationInputsByRigId);
+  latestFacialAnimationInputsRef.current = facialAnimationInputsByRigId;
 
   const pendingParamUpdatesRef = useRef<Record<string, boolean | number>>({});
   const pendingTriggersRef = useRef<string[]>([]);
@@ -218,6 +224,7 @@ export function useStateMachinePlayback({
       undefined,
       {
         interactiveRigPoses: latestRigPosesRef.current,
+        facialAnimationInputsByRigId: latestFacialAnimationInputsRef.current,
         ...(secondaryMotionStateRef.current ? { secondaryMotionState: secondaryMotionStateRef.current } : {}),
       },
     );
@@ -253,6 +260,7 @@ export function useStateMachinePlayback({
           queuedTriggers,
           evaluationOptions: {
             interactiveRigPoses: latestRigPosesRef.current,
+            facialAnimationInputsByRigId: latestFacialAnimationInputsRef.current,
             ...(secondaryMotionStateRef.current ? { secondaryMotionState: secondaryMotionStateRef.current } : {}),
           },
         });
@@ -413,6 +421,7 @@ export function useStateMachinePlayback({
         undefined,
         {
         interactiveRigPoses: latestRigPosesRef.current,
+        facialAnimationInputsByRigId: latestFacialAnimationInputsRef.current,
         ...(secondaryMotionStateRef.current ? { secondaryMotionState: secondaryMotionStateRef.current } : {}),
       },
       );
@@ -461,6 +470,7 @@ export function useStateMachinePlayback({
           undefined,
           {
         interactiveRigPoses: latestRigPosesRef.current,
+        facialAnimationInputsByRigId: latestFacialAnimationInputsRef.current,
         ...(secondaryMotionStateRef.current ? { secondaryMotionState: secondaryMotionStateRef.current } : {}),
       },
         );
