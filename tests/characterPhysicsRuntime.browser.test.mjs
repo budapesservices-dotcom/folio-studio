@@ -1,5 +1,8 @@
 import http from 'node:http';
 import os from 'node:os';
+import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { dirname, join, resolve } from 'node:path';
+import { createServer as createViteServer } from 'vite';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { findChromium, launchChromiumSession } from './helpers/chromiumHarness.mjs';
 import { createInitialProject, createRectNode } from '../src/core/document/factory.ts';
@@ -54,6 +57,81 @@ async function startCompiledExportServer(files) {
     baseUrl: 'http://127.0.0.1:' + address.port,
     close: () => new Promise((resolveClose) => server.close(() => resolveClose())),
   };
+}
+
+
+async function startCompiledReactExportServer(files) {
+  const root = await mkdtemp(join(process.cwd(), '.folio-react-export-'));
+  let server = null;
+  try {
+    const sourceFiles = files.filter((file) => file.path.startsWith('src/'));
+    if (!sourceFiles.some((file) => file.path === 'src/App.tsx')) {
+      throw new Error('React export is missing src/App.tsx.');
+    }
+    for (const file of sourceFiles) {
+      const target = join(root, file.path);
+      await mkdir(dirname(target), { recursive: true });
+      await writeFile(target, file.content, 'utf8');
+    }
+    await writeFile(join(root, 'package.json'), JSON.stringify({
+      private: true,
+      type: 'module',
+    }), 'utf8');
+    await writeFile(join(root, 'index.html'), [
+      '<!doctype html>',
+      '<html lang="en"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1.0"><title>FOLIO React Export E2E</title></head>',
+      '<body><div id="root"></div><script type="module" src="/src/main.tsx"></script></body></html>',
+    ].join('\n'), 'utf8');
+    await writeFile(join(root, 'src/main.tsx'), [
+      "import { h, render } from 'preact';",
+      "import { App } from './App';",
+      "const root = document.getElementById('root');",
+      "if (!root) throw new Error('React export mount root is missing.');",
+      'render(h(App, {}), root);',
+      '',
+    ].join('\n'), 'utf8');
+
+    server = await createViteServer({
+      configFile: resolve(process.cwd(), 'vite.config.ts'),
+      root,
+      base: '/',
+      mode: 'test',
+      logLevel: 'error',
+      clearScreen: false,
+      server: { host: '127.0.0.1', port: 0, strictPort: false, open: false },
+    });
+    await server.listen();
+    const address = server.httpServer?.address();
+    if (!address || typeof address === 'string') {
+      throw new Error('Compiled React export Vite server did not expose a port.');
+    }
+    const url = 'http://127.0.0.1:' + address.port + '/';
+    let ready = false;
+    for (let attempt = 0; attempt < 100; attempt += 1) {
+      try {
+        const response = await fetch(url);
+        if (response.ok) {
+          ready = true;
+          break;
+        }
+      } catch {
+        // Vite is still starting.
+      }
+      await new Promise((resolveReady) => setTimeout(resolveReady, 50));
+    }
+    if (!ready) throw new Error('Compiled React export Vite server did not become ready.');
+    return {
+      url,
+      close: async () => {
+        await server?.close();
+        await rm(root, { recursive: true, force: true });
+      },
+    };
+  } catch (error) {
+    await server?.close();
+    await rm(root, { recursive: true, force: true });
+    throw error;
+  }
 }
 
 function buildCharacterPhysicsHtml(options = {}) {
@@ -2185,6 +2263,63 @@ describe('Character Physics runtime — browser integration', () => {
       await exportFixture?.close();
     }
   }, 30_000);
+
+  it('runs the compiled React Component Character Physics export in Chromium with isolated instance input', async () => {
+    let browser;
+    let reactFixture;
+    try {
+      const { project, pageId } = createComponentCharacterPhysicsProject();
+      const compiled = compileFolioProject(project, { target: 'react', pageId });
+      reactFixture = await startCompiledReactExportServer(compiled.files);
+      browser = await launchChromiumSession(reactFixture.url, {
+        chromiumBin: chromium,
+        profilePrefix: 'folio-character-physics-react-export-',
+        matchUrlPrefix: reactFixture.url,
+        waitForComplete: true,
+        commandTimeoutMs: 25_000,
+        initialViewport: { width: 1280, height: 900 },
+      });
+
+      await waitFor(
+        browser,
+        'Boolean(window.__FOLIO_SM__) && window.__FOLIO_SM__.getSnapshots().length === 2',
+        'compiled React export mounted both Component Character Physics instances',
+      );
+      await waitFor(
+        browser,
+        'window.__FOLIO_SM__.getCharacterPhysicsSnapshots().length === 2 && window.__FOLIO_SM__.getCharacterPhysicsSnapshots().every((snapshot) => snapshot.active === true && snapshot.state.grounded === true && snapshot.state.groundedColliderId === "node:component-physics-platform")',
+        'compiled React export grounded both characters on the shared platform',
+      );
+      await browser.evaluate('window.__FOLIO_SM__.pause();');
+
+      const initial = await browser.evaluate("(() => {\n  const readLeft = (id) => {\n    const node = document.querySelector('[data-folio-id=\"' + id + '\"]');\n    if (!node) throw new Error('Missing React-exported actor node: ' + id);\n    return node.getBoundingClientRect().left;\n  };\n  return {\n    firstLeft: readLeft('component-player-one__component-physics-hero'),\n    secondLeft: readLeft('component-player-two__component-physics-hero'),\n  };\n})()");
+      await browser.evaluate("document.dispatchEvent(new KeyboardEvent('keydown', { key: 'd', bubbles: true, cancelable: true }));");
+      const firstMoved = await browser.evaluate("(() => {\n  for (let frame = 0; frame < 18; frame += 1) window.__FOLIO_SM__.step(16);\n  const physics = window.__FOLIO_SM__.getCharacterPhysicsSnapshots();\n  const readLeft = (id) => document.querySelector('[data-folio-id=\"' + id + '\"]').getBoundingClientRect().left;\n  return {\n    firstLeft: readLeft('component-player-one__component-physics-hero'),\n    secondLeft: readLeft('component-player-two__component-physics-hero'),\n    firstRight: Boolean(physics[0]?.input?.held?.right),\n    secondRight: Boolean(physics[1]?.input?.held?.right),\n  };\n})()");
+      await browser.evaluate("document.dispatchEvent(new KeyboardEvent('keyup', { key: 'd', bubbles: true, cancelable: true }));");
+      await browser.evaluate('for (let frame = 0; frame < 120; frame += 1) window.__FOLIO_SM__.step(16);');
+      const firstStopped = await browser.evaluate("(() => ({\n  firstLeft: document.querySelector('[data-folio-id=\"component-player-one__component-physics-hero\"]').getBoundingClientRect().left,\n  secondLeft: document.querySelector('[data-folio-id=\"component-player-two__component-physics-hero\"]').getBoundingClientRect().left,\n  held: window.__FOLIO_SM__.getCharacterPhysicsSnapshots().map((entry) => Boolean(entry.input?.held?.right)),\n}))()");
+
+      expect(firstMoved.firstRight).toBe(true);
+      expect(firstMoved.secondRight).toBe(false);
+      expect(firstMoved.firstLeft - initial.firstLeft).toBeGreaterThan(0.5);
+      expect(firstMoved.secondLeft).toBeCloseTo(initial.secondLeft, 1);
+      expect(firstStopped.held).toEqual([false, false]);
+
+      await browser.evaluate("document.dispatchEvent(new KeyboardEvent('keydown', { key: 'l', bubbles: true, cancelable: true }));");
+      const secondMoved = await browser.evaluate("(() => {\n  for (let frame = 0; frame < 18; frame += 1) window.__FOLIO_SM__.step(16);\n  const physics = window.__FOLIO_SM__.getCharacterPhysicsSnapshots();\n  const readLeft = (id) => document.querySelector('[data-folio-id=\"' + id + '\"]').getBoundingClientRect().left;\n  return {\n    firstLeft: readLeft('component-player-one__component-physics-hero'),\n    secondLeft: readLeft('component-player-two__component-physics-hero'),\n    firstRight: Boolean(physics[0]?.input?.held?.right),\n    secondRight: Boolean(physics[1]?.input?.held?.right),\n  };\n})()");
+      await browser.evaluate("document.dispatchEvent(new KeyboardEvent('keyup', { key: 'l', bubbles: true, cancelable: true }));");
+
+      expect(secondMoved.firstRight).toBe(false);
+      expect(secondMoved.secondRight).toBe(true);
+      expect(secondMoved.firstLeft).toBeCloseTo(firstStopped.firstLeft, 1);
+      expect(secondMoved.secondLeft).toBeGreaterThan(firstStopped.secondLeft + 0.5);
+      expect(browser.consoleErrors ?? []).toEqual([]);
+      expect(browser.pageErrors ?? []).toEqual([]);
+    } finally {
+      await browser?.close();
+      await reactFixture?.close();
+    }
+  }, 60_000);
 
   it('profiles browser runtime scaling across 1, 2, 4, 8, and 16 Component actors', async () => {
     const actorCounts = [1, 2, 4, 8, 16];
