@@ -100,7 +100,14 @@ describe('Character Physics runtime code generation', () => {
     expect(script).toContain('hasSecondaryMotion: hasSecondaryMotion');
     expect(script).toContain('secondaryMotionState: hasSecondaryMotion ? rigSecondaryMotionKernel.createState() : null');
     expect(script).toContain('if (inst.hasSecondaryMotion)');
-    expect(script).toContain('rigSecondaryMotionKernel.step(inst.secondaryMotionState, m.rigs, constrainedBonePoses, deltaMs)');
+    expect(script).toContain('rigSecondaryMotionKernel.step(inst.secondaryMotionState, m.rigs, bonePoses, deltaMs)');
+    const posePipelineStart = script.indexOf('function evaluateInstancePose(inst');
+    const posePipelineEnd = script.indexOf('function pickMatchingTransition(inst', posePipelineStart);
+    const posePipeline = script.slice(posePipelineStart, posePipelineEnd);
+    const springStepIndex = posePipeline.indexOf('rigSecondaryMotionKernel.step(inst.secondaryMotionState, m.rigs, bonePoses, deltaMs)');
+    const constraintsIndex = posePipeline.indexOf('applyMachineRigConstraints(inst, bonePoses)');
+    expect(springStepIndex).toBeGreaterThanOrEqual(0);
+    expect(constraintsIndex).toBeGreaterThan(springStepIndex);
     expect(script).toContain('function collectCharacterPhysicsWorld(runtime)');
     expect(script).toContain('function stepCharacterPhysicsInstances(instances, dtMs)');
     expect(script).toContain('document.addEventListener("keydown", onKeyDown, true)');
