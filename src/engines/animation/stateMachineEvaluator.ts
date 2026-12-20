@@ -43,6 +43,7 @@ import {
   evaluateFacialAnimationForRigs,
   type FacialAnimationInputsByRigId,
 } from './evaluator/facialAnimationRuntime';
+import type { FacialAnimationInput } from './facialAnimation';
 import { sampleFacialPhonemeTracksAtTime } from './phonemeTimeline';
 import { resolveBlend2DWeights } from './blendSpace2D';
 import {
@@ -975,8 +976,8 @@ function blendFacialPhonemeInputs(
   const rigIds = new Set([...Object.keys(from), ...Object.keys(to)]);
   const result: Record<string, { visemes: Record<string, number> }> = {};
   for (const rigId of rigIds) {
-    const fromVisemes = from[rigId]?.visemes ?? {};
-    const toVisemes = to[rigId]?.visemes ?? {};
+    const fromVisemes = (from[rigId]?.visemes ?? {}) as Readonly<Record<string, number>>;
+    const toVisemes = (to[rigId]?.visemes ?? {}) as Readonly<Record<string, number>>;
     const visemes: Record<string, number> = {};
     const names = new Set([...Object.keys(fromVisemes), ...Object.keys(toVisemes)]);
     for (const name of names) {
