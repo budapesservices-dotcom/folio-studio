@@ -103,6 +103,36 @@ describe('State Machine Facial Live Preview Controls', () => {
     });
   });
 
+  it('exposes and clamps manual eyebrow channels independently', () => {
+    const onChange = vi.fn();
+    const rig = makeRig('face-rig', 'Hero Face');
+    const nodes = collectVNodes(StateMachineFacialPreviewControls({
+      rigs: [rig],
+      inputsByRigId: {},
+      isLivePlaying: false,
+      onChange,
+    }));
+    const browRaise = nodes.find(
+      (node) => node.props?.['data-testid'] === 'sm-facial-channel-browRaise-face-rig',
+    );
+    const browFurrow = nodes.find(
+      (node) => node.props?.['data-testid'] === 'sm-facial-channel-browFurrow-face-rig',
+    );
+
+    expect(browRaise?.props?.min).toBe(-1);
+    expect(browRaise?.props?.max).toBe(1);
+    expect(browFurrow?.props?.min).toBe(0);
+    expect(browFurrow?.props?.max).toBe(1);
+
+    const raiseInput = browRaise?.props?.onInput as (event: unknown) => void;
+    raiseInput({ currentTarget: { value: '-3' } });
+    expect(onChange).toHaveBeenLastCalledWith(rig.id, { channels: { browRaise: -1 } });
+
+    const furrowInput = browFurrow?.props?.onInput as (event: unknown) => void;
+    furrowInput({ currentTarget: { value: '3' } });
+    expect(onChange).toHaveBeenLastCalledWith(rig.id, { channels: { browFurrow: 1 } });
+  });
+
   it('clears per-rig facial preview inputs without affecting another rig', () => {
     const onChange = vi.fn();
     const rig = makeRig('face-rig', 'Hero Face');
