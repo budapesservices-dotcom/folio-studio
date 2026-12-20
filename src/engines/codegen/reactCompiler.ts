@@ -594,7 +594,7 @@ function buildPageReactFile(
         }
       }
     }
-    if (!requiredAnchorIds || requiredAnchorIds.has(node.id) || node.physicsCollider === true) {
+    if (!requiredAnchorIds || requiredAnchorIds.has(node.id) || node.physicsCollider === true || node.physicsColliderSensor === true) {
       attrs.push(`data-folio-id=${escapeTsString(node.id)}`);
     }
     const pageHasClick = logicPlan.hasClickInteraction(node.id);
