@@ -102,3 +102,164 @@ export function phonemeTimelinePointerDeltaMs(
   }
   return ((currentClientX - startClientX) / trackWidth) * durationMs;
 }
+
+
+interface PhonemeLanePointerEvent {
+  currentTarget: HTMLDivElement;
+  target: EventTarget | null;
+  clientX: number;
+  pointerId: number;
+  button: number;
+  altKey: boolean;
+  preventDefault: () => void;
+}
+
+interface PhonemeLaneDragSession {
+  readonly pointerId: number;
+  readonly mode: PhonemeTimelineDragMode;
+  readonly token: PhonemeTimelineToken;
+  readonly startClientX: number;
+  readonly trackWidth: number;
+  readonly element: HTMLElement;
+  timing: PhonemeTimelineDragTiming;
+}
+
+export interface PhonemeTimelinePointerHandlers {
+  readonly onPointerDown: (event: PhonemeLanePointerEvent) => void;
+  readonly onPointerMove: (event: PhonemeLanePointerEvent) => void;
+  readonly onPointerUp: (event: PhonemeLanePointerEvent) => void;
+  readonly onPointerCancel: (event: PhonemeLanePointerEvent) => void;
+}
+
+/**
+ * Builds a pointer controller that previews directly on the token element and
+ * commits exactly once on pointer-up. Pointer cancellation always restores the
+ * original interval and never creates an undo entry.
+ */
+export function createPhonemeTimelinePointerHandlers(options: {
+  tokens: readonly PhonemeTimelineToken[];
+  durationMs: number;
+  onCommit: (
+    token: PhonemeTimelineToken,
+    timing: PhonemeTimelineDragTiming,
+    mode: PhonemeTimelineDragMode,
+  ) => boolean;
+}): PhonemeTimelinePointerHandlers {
+  let session: PhonemeLaneDragSession | null = null;
+
+  const restorePreview = (active: PhonemeLaneDragSession) => {
+    const { token, element } = active;
+    element.style.left = `${(token.startMs / options.durationMs) * 100}%`;
+    element.style.width = `${((token.endMs - token.startMs) / options.durationMs) * 100}%`;
+    element.title = `${token.phoneme}: ${Math.round(token.startMs)}–${Math.round(token.endMs)} ms`;
+    element.setAttribute(
+      'aria-label',
+      `${token.phoneme}, ${Math.round(token.startMs)} to ${Math.round(token.endMs)} milliseconds`,
+    );
+    element.classList.remove('is-dragging');
+  };
+
+  const previewAt = (active: PhonemeLaneDragSession, clientX: number, snapEnabled: boolean) => {
+    const deltaMs = phonemeTimelinePointerDeltaMs(
+      active.startClientX,
+      clientX,
+      active.trackWidth,
+      options.durationMs,
+    );
+    active.timing = resolvePhonemeTimelineDragTiming({
+      token: active.token,
+      mode: active.mode,
+      deltaMs,
+      durationMs: options.durationMs,
+      snapEnabled,
+    });
+    const { startMs, endMs } = active.timing;
+    active.element.style.left = `${(startMs / options.durationMs) * 100}%`;
+    active.element.style.width = `${((endMs - startMs) / options.durationMs) * 100}%`;
+    active.element.title = `${active.token.phoneme}: ${Math.round(startMs)}–${Math.round(endMs)} ms`;
+    active.element.setAttribute(
+      'aria-label',
+      `${active.token.phoneme}, ${Math.round(startMs)} to ${Math.round(endMs)} milliseconds`,
+    );
+  };
+
+  const releaseCapture = (event: PhonemeLanePointerEvent) => {
+    try {
+      if (event.currentTarget.hasPointerCapture(event.pointerId)) {
+        event.currentTarget.releasePointerCapture(event.pointerId);
+      }
+    } catch {
+      // The browser may already have released capture after cancellation.
+    }
+  };
+
+  const onPointerDown = (event: PhonemeLanePointerEvent) => {
+    if (session || event.button !== 0 || options.durationMs <= 0) return;
+    const target = event.target as HTMLElement | null;
+    if (!target || typeof target.closest !== 'function') return;
+    const element = target.closest<HTMLElement>('[data-phoneme-token-id]');
+    if (!element) return;
+
+    const tokenId = element.dataset.phonemeTokenId;
+    const token = options.tokens.find((candidate) => candidate.id === tokenId);
+    if (!token) return;
+    const trackRect = event.currentTarget.getBoundingClientRect();
+    if (!Number.isFinite(trackRect.width) || trackRect.width <= 0) return;
+
+    const resizeHandle = target.closest<HTMLElement>('[data-phoneme-resize]');
+    const resizeEdge = resizeHandle?.dataset.phonemeResize;
+    const mode: PhonemeTimelineDragMode =
+      resizeEdge === 'start' || resizeEdge === 'end' ? resizeEdge : 'move';
+
+    event.preventDefault();
+    try {
+      event.currentTarget.setPointerCapture(event.pointerId);
+    } catch {
+      // Keep the interaction usable in browsers that do not expose pointer capture.
+    }
+    element.classList.add('is-dragging');
+    session = {
+      pointerId: event.pointerId,
+      mode,
+      token,
+      startClientX: event.clientX,
+      trackWidth: trackRect.width,
+      element,
+      timing: { startMs: token.startMs, endMs: token.endMs },
+    };
+  };
+
+  const onPointerMove = (event: PhonemeLanePointerEvent) => {
+    const active = session;
+    if (!active || active.pointerId !== event.pointerId) return;
+    previewAt(active, event.clientX, !event.altKey);
+  };
+
+  const onPointerUp = (event: PhonemeLanePointerEvent) => {
+    const active = session;
+    if (!active || active.pointerId !== event.pointerId) return;
+    previewAt(active, event.clientX, !event.altKey);
+    session = null;
+    active.element.classList.remove('is-dragging');
+    const changed =
+      active.timing.startMs !== active.token.startMs ||
+      active.timing.endMs !== active.token.endMs;
+    if (changed) {
+      const committed = options.onCommit(active.token, active.timing, active.mode);
+      if (!committed) restorePreview(active);
+    } else {
+      restorePreview(active);
+    }
+    releaseCapture(event);
+  };
+
+  const onPointerCancel = (event: PhonemeLanePointerEvent) => {
+    const active = session;
+    if (!active || active.pointerId !== event.pointerId) return;
+    session = null;
+    restorePreview(active);
+    releaseCapture(event);
+  };
+
+  return { onPointerDown, onPointerMove, onPointerUp, onPointerCancel };
+}
