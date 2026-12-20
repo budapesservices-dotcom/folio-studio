@@ -839,6 +839,11 @@ async function waitFor(browser, expression, description, timeout = 12000) {
   );
 }
 
+const browserRuntimeCpuThrottleRate = Number(process.env.FOLIO_BROWSER_CPU_THROTTLE ?? 4);
+if (![1, 2, 4].includes(browserRuntimeCpuThrottleRate)) {
+  throw new Error('FOLIO_BROWSER_CPU_THROTTLE must be one of 1, 2, or 4.');
+}
+
 describe('Character Physics runtime — browser integration', () => {
   beforeAll(async () => {
     if (!chromium) throw new Error('Chromium binary not found; set CHROMIUM_BIN or install Chromium.');
@@ -2076,7 +2081,7 @@ describe('Character Physics runtime — browser integration', () => {
         'two scaled Component Character Runtime actors mounted for browser performance telemetry',
       );
       await browser.evaluate('window.__FOLIO_SM__.pause();');
-      await browser.send('Emulation.setCPUThrottlingRate', { rate: 4 });
+      await browser.send('Emulation.setCPUThrottlingRate', { rate: browserRuntimeCpuThrottleRate });
 
       const metrics = await browser.evaluate(`(async () => {
         const runtime = window.__FOLIO_SM__;
@@ -2137,7 +2142,7 @@ describe('Character Physics runtime — browser integration', () => {
         const rounded = (value) => Math.round(value * 1000) / 1000;
         const heapAfterBytes = performance.memory?.usedJSHeapSize ?? null;
         return {
-          cpuThrottleRate: 4,
+          cpuThrottleRate: browserRuntimeCpuThrottleRate,
           browserUserAgent: navigator.userAgent,
           hardwareConcurrency: navigator.hardwareConcurrency ?? null,
           deviceMemoryGb: navigator.deviceMemory ?? null,
