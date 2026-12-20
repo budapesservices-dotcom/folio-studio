@@ -86,8 +86,9 @@ function PhonemeTimelineLane({
   const duration = Number.isFinite(durationMs) && durationMs > 0 ? durationMs : 1;
   const layout = layoutPhonemeLane(tokens);
   const laneCount = Math.max(1, Math.min(4, layout.reduce((count, item) => Math.max(count, item.lane + 1), 0)));
-  const playheadPercent = Math.max(0, Math.min(100, (currentTimeMs / duration) * 100));
-  const playheadTime = Math.max(0, Math.min(duration, Number.isFinite(currentTimeMs) ? currentTimeMs : 0));
+  const safeCurrentTime = Number.isFinite(currentTimeMs) ? currentTimeMs : 0;
+  const playheadPercent = Math.max(0, Math.min(100, (safeCurrentTime / duration) * 100));
+  const playheadTime = Math.max(0, Math.min(duration, safeCurrentTime));
   const crowdedCount = layout.filter((item) => item.lane >= laneCount).length;
 
   return (
