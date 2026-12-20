@@ -1591,7 +1591,7 @@ describe('Character Physics runtime code generation', () => {
 
     try {
       type PhysicsSnapshot = {
-        readonly instanceId: string | null;
+        readonly scopeKey: string;
         readonly active: boolean;
         readonly geometry: {
           readonly coordinateScaleX: number;
@@ -1634,16 +1634,17 @@ describe('Character Physics runtime code generation', () => {
       expect(reactApi.pause()).toBe(true);
 
       const getCharacter = (api: RuntimeApi, instanceId: string) => {
-        const snapshot = api.getCharacterPhysicsSnapshots().find((entry) => entry.instanceId === instanceId);
+        const scopeKey = 'instance:' + instanceId + ':' + masterMachine.id;
+        const snapshot = api.getCharacterPhysicsSnapshots().find((entry) => entry.scopeKey === scopeKey);
         expect(snapshot?.active).toBe(true);
         if (!snapshot) throw new Error('Missing Component Character Physics runtime: ' + instanceId);
         return snapshot;
       };
       const readActive = (api: RuntimeApi) => api.getCharacterPhysicsSnapshots()
         .filter((snapshot) => snapshot.active)
-        .sort((a, b) => String(a.instanceId).localeCompare(String(b.instanceId)))
+        .sort((a, b) => a.scopeKey.localeCompare(b.scopeKey))
         .map((snapshot) => ({
-          instanceId: snapshot.instanceId,
+          scopeKey: snapshot.scopeKey,
           geometry: snapshot.geometry,
           state: snapshot.state,
           input: snapshot.input,
