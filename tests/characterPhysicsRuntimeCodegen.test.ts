@@ -1625,6 +1625,7 @@ describe('Character Physics runtime code generation', () => {
           readonly grounded: boolean;
           readonly groundedColliderId: string | null;
           readonly tick: number;
+          readonly overlappingSensorIds: readonly string[];
         };
         readonly input: {
           readonly held: Record<string, boolean>;
@@ -1713,6 +1714,10 @@ describe('Character Physics runtime code generation', () => {
       expect(firstColliders).not.toContain('node:' + secondFloorId);
       expect(secondColliders).toContain('node:' + secondFloorId);
       expect(secondColliders).not.toContain('node:' + firstFloorId);
+      expect(getCharacter(htmlApi, firstInstance.id).state.overlappingSensorIds).toContain('node:' + firstSensorId);
+      expect(getCharacter(reactApi, firstInstance.id).state.overlappingSensorIds).toContain('node:' + firstSensorId);
+      expect(getCharacter(htmlApi, secondInstance.id).state.overlappingSensorIds).toContain('node:' + secondSensorId);
+      expect(getCharacter(reactApi, secondInstance.id).state.overlappingSensorIds).toContain('node:' + secondSensorId);
       assertParity();
 
       for (let frame = 0; frame < 110; frame += 1) {
