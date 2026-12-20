@@ -2091,16 +2091,6 @@ describe('Character Physics runtime — browser integration', () => {
           if (!element) throw new Error('Missing rendered Component Runtime node: ' + id);
           return element;
         });
-        const longTasks = [];
-        let observer = null;
-        if (typeof PerformanceObserver !== 'undefined' &&
-            PerformanceObserver.supportedEntryTypes?.includes('longtask')) {
-          observer = new PerformanceObserver((list) => {
-            for (const entry of list.getEntries()) longTasks.push(entry.duration);
-          });
-          observer.observe({ type: 'longtask', buffered: true });
-        }
-        const heapBeforeBytes = performance.memory?.usedJSHeapSize ?? null;
         let layoutChecksum = 0;
 
         // Exercise both independent instance input paths while the real browser
@@ -2109,6 +2099,18 @@ describe('Character Physics runtime — browser integration', () => {
         document.dispatchEvent(new KeyboardEvent('keydown', { key: 'l', bubbles: true }));
         for (let frame = 0; frame < 24; frame += 1) runtime.step(16);
 
+        // Start observers after warm-up so page-load and initialization tasks
+        // are not misreported as frame-time spikes in the measured interval.
+        const longTasks = [];
+        let observer = null;
+        if (typeof PerformanceObserver !== 'undefined' &&
+            PerformanceObserver.supportedEntryTypes?.includes('longtask')) {
+          observer = new PerformanceObserver((list) => {
+            for (const entry of list.getEntries()) longTasks.push(entry.duration);
+          });
+          observer.observe({ type: 'longtask', buffered: false });
+        }
+        const heapBeforeBytes = performance.memory?.usedJSHeapSize ?? null;
         const samplesMs = [];
         for (let frame = 0; frame < 120; frame += 1) {
           const startedAt = performance.now();
@@ -2150,6 +2152,9 @@ describe('Character Physics runtime — browser integration', () => {
           longestLongTaskMs: longTasks.length ? rounded(Math.max(...longTasks)) : null,
           heapBeforeBytes,
           heapAfterBytes,
+          heapDeltaBytes: heapBeforeBytes === null || heapAfterBytes === null
+            ? null
+            : heapAfterBytes - heapBeforeBytes,
           layoutChecksum: rounded(layoutChecksum),
         };
       })()`);
