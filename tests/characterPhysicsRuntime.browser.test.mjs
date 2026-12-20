@@ -431,7 +431,7 @@ function buildComponentCharacterPhysicsHtml(options = {}) {
         : 80 + (index * (page.document.width - 160)) / (actorCount - 1);
     return {
       ...createRectNode(index),
-      id: `component-player-${index + 1}`,
+      id: index === 0 ? 'component-player-one' : index === 1 ? 'component-player-two' : `component-player-${index + 1}`,
       name: `Component Player ${index + 1}`,
       type: 'component-instance',
       componentId: component.id,
@@ -2112,10 +2112,17 @@ describe('Character Physics runtime — browser integration', () => {
         };
         const browserMetrics = await browser.evaluate(`(async () => {
           const runtime = window.__FOLIO_SM__;
-          const nodeIds = Array.from({ length: ${actorCount} }, (_, index) => [
-            'component-player-' + (index + 1) + '__component-physics-hero',
-            'component-player-' + (index + 1) + '__component-physics-hair',
-          ]).flat();
+          const nodeIds = Array.from({ length: ${actorCount} }, (_, index) => {
+            const instanceId = index === 0
+              ? 'component-player-one'
+              : index === 1
+                ? 'component-player-two'
+                : 'component-player-' + (index + 1);
+            return [
+              instanceId + '__component-physics-hero',
+              instanceId + '__component-physics-hair',
+            ];
+          }).flat();
           const nodes = nodeIds.map((id) => {
             const element = document.querySelector('[data-folio-id="' + id + '"]');
             if (!element) throw new Error('Missing rendered Component Runtime node: ' + id);
