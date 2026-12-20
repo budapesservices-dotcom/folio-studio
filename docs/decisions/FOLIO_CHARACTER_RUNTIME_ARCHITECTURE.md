@@ -161,9 +161,3 @@ This ADR does not declare Character Runtime 10/10. Remaining work is product acc
 Core physics, input, root-motion, facial pose, secondary-motion, and static-bake paths are integrated, but those facts do not establish that every editor workflow, export target, or low-spec device is production-ready.
 
 No Rust/WASM or GPU migration is authorized by Character Runtime integration. TypeScript remains the production reference and fallback. Any future native/GPU work stays behind the separate measured-adoption gates in `FOLIO_MULTI_LANGUAGE_ENGINE_ARCHITECTURE.md`.
-
-
-
-This ADR does not declare Character Runtime 10/10. Remaining work includes collider/world authoring UI, advanced rotating/moving rigid-body interactions beyond existing moving-platform carry, selective physics extensions described above, component-instance runtime E2E, full input-to-State-Machine wiring, facial timeline authoring, advanced mesh/cloth/chain simulation, export parity for interactive worlds, and real low-spec device acceptance.
-
-No Rust/WASM or GPU migration is authorized by Character Runtime integration. TypeScript remains the production reference and fallback. Any future native/GPU work stays behind the separate measured-adoption gates in `FOLIO_MULTI_LANGUAGE_ENGINE_ARCHITECTURE.md`.
