@@ -22,6 +22,7 @@ export interface MockDomElement {
   closest: (selector: string) => MockDomElement | null;
   dispatch: (type: string, ev?: Record<string, unknown>) => void;
   dispatchEvent: (event: { type: string; detail?: unknown }) => boolean;
+  readonly dispatchedEvents: Array<{ type: string; detail?: unknown }>;
 }
 
 export interface MockToastElement {
@@ -80,6 +81,7 @@ export function createPreviewDomHarness(
         return { ...rect, right: rect.left + rect.width, bottom: rect.top + rect.height };
       },
       listeners: {},
+      dispatchedEvents: [],
       attributes: { 'data-folio-id': id, ...(options.initialAttrsById?.[id] ?? {}) },
       addEventListener(type, cb) {
         if (!this.listeners[type]) this.listeners[type] = [];
@@ -117,6 +119,7 @@ export function createPreviewDomHarness(
         }
       },
       dispatchEvent(event) {
+        this.dispatchedEvents.push({ type: event.type, detail: event.detail });
         this.dispatch(event.type, { detail: event.detail, bubbles: true });
         return true;
       },
@@ -301,6 +304,10 @@ export function createPreviewDomHarness(
     elements,
     setRect(id: string, rect: { left: number; top: number; width: number; height: number }) {
       rectOverrides.set(id, { ...rect });
+    },
+    getDispatchedEvents(id: string, type?: string) {
+      const events = elements.get(id)?.dispatchedEvents ?? [];
+      return type ? events.filter((event) => event.type === type) : [...events];
     },
     toasts,
     getWindow: () => mockWindow,
@@ -568,6 +575,7 @@ export function createReactTsxHarness(
   };
   const mockDomCache = new Map<string, MockHarnessEl>();
   const mockDomListeners = new Map<string, Record<string, Array<(ev: unknown) => void>>>();
+  const mockDomEvents = new Map<string, Array<{ type: string; detail?: unknown }>>();
   const rectOverrides = new Map<string, { left: number; top: number; width: number; height: number }>();
   const getOrCreateMockEl = (targetId: string): MockHarnessEl => {
     let el = mockDomCache.get(targetId);
@@ -661,6 +669,9 @@ export function createReactTsxHarness(
           mockDomListeners.set(targetId, listeners);
         },
         dispatchEvent(event: { type: string; detail?: unknown }) {
+          const events = mockDomEvents.get(targetId) ?? [];
+          events.push({ type: event.type, detail: event.detail });
+          mockDomEvents.set(targetId, events);
           for (const cb of mockDomListeners.get(targetId)?.[event.type] ?? []) cb(event);
           return true;
         },
@@ -1029,6 +1040,10 @@ export function createReactTsxHarness(
     getDomElement: (id: string) => getOrCreateMockEl(id),
     setRect(id: string, rect: { left: number; top: number; width: number; height: number }) {
       rectOverrides.set(id, { ...rect });
+    },
+    getDispatchedEvents(id: string, type?: string) {
+      const events = mockDomEvents.get(id) ?? [];
+      return type ? events.filter((event) => event.type === type) : [...events];
     },
     getWindow: () => mockWindow,
     getDomStyle(id: string): Record<string, string> {
