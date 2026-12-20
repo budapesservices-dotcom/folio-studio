@@ -43,7 +43,8 @@ function buildCharacterPhysicsHtml(options = {}) {
     width: page.document.width,
     height: 40,
     physicsCollider: true,
-    physicsColliderMoving: !options.customTerrain,
+    physicsColliderMoving: !options.customTerrain && !options.sensor,
+    ...(options.sensor ? { physicsColliderSensor: true } : {}),
     ...(options.customTerrain ? {
       physicsColliderTerrain: [
         { x: 0, y: 0.9 },
@@ -556,6 +557,58 @@ describe('Character Physics runtime — browser integration', () => {
       fixtureUrl = null;
     }
   });
+
+  it('dispatches sensor enter and exit events while characters pass through a non-blocking volume', async () => {
+    let browser;
+    let sensorFixture;
+    try {
+      sensorFixture = await startHtmlFixtureServer(buildCharacterPhysicsHtml({ sensor: true }));
+      browser = await launchChromiumSession(sensorFixture.url, {
+        chromiumBin: chromium,
+        profilePrefix: 'folio-physics-sensor-volume-',
+        matchUrlPrefix: sensorFixture.url,
+        waitForComplete: true,
+        commandTimeoutMs: 20_000,
+        initialViewport: { width: 1280, height: 900 },
+      });
+      await waitFor(
+        browser,
+        'Boolean(window.__FOLIO_SM__) && window.__FOLIO_SM__.getSnapshots().length === 2',
+        'two Character Physics controllers mounted with a sensor volume',
+      );
+      await browser.evaluate('window.__FOLIO_SM__.pause();');
+      const result = await browser.evaluate(`(() => {
+        var pageRoot = document.querySelector("[data-folio-page]");
+        var sensor = document.querySelector('[data-folio-id="physics-platform"]');
+        var events = [];
+        pageRoot.addEventListener("folio:physics-sensor-enter", function (event) {
+          events.push({ phase: "enter", sensorIds: event.detail && event.detail.sensorIds || [] });
+        });
+        pageRoot.addEventListener("folio:physics-sensor-exit", function (event) {
+          events.push({ phase: "exit", sensorIds: event.detail && event.detail.sensorIds || [] });
+        });
+        for (var frame = 0; frame < 180; frame++) window.__FOLIO_SM__.step(16);
+        var hero = document.querySelector('[data-folio-id="physics-hero"]');
+        var heroRect = hero.getBoundingClientRect();
+        var sensorRect = sensor.getBoundingClientRect();
+        return {
+          events: events,
+          heroTop: heroRect.top,
+          sensorBottom: sensorRect.bottom,
+        };
+      })()`);
+      expect(result.events.some((event) => event.phase === 'enter' && event.sensorIds.includes('physics-platform'))).toBe(true);
+      expect(result.events.some((event) => event.phase === 'exit' && event.sensorIds.includes('physics-platform'))).toBe(true);
+      expect(result.heroTop).toBeGreaterThan(result.sensorBottom);
+      expect(browser.consoleErrors ?? []).toEqual([]);
+      expect(browser.pageErrors ?? []).toEqual([]);
+    } finally {
+      await browser?.close();
+      if (sensorFixture?.server) {
+        await new Promise((resolve) => sensorFixture.server.close(resolve));
+      }
+    }
+  }, 30_000);
 
   it('lands on and walks along a custom terrain profile in Chromium', async () => {
     let browser;
