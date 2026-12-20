@@ -1462,6 +1462,275 @@ describe('Character Physics runtime code generation', () => {
     }
   });
 
+
+  it('keeps HTML5 and React Component Character Physics instances isolated at runtime', () => {
+    const { project, page } = createPhysicsProject();
+    const sourceMachine = project.stateMachines?.[0];
+    expect(sourceMachine).toBeDefined();
+    if (!sourceMachine) return;
+
+    const componentHero = {
+      ...createRectNode(0),
+      id: 'component-physics-hero',
+      name: 'Component Physics Hero',
+      x: 20,
+      y: 20,
+      width: 40,
+      height: 64,
+    };
+    const componentFloor = {
+      ...createRectNode(1),
+      id: 'component-physics-floor',
+      name: 'Component Physics Floor',
+      x: 0,
+      y: 250,
+      width: 200,
+      height: 20,
+      physicsCollider: true,
+    };
+    const baseComponent = buildComponentDefinitionFromNodes(
+      [componentHero, componentFloor],
+      [componentHero.id, componentFloor.id],
+      'Physics Player',
+      { id: 'component-physics-player-runtime' },
+    );
+    expect(baseComponent).toBeDefined();
+    if (!baseComponent) return;
+
+    const rig = {
+      ...makeSingleRootRig(componentHero.id),
+      id: 'component-physics-rig-runtime',
+      rootAnchor: { x: 20, y: 32 },
+    };
+    const masterMachine = {
+      ...sourceMachine,
+      id: 'component-physics-controller-runtime',
+      name: 'Character Controller · Component Runtime',
+      pageId: 'component-master',
+      characterPhysics: {
+        enabled: true,
+        ...DEFAULT_CHARACTER_PHYSICS_CONFIG,
+        rigId: rig.id,
+        keyBindings: {
+          left: 'a', right: 'd', run: 'shift', jump: 'space', crouch: 'c',
+          attack: 'f', dash: 'e', hurt: 'h', die: 'x',
+        },
+      },
+    };
+    const component = {
+      ...baseComponent,
+      document: { ...baseComponent.document, rigs: [rig] },
+      stateMachines: [masterMachine],
+    };
+    const firstInstance: ComponentInstanceNode = {
+      ...createRectNode(2),
+      id: 'component-player-one-runtime',
+      name: 'Player One Runtime',
+      type: 'component-instance',
+      componentId: component.id,
+      overrides: {},
+      x: 100,
+      y: 100,
+      width: 400,
+      height: 500,
+      characterPhysicsKeyBindings: { left: 'a', right: 'd', jump: 'space' },
+    };
+    const secondInstance: ComponentInstanceNode = {
+      ...firstInstance,
+      id: 'component-player-two-runtime',
+      name: 'Player Two Runtime',
+      x: 800,
+      characterPhysicsKeyBindings: { left: 'j', right: 'l', jump: 'i' },
+    };
+    const pageWithInstances = {
+      ...page,
+      document: { ...page.document, nodes: [firstInstance, secondInstance] },
+    };
+    const instanceProject: FolioProject = {
+      ...project,
+      pages: project.pages.map((candidate) => candidate.id === page.id ? pageWithInstances : candidate),
+      components: [component],
+      stateMachines: [],
+    };
+    const htmlScript = buildLivePreviewStateMachineScript(instanceProject, pageWithInstances);
+    expect(htmlScript).not.toBeNull();
+    if (!htmlScript) return;
+
+    const firstHeroId = firstInstance.id + '__' + componentHero.id;
+    const secondHeroId = secondInstance.id + '__' + componentHero.id;
+    const firstFloorId = firstInstance.id + '__' + componentFloor.id;
+    const secondFloorId = secondInstance.id + '__' + componentFloor.id;
+    const htmlHarness = createPreviewDomHarness(
+      htmlScript,
+      [
+        firstInstance.id,
+        secondInstance.id,
+        firstHeroId,
+        secondHeroId,
+        firstFloorId,
+        secondFloorId,
+      ],
+      {
+        pageWidth: pageWithInstances.document.width,
+        pageHeight: pageWithInstances.document.height,
+        initialAttrsById: {
+          [firstInstance.id]: { 'data-folio-component-instance-id': firstInstance.id },
+          [secondInstance.id]: { 'data-folio-component-instance-id': secondInstance.id },
+          [firstFloorId]: { 'data-folio-physics-solid': 'true' },
+          [secondFloorId]: { 'data-folio-physics-solid': 'true' },
+        },
+        initialRectById: {
+          [firstInstance.id]: { left: 100, top: 100, width: 400, height: 500 },
+          [secondInstance.id]: { left: 800, top: 100, width: 400, height: 500 },
+          [firstFloorId]: { left: 100, top: 560, width: 400, height: 40 },
+          [secondFloorId]: { left: 800, top: 560, width: 400, height: 40 },
+        },
+      },
+    );
+    const reactHarness = createReactTsxHarness(instanceProject, page.id);
+
+    try {
+      type PhysicsSnapshot = {
+        readonly instanceId: string | null;
+        readonly active: boolean;
+        readonly geometry: {
+          readonly coordinateScaleX: number;
+          readonly coordinateScaleY: number;
+        };
+        readonly state: {
+          readonly position: { readonly x: number; readonly y: number };
+          readonly velocity: { readonly x: number; readonly y: number };
+          readonly grounded: boolean;
+          readonly groundedColliderId: string | null;
+          readonly tick: number;
+        };
+        readonly input: {
+          readonly held: Record<string, boolean>;
+          readonly pressed: Record<string, boolean>;
+          readonly released: Record<string, boolean>;
+        };
+        readonly sampling: {
+          readonly colliders: readonly {
+            readonly id: string;
+            readonly x: number;
+            readonly y: number;
+            readonly width: number;
+            readonly height: number;
+          }[];
+        };
+      };
+      type RuntimeApi = {
+        pause: () => boolean;
+        step: (dtMs: number) => boolean;
+        getCharacterPhysicsSnapshots: () => PhysicsSnapshot[];
+      };
+      const htmlApi = (htmlHarness.getWindow() as unknown as { __FOLIO_SM__?: RuntimeApi }).__FOLIO_SM__;
+      const reactApi = (reactHarness.getWindow() as unknown as { __FOLIO_SM__?: RuntimeApi }).__FOLIO_SM__;
+      expect(htmlApi).toBeDefined();
+      expect(reactApi).toBeDefined();
+      if (!htmlApi || !reactApi) return;
+
+      expect(htmlApi.pause()).toBe(true);
+      expect(reactApi.pause()).toBe(true);
+
+      const getCharacter = (api: RuntimeApi, instanceId: string) => {
+        const snapshot = api.getCharacterPhysicsSnapshots().find((entry) => entry.instanceId === instanceId);
+        expect(snapshot?.active).toBe(true);
+        if (!snapshot) throw new Error('Missing Component Character Physics runtime: ' + instanceId);
+        return snapshot;
+      };
+      const readActive = (api: RuntimeApi) => api.getCharacterPhysicsSnapshots()
+        .filter((snapshot) => snapshot.active)
+        .sort((a, b) => String(a.instanceId).localeCompare(String(b.instanceId)))
+        .map((snapshot) => ({
+          instanceId: snapshot.instanceId,
+          geometry: snapshot.geometry,
+          state: snapshot.state,
+          input: snapshot.input,
+          colliders: snapshot.sampling.colliders.map((collider) => ({
+            id: collider.id,
+            x: collider.x,
+            y: collider.y,
+            width: collider.width,
+            height: collider.height,
+          })),
+        }));
+      const assertParity = () => {
+        expect(readActive(htmlApi)).toEqual(readActive(reactApi));
+        for (const id of [firstHeroId, secondHeroId]) {
+          expect(htmlHarness.elements.get(id)?.style.transform ?? '').toBe(
+            reactHarness.getDomStyle(id).transform ?? '',
+          );
+        }
+      };
+
+      expect(readActive(htmlApi)).toHaveLength(2);
+      expect(readActive(reactApi)).toHaveLength(2);
+      expect(getCharacter(htmlApi, firstInstance.id).geometry.coordinateScaleX).toBeCloseTo(2, 5);
+      expect(getCharacter(htmlApi, firstInstance.id).geometry.coordinateScaleY).toBeCloseTo(2, 5);
+      expect(getCharacter(htmlApi, secondInstance.id).geometry.coordinateScaleX).toBeCloseTo(2, 5);
+      expect(getCharacter(htmlApi, secondInstance.id).geometry.coordinateScaleY).toBeCloseTo(2, 5);
+
+      const firstColliders = getCharacter(htmlApi, firstInstance.id).sampling.colliders.map((collider) => collider.id);
+      const secondColliders = getCharacter(htmlApi, secondInstance.id).sampling.colliders.map((collider) => collider.id);
+      expect(firstColliders).toContain('node:' + firstFloorId);
+      expect(firstColliders).not.toContain('node:' + secondFloorId);
+      expect(secondColliders).toContain('node:' + secondFloorId);
+      expect(secondColliders).not.toContain('node:' + firstFloorId);
+      assertParity();
+
+      for (let frame = 0; frame < 110; frame += 1) {
+        htmlApi.step(16);
+        reactApi.step(16);
+        assertParity();
+      }
+      expect(getCharacter(htmlApi, firstInstance.id).state.grounded).toBe(true);
+      expect(getCharacter(htmlApi, secondInstance.id).state.grounded).toBe(true);
+      expect(getCharacter(htmlApi, firstInstance.id).state.groundedColliderId).toBe('node:' + firstFloorId);
+      expect(getCharacter(htmlApi, secondInstance.id).state.groundedColliderId).toBe('node:' + secondFloorId);
+
+      const secondXBeforeFirstInput = getCharacter(htmlApi, secondInstance.id).state.position.x;
+      htmlHarness.keydown('d');
+      reactHarness.keydown('d');
+      expect(getCharacter(htmlApi, firstInstance.id).input.held.right).toBe(true);
+      expect(Boolean(getCharacter(htmlApi, secondInstance.id).input.held.right)).toBe(false);
+      expect(getCharacter(reactApi, firstInstance.id).input.held.right).toBe(true);
+      expect(Boolean(getCharacter(reactApi, secondInstance.id).input.held.right)).toBe(false);
+      for (let frame = 0; frame < 24; frame += 1) {
+        htmlApi.step(16);
+        reactApi.step(16);
+        assertParity();
+      }
+      expect(getCharacter(htmlApi, firstInstance.id).state.velocity.x).toBeGreaterThan(0);
+      expect(getCharacter(htmlApi, secondInstance.id).state.velocity.x).toBeCloseTo(0, 5);
+      expect(getCharacter(htmlApi, secondInstance.id).state.position.x).toBeCloseTo(secondXBeforeFirstInput, 5);
+
+      htmlHarness.keyup('d');
+      reactHarness.keyup('d');
+      htmlHarness.keydown('l');
+      reactHarness.keydown('l');
+      expect(Boolean(getCharacter(htmlApi, firstInstance.id).input.held.right)).toBe(false);
+      expect(getCharacter(htmlApi, secondInstance.id).input.held.right).toBe(true);
+      for (let frame = 0; frame < 24; frame += 1) {
+        htmlApi.step(16);
+        reactApi.step(16);
+        assertParity();
+      }
+      expect(getCharacter(htmlApi, secondInstance.id).state.velocity.x).toBeGreaterThan(0);
+      expect(Boolean(getCharacter(htmlApi, firstInstance.id).input.held.right)).toBe(false);
+
+      htmlHarness.keyup('l');
+      reactHarness.keyup('l');
+      htmlApi.step(16);
+      reactApi.step(16);
+      assertParity();
+      expect(Boolean(getCharacter(htmlApi, firstInstance.id).input.held.right)).toBe(false);
+      expect(Boolean(getCharacter(htmlApi, secondInstance.id).input.held.right)).toBe(false);
+    } finally {
+      reactHarness.unmount();
+    }
+  });
+
   it('keeps HTML5 and React Component Secondary Motion poses in runtime parity', () => {
     const { project, pageId } = createReactComponentSecondaryMotionFixture(true);
     const page = project.pages.find((candidate) => candidate.id === pageId);
