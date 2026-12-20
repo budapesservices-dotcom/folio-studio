@@ -562,10 +562,11 @@ export function createReactTsxHarness(
           const current = typeof currentStyle === 'object' && currentStyle !== null
             ? currentStyle as Record<string, unknown>
             : style;
-          const left = toPx(current.left ?? current.marginLeft);
-          const top = toPx(current.top ?? current.marginTop);
-          const width = toPx(current.width ?? currentNode?.props.width);
-          const height = toPx(current.height ?? currentNode?.props.height);
+          const authoredNode = activePage?.document.nodes.find((node) => node.id === targetId);
+          const left = toPx(current.left ?? current.marginLeft ?? authoredNode?.x);
+          const top = toPx(current.top ?? current.marginTop ?? authoredNode?.y);
+          const width = toPx(current.width ?? currentNode?.props.width ?? authoredNode?.width);
+          const height = toPx(current.height ?? currentNode?.props.height ?? authoredNode?.height);
           return { left, top, width, height, right: left + width, bottom: top + height };
         },
         getAttribute(attr: string) {
@@ -624,13 +625,16 @@ export function createReactTsxHarness(
     },
     querySelectorAll(selector: string) {
       if (!selector.includes('data-folio-physics-solid') && !selector.includes('data-folio-physics-sensor')) return [];
-      return findAllNodesByPredicate(
-        currentTree,
-        (node) => node.props['data-folio-physics-solid'] === true ||
-          node.props['data-folio-physics-solid'] === 'true' ||
-          node.props['data-folio-physics-sensor'] === true ||
-          node.props['data-folio-physics-sensor'] === 'true',
-      ).map((node) => getOrCreateMockEl(String(node.props['data-folio-id'])));
+      const colliderNodes = (activePage?.document.nodes ?? []).filter((node) =>
+        node.physicsCollider === true || node.physicsColliderSensor === true,
+      );
+      return colliderNodes.map((node) => {
+        const element = getOrCreateMockEl(node.id);
+        if (node.physicsCollider === true) element.setAttribute('data-folio-physics-solid', 'true');
+        if (node.physicsColliderSensor === true) element.setAttribute('data-folio-physics-sensor', 'true');
+        if (node.physicsColliderMoving === true) element.setAttribute('data-folio-physics-moving', 'true');
+        return element;
+      });
     },
   };
 
