@@ -1,6 +1,12 @@
 import { describe, expect, it } from 'vitest';
 import { createInitialProject, createRectNode } from '../src/core/document/factory';
-import type { RigDefinition } from '../src/core/document/types';
+import type {
+  AnimationStateMachine,
+  ComponentDefinition,
+  ComponentInstanceNode,
+  FolioProject,
+  RigDefinition,
+} from '../src/core/document/types';
 import { buildComponentDefinitionFromNodes } from '../src/core/document/components';
 import { createCharacterControllerPresetBundle } from '../src/app/workspace/nodeLogic/characterControllerPreset';
 import { buildLivePreviewStateMachineScript, compilePageStateMachinesPayload } from '../src/engines/animation/stateMachineCodegen';
@@ -8,6 +14,7 @@ import { buildLivePreviewHtml } from '../src/engines/codegen/htmlCssCompiler';
 import { compileReactProjectFiles } from '../src/engines/codegen/reactCompiler';
 import { DEFAULT_CHARACTER_PHYSICS_CONFIG } from '../src/engines/physics';
 import { isAnimationStateMachine } from '../src/core/document/validation/stateMachine';
+import { createReactTsxHarness } from './helpers/parityRuntimeHarness';
 
 function makeSingleRootRig(targetNodeId: string): RigDefinition {
   return {
@@ -38,6 +45,196 @@ function makeSingleRootRig(targetNodeId: string): RigDefinition {
     }],
   };
 }
+
+type ComponentConstraintKind = 'aim' | 'follow' | 'ik';
+
+function createReactComponentConstraintFixture(kind: ComponentConstraintKind): {
+  readonly project: FolioProject;
+  readonly pageId: string;
+} {
+  const base = createInitialProject('React Component Constraint Runtime');
+  const page = base.pages[0];
+  const body = {
+    ...createRectNode(0),
+    id: 'constraint-body',
+    name: 'Constraint Body',
+    x: 0,
+    y: 30,
+    width: 60,
+    height: 24,
+  };
+  const tip = {
+    ...createRectNode(1),
+    id: 'constraint-tip',
+    name: 'Constraint Tip',
+    x: 60,
+    y: 44,
+    width: 40,
+    height: 12,
+  };
+  const rig: RigDefinition = {
+    id: 'constraint-component-rig',
+    name: 'Constraint Component Rig',
+    schemaVersion: 1,
+    rootBoneId: 'root',
+    rootAnchor: { x: 20, y: 50 },
+    bones: [
+      {
+        id: 'root',
+        name: 'Root',
+        parentBoneId: null,
+        restPose: { x: 0, y: 0, rotationDeg: 0, length: 60 },
+        joint: { type: 'hinge', limits: { minRotationDeg: -180, maxRotationDeg: 180 } },
+        capabilities: { rigid: true },
+      },
+      {
+        id: 'tip',
+        name: 'Tip',
+        parentBoneId: 'root',
+        attachRatio: 1,
+        restPose: { x: 0, y: 0, rotationDeg: 0, length: 40 },
+        joint: { type: 'hinge', limits: { minRotationDeg: -180, maxRotationDeg: 180 } },
+        capabilities: { rigid: true },
+      },
+    ],
+    bindings: [
+      {
+        id: 'constraint-body-binding',
+        kind: 'rigid',
+        boneId: 'root',
+        targetNodeId: body.id,
+        offsetX: 0,
+        offsetY: 0,
+        rotationOffsetDeg: 0,
+        inheritScale: true,
+        bindWidth: body.width,
+        bindHeight: body.height,
+      },
+      {
+        id: 'constraint-tip-binding',
+        kind: 'rigid',
+        boneId: 'tip',
+        targetNodeId: tip.id,
+        offsetX: 0,
+        offsetY: 0,
+        rotationOffsetDeg: 0,
+        inheritScale: true,
+        bindWidth: tip.width,
+        bindHeight: tip.height,
+      },
+    ],
+  };
+  const targetX = kind === 'aim' ? 100 : 80;
+  const targetY = kind === 'aim' ? 50 : 100;
+  const constraintName = kind.toUpperCase() + ' Constraint';
+  const machine: AnimationStateMachine = {
+    id: 'component-constraint-machine',
+    name: 'Component ' + kind.toUpperCase(),
+    schemaVersion: 1,
+    pageId: 'component-master',
+    enabled: true,
+    defaultStateId: 'rest',
+    exitBehavior: 'hold-last-pose',
+    parameters: [
+      { id: 'target-x', name: 'Target X', type: 'number', defaultValue: targetX },
+      { id: 'target-y', name: 'Target Y', type: 'number', defaultValue: targetY },
+    ],
+    states: [{ id: 'rest', name: 'Rest', clipId: null, playbackMode: 'hold', speed: 1 }],
+    transitions: [],
+    ...(kind === 'aim'
+      ? {
+          aimConstraints: [{
+            id: 'component-aim-constraint',
+            name: constraintName,
+            rigId: rig.id,
+            boneId: 'root',
+            targetXParameterId: 'target-x',
+            targetYParameterId: 'target-y',
+            enabled: true,
+            weight: 1,
+          }],
+        }
+      : kind === 'follow'
+        ? {
+            followConstraints: [{
+              id: 'component-follow-constraint',
+              name: constraintName,
+              rigId: rig.id,
+              boneId: 'tip',
+              targetXParameterId: 'target-x',
+              targetYParameterId: 'target-y',
+              enabled: true,
+              maxIterations: 32,
+              tolerancePx: 0.1,
+              damping: 1,
+              weight: 1,
+            }],
+          }
+        : {
+            ikConstraints: [{
+              id: 'component-ik-constraint',
+              name: constraintName,
+              rigId: rig.id,
+              endEffectorBoneId: 'tip',
+              targetXParameterId: 'target-x',
+              targetYParameterId: 'target-y',
+              enabled: true,
+              chainLength: 2,
+              maxIterations: 32,
+              tolerancePx: 0.1,
+              damping: 1,
+              weight: 1,
+            }],
+          }),
+    createdAt: '2026-12-20T00:00:00.000Z',
+    updatedAt: '2026-12-20T00:00:00.000Z',
+  };
+  const component: ComponentDefinition = {
+    id: 'constraint-component',
+    name: 'Constraint Component',
+    scope: 'global',
+    document: {
+      ...page.document,
+      id: 'constraint-component-document',
+      name: 'Constraint Component',
+      width: 120,
+      height: 100,
+      nodes: [body, tip],
+      rigs: [rig],
+    },
+    animations: [],
+    stateMachines: [machine],
+    createdAt: '2026-12-20T00:00:00.000Z',
+    updatedAt: '2026-12-20T00:00:00.000Z',
+  };
+  const makeInstance = (id: string, name: string, x: number): ComponentInstanceNode => ({
+    ...createRectNode(2),
+    id,
+    name,
+    type: 'component-instance',
+    componentId: component.id,
+    overrides: {},
+    x,
+    y: 120,
+    width: 120,
+    height: 100,
+  });
+  const first = makeInstance('constraint-instance-a', 'Constraint Instance A', 100);
+  const second = makeInstance('constraint-instance-b', 'Constraint Instance B', 440);
+  const pageWithInstances = {
+    ...page,
+    document: { ...page.document, nodes: [first, second] },
+  };
+  const project: FolioProject = {
+    ...base,
+    pages: base.pages.map((candidate) => candidate.id === page.id ? pageWithInstances : candidate),
+    components: [component],
+    stateMachines: [],
+  };
+  return { project, pageId: page.id };
+}
+
+
 
 function createPhysicsProject() {
   const base = createInitialProject('Character Physics Runtime Export');
@@ -694,4 +891,67 @@ describe('Character Physics runtime code generation', () => {
     expect(hook?.content).toContain('frameCallback = frame;');
     expect(files.some((file) => file.content.includes('data-folio-physics-solid="true"'))).toBe(true);
   });
+
+  it.each(['aim', 'follow', 'ik'] as const)(
+    'executes the generated React %s runtime and isolates two Component Instance poses',
+    (kind) => {
+      const { project, pageId } = createReactComponentConstraintFixture(kind);
+      const harness = createReactTsxHarness(project, pageId);
+      try {
+        type RuntimeApi = {
+          pause: () => boolean;
+          setParameter: (
+            scopeOrMachineId: string,
+            parameterId: string,
+            value: boolean | number | string,
+            instanceId?: string,
+          ) => boolean;
+          step: (dtMs: number) => boolean;
+          getSnapshots: () => Array<{
+            readonly instanceId: string | null;
+            readonly parameters: Array<{ readonly id: string; readonly value: boolean | number | null }>;
+          }>;
+        };
+        const runtimeWindow = harness.getWindow() as unknown as { __FOLIO_SM__?: RuntimeApi };
+        const api = runtimeWindow.__FOLIO_SM__;
+        expect(api).toBeDefined();
+        if (!api) return;
+
+        expect(harness.getByFolioId('constraint-instance-a__constraint-body')).not.toBeNull();
+        expect(harness.getByFolioId('constraint-instance-b__constraint-body')).not.toBeNull();
+        expect(api.getSnapshots().map((snapshot) => snapshot.instanceId).sort()).toEqual([
+          'constraint-instance-a',
+          'constraint-instance-b',
+        ]);
+        api.pause();
+
+        const focusNodeId = kind === 'aim' ? 'constraint-body' : 'constraint-tip';
+        const firstNodeId = 'constraint-instance-a__' + focusNodeId;
+        const secondNodeId = 'constraint-instance-b__' + focusNodeId;
+        const beforeFirst = harness.getDomStyle(firstNodeId).transform;
+        const beforeSecond = harness.getDomStyle(secondNodeId).transform;
+        expect(beforeFirst).toBeTruthy();
+        expect(beforeSecond).toBeTruthy();
+
+        const nextTarget = kind === 'aim' ? { x: 20, y: 150 } : { x: 80, y: 0 };
+        expect(api.setParameter('component-constraint-machine', 'target-x', nextTarget.x, 'constraint-instance-a')).toBe(true);
+        expect(api.setParameter('component-constraint-machine', 'target-y', nextTarget.y, 'constraint-instance-a')).toBe(true);
+        api.step(0);
+
+        const afterFirst = harness.getDomStyle(firstNodeId).transform;
+        const afterSecond = harness.getDomStyle(secondNodeId).transform;
+        expect(afterFirst).not.toBe(beforeFirst);
+        expect(afterSecond).toBe(beforeSecond);
+
+        const snapshots = api.getSnapshots();
+        const firstSnapshot = snapshots.find((snapshot) => snapshot.instanceId === 'constraint-instance-a');
+        const secondSnapshot = snapshots.find((snapshot) => snapshot.instanceId === 'constraint-instance-b');
+        expect(firstSnapshot?.parameters.find((parameter) => parameter.id === 'target-y')?.value).toBe(nextTarget.y);
+        expect(secondSnapshot?.parameters.find((parameter) => parameter.id === 'target-y')?.value).toBe(kind === 'aim' ? 50 : 100);
+      } finally {
+        harness.unmount();
+      }
+    },
+  );
+
 });
