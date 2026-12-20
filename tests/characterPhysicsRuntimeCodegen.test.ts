@@ -1470,6 +1470,26 @@ describe('Character Physics runtime code generation', () => {
         reactApi.step(16);
         assertParity();
       }
+      expect(getCharacter(htmlApi, firstMachine.id).input.held.right).toBe(true);
+      expect(getCharacter(htmlApi, secondMachine.id).input.held.left).toBe(true);
+      expect(getCharacter(reactApi, firstMachine.id).input.held.right).toBe(true);
+      expect(getCharacter(reactApi, secondMachine.id).input.held.left).toBe(true);
+      const resistedFirstStartX = getCharacter(htmlApi, firstMachine.id).state.position.x;
+      const resistedSecondStartX = getCharacter(htmlApi, secondMachine.id).state.position.x;
+      for (let frame = 0; frame < 30; frame += 1) {
+        htmlApi.step(16);
+        reactApi.step(16);
+        assertParity();
+      }
+      const resistedFirstState = getCharacter(htmlApi, firstMachine.id).state;
+      const resistedSecondState = getCharacter(htmlApi, secondMachine.id).state;
+      expect(resistedFirstState.position.x).toBeCloseTo(resistedFirstStartX, 1);
+      expect(resistedSecondState.position.x).toBeCloseTo(resistedSecondStartX, 1);
+      expect(resistedSecondState.position.x - resistedFirstState.position.x)
+        .toBeGreaterThanOrEqual(DEFAULT_CHARACTER_PHYSICS_CONFIG.body.width - 0.5);
+      expect(resistedFirstState.velocity.x).toBeCloseTo(0, 5);
+      expect(resistedSecondState.velocity.x).toBeCloseTo(0, 5);
+
       htmlHarness.keyup('d');
       htmlHarness.keyup('j');
       reactHarness.keyup('d');
