@@ -1293,7 +1293,7 @@ function emitCharacterPhysicsRuntimeLines(indent: string): string[] {
   lines.push(q('    var freeMove = characterPhysicsKernel.step(pusherEntry.runtime.state, pusherEntry.physicsInput, staticWorld, pusherEntry.runtime.config, dtMs);'));
   lines.push(q('    var freeDeltaX = freeMove.state.position.x - pusherEntry.runtime.state.position.x;'));
   lines.push(q('    if (freeDeltaX * pushDirection <= 1e-7) continue;'));
-  lines.push(q('    var targetMoveX = Number(pusherEntry.physicsInput.moveX) || 0;'));
+  lines.push(q('    var targetMoveX = Number(pushTargetEntry.physicsInput && pushTargetEntry.physicsInput.moveX) || 0;'));
   lines.push(q('    var targetVelocityX = pushTargetEntry.runtime.state.velocity.x;'));
   lines.push(q('    if (pushTargetEntry.physicsInput && (Number(pushTargetEntry.physicsInput.moveX) || 0) * pushDirection < -1e-7) continue;'));
   lines.push(q('    if (Math.abs(targetMoveX) <= 1e-7 && targetVelocityX * pushDirection < -5) continue;'));

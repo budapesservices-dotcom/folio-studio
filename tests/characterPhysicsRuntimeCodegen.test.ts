@@ -1497,21 +1497,23 @@ describe('Character Physics runtime code generation', () => {
         reactApi.step(16);
         assertParity();
       }
+      const pusherWhilePushing = getCharacter(htmlApi, firstMachine.id).state;
+      const pushedWhilePushing = getCharacter(htmlApi, secondMachine.id).state;
+      expect(pusherWhilePushing.position.x).toBeGreaterThan(pusherXBefore + 20);
+      expect(pushedWhilePushing.position.x).toBeGreaterThan(pushedXBefore + 20);
+      expect(pushedWhilePushing.position.x - pusherWhilePushing.position.x)
+        .toBeGreaterThanOrEqual(DEFAULT_CHARACTER_PHYSICS_CONFIG.body.width - 0.5);
+      expect(pushedWhilePushing.position.x - pusherWhilePushing.position.x)
+        .toBeLessThanOrEqual(DEFAULT_CHARACTER_PHYSICS_CONFIG.body.width + 1);
+      expect(getCharacter(reactApi, firstMachine.id).state.position.x).toBeCloseTo(pusherWhilePushing.position.x, 5);
+      expect(getCharacter(reactApi, secondMachine.id).state.position.x).toBeCloseTo(pushedWhilePushing.position.x, 5);
+
+      // After input release the pushed body may continue on its inherited momentum.
       htmlHarness.keyup('d');
       reactHarness.keyup('d');
       htmlApi.step(16);
       reactApi.step(16);
       assertParity();
-      const pusherAfter = getCharacter(htmlApi, firstMachine.id).state;
-      const pushedAfter = getCharacter(htmlApi, secondMachine.id).state;
-      expect(pusherAfter.position.x).toBeGreaterThan(pusherXBefore + 20);
-      expect(pushedAfter.position.x).toBeGreaterThan(pushedXBefore + 20);
-      expect(pushedAfter.position.x - pusherAfter.position.x)
-        .toBeGreaterThanOrEqual(DEFAULT_CHARACTER_PHYSICS_CONFIG.body.width - 0.5);
-      expect(pushedAfter.position.x - pusherAfter.position.x)
-        .toBeLessThanOrEqual(DEFAULT_CHARACTER_PHYSICS_CONFIG.body.width + 1);
-      expect(getCharacter(reactApi, firstMachine.id).state.position.x).toBeCloseTo(pusherAfter.position.x, 5);
-      expect(getCharacter(reactApi, secondMachine.id).state.position.x).toBeCloseTo(pushedAfter.position.x, 5);
     } finally {
       reactHarness.unmount();
     }
