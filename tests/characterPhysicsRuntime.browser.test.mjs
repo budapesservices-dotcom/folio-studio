@@ -2165,7 +2165,7 @@ describe('Character Physics runtime — browser integration', () => {
 
       // Telemetry is intentionally reported without a machine-specific pass
       // threshold. The 4x CPU throttle is a stress proxy, not a laptop claim.
-      process.stdout.write('[FOLIO_BROWSER_RUNTIME_PERF] ' + JSON.stringify(metrics) + '\\n');
+      process.stdout.write('[FOLIO_BROWSER_RUNTIME_PERF] ' + JSON.stringify(metrics) + String.fromCharCode(10));
     } finally {
       if (browser) {
         await browser.send('Emulation.setCPUThrottlingRate', { rate: 1 }).catch(() => {});
