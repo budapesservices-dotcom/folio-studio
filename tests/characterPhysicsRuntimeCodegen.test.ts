@@ -1722,8 +1722,16 @@ describe('Character Physics runtime code generation', () => {
       reactApi.step(16);
       assertParity();
 
-      const pusherFinal = getCharacter(htmlApi, firstMachine.id).state;
-      const targetFinal = getCharacter(htmlApi, secondMachine.id).state;
+      const pusherSnapshot = getCharacter(htmlApi, firstMachine.id);
+      const targetSnapshot = getCharacter(htmlApi, secondMachine.id);
+      const pusherFinal = pusherSnapshot.state;
+      const targetFinal = targetSnapshot.state;
+      console.log('wall-push-debug', JSON.stringify({
+        pusher: { position: pusherFinal.position, velocity: pusherFinal.velocity },
+        target: { position: targetFinal.position, velocity: targetFinal.velocity },
+        pusherWorld: pusherSnapshot.sampling.colliders,
+        targetWorld: targetSnapshot.sampling.colliders,
+      }));
       expect(pusherFinal.position.x).toBeGreaterThan(pusherStartX + 20);
       expect(targetFinal.position.x).toBeGreaterThan(targetStartX + 20);
       expect(targetFinal.position.x - pusherFinal.position.x).toBeCloseTo(40, 1);
