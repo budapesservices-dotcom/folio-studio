@@ -576,6 +576,7 @@ export function createReactTsxHarness(
   const mockDomCache = new Map<string, MockHarnessEl>();
   const mockDomListeners = new Map<string, Record<string, Array<(ev: unknown) => void>>>();
   const mockDomEvents = new Map<string, Array<{ type: string; detail?: unknown }>>();
+  const allMockDomEvents: Array<{ targetId: string; type: string; detail?: unknown }> = [];
   const rectOverrides = new Map<string, { left: number; top: number; width: number; height: number }>();
   const getOrCreateMockEl = (targetId: string): MockHarnessEl => {
     let el = mockDomCache.get(targetId);
@@ -669,8 +670,10 @@ export function createReactTsxHarness(
           mockDomListeners.set(targetId, listeners);
         },
         dispatchEvent(event: { type: string; detail?: unknown }) {
+          const record = { type: event.type, detail: event.detail };
+          allMockDomEvents.push({ targetId, ...record });
           const events = mockDomEvents.get(targetId) ?? [];
-          events.push({ type: event.type, detail: event.detail });
+          events.push(record);
           mockDomEvents.set(targetId, events);
           for (const cb of mockDomListeners.get(targetId)?.[event.type] ?? []) cb(event);
           return true;
@@ -711,6 +714,11 @@ export function createReactTsxHarness(
   const pageWidth = Math.max(1, activePage?.document.width ?? 1440);
   const pageHeight = Math.max(1, activePage?.document.height ?? 986);
   const mockPageRoot = {
+    id: '__folio-page-root__',
+    dispatchEvent(event: { type: string; detail?: unknown }) {
+      allMockDomEvents.push({ targetId: '__folio-page-root__', type: event.type, detail: event.detail });
+      return true;
+    },
     scrollWidth: pageWidth,
     scrollHeight: pageHeight,
     getAttribute(name: string) {
@@ -1044,6 +1052,9 @@ export function createReactTsxHarness(
     getDispatchedEvents(id: string, type?: string) {
       const events = mockDomEvents.get(id) ?? [];
       return type ? events.filter((event) => event.type === type) : [...events];
+    },
+    getAllDispatchedEvents() {
+      return [...allMockDomEvents];
     },
     getWindow: () => mockWindow,
     getDomStyle(id: string): Record<string, string> {
