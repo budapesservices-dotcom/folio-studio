@@ -443,8 +443,12 @@ function buildPageReactFile(
         const instanceDynamicTransform = logicPlan.hasDynamicTransform(node.id);
         const instanceDynamicDisabled = logicPlan.hasDynamicDisabled(node.id);
         const instanceDynamicTransition = logicPlan.hasDynamicTransition(node.id);
+        const componentHasCharacterPhysics = Boolean(
+          comp.stateMachines?.some((machine) => machine.characterPhysics?.enabled === true),
+        );
         const needsInteractiveWrapper =
-          needsScale
+          componentHasCharacterPhysics
+          || needsScale
           || animatedNodeIds.has(node.id)
           || isSurface3DActive(node.surface3d)
           || instanceEventAttrs.length > 0
@@ -468,6 +472,7 @@ function buildPageReactFile(
               ? [`data-folio-id=${escapeTsString(node.id)}`]
               : []),
             `data-folio-component=${escapeTsString(node.componentId)}`,
+            `data-folio-component-instance-id=${escapeTsString(node.id)}`,
             ...buildSurface3DInteractiveMarkupAttrs(node.surface3d),
           ];
           if (node.ariaLabel?.trim()) {
