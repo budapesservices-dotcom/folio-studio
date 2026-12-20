@@ -116,6 +116,12 @@ interface PhonemeLanePointerEvent {
 
 interface PhonemeLaneDragSession {
   readonly pointerId: number;
+  readonly durationMs: number;
+  readonly onCommit: (
+    token: PhonemeTimelineToken,
+    timing: PhonemeTimelineDragTiming,
+    mode: PhonemeTimelineDragMode,
+  ) => boolean;
   readonly mode: PhonemeTimelineDragMode;
   readonly token: PhonemeTimelineToken;
   readonly startClientX: number;
@@ -123,6 +129,8 @@ interface PhonemeLaneDragSession {
   readonly element: HTMLElement;
   timing: PhonemeTimelineDragTiming;
 }
+
+const activePhonemeLaneDrags = new WeakMap<HTMLDivElement, PhonemeLaneDragSession>();
 
 export interface PhonemeTimelinePointerHandlers {
   readonly onPointerDown: (event: PhonemeLanePointerEvent) => void;
@@ -145,13 +153,12 @@ export function createPhonemeTimelinePointerHandlers(options: {
     mode: PhonemeTimelineDragMode,
   ) => boolean;
 }): PhonemeTimelinePointerHandlers {
-  let session: PhonemeLaneDragSession | null = null;
   const formatPercent = (value: number) => `${Number(value.toFixed(6))}%`;
 
   const restorePreview = (active: PhonemeLaneDragSession) => {
     const { token, element } = active;
-    element.style.left = formatPercent((token.startMs / options.durationMs) * 100);
-    element.style.width = formatPercent(((token.endMs - token.startMs) / options.durationMs) * 100);
+    element.style.left = formatPercent((token.startMs / active.durationMs) * 100);
+    element.style.width = formatPercent(((token.endMs - token.startMs) / active.durationMs) * 100);
     element.title = `${token.phoneme}: ${Math.round(token.startMs)}–${Math.round(token.endMs)} ms`;
     element.setAttribute(
       'aria-label',
@@ -165,18 +172,18 @@ export function createPhonemeTimelinePointerHandlers(options: {
       active.startClientX,
       clientX,
       active.trackWidth,
-      options.durationMs,
+      active.durationMs,
     );
     active.timing = resolvePhonemeTimelineDragTiming({
       token: active.token,
       mode: active.mode,
       deltaMs,
-      durationMs: options.durationMs,
+      durationMs: active.durationMs,
       snapEnabled,
     });
     const { startMs, endMs } = active.timing;
-    active.element.style.left = formatPercent((startMs / options.durationMs) * 100);
-    active.element.style.width = formatPercent(((endMs - startMs) / options.durationMs) * 100);
+    active.element.style.left = formatPercent((startMs / active.durationMs) * 100);
+    active.element.style.width = formatPercent(((endMs - startMs) / active.durationMs) * 100);
     active.element.title = `${active.token.phoneme}: ${Math.round(startMs)}–${Math.round(endMs)} ms`;
     active.element.setAttribute(
       'aria-label',
@@ -195,7 +202,7 @@ export function createPhonemeTimelinePointerHandlers(options: {
   };
 
   const onPointerDown = (event: PhonemeLanePointerEvent) => {
-    if (session || event.button !== 0 || options.durationMs <= 0) return;
+    if (activePhonemeLaneDrags.has(event.currentTarget) || event.button !== 0 || options.durationMs <= 0) return;
     const target = event.target as HTMLElement | null;
     if (!target || typeof target.closest !== 'function') return;
     const element = target.closest<HTMLElement>('[data-phoneme-token-id]');
@@ -219,34 +226,36 @@ export function createPhonemeTimelinePointerHandlers(options: {
       // Keep the interaction usable in browsers that do not expose pointer capture.
     }
     element.classList.add('is-dragging');
-    session = {
+    activePhonemeLaneDrags.set(event.currentTarget, {
       pointerId: event.pointerId,
+      durationMs: options.durationMs,
+      onCommit: options.onCommit,
       mode,
       token,
       startClientX: event.clientX,
       trackWidth: trackRect.width,
       element,
       timing: { startMs: token.startMs, endMs: token.endMs },
-    };
+    });
   };
 
   const onPointerMove = (event: PhonemeLanePointerEvent) => {
-    const active = session;
+    const active = activePhonemeLaneDrags.get(event.currentTarget) ?? null;
     if (!active || active.pointerId !== event.pointerId) return;
     previewAt(active, event.clientX, !event.altKey);
   };
 
   const onPointerUp = (event: PhonemeLanePointerEvent) => {
-    const active = session;
+    const active = activePhonemeLaneDrags.get(event.currentTarget) ?? null;
     if (!active || active.pointerId !== event.pointerId) return;
     previewAt(active, event.clientX, !event.altKey);
-    session = null;
+    activePhonemeLaneDrags.delete(event.currentTarget);
     active.element.classList.remove('is-dragging');
     const changed =
       active.timing.startMs !== active.token.startMs ||
       active.timing.endMs !== active.token.endMs;
     if (changed) {
-      const committed = options.onCommit(active.token, active.timing, active.mode);
+      const committed = active.onCommit(active.token, active.timing, active.mode);
       if (!committed) restorePreview(active);
     } else {
       restorePreview(active);
@@ -255,9 +264,9 @@ export function createPhonemeTimelinePointerHandlers(options: {
   };
 
   const onPointerCancel = (event: PhonemeLanePointerEvent) => {
-    const active = session;
+    const active = activePhonemeLaneDrags.get(event.currentTarget) ?? null;
     if (!active || active.pointerId !== event.pointerId) return;
-    session = null;
+    activePhonemeLaneDrags.delete(event.currentTarget);
     restorePreview(active);
     releaseCapture(event);
   };
