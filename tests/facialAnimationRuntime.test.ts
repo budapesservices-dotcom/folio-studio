@@ -1,8 +1,9 @@
 import { describe, expect, it } from 'vitest';
-import type { AnimationStateMachine, RigDefinition } from '../src/core/document/types';
+import type { AnimationClip, AnimationStateMachine, ComponentDefinition, RigDefinition } from '../src/core/document/types';
 import { createEmptyDocument } from '../src/core/document/factory';
 import {
   createStateMachineRuntimeState,
+  evaluateStateMachineOnComponentInstance,
   stepCharacterRuntimePlayback,
 } from '../src/engines/animation';
 import {
@@ -126,4 +127,74 @@ describe('Facial animation pose layer', () => {
     expect(result.evaluation.blendedBonePoses[rig.id].jaw?.rotationDeg).toBe(16);
     expect(result.evaluation.blendedBonePoses[rig.id]['left-lid']?.rotationDeg).toBe(35);
   });
+
+  it('samples the authored phoneme timeline in an isolated Component instance evaluation', () => {
+    const rig = makeFacialRig();
+    const clip: AnimationClip = {
+      id: 'component-lip-sync',
+      name: 'Component Lip Sync',
+      pageId: 'component',
+      durationMs: 1000,
+      loop: false,
+      autoplay: false,
+      tracks: [],
+      facialPhonemeTracks: [{
+        id: 'component-face-track',
+        rigId: rig.id,
+        coarticulationMs: 0,
+        tokens: [{ id: 'component-aa', phoneme: 'AA', startMs: 0, endMs: 500 }],
+      }],
+      createdAt: '2026-12-01T00:00:00.000Z',
+      updatedAt: '2026-12-01T00:00:00.000Z',
+    };
+    const component: ComponentDefinition = {
+      id: 'component-face',
+      name: 'Facial Component',
+      scope: 'global',
+      createdAt: '2026-12-01T00:00:00.000Z',
+      updatedAt: '2026-12-01T00:00:00.000Z',
+      document: {
+        ...createEmptyDocument('Facial Component Document'),
+        id: 'component-face-document',
+        rigs: [rig],
+        nodes: [],
+      },
+      animations: [clip],
+    };
+    const machine: AnimationStateMachine = {
+      id: 'component-face-machine',
+      name: 'Component Facial Machine',
+      schemaVersion: 1,
+      pageId: 'component',
+      enabled: true,
+      defaultStateId: 'speaking',
+      parameters: [],
+      states: [{ id: 'speaking', name: 'Speaking', clipId: clip.id, playbackMode: 'hold', speed: 1 }],
+      transitions: [],
+      createdAt: '2026-12-01T00:00:00.000Z',
+      updatedAt: '2026-12-01T00:00:00.000Z',
+    };
+
+    const firstInstance = evaluateStateMachineOnComponentInstance(
+      component,
+      'component:hero-one',
+      machine,
+      createStateMachineRuntimeState(machine),
+      100,
+    );
+    const siblingInstance = evaluateStateMachineOnComponentInstance(
+      component,
+      'component:hero-two',
+      machine,
+      createStateMachineRuntimeState(machine),
+      100,
+    );
+
+    expect(firstInstance.instancePath).toBe('component:hero-one');
+    expect(siblingInstance.instancePath).toBe('component:hero-two');
+    expect(firstInstance.blendedBonePoses[rig.id]?.jaw?.rotationDeg).toBeCloseTo(32, 6);
+    expect(siblingInstance.blendedBonePoses[rig.id]?.jaw?.rotationDeg).toBeCloseTo(32, 6);
+    expect(clip.facialPhonemeTracks?.[0]?.tokens[0]?.startMs).toBe(0);
+  });
+
 });
