@@ -1201,7 +1201,7 @@ describe('Phase 2E — Native Animation State Machine V1 (Chromium E2E)', () => 
         })()`);
         await waitForApp(
           browser,
-          `document.querySelectorAll('[data-testid^="sm-phoneme-token-"]').length === 2 && document.querySelector('[data-testid="sm-phoneme-coarticulation-${facialRig.rigId}"]')?.value === '85'`,
+          `document.querySelectorAll('[data-testid^="sm-phoneme-token-"]').length === 2 && document.querySelectorAll('[data-testid^="sm-phoneme-lane-token-"]').length === 2 && document.querySelector('[data-testid="sm-phoneme-coarticulation-${facialRig.rigId}"]')?.value === '85'`,
           'Two Component phoneme intervals and co-articulation restored after reload',
         );
         const restoredFacialTokens = await browser.evaluate(`Array.from(document.querySelectorAll('[data-testid^="sm-phoneme-token-"]')).map((row) => {
@@ -1217,6 +1217,21 @@ describe('Phase 2E — Native Animation State Machine V1 (Chromium E2E)', () => 
           expect.objectContaining({ phoneme: 'AA', startMs: 0, endMs: 1200 }),
           expect.objectContaining({ phoneme: 'M', startMs: 200, endMs: 500 }),
         ]);
+        const aaLaneTokenId = restoredFacialTokens.find((token) => token.phoneme === 'AA')?.id;
+        const mLaneTokenId = restoredFacialTokens.find((token) => token.phoneme === 'M')?.id;
+        const restoredVisualLane = await browser.evaluate(`(() => {
+          const aa = document.querySelector('[data-testid="sm-phoneme-lane-token-${aaLaneTokenId}"]');
+          const m = document.querySelector('[data-testid="sm-phoneme-lane-token-${mLaneTokenId}"]');
+          const playhead = document.querySelector('[data-testid="sm-phoneme-lane-playhead-${facialRig.rigId}"]');
+          return {
+            tokenCount: document.querySelectorAll('[data-testid^="sm-phoneme-lane-token-"]').length,
+            aaTop: aa?.style.top ?? null,
+            mTop: m?.style.top ?? null,
+            playheadLeft: playhead?.style.left ?? null,
+          };
+        })()`);
+        expect(restoredVisualLane).toMatchObject({ tokenCount: 2, playheadLeft: '0%' });
+        expect(restoredVisualLane.aaTop).not.toBe(restoredVisualLane.mTop);
 
         // 7. Play the reloaded Component State Machine and verify its phoneme timeline drives the actual Jaw rig pose.
         await waitForApp(
