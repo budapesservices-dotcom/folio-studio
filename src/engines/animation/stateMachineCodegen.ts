@@ -8,6 +8,7 @@ import {
   type AnimationEasing,
   type AnimationStateMachine,
   type AnimationTrack,
+  type BonePose,
   type ComponentDefinition,
   type DesignNode,
   type FolioPage,
@@ -426,7 +427,7 @@ function compileFacialPhonemeBoneTracks(
     }
 
     const sortedTimes = [...sampleTimes].sort((a, b) => a - b);
-    const posesByTime = new Map<number, Readonly<Record<string, import('../../core/document/types').BonePose>>>();
+    const posesByTime = new Map<number, Readonly<Record<string, BonePose>>>();
     const animatedBoneIds = new Set<string>();
     for (const timeMs of sortedTimes) {
       const visemes = sampleVisemesFromPhonemes(track.tokens, timeMs, coarticulationMs);
