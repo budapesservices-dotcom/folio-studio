@@ -1,5 +1,4 @@
 import {
-  ANIMATION_PHONEME_SYMBOLS,
   type AnimationClip,
   type AnimationEasing,
   type CustomEasingPreset,
@@ -9,6 +8,7 @@ import { isValidPathMorphSnapshot } from '../pathMorph';
 import { isVectorAnchorPoint } from './nodesAndDocument';
 import { TRIM_PATH_MODES, isFiniteNumber, isRecord, isString } from './primitives';
 import { isScrollTriggerConfig } from './scroll';
+import { isFacialPhonemeTracks } from './phonemeTimeline';
 
 const MOTION_PATH_LOOP_MODES = new Set(['none', 'loop', 'ping-pong']);
 export { isScrollPinConfig, isScrollTriggerConfig } from './scroll';
@@ -384,42 +384,8 @@ export function isAnimationClip(value: unknown): value is AnimationClip {
     }
   }
 
-  if (value.facialPhonemeTracks !== undefined) {
-    if (!Array.isArray(value.facialPhonemeTracks) || value.facialPhonemeTracks.length > 32) return false;
-    const facialTrackIds = new Set<string>();
-    const facialRigIds = new Set<string>();
-    const supportedPhonemes = new Set<string>(ANIMATION_PHONEME_SYMBOLS);
-    for (const track of value.facialPhonemeTracks) {
-      if (
-        !isRecord(track) ||
-        !isString(track.id) || track.id.trim().length === 0 || track.id.length > 128 ||
-        !isString(track.rigId) || track.rigId.trim().length === 0 || track.rigId.length > 128 ||
-        !Array.isArray(track.tokens) || track.tokens.length > 512 ||
-        (track.coarticulationMs !== undefined &&
-          (!isFiniteNumber(track.coarticulationMs) || track.coarticulationMs < 0 || track.coarticulationMs > 250))
-      ) {
-        return false;
-      }
-      if (facialTrackIds.has(track.id) || facialRigIds.has(track.rigId)) return false;
-      facialTrackIds.add(track.id);
-      facialRigIds.add(track.rigId);
-
-      const tokenIds = new Set<string>();
-      for (const token of track.tokens) {
-        if (
-          !isRecord(token) ||
-          !isString(token.id) || token.id.trim().length === 0 || token.id.length > 128 ||
-          !isString(token.phoneme) || !supportedPhonemes.has(token.phoneme) ||
-          !isFiniteNumber(token.startMs) || token.startMs < 0 || token.startMs >= value.durationMs ||
-          !isFiniteNumber(token.endMs) || token.endMs <= token.startMs || token.endMs > value.durationMs
-        ) {
-          return false;
-        }
-        if (tokenIds.has(token.id)) return false;
-        tokenIds.add(token.id);
-      }
-    }
-  }
+  if (value.facialPhonemeTracks !== undefined &&
+      !isFacialPhonemeTracks(value.facialPhonemeTracks, value.durationMs)) return false;
 
   return true;
 }
