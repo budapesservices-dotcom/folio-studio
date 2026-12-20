@@ -242,6 +242,33 @@ export interface BoneAnimationTrack {
   keyframes: BoneAnimationKeyframe[];
 }
 
+/** Supported ARPAbet-style symbols accepted by the native facial phoneme timeline. */
+export const ANIMATION_PHONEME_SYMBOLS = [
+  'AA', 'AE', 'AH', 'AO', 'AW', 'AY', 'EH', 'ER', 'EY', 'IH', 'IY',
+  'OW', 'OY', 'UH', 'UW', 'F', 'V', 'L', 'M', 'B', 'P', 'W', 'Q',
+  'TH', 'DH', 'CH', 'JH', 'SH', 'ZH', 'S', 'Z', 'SIL', 'SP', 'PAUSE',
+] as const;
+export type AnimationPhonemeSymbol = (typeof ANIMATION_PHONEME_SYMBOLS)[number];
+
+/** One authored phoneme interval. Adjacent and overlapping intervals are allowed for co-articulation. */
+export interface PhonemeTimelineToken {
+  id: string;
+  phoneme: AnimationPhonemeSymbol;
+  /** Start time in milliseconds within the owning clip. */
+  startMs: number;
+  /** Exclusive end time in milliseconds within the owning clip. */
+  endMs: number;
+}
+
+/** Per-rig phoneme source track, converted to viseme weights by the canonical facial evaluator. */
+export interface FacialPhonemeTrack {
+  id: string;
+  rigId: string;
+  tokens: PhonemeTimelineToken[];
+  /** Co-articulation fade window in milliseconds; defaults to 55 and is bounded to [0, 250]. */
+  coarticulationMs?: number;
+}
+
 export interface AnimationClip {
   id: string;
   name: string;
@@ -254,6 +281,8 @@ export interface AnimationClip {
   motionPaths?: MotionPathBinding[];
   /** Optional native Bone Rig animation tracks (Phase 2C) scoped to this clip. */
   boneTracks?: BoneAnimationTrack[];
+  /** Optional authored phoneme-to-viseme timelines, scoped by rig and clip time. */
+  facialPhonemeTracks?: FacialPhonemeTrack[];
   /** Optional scroll-progress driver; enabled clips are not ambient-autoplayed. */
   scrollTrigger?: ScrollTriggerConfig;
   createdAt: string;
