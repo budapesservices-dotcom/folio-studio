@@ -109,6 +109,14 @@ describe('Character Physics runtime code generation', () => {
     const constraintsIndex = posePipeline.indexOf('applyMachineRigConstraints(inst, bonePoses)');
     expect(springStepIndex).toBeGreaterThanOrEqual(0);
     expect(constraintsIndex).toBeGreaterThan(springStepIndex);
+    // Constraint-only rest states must still enter the rig pipeline in generated runtimes.
+    expect(posePipeline).toContain('(m.followConstraints && m.followConstraints.length)');
+    expect(posePipeline).toContain('(m.aimConstraints && m.aimConstraints.length)');
+
+    const reactFiles = compileReactProjectFiles(project, page.id);
+    const reactRuntime = reactFiles.map((file) => file.content).join('\n');
+    expect(reactRuntime).toContain('(m.followConstraints && m.followConstraints.length)');
+    expect(reactRuntime).toContain('(m.aimConstraints && m.aimConstraints.length)');
     expect(script).toContain('function collectCharacterPhysicsWorld(runtime)');
     expect(script).toContain('function stepCharacterPhysicsInstances(instances, dtMs)');
     expect(script).toContain('document.addEventListener("keydown", onKeyDown, true)');

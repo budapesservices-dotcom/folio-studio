@@ -2565,7 +2565,7 @@ function emitStateMachineRuntimeCoreLines(indent: string, mode: 'js' | 'ts'): st
     `${indent}    out[vNid] = Object.assign(Object.create(null), visual[vNid]);`,
     `${indent}  }`,
     `${indent}  ${v} sampledBonePoses = evaluateInstanceBonePoses(inst);`,
-    `${indent}  if (sampledBonePoses || (m.ikConstraints && m.ikConstraints.length) || inst.characterPhysics || inst.hasSecondaryMotion) {`,
+    `${indent}  if (sampledBonePoses || (m.ikConstraints && m.ikConstraints.length) || (m.followConstraints && m.followConstraints.length) || (m.aimConstraints && m.aimConstraints.length) || inst.characterPhysics || inst.hasSecondaryMotion) {`,
     `${indent}    ${v} bonePoses = sampledBonePoses || Object.create(null);`,
     `${indent}    if (inst.hasSecondaryMotion) {`,
     `${indent}      ${v} secondaryResult = rigSecondaryMotionKernel.step(inst.secondaryMotionState, m.rigs, bonePoses, deltaMs);`,
