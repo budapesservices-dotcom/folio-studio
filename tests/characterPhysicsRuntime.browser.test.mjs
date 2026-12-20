@@ -2070,165 +2070,174 @@ describe('Character Physics runtime — browser integration', () => {
   }, 30_000);
 
 
-  it('reports browser step, DOM layout cost, and frame cadence for two scaled Component Runtime actors', async () => {
-    let browser;
-    let componentFixture;
-    try {
-      componentFixture = await startHtmlFixtureServer(buildComponentCharacterPhysicsHtml());
-      browser = await launchChromiumSession(componentFixture.url, {
-        chromiumBin: chromium,
-        profilePrefix: 'folio-character-runtime-browser-perf-',
-        matchUrlPrefix: componentFixture.url,
-        waitForComplete: true,
-        commandTimeoutMs: 30_000,
-        initialViewport: { width: 1280, height: 900 },
-      });
+  it('profiles browser runtime scaling across 1, 2, 4, 8, and 16 Component actors', async () => {
+    const actorCounts = [1, 2, 4, 8, 16];
+    const scenarioMetrics = [];
 
-      await waitFor(
-        browser,
-        'Boolean(window.__FOLIO_SM__) && window.__FOLIO_SM__.getSnapshots().length === 2 && window.__FOLIO_SM__.getCharacterPhysicsSnapshots().length === 2',
-        'two scaled Component Character Runtime actors mounted for browser performance telemetry',
-      );
-      await browser.evaluate('window.__FOLIO_SM__.pause();');
-      await browser.send('Emulation.setCPUThrottlingRate', { rate: browserRuntimeCpuThrottleRate });
-
-      const hostMetadata = {
-        cpuThrottleRate: browserRuntimeCpuThrottleRate,
-        hostPlatform: process.platform,
-        hostArchitecture: process.arch,
-        hostOsRelease: os.release(),
-        hostCpuModel: os.cpus()[0]?.model ?? null,
-        hostLogicalCpuCount: os.cpus().length,
-        hostMemoryTotalBytes: os.totalmem(),
-        hostMemoryFreeBytes: os.freemem(),
-      };
-      const browserMetrics = await browser.evaluate(`(async () => {
-        const runtime = window.__FOLIO_SM__;
-        const nodeIds = [
-          'component-player-one__component-physics-hero',
-          'component-player-one__component-physics-hair',
-          'component-player-two__component-physics-hero',
-          'component-player-two__component-physics-hair',
-        ];
-        const nodes = nodeIds.map((id) => {
-          const element = document.querySelector('[data-folio-id="' + id + '"]');
-          if (!element) throw new Error('Missing rendered Component Runtime node: ' + id);
-          return element;
+    for (const actorCount of actorCounts) {
+      let browser;
+      let componentFixture;
+      try {
+        componentFixture = await startHtmlFixtureServer(
+          buildComponentCharacterPhysicsHtml({ actorCount }),
+        );
+        browser = await launchChromiumSession(componentFixture.url, {
+          chromiumBin: chromium,
+          profilePrefix: 'folio-character-runtime-browser-perf-' + actorCount + '-',
+          matchUrlPrefix: componentFixture.url,
+          waitForComplete: true,
+          commandTimeoutMs: 30_000,
+          initialViewport: { width: 1280, height: 900 },
         });
-        let layoutChecksum = 0;
 
-        // Exercise both independent instance input paths while the real browser
-        // runtime is advanced manually at a fixed 60 Hz simulation delta.
-        document.dispatchEvent(new KeyboardEvent('keydown', { key: 'd', bubbles: true }));
-        document.dispatchEvent(new KeyboardEvent('keydown', { key: 'l', bubbles: true }));
-        for (let frame = 0; frame < 24; frame += 1) runtime.step(16);
+        await waitFor(
+          browser,
+          'Boolean(window.__FOLIO_SM__) && window.__FOLIO_SM__.getSnapshots().length === ' +
+            actorCount +
+            ' && window.__FOLIO_SM__.getCharacterPhysicsSnapshots().length === ' + actorCount,
+          actorCount + ' Component Character Runtime actors mounted for browser performance telemetry',
+        );
+        await browser.evaluate('window.__FOLIO_SM__.pause();');
+        await browser.send('Emulation.setCPUThrottlingRate', { rate: browserRuntimeCpuThrottleRate });
 
-        // Start observers after warm-up so page-load and initialization tasks
-        // are not misreported as frame-time spikes in the measured interval.
-        const longTasks = [];
-        let observer = null;
-        if (typeof PerformanceObserver !== 'undefined' &&
-            PerformanceObserver.supportedEntryTypes?.includes('longtask')) {
-          observer = new PerformanceObserver((list) => {
-            for (const entry of list.getEntries()) longTasks.push(entry.duration);
-          });
-          observer.observe({ type: 'longtask', buffered: false });
-        }
-        const heapBeforeBytes = performance.memory?.usedJSHeapSize ?? null;
-        const samplesMs = [];
-        const frameIntervalsMs = [];
-        let previousRafTimestamp = await new Promise((resolve) => requestAnimationFrame(resolve));
-        for (let frame = 0; frame < 120; frame += 1) {
-          const startedAt = performance.now();
-          runtime.step(16);
-          // Force style/layout reads after each update so this includes the
-          // browser DOM update path, not just the pure TypeScript kernel.
-          for (const node of nodes) {
-            const rect = node.getBoundingClientRect();
-            const transform = getComputedStyle(node).transform;
-            layoutChecksum += rect.left + rect.top + rect.width + rect.height +
-              (transform === 'none' ? 0 : 1);
-          }
-          samplesMs.push(performance.now() - startedAt);
-
-          // Yield once per simulated frame. This allows browser rendering and
-          // Long Task observation to see individual frame workloads instead
-          // of one synthetic 120-frame JavaScript task.
-          const rafTimestamp = await new Promise((resolve) => requestAnimationFrame(resolve));
-          frameIntervalsMs.push(rafTimestamp - previousRafTimestamp);
-          previousRafTimestamp = rafTimestamp;
-        }
-
-        document.dispatchEvent(new KeyboardEvent('keyup', { key: 'd', bubbles: true }));
-        document.dispatchEvent(new KeyboardEvent('keyup', { key: 'l', bubbles: true }));
-        await new Promise((resolve) => setTimeout(resolve, 0));
-        observer?.disconnect();
-
-        const sorted = [...samplesMs].sort((a, b) => a - b);
-        const sortedFrameIntervals = [...frameIntervalsMs].sort((a, b) => a - b);
-        const percentile = (values, fraction) =>
-          values[Math.min(values.length - 1, Math.ceil(values.length * fraction) - 1)];
-        const rounded = (value) => Math.round(value * 1000) / 1000;
-        const heapAfterBytes = performance.memory?.usedJSHeapSize ?? null;
-        return {
-          browserUserAgent: navigator.userAgent,
-          hardwareConcurrency: navigator.hardwareConcurrency ?? null,
-          deviceMemoryGb: navigator.deviceMemory ?? null,
-          viewport: { width: innerWidth, height: innerHeight },
-          devicePixelRatio,
-          actors: runtime.getSnapshots().length,
-          physicsActors: runtime.getCharacterPhysicsSnapshots().length,
-          renderedNodesPerFrame: nodes.length,
-          sampleCount: samplesMs.length,
-          p50Ms: rounded(percentile(sorted, 0.50)),
-          p95Ms: rounded(percentile(sorted, 0.95)),
-          p99Ms: rounded(percentile(sorted, 0.99)),
-          maxMs: rounded(sorted[sorted.length - 1]),
-          over16_67ms: samplesMs.filter((sample) => sample > 16.67).length,
-          over33_33ms: samplesMs.filter((sample) => sample > 33.33).length,
-          rafSampleCount: frameIntervalsMs.length,
-          rafP50Ms: rounded(percentile(sortedFrameIntervals, 0.50)),
-          rafP95Ms: rounded(percentile(sortedFrameIntervals, 0.95)),
-          rafP99Ms: rounded(percentile(sortedFrameIntervals, 0.99)),
-          rafMaxMs: rounded(sortedFrameIntervals[sortedFrameIntervals.length - 1]),
-          rafOver16_67ms: frameIntervalsMs.filter((sample) => sample > 16.67).length,
-          rafOver33_33ms: frameIntervalsMs.filter((sample) => sample > 33.33).length,
-          longTaskCount: longTasks.length,
-          longestLongTaskMs: longTasks.length ? rounded(Math.max(...longTasks)) : null,
-          heapBeforeBytes,
-          heapAfterBytes,
-          heapDeltaBytes: heapBeforeBytes === null || heapAfterBytes === null
-            ? null
-            : heapAfterBytes - heapBeforeBytes,
-          layoutChecksum: rounded(layoutChecksum),
+        const hostMetadata = {
+          cpuThrottleRate: browserRuntimeCpuThrottleRate,
+          hostPlatform: process.platform,
+          hostArchitecture: process.arch,
+          hostOsRelease: os.release(),
+          hostCpuModel: os.cpus()[0]?.model ?? null,
+          hostLogicalCpuCount: os.cpus().length,
+          hostMemoryTotalBytes: os.totalmem(),
+          hostMemoryFreeBytes: os.freemem(),
         };
-      })()`);
-      const metrics = { ...hostMetadata, ...browserMetrics };
+        const browserMetrics = await browser.evaluate(`(async () => {
+          const runtime = window.__FOLIO_SM__;
+          const nodeIds = Array.from({ length: ${actorCount} }, (_, index) => [
+            'component-player-' + (index + 1) + '__component-physics-hero',
+            'component-player-' + (index + 1) + '__component-physics-hair',
+          ]).flat();
+          const nodes = nodeIds.map((id) => {
+            const element = document.querySelector('[data-folio-id="' + id + '"]');
+            if (!element) throw new Error('Missing rendered Component Runtime node: ' + id);
+            return element;
+          });
+          let layoutChecksum = 0;
 
-      expect(metrics.actors).toBe(2);
-      expect(metrics.physicsActors).toBe(2);
-      expect(metrics.sampleCount).toBe(120);
-      expect(metrics.rafSampleCount).toBe(120);
-      expect(metrics.p50Ms).toBeGreaterThanOrEqual(0);
-      expect(metrics.rafP50Ms).toBeGreaterThan(0);
-      expect(metrics.p95Ms).toBeGreaterThanOrEqual(metrics.p50Ms);
-      expect(Number.isFinite(metrics.layoutChecksum)).toBe(true);
-      expect(browser.consoleErrors ?? []).toEqual([]);
-      expect(browser.pageErrors ?? []).toEqual([]);
+          // Exercise independent instance input paths while advancing at a
+          // fixed 60 Hz simulation delta.
+          document.dispatchEvent(new KeyboardEvent('keydown', { key: 'd', bubbles: true }));
+          document.dispatchEvent(new KeyboardEvent('keydown', { key: 'l', bubbles: true }));
+          for (let frame = 0; frame < 24; frame += 1) runtime.step(16);
 
-      // Telemetry is intentionally reported without a machine-specific pass
-      // threshold. The 4x CPU throttle is a stress proxy, not a laptop claim.
-      process.stdout.write('[FOLIO_BROWSER_RUNTIME_PERF] ' + JSON.stringify(metrics) + String.fromCharCode(10));
-    } finally {
-      if (browser) {
-        await browser.send('Emulation.setCPUThrottlingRate', { rate: 1 }).catch(() => {});
-        await browser.close();
-      }
-      if (componentFixture?.server) {
-        await new Promise((resolve) => componentFixture.server.close(resolve));
+          // Start observers after warm-up so page-load and initialization tasks
+          // are not misreported as measured-frame stalls.
+          const longTasks = [];
+          let observer = null;
+          if (typeof PerformanceObserver !== 'undefined' &&
+              PerformanceObserver.supportedEntryTypes?.includes('longtask')) {
+            observer = new PerformanceObserver((list) => {
+              for (const entry of list.getEntries()) longTasks.push(entry.duration);
+            });
+            observer.observe({ type: 'longtask', buffered: false });
+          }
+          const heapBeforeBytes = performance.memory?.usedJSHeapSize ?? null;
+          const samplesMs = [];
+          const frameIntervalsMs = [];
+          let previousRafTimestamp = await new Promise((resolve) => requestAnimationFrame(resolve));
+          for (let frame = 0; frame < 120; frame += 1) {
+            const startedAt = performance.now();
+            runtime.step(16);
+            // Force style/layout reads after each update to include the browser
+            // DOM update path, not only the pure TypeScript runtime kernel.
+            for (const node of nodes) {
+              const rect = node.getBoundingClientRect();
+              const transform = getComputedStyle(node).transform;
+              layoutChecksum += rect.left + rect.top + rect.width + rect.height +
+                (transform === 'none' ? 0 : 1);
+            }
+            samplesMs.push(performance.now() - startedAt);
+
+            // Yield per sample so rAF cadence and Long Task observation see
+            // individual frame workloads instead of one synthetic batch task.
+            const rafTimestamp = await new Promise((resolve) => requestAnimationFrame(resolve));
+            frameIntervalsMs.push(rafTimestamp - previousRafTimestamp);
+            previousRafTimestamp = rafTimestamp;
+          }
+
+          document.dispatchEvent(new KeyboardEvent('keyup', { key: 'd', bubbles: true }));
+          document.dispatchEvent(new KeyboardEvent('keyup', { key: 'l', bubbles: true }));
+          await new Promise((resolve) => setTimeout(resolve, 0));
+          observer?.disconnect();
+
+          const sorted = [...samplesMs].sort((a, b) => a - b);
+          const sortedFrameIntervals = [...frameIntervalsMs].sort((a, b) => a - b);
+          const percentile = (values, fraction) =>
+            values[Math.min(values.length - 1, Math.ceil(values.length * fraction) - 1)];
+          const rounded = (value) => Math.round(value * 1000) / 1000;
+          const heapAfterBytes = performance.memory?.usedJSHeapSize ?? null;
+          return {
+            browserUserAgent: navigator.userAgent,
+            hardwareConcurrency: navigator.hardwareConcurrency ?? null,
+            deviceMemoryGb: navigator.deviceMemory ?? null,
+            viewport: { width: innerWidth, height: innerHeight },
+            devicePixelRatio,
+            actors: runtime.getSnapshots().length,
+            physicsActors: runtime.getCharacterPhysicsSnapshots().length,
+            renderedNodesPerFrame: nodes.length,
+            sampleCount: samplesMs.length,
+            p50Ms: rounded(percentile(sorted, 0.50)),
+            p95Ms: rounded(percentile(sorted, 0.95)),
+            p99Ms: rounded(percentile(sorted, 0.99)),
+            maxMs: rounded(sorted[sorted.length - 1]),
+            over16_67ms: samplesMs.filter((sample) => sample > 16.67).length,
+            over33_33ms: samplesMs.filter((sample) => sample > 33.33).length,
+            rafSampleCount: frameIntervalsMs.length,
+            rafP50Ms: rounded(percentile(sortedFrameIntervals, 0.50)),
+            rafP95Ms: rounded(percentile(sortedFrameIntervals, 0.95)),
+            rafP99Ms: rounded(percentile(sortedFrameIntervals, 0.99)),
+            rafMaxMs: rounded(sortedFrameIntervals[sortedFrameIntervals.length - 1]),
+            rafOver16_67ms: frameIntervalsMs.filter((sample) => sample > 16.67).length,
+            rafOver33_33ms: frameIntervalsMs.filter((sample) => sample > 33.33).length,
+            longTaskCount: longTasks.length,
+            longestLongTaskMs: longTasks.length ? rounded(Math.max(...longTasks)) : null,
+            heapBeforeBytes,
+            heapAfterBytes,
+            heapDeltaBytes: heapBeforeBytes === null || heapAfterBytes === null
+              ? null
+              : heapAfterBytes - heapBeforeBytes,
+            layoutChecksum: rounded(layoutChecksum),
+          };
+        })()`);
+        const metrics = { ...hostMetadata, requestedActors: actorCount, ...browserMetrics };
+        scenarioMetrics.push(metrics);
+
+        expect(metrics.actors).toBe(actorCount);
+        expect(metrics.physicsActors).toBe(actorCount);
+        expect(metrics.sampleCount).toBe(120);
+        expect(metrics.rafSampleCount).toBe(120);
+        expect(metrics.p50Ms).toBeGreaterThanOrEqual(0);
+        expect(metrics.rafP50Ms).toBeGreaterThan(0);
+        expect(metrics.p95Ms).toBeGreaterThanOrEqual(metrics.p50Ms);
+        expect(Number.isFinite(metrics.layoutChecksum)).toBe(true);
+        expect(browser.consoleErrors ?? []).toEqual([]);
+        expect(browser.pageErrors ?? []).toEqual([]);
+      } finally {
+        if (browser) {
+          await browser.send('Emulation.setCPUThrottlingRate', { rate: 1 }).catch(() => {});
+          await browser.close();
+        }
+        if (componentFixture?.server) {
+          await new Promise((resolve) => componentFixture.server.close(resolve));
+        }
       }
     }
-  }, 45_000);
+
+    // No machine-specific pass threshold: use these results to compare actor
+    // scaling on CI and on the intended low-spec target device.
+    process.stdout.write(
+      '[FOLIO_BROWSER_RUNTIME_PERF] ' + JSON.stringify(scenarioMetrics) + String.fromCharCode(10),
+    );
+  }, 120_000);
 
 });
 
