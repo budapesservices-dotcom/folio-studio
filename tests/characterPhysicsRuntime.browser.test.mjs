@@ -302,36 +302,82 @@ function buildComponentCharacterPhysicsHtml(options = {}) {
     height: 64,
     style: { fill: '#38bdf8', stroke: '#0f172a', strokeWidth: 1 },
   };
+  const masterHair = {
+    ...createRectNode(1),
+    id: 'component-physics-hair',
+    name: 'Component Physics Hair',
+    x: 10,
+    y: 18,
+    width: 18,
+    height: 34,
+    style: { fill: '#a78bfa', stroke: '#0f172a', strokeWidth: 1 },
+  };
   const componentRig = {
     id: 'component-physics-rig',
     name: 'Component Physics Rig',
     schemaVersion: 1,
     rootBoneId: 'root',
     rootAnchor: { x: 20, y: 32 },
-    bones: [{
-      id: 'root',
-      name: 'Root',
-      parentBoneId: null,
-      restPose: { x: 0, y: 0, rotationDeg: 0, length: 32 },
-      joint: { type: 'fixed' },
-      capabilities: {},
-    }],
-    bindings: [{
-      id: 'component-physics-binding',
-      kind: 'rigid',
-      boneId: 'root',
-      targetNodeId: masterHero.id,
-      offsetX: 0,
-      offsetY: 0,
-      rotationOffsetDeg: 0,
-      inheritScale: true,
-      bindWidth: masterHero.width,
-      bindHeight: masterHero.height,
-    }],
+    bones: [
+      {
+        id: 'root',
+        name: 'Root',
+        parentBoneId: null,
+        restPose: { x: 0, y: 0, rotationDeg: 0, length: 32 },
+        joint: { type: 'fixed' },
+        capabilities: {},
+      },
+      {
+        id: 'hair-mid',
+        name: 'Hair Mid',
+        parentBoneId: 'root',
+        attachRatio: 1,
+        restPose: { x: 0, y: 0, rotationDeg: 90, length: 26 },
+        joint: { type: 'hinge' },
+        capabilities: { rigid: true, elasticSpring: true },
+        secondaryMotion: { stiffness: 180, damping: 20, inertiaSeconds: 0.08, linearInertiaSeconds: 0.18, maxAngleDeg: 42 },
+      },
+      {
+        id: 'hair-tip',
+        name: 'Hair Tip',
+        parentBoneId: 'hair-mid',
+        attachRatio: 1,
+        restPose: { x: 0, y: 0, rotationDeg: 0, length: 22 },
+        joint: { type: 'hinge' },
+        capabilities: { rigid: true, elasticSpring: true },
+        secondaryMotion: { stiffness: 150, damping: 18, inertiaSeconds: 0.08, linearInertiaSeconds: 0.22, maxAngleDeg: 42 },
+      },
+    ],
+    bindings: [
+      {
+        id: 'component-physics-binding',
+        kind: 'rigid',
+        boneId: 'root',
+        targetNodeId: masterHero.id,
+        offsetX: 0,
+        offsetY: 0,
+        rotationOffsetDeg: 0,
+        inheritScale: true,
+        bindWidth: masterHero.width,
+        bindHeight: masterHero.height,
+      },
+      {
+        id: 'component-physics-hair-binding',
+        kind: 'rigid',
+        boneId: 'hair-tip',
+        targetNodeId: masterHair.id,
+        offsetX: 0,
+        offsetY: 0,
+        rotationOffsetDeg: 0,
+        inheritScale: true,
+        bindWidth: masterHair.width,
+        bindHeight: masterHair.height,
+      },
+    ],
   };
   const pageForPreset = {
     ...page,
-    document: { ...page.document, nodes: [masterHero], rigs: [componentRig] },
+    document: { ...page.document, nodes: [masterHero, masterHair], rigs: [componentRig] },
   };
   const projectForPreset = {
     ...base,
@@ -339,8 +385,8 @@ function buildComponentCharacterPhysicsHtml(options = {}) {
   };
   const preset = createCharacterControllerPresetBundle(projectForPreset, pageForPreset);
   const baseComponent = buildComponentDefinitionFromNodes(
-    [masterHero],
-    [masterHero.id],
+    [masterHero, masterHair],
+    [masterHero.id, masterHair.id],
     'Physics Player',
     { id: 'component-physics-player' },
   );
@@ -1888,8 +1934,20 @@ describe('Character Physics runtime — browser integration', () => {
         var second = snapshots[1].parameters.find((parameter) => parameter.name === "grounded")?.value;
         var firstRect = document.querySelector('[data-folio-id="component-player-one__component-physics-hero"]').getBoundingClientRect();
         var secondRect = document.querySelector('[data-folio-id="component-player-two__component-physics-hero"]').getBoundingClientRect();
+        var firstHair = document.querySelector('[data-folio-id="component-player-one__component-physics-hair"]');
+        var secondHair = document.querySelector('[data-folio-id="component-player-two__component-physics-hair"]');
+        var hairAngle = function (element) {
+          var transform = getComputedStyle(element).transform;
+          var matrix = new DOMMatrixReadOnly(transform === "none" ? "matrix(1,0,0,1,0,0)" : transform);
+          return Math.atan2(matrix.b, matrix.a) * 180 / Math.PI;
+        };
         var platformRect = document.querySelector('[data-folio-id="component-physics-platform"]').getBoundingClientRect();
-        return { first, second, physics, platform: { left: platformRect.left, top: platformRect.top, width: platformRect.width, height: platformRect.height }, firstLeft: firstRect.left, secondLeft: secondRect.left, firstTop: firstRect.top, secondTop: secondRect.top };
+        return {
+          first, second, physics,
+          platform: { left: platformRect.left, top: platformRect.top, width: platformRect.width, height: platformRect.height },
+          firstLeft: firstRect.left, secondLeft: secondRect.left, firstTop: firstRect.top, secondTop: secondRect.top,
+          firstHairAngle: hairAngle(firstHair), secondHairAngle: hairAngle(secondHair),
+        };
       })()`);
 
       expect(landed.first, JSON.stringify(landed.physics?.[0] ?? null)).toBe(true);
@@ -1907,12 +1965,21 @@ describe('Character Physics runtime — browser integration', () => {
         var b = Object.fromEntries(snapshots[1].parameters.map((parameter) => [parameter.name, parameter.value]));
         var firstRect = document.querySelector('[data-folio-id="component-player-one__component-physics-hero"]').getBoundingClientRect();
         var secondRect = document.querySelector('[data-folio-id="component-player-two__component-physics-hero"]').getBoundingClientRect();
+        var firstHair = document.querySelector('[data-folio-id="component-player-one__component-physics-hair"]');
+        var secondHair = document.querySelector('[data-folio-id="component-player-two__component-physics-hair"]');
+        var hairAngle = function (element) {
+          var transform = getComputedStyle(element).transform;
+          var matrix = new DOMMatrixReadOnly(transform === "none" ? "matrix(1,0,0,1,0,0)" : transform);
+          return Math.atan2(matrix.b, matrix.a) * 180 / Math.PI;
+        };
         var physics = window.__FOLIO_SM__.getCharacterPhysicsSnapshots();
         return {
           firstSpeed: a.moveSpeed,
           secondSpeed: b.moveSpeed,
           firstLeft: firstRect.left,
           secondLeft: secondRect.left,
+          firstHairAngle: hairAngle(firstHair),
+          secondHairAngle: hairAngle(secondHair),
           firstInput: physics[0] && physics[0].input,
           secondInput: physics[1] && physics[1].input,
         };
@@ -1925,6 +1992,8 @@ describe('Character Physics runtime — browser integration', () => {
       expect(Boolean(firstWalking.secondInput?.held?.right)).toBe(false);
       expect(firstWalking.firstLeft).toBeGreaterThan(landed.firstLeft);
       expect(firstWalking.secondLeft).toBeCloseTo(landed.secondLeft, 1);
+      expect(Math.abs(firstWalking.firstHairAngle - landed.firstHairAngle)).toBeGreaterThan(0.25);
+      expect(firstWalking.secondHairAngle).toBeCloseTo(landed.secondHairAngle, 1);
 
       // Let Player One complete its configured ground-deceleration drift before
       // asserting that Player Two's input cannot move Player One.
