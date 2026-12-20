@@ -345,6 +345,14 @@ export {
 } from './evaluator/facialAnimationRuntime';
 
 export {
+  createPhonemeTimelineToken,
+  deletePhonemeTokenFromClip,
+  sampleFacialPhonemeTracksAtTime,
+  updatePhonemeTrackCoarticulationInClip,
+  upsertPhonemeTokenInClip,
+} from './phonemeTimeline';
+
+export {
   sampleCharacterRootMotionDelta,
   type CharacterRootMotionDelta,
 } from './rootMotionSampling';
