@@ -512,6 +512,88 @@ function buildOneWayDropThroughHtml() {
   }, { pageId: page.id });
 }
 
+function buildConstraintOnlyRuntimeHtml(kind) {
+  const base = createInitialProject('Constraint-only State Machine Runtime');
+  const page = base.pages[0];
+  const body = {
+    ...createRectNode(0),
+    id: 'constraint-only-body',
+    name: 'Constraint-only Body',
+    x: 180,
+    y: 188,
+    width: 100,
+    height: 24,
+    style: { fill: '#38bdf8', stroke: '#0f172a', strokeWidth: 1 },
+  };
+  const rig = {
+    id: 'constraint-only-rig',
+    name: 'Constraint-only Rig',
+    schemaVersion: 1,
+    rootBoneId: 'root',
+    rootAnchor: { x: 180, y: 200 },
+    bones: [{
+      id: 'root',
+      name: 'Root',
+      parentBoneId: null,
+      restPose: { x: 0, y: 0, rotationDeg: 0, length: 100 },
+      joint: { type: 'hinge', limits: { minRotationDeg: -180, maxRotationDeg: 180 } },
+      capabilities: { rigid: true },
+    }],
+    bindings: [{
+      id: 'constraint-only-binding',
+      kind: 'rigid',
+      boneId: 'root',
+      targetNodeId: body.id,
+      offsetX: 0,
+      offsetY: 0,
+      rotationOffsetDeg: 0,
+      inheritScale: true,
+      bindWidth: body.width,
+      bindHeight: body.height,
+    }],
+  };
+  const pageWithRig = {
+    ...page,
+    document: { ...page.document, nodes: [body], rigs: [rig] },
+  };
+  const machineId = 'constraint-only-' + kind;
+  const pointConstraint = {
+    id: machineId + '-constraint',
+    name: kind === 'aim' ? 'Aim Only' : 'Follow Only',
+    rigId: rig.id,
+    boneId: 'root',
+    targetXParameterId: 'target-x',
+    targetYParameterId: 'target-y',
+    enabled: true,
+    weight: 1,
+    ...(kind === 'follow' ? { maxIterations: 32, tolerancePx: 0.1, damping: 1 } : {}),
+  };
+  const machine = {
+    id: machineId,
+    name: kind === 'aim' ? 'Aim Only Machine' : 'Follow Only Machine',
+    schemaVersion: 1,
+    pageId: page.id,
+    enabled: true,
+    defaultStateId: 'rest',
+    exitBehavior: 'hold-last-pose',
+    parameters: [
+      { id: 'target-x', name: 'Target X', type: 'number', defaultValue: 180 },
+      { id: 'target-y', name: 'Target Y', type: 'number', defaultValue: 300 },
+    ],
+    states: [{ id: 'rest', name: 'Rest', clipId: null, playbackMode: 'hold', speed: 1 }],
+    transitions: [],
+    ...(kind === 'aim' ? { aimConstraints: [pointConstraint] } : { followConstraints: [pointConstraint] }),
+    createdAt: '2026-12-20T00:00:00.000Z',
+    updatedAt: '2026-12-20T00:00:00.000Z',
+  };
+  const project = {
+    ...base,
+    pages: base.pages.map((candidate) => candidate.id === page.id ? pageWithRig : candidate),
+    stateMachines: [machine],
+  };
+  return buildLivePreviewHtml(project, { pageId: page.id });
+}
+
 async function startHtmlFixtureServer(html) {
   const server = http.createServer((req, res) => {
     if ((req.url || '/').split('?')[0] !== '/') {
@@ -558,6 +640,62 @@ describe('Character Physics runtime — browser integration', () => {
       fixtureUrl = null;
     }
   });
+
+  it.each(['follow', 'aim'])(
+    'evaluates %s-only constraints in a clipless rest state in Chromium',
+    async (kind) => {
+      let browser;
+      let constraintFixture;
+      try {
+        constraintFixture = await startHtmlFixtureServer(buildConstraintOnlyRuntimeHtml(kind));
+        browser = await launchChromiumSession(constraintFixture.url, {
+          chromiumBin: chromium,
+          profilePrefix: 'folio-constraint-only-' + kind + '-',
+          matchUrlPrefix: constraintFixture.url,
+          waitForComplete: true,
+          commandTimeoutMs: 20_000,
+          initialViewport: { width: 1280, height: 900 },
+        });
+        await waitFor(
+          browser,
+          'Boolean(window.__FOLIO_SM__) && window.__FOLIO_SM__.getSnapshots().length === 1',
+          kind + '-only State Machine mounted without an animation clip',
+        );
+        await browser.evaluate('window.__FOLIO_SM__.pause();');
+        const initialAngle = await browser.evaluate(`(() => {
+          const element = document.querySelector('[data-folio-id="constraint-only-body"]');
+          if (!element) throw new Error('Constraint-bound node was not rendered.');
+          const transform = getComputedStyle(element).transform;
+          const matrix = new DOMMatrixReadOnly(transform === 'none' ? 'matrix(1,0,0,1,0,0)' : transform);
+          return { transform, angleDeg: Math.atan2(matrix.b, matrix.a) * 180 / Math.PI };
+        })()`);
+        expect(Math.abs(initialAngle.angleDeg)).toBeGreaterThan(55);
+
+        await browser.evaluate(`(() => {
+          const runtime = window.__FOLIO_SM__;
+          runtime.setParameter('constraint-only-${kind}', 'target-x', 280);
+          runtime.setParameter('constraint-only-${kind}', 'target-y', 200);
+          runtime.step(0);
+        })()`);
+        const updatedAngle = await browser.evaluate(`(() => {
+          const element = document.querySelector('[data-folio-id="constraint-only-body"]');
+          const transform = getComputedStyle(element).transform;
+          const matrix = new DOMMatrixReadOnly(transform === 'none' ? 'matrix(1,0,0,1,0,0)' : transform);
+          return { transform, angleDeg: Math.atan2(matrix.b, matrix.a) * 180 / Math.PI };
+        })()`);
+        expect(Math.abs(updatedAngle.angleDeg)).toBeLessThan(20);
+        expect(Math.abs(updatedAngle.angleDeg - initialAngle.angleDeg)).toBeGreaterThan(45);
+        expect(browser.consoleErrors ?? []).toEqual([]);
+        expect(browser.pageErrors ?? []).toEqual([]);
+      } finally {
+        await browser?.close();
+        if (constraintFixture?.server) {
+          await new Promise((resolve) => constraintFixture.server.close(resolve));
+        }
+      }
+    },
+    30_000,
+  );
 
   it('dispatches sensor enter and exit events while characters pass through a non-blocking volume', async () => {
     let browser;
