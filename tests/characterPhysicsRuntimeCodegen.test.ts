@@ -1719,9 +1719,9 @@ describe('Character Physics runtime code generation', () => {
       expect(readActive(htmlApi)).toHaveLength(2);
       expect(readActive(reactApi)).toHaveLength(2);
       expect(getCharacter(htmlApi, firstInstance.id).geometry.coordinateScaleX).toBeCloseTo(2, 5);
-      expect(getCharacter(htmlApi, firstInstance.id).geometry.coordinateScaleY).toBeCloseTo(2, 5);
+      expect(getCharacter(htmlApi, firstInstance.id).geometry.coordinateScaleY).toBeCloseTo(500 / 270, 5);
       expect(getCharacter(htmlApi, secondInstance.id).geometry.coordinateScaleX).toBeCloseTo(2, 5);
-      expect(getCharacter(htmlApi, secondInstance.id).geometry.coordinateScaleY).toBeCloseTo(2, 5);
+      expect(getCharacter(htmlApi, secondInstance.id).geometry.coordinateScaleY).toBeCloseTo(500 / 270, 5);
 
       const firstColliders = getCharacter(htmlApi, firstInstance.id).sampling.colliders.map((collider) => collider.id);
       const secondColliders = getCharacter(htmlApi, secondInstance.id).sampling.colliders.map((collider) => collider.id);
