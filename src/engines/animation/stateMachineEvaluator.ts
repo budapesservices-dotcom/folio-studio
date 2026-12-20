@@ -43,6 +43,7 @@ import {
   evaluateFacialAnimationForRigs,
   type FacialAnimationInputsByRigId,
 } from './evaluator/facialAnimationRuntime';
+import { sampleFacialPhonemeTracksAtTime } from './phonemeTimeline';
 import { resolveBlend2DWeights } from './blendSpace2D';
 import {
   evaluateDocumentRigsFk,
@@ -947,6 +948,90 @@ function hasFacialAnimationInputs(
   return Boolean(inputs && Object.keys(inputs).length > 0);
 }
 
+function sampleFacialInputsForState(
+  machine: AnimationStateMachine,
+  stateId: string,
+  stateTimeMs: number,
+  clipsById: ReadonlyMap<string, AnimationClip>,
+  loopOverride?: boolean,
+): FacialAnimationInputsByRigId {
+  const state = machine.states.find((candidate) => candidate.id === stateId);
+  const clip = state?.clipId ? clipsById.get(state.clipId) : undefined;
+  if (!state || !clip) return {};
+  const sampleTimeMs = resolveClipSampleTimeMs(
+    clip.durationMs,
+    stateTimeMs,
+    loopOverride ?? resolveStateEffectiveLoop(state, clip),
+  );
+  return sampleFacialPhonemeTracksAtTime(clip.facialPhonemeTracks, sampleTimeMs);
+}
+
+function blendFacialPhonemeInputs(
+  from: FacialAnimationInputsByRigId,
+  to: FacialAnimationInputsByRigId,
+  alpha: number,
+): FacialAnimationInputsByRigId {
+  const t = Number.isFinite(alpha) ? Math.max(0, Math.min(1, alpha)) : 1;
+  const rigIds = new Set([...Object.keys(from), ...Object.keys(to)]);
+  const result: Record<string, { visemes: Record<string, number> }> = {};
+  for (const rigId of rigIds) {
+    const fromVisemes = from[rigId]?.visemes ?? {};
+    const toVisemes = to[rigId]?.visemes ?? {};
+    const visemes: Record<string, number> = {};
+    const names = new Set([...Object.keys(fromVisemes), ...Object.keys(toVisemes)]);
+    for (const name of names) {
+      const weight = (fromVisemes[name] ?? 0) * (1 - t) + (toVisemes[name] ?? 0) * t;
+      if (weight > 0) visemes[name] = weight;
+    }
+    if (Object.keys(visemes).length > 0) result[rigId] = { visemes };
+  }
+  return result;
+}
+
+function resolveStateMachineFacialAnimationInputs(
+  machine: AnimationStateMachine,
+  runtimeState: StateMachineRuntimeState,
+  clipsById: ReadonlyMap<string, AnimationClip>,
+  transientInputs: FacialAnimationInputsByRigId | undefined,
+): FacialAnimationInputsByRigId | undefined {
+  let timelineInputs: FacialAnimationInputsByRigId = {};
+  const transition = runtimeState.activeTransition;
+  if (transition) {
+    timelineInputs = blendFacialPhonemeInputs(
+      sampleFacialInputsForState(machine, transition.fromStateId, transition.fromStateTimeMs, clipsById, transition.fromStateLoop),
+      sampleFacialInputsForState(machine, transition.toStateId, transition.toStateTimeMs, clipsById, transition.toStateLoop),
+      transition.alpha,
+    );
+  } else if (runtimeState.activeStateId && !runtimeState.exited) {
+    timelineInputs = sampleFacialInputsForState(
+      machine,
+      runtimeState.activeStateId,
+      runtimeState.activeStateTimeMs,
+      clipsById,
+    );
+  }
+
+  if (!transientInputs || Object.keys(transientInputs).length === 0) {
+    return hasFacialAnimationInputs(timelineInputs) ? timelineInputs : undefined;
+  }
+  const result: Record<string, FacialAnimationInput> = {};
+  const rigIds = new Set([...Object.keys(timelineInputs), ...Object.keys(transientInputs)]);
+  for (const rigId of rigIds) {
+    const timeline = timelineInputs[rigId] ?? {};
+    const transient = transientInputs[rigId] ?? {};
+    const visemes: Record<string, number> = { ...(timeline.visemes ?? {}) };
+    for (const [name, weight] of Object.entries(transient.visemes ?? {})) {
+      visemes[name] = Math.max(visemes[name] ?? 0, weight);
+    }
+    result[rigId] = {
+      ...timeline,
+      ...transient,
+      ...(Object.keys(visemes).length > 0 ? { visemes } : {}),
+    };
+  }
+  return result;
+}
+
 export interface StateMachineDocumentEvaluationResult extends UnifiedMotionRigEvaluationResult {
   readonly nextState: StateMachineRuntimeState;
   readonly events: readonly StateMachineStepEvent[];
@@ -989,6 +1074,12 @@ export function evaluateStateMachineOnDocument(
   });
 
   const nextState = stepResult.nextState;
+  const resolvedFacialAnimationInputsByRigId = resolveStateMachineFacialAnimationInputs(
+    machine,
+    nextState,
+    clipsById,
+    options.facialAnimationInputsByRigId,
+  );
   const outputBlendMode = resolveStateMachineOutputBlendMode(machine, nextState);
 
   // Fast steady-state path: delegate directly to FOLIO's existing Unified Motion Runtime
@@ -1003,7 +1094,7 @@ export function evaluateStateMachineOnDocument(
       !options.consumedRootMotionRigId &&
       !hasActiveStateMachineRigConstraints(machine) &&
       !hasActiveRigSecondaryMotion(document.rigs) &&
-      !hasFacialAnimationInputs(options.facialAnimationInputsByRigId)
+      !hasFacialAnimationInputs(resolvedFacialAnimationInputsByRigId)
     ) {
       const effectiveLoop = resolveStateEffectiveLoop(activeState, activeClip);
       const sampleTimeMs = resolveClipSampleTimeMs(
@@ -1043,7 +1134,7 @@ export function evaluateStateMachineOnDocument(
   const facialRigPoses = evaluateFacialAnimationForRigs(
     document.rigs,
     mergeDocumentRigPoses(sampledRigPoses, options.interactiveRigPoses),
-    options.facialAnimationInputsByRigId,
+    resolvedFacialAnimationInputsByRigId,
   );
   const secondaryMotion = stepRigSecondaryMotion(
     document.rigs ?? [],
@@ -1164,6 +1255,12 @@ export function evaluateStateMachineOnComponentInstance(
   });
 
   const nextState = stepResult.nextState;
+  const resolvedFacialAnimationInputsByRigId = resolveStateMachineFacialAnimationInputs(
+    machine,
+    nextState,
+    clipsById,
+    options.facialAnimationInputsByRigId,
+  );
   const outputBlendMode = resolveStateMachineOutputBlendMode(machine, nextState);
 
   // Steady-state single-clip fast path delegating directly to evaluateComponentInstanceWithRigsAtTime
@@ -1178,7 +1275,7 @@ export function evaluateStateMachineOnComponentInstance(
       !options.consumedRootMotionRigId &&
       !hasActiveStateMachineRigConstraints(machine) &&
       !hasActiveRigSecondaryMotion(component.document.rigs) &&
-      !hasFacialAnimationInputs(options.facialAnimationInputsByRigId)
+      !hasFacialAnimationInputs(resolvedFacialAnimationInputsByRigId)
     ) {
       const effectiveLoop = resolveStateEffectiveLoop(activeState, activeClip);
       const sampleTimeMs = resolveClipSampleTimeMs(
@@ -1222,7 +1319,7 @@ export function evaluateStateMachineOnComponentInstance(
   const facialRigPoses = evaluateFacialAnimationForRigs(
     component.document.rigs,
     mergeDocumentRigPoses(sampledRigPoses, options.interactiveRigPoses),
-    options.facialAnimationInputsByRigId,
+    resolvedFacialAnimationInputsByRigId,
   );
   const secondaryMotion = stepRigSecondaryMotion(
     component.document.rigs ?? [],
