@@ -1776,6 +1776,16 @@ describe('Character Physics runtime code generation', () => {
       expect(htmlSecondMovingFloor?.motionDeltaX ?? 0).toBeCloseTo(0, 5);
       expect(reactSecondMovingFloor?.motionDeltaX ?? 0).toBeCloseTo(0, 5);
 
+      // Let the moving surface finish its sampled velocity before keyboard parity.
+      await new Promise((resolve) => setTimeout(resolve, 40));
+      htmlApi.step(16);
+      reactApi.step(16);
+      assertParity();
+      const settledHtmlFloor = getCharacter(htmlApi, firstInstance.id).sampling.colliders.find((collider) => collider.id === 'node:' + firstFloorId);
+      const settledReactFloor = getCharacter(reactApi, firstInstance.id).sampling.colliders.find((collider) => collider.id === 'node:' + firstFloorId);
+      expect(settledHtmlFloor?.velocityX ?? 0).toBeCloseTo(0, 5);
+      expect(settledReactFloor?.velocityX ?? 0).toBeCloseTo(0, 5);
+
       const secondXBeforeFirstInput = getCharacter(htmlApi, secondInstance.id).state.position.x;
       htmlHarness.keydown('d');
       reactHarness.keydown('d');
