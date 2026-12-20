@@ -1,12 +1,12 @@
 # FOLIO Character Runtime Architecture Decision
 
 **Decision ID:** FOLIO-ADR-CHAR-001  
-**Version:** 1.1  
-**Date:** 2026-12-19  
-**Status:** Accepted — amended after audit of the existing main physics engine; integration is staged  
+**Version:** 1.2  
+**Date:** 2026-12-20  
+**Status:** Accepted — core runtime integration landed in main; product acceptance remains staged  
 **Scope:** Character Controller, physics, input mapping, root motion, facial animation, secondary motion, State Machine integration, component instances, preview, and export
 
-> This ADR reconciles draft PRs #25, #26, and #27. It establishes one architecture and a staged porting plan. It does not claim that every capability described here has already been integrated or is production-complete.
+> This ADR reconciles draft PRs #25, #26, and #27 into one canonical runtime architecture. Core engine capabilities have since been selectively integrated into `main`; remaining product acceptance gaps are tracked separately. Engine integration does not mean Character Runtime is 10/10 or fully production-accepted.
 
 ## 1. Decision
 
@@ -40,59 +40,40 @@ The guiding rule is:
 
 ### 3.1 Physics — preserve the existing main engine; port only verified gaps
 
-A repository audit found that `main` already has a substantial canonical Character Physics engine:
+The canonical physics engine now includes the previously identified selective extensions as well as the established controller behavior:
 
-- Public typed facade: `src/engines/physics/characterPhysics.ts`.
-- Plain-JavaScript, dependency-free serializable kernel: `src/engines/physics/characterPhysicsKernel.ts`.
-- Public engine exports: `src/engines/physics/index.ts`.
-- CSP-safe browser/export paths can serialize the same kernel rather than maintaining a second implementation.
+- Sensor AABBs with deterministic enter/stay/exit overlap state and events.
+- Crouch hitbox resizing that preserves the foot anchor and prevents standing when a solid ceiling blocks the expanded body.
+- External root-motion displacement passed into collision resolution, with requested/applied/blocked deltas reported separately from normal velocity.
+- Existing fixed-step, one-way platforms, coyote time, jump buffering, dash/cooldown, wall slide/jump, variable-height jump, drop-through, slopes/custom terrain, step-up/down, surface response, and moving-platform carry.
 
-The current engine already implements bounded fixed-step simulation, solid and one-way platforms, coyote time, jump buffering, dash/cooldown, wall slide and wall jump, variable-height jumps, drop-through, slopes and custom terrain, step-up/down, ice/mud/rubber surface response, moving-platform carry, stable contacts, and locomotion signals. Its unit suite already exercises these contracts.
+Canonical owners remain `src/engines/physics/characterPhysics.ts` and `src/engines/physics/characterPhysicsKernel.ts`. Focused evidence is in `tests/characterPhysics.test.ts`, `tests/characterPhysicsWorld.test.ts`, and `tests/characterPhysicsRuntimeCodegen.test.ts`, including sensor lifecycle, crouch clearance, root-motion blocking, and runtime/codegen contracts.
 
-Therefore **do not create or port a second `src/engines/animation/characterPhysics.ts` engine** and do not replace the current 829-line kernel wholesale with PR #25's smaller swept-AABB implementation. PR #25's physics code is a source of algorithms and tests for missing capabilities only.
+**Do not port PR #27's duplicate `src/engines/animation/characterPhysics.ts` implementation.** It uses an obsolete swept-AABB model and a competing physics boundary. Preserve and extend the existing canonical engine instead.
 
-The first selective extensions to evaluate and integrate into the existing engine are:
+### 3.2 Input — canonical input mapping
 
-- Sensor volumes with deterministic enter/stay/exit overlap state and events.
-- Crouch body-height changes that preserve the foot anchor and refuse to stand when a ceiling blocks the expanded body.
-- An explicit external root-motion displacement input, collision-resolved separately from velocity, with applied and blocked displacement reported. This must preserve the current physical velocity and prevent the same root displacement from being applied to the skeletal pose twice.
+The configurable input model is implemented in `src/core/document/types/stateMachineInput.ts`, its validation boundary, `src/engines/animation/inputMapping.ts`, and `src/app/workspace/characterInputAdapter.ts`. `StateMachineInputInspector` provides authoring for keyboard/gamepad bindings, device selection, deadzones, inversion, direction, and parameter mapping.
 
-Each extension must update the typed facade and the serializable kernel together, retaining identical live and CSP-safe behavior. Add focused tests before wiring these capabilities into Character Runtime. Reuse existing one-way, coyote, jump-buffer, dash, wall, slope, moving-platform, and fixed-step behavior; do not port duplicate versions from the drafts.
+The browser adapter emits plain snapshots and owns device listeners; engine/core code remains device-agnostic. Missing or disabled input configuration does not activate keyboard/gamepad polling for existing projects. Coverage includes `tests/characterInputMapping.test.ts`, `tests/characterInputAdapter.test.ts`, and `tests/stateMachineInputEditorModel.test.ts`.
 
-Physics remains a pure engine operation. Collider authoring UI, rotating rigid bodies, and advanced soft-body simulation remain separate product gaps.
+### 3.3 Character Runtime — canonical orchestration
 
-### 3.2 Input — PR #27 model
+The canonical orchestrator is now `src/engines/animation/characterRuntime.ts`, with root-motion extraction in `rootMotionSampling.ts`. It samples active clips, 1D/2D Blend Spaces and transition blends, feeds collision-resolved root-motion deltas into the physics facade, maps configured input and physics signals to State Machine parameters/triggers, and performs one authoritative State Machine evaluation.
 
-Adopt the configurable binding model from PR #27:
+Transient runtime state is scoped by machine and stable `instancePath`; mismatched or sibling instance state is not reused. Root translation is consumed once so it is not applied again in the final skeletal pose. Coverage includes `tests/characterRootMotionSampling.test.ts` and `tests/characterRuntimePlayback.test.ts` (blend/transition sampling, blocked root motion, and instance isolation).
 
-- Multiple keyboard and gamepad bindings may feed normalized actions.
-- Analog axes use validated deadzones, inversion, direction, and optional device selection.
-- Actions map to stable State Machine parameter IDs and triggers.
-- The browser adapter samples devices and emits plain snapshots; it does not become an engine dependency.
+### 3.4 Facial animation — canonical skeletal pose layer
 
-The optional State Machine input configuration is disabled when absent. Existing projects must not begin listening to keyboard/gamepad input merely because they are opened in a newer FOLIO version.
-
-### 3.3 Character Runtime — PR #27 orchestration
-
-Use PR #27's `characterRuntime.ts` as the orchestration reference because it samples root motion from active clip tracks, 1D/2D blend states, and active transitions, then maps controller output to State Machine parameters and triggers.
-
-Adapt that orchestrator to the existing `src/engines/physics/characterPhysics.ts` facade and its CSP-safe kernel, extended only with the missing capabilities accepted above. The runtime must support both page characters and component instances. Component simulation state must be isolated by stable instance path; sibling instances may never share physics or spring buffers.
-
-Root motion must be consumed exactly once. Physics reports the collision-resolved displacement, and the final skeletal pose must not apply the same root translation a second time. Tests must cover root-motion clipping, transition blending, and deterministic replay.
-
-### 3.4 Facial animation — PR #25 algorithm, PR #27 integration point
-
-Use the richer weighted facial-channel model from PR #25: expression channels, independent blink channels, jaw/mouth motion, and phoneme-to-viseme sampling over supplied timing. Keep the State Machine integration point and per-rig input boundary used by PR #27.
+The semantic skeletal facial runtime is implemented in `src/engines/animation/facialAnimation.ts` and the State Machine evaluator bridge. It supports weighted expressions, independent blink channels, eye gaze, jaw/mouth movement, and supplied phoneme/viseme values. Per-rig preview inputs remain transient until explicitly recorded into animation tracks. Facial pose composition is integrated before secondary motion and final constraints.
 
 This is skeletal pose generation from supplied phoneme/viseme data. It is **not** audio recognition, speech transcription, or automatic phoneme generation.
 
-### 3.5 Secondary motion — one spring kernel, PR #25 dynamics, PR #27 ordering, PR #26 baking
+### 3.5 Secondary motion — one live kernel and deterministic baking
 
-The live implementation must have one bounded deterministic spring-damper algorithm, not separate physics in the editor, State Machine preview, component preview, and export.
+The live secondary-motion path uses one deterministic, bounded spring kernel: `src/engines/rig/secondaryMotionKernel.ts`, wrapped by `src/engines/animation/secondaryMotion.ts`. State is transient and scoped per rig/runtime instance. The State Machine evaluator composes facial poses, advances secondary motion, then applies IK/Follow/Aim constraints before the canonical FK result.
 
-Use the bounded integration and state-isolation lessons from PR #25. Keep the PR #27 evaluation ordering and instance-scoped state. Use the PR #26 baker to generate ordinary bone-track keyframes for static/export paths.
-
-The current CSP-safe `src/engines/rig/secondaryMotionKernel.ts` remains the serialization boundary. Its behavior may be upgraded, but the live runtime and generated runtime must not fork into separate spring algorithms.
+Static clip export uses `src/engines/animation/secondaryMotionBaker.ts` to bake the same spring kernel into ordinary bone keyframes, with loop warm-up and a hard frame-count limit. Focused coverage includes `tests/animationSecondaryMotionRuntime.test.ts` and `tests/secondaryMotionBaker.test.ts`. Do not introduce another solver or a competing persisted spring configuration.
 
 ## 4. Canonical persisted schema and compatibility
 
@@ -150,30 +131,38 @@ The existing single-clip fast path must remain available when no facial, spring,
 
 ## 7. Staged reconciliation and integration gates
 
-No bulk merge of PR #25, #26, or #27 is permitted. Port and validate in this order:
+No bulk merge of PR #25, #26, or #27 is permitted. Their useful capabilities have been selectively ported and validated on the canonical `main` architecture.
 
-| Stage | Integration | Required evidence before continuing |
+| Stage | Integration | Status and evidence |
 |---|---|---|
-| A | Freeze the three draft branch SHAs and retain them as research references | Diff inventory; no merge or rebase that rewrites user history |
-| B | Reconcile rig schema and State Machine input schema | Existing `.flop` fixtures, validation tests, round-trip preservation, safe defaults |
-| C | Extend the existing `src/engines/physics` facade and CSP-safe kernel with the missing PR #25 capabilities (sensors, crouch hitbox/clearance, explicit root-motion displacement); retain current dash and controller behavior | Fixed-step determinism, sensor enter/exit, crouch foot-anchor and ceiling cases, root-motion blocking, browser/codegen parity, replay equality; existing one-way/coyote/jump-buffer/dash/slope/moving-platform tests remain green |
-| D | Port PR #27 input mapping and browser adapter | Keyboard/gamepad remapping, focus/visibility cleanup, device disconnect, edge triggers, no device access from engine/core |
-| E | Port PR #27 Character Runtime orchestration | Root extraction from clip/1D/2D/cross-fade, parameter/trigger mapping, single State Machine step, page/component isolation |
-| F | Integrate facial and secondary-motion layers | One spring kernel, bounded state, constraints-after-springs ordering, one final FK pass, deterministic replay |
-| G | Port PR #26 secondary-motion baker | Loop warm-up, frame limits, source immutability, generated export parity, CSP-safe runtime parity |
-| H | Close product gaps | Authoring UI, collider authoring, component instance E2E, preview/export parity, low-spec browser profiling |
+| A | Freeze the three draft branch SHAs and retain them as research references | **Complete.** Original draft branches remain available as research history; do not rewrite or bulk-merge them. |
+| B | Reconcile rig schema and State Machine input schema | **Complete.** Canonical `RigBone.secondaryMotion` and optional `AnimationStateMachine.input` contracts have validation and safe defaults. |
+| C | Extend the canonical physics facade/kernel | **Complete.** Sensors, crouch clearance/foot anchoring, and requested/applied/blocked root-motion deltas are present alongside the established controller. See physics and codegen tests cited above. |
+| D | Input mapping and browser adapter | **Complete.** Device-neutral sampling, remapping/deadzones, edge-trigger actions, listener cleanup, and inspector authoring are integrated and tested. |
+| E | Character Runtime orchestration | **Complete.** Clip/Blend 1D/2D/transition root-motion sampling, physics mapping, one State Machine evaluation, and instance scope are integrated and tested. |
+| F | Facial and secondary-motion layers | **Core complete.** Per-rig facial channels, a single bounded spring kernel, evaluator ordering, and State Machine recording are integrated. Audio recognition and advanced facial authoring remain out of scope. |
+| G | Secondary-motion baker | **Complete.** The canonical solver can be baked into clip bone tracks with warm-up and frame guards. |
+| H | Product acceptance and advanced authoring/export | **In progress.** Collider/world authoring UI, full component-instance E2E, interactive-world export parity, advanced mesh/cloth/chain simulation, and low-spec hardware acceptance remain separate gates. |
 
 A stage is not complete because it type-checks. It must pass focused unit tests, browser tests where user interaction is involved, export parity tests where serialization is involved, and benchmarks for the affected workload.
 
 ## 8. Draft PR disposition
 
-- **PR #25:** reference implementation for selective physics extensions missing from current `main` (sensor overlaps, crouch hitbox clearance, explicit collision-resolved root-motion deltas), bounded spring dynamics, weighted facial channels, and phoneme/viseme sampling. Its duplicate full physics kernel is not to be adopted.
-- **PR #26:** reference for dash/cooldown behavior, supplementary schema validation, and deterministic secondary-motion baking for export.
-- **PR #27:** reference for configurable input bindings, browser input adapter, Character Runtime orchestration, root-motion sampling from blended states/transitions, and State Machine pose-stage integration.
+- **PR #25:** retain as a research reference for alternative physics, facial, and spring algorithms. Only verified gaps should be selectively ported; its competing physics kernel and persisted spring schema are not canonical.
+- **PR #26:** retain as a reference for deterministic spring baking and controller ideas. The canonical baker and physics engine now own those responsibilities.
+- **PR #27:** its core input, browser adapter, Character Runtime orchestration, root-motion sampling, and pose-stage integration have been superseded by canonical implementations on `main`. The old branch must **not** be merged wholesale: it diverges substantially from current `main`, includes obsolete schema/API shapes, and its historical CI head failed TypeScript checks in `StateMachineInspector.tsx`. The one remaining isolated optimization—caching immutable source-node indexes for Path Skinning—is being ported separately onto a branch based on current `main`.
 
-All three remain drafts until their useful changes have been ported and verified on current `main`. After the staged implementation supersedes their branches, they should be closed as superseded rather than merged wholesale.
+After the selective ports and validation are complete, the three original draft PRs should be closed as superseded. Their branches and commit histories remain useful research references; they are not merge candidates.
 
 ## 9. Explicit non-goals and maturity honesty
+
+This ADR does not declare Character Runtime 10/10. Remaining work is product acceptance rather than a second engine implementation: collider/world authoring UI; advanced rotating rigid-body interactions beyond current moving-platform carry; full visual E2E coverage across multiple component instances; facial timeline authoring and audio-to-phoneme input (recognition is not implemented); advanced mesh/cloth/chain simulation; interactive-world export parity; and measured low-spec hardware acceptance.
+
+Core physics, input, root-motion, facial pose, secondary-motion, and static-bake paths are integrated, but those facts do not establish that every editor workflow, export target, or low-spec device is production-ready.
+
+No Rust/WASM or GPU migration is authorized by Character Runtime integration. TypeScript remains the production reference and fallback. Any future native/GPU work stays behind the separate measured-adoption gates in `FOLIO_MULTI_LANGUAGE_ENGINE_ARCHITECTURE.md`.
+
+
 
 This ADR does not declare Character Runtime 10/10. Remaining work includes collider/world authoring UI, advanced rotating/moving rigid-body interactions beyond existing moving-platform carry, selective physics extensions described above, component-instance runtime E2E, full input-to-State-Machine wiring, facial timeline authoring, advanced mesh/cloth/chain simulation, export parity for interactive worlds, and real low-spec device acceptance.
 
