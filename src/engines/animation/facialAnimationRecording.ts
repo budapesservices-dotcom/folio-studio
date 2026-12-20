@@ -12,7 +12,8 @@ export interface RecordFacialPoseKeyframesResult {
 }
 
 /**
- * Bakes the currently evaluated facial rig pose into the clip's existing bone tracks.
+ * Records the clip-sampled pose plus its semantic facial layer into existing bone tracks.
+ * Callers supply pre-secondary/pre-constraint poses so runtime spring and IK effects are not baked twice.
  * Only bones matched to facial roles are recorded; unrelated body tracks remain untouched.
  */
 export function recordFacialPoseKeyframesInClip(

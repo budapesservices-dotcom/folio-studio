@@ -81,7 +81,7 @@ export function StateMachineFacialPreviewControls({
       </p>
       {!canRecordKeyframes && (
         <span class="sm-field-hint">
-          Assign a single clip to the active State Machine state and wait for transitions to finish before recording.
+          Assign an override clip to the active State Machine state and wait for transitions to finish before recording.
         </span>
       )}
       {rigs.map((rig, rigIndex) => {

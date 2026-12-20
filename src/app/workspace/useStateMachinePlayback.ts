@@ -10,7 +10,10 @@ import type {
 import {
   createMotionRuntimeClock,
   createStateMachineRuntimeState,
+  evaluateClipBonePosesAtTime,
+  evaluateFacialAnimationForRigs,
   evaluateStateMachineOnDocument,
+  mergeDocumentRigPoses,
   fireStateMachineTrigger,
   resetStateMachineRuntime,
   resolveClipSampleTimeMs,
@@ -498,8 +501,10 @@ export function useStateMachinePlayback({
     runtimeState.activeStateId &&
     !runtimeState.exited &&
     !runtimeState.activeTransition &&
+    activeMachine.layer?.blendMode !== 'additive' &&
     activeMachine.states.some((state) =>
       state.id === runtimeState.activeStateId &&
+      state.blendMode !== 'additive' &&
       state.clipId !== null &&
       pageClips.some((clip) => clip.id === state.clipId),
     ),
@@ -523,6 +528,10 @@ export function useStateMachinePlayback({
         onNotice('Assign a single animation clip to the active State Machine state before recording facial keyframes.');
         return false;
       }
+      if (state.blendMode === 'additive' || machine.layer?.blendMode === 'additive') {
+        onNotice('Facial keyframe recording currently requires an override State Machine layer.');
+        return false;
+      }
       const clip = latestClipsRef.current.find((candidate) => candidate.id === state.clipId);
       if (!clip) {
         onNotice('The active State Machine clip could not be found in this page scope.');
@@ -539,25 +548,21 @@ export function useStateMachinePlayback({
         current.activeStateTimeMs,
         resolveStateEffectiveLoop(state, clip),
       );
-      const evaluation = evaluateStateMachineOnDocument(
-        latestDocRef.current,
-        latestClipsRef.current,
-        machine,
-        current,
-        0,
-        undefined,
-        {
-          interactiveRigPoses: latestRigPosesRef.current,
-          facialAnimationInputsByRigId: latestFacialAnimationInputsRef.current,
-          ...(secondaryMotionStateRef.current ? { secondaryMotionState: secondaryMotionStateRef.current } : {}),
-        },
+      // Record at the same composition stage as the facial layer: after clip sampling,
+      // before secondary motion and IK/constraints. This avoids baking those runtime effects
+      // into the clip and applying them a second time during subsequent playback.
+      const sampledClipPoses = evaluateClipBonePosesAtTime(clip, timeMs, { exactTime: true });
+      const sampledFacialPoses = evaluateFacialAnimationForRigs(
+        [rig],
+        mergeDocumentRigPoses(sampledClipPoses, undefined),
+        { [rigId]: latestFacialAnimationInputsRef.current[rigId] ?? {} },
       );
       const input = latestFacialAnimationInputsRef.current[rigId] ?? {};
       const recorded = recordFacialPoseKeyframesInClip(
         clip,
         rig,
         input,
-        evaluation.blendedBonePoses,
+        sampledFacialPoses,
         timeMs,
       );
       if (recorded.recordedBoneIds.length === 0) {
