@@ -2494,7 +2494,7 @@ describe('Character Physics runtime — browser integration', () => {
         '  const states = Object.fromEntries(window.__FOLIO_SM__.getSnapshots().filter((snapshot) => snapshot.machineId === "sm-react-export-badge").map((snapshot) => [snapshot.instanceId, snapshot.activeStateId]));',
         '  return { firstOpacity: readOpacity("instance-a__react-export-state-machine-badge"), secondOpacity: readOpacity("instance-b__react-export-state-machine-badge"), states };',
         '})()',
-      ].join("\\n");
+      ].join("\n");
       const readState = () => browser.evaluate(readStateExpression);
       const initial = await readState();
       expect(initial.firstOpacity).toBeCloseTo(0.5, 3);
