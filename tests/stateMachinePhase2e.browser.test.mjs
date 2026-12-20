@@ -1016,6 +1016,8 @@ describe('Phase 2E — Native Animation State Machine V1 (Chromium E2E)', () => 
         const phonemeRows = await browser.evaluate(`Array.from(document.querySelectorAll('[data-testid^="sm-phoneme-token-"]')).map((row) => row.getAttribute('data-testid').slice('sm-phoneme-token-'.length))`);
         const secondPhonemeId = phonemeRows.find((id) => id !== firstPhonemeId);
         expect(secondPhonemeId).toBeTruthy();
+        // Commit each controlled input separately so Preact has rendered the
+        // updated token before the next handler reads its end/start constraints.
         await browser.evaluate(`(() => {
           const end = document.querySelector('[aria-label="Phoneme end ${secondPhonemeId}"]');
           if (!end) throw new Error('M phoneme end field is missing');
@@ -1023,11 +1025,28 @@ describe('Phase 2E — Native Animation State Machine V1 (Chromium E2E)', () => 
           setter.call(end, '500');
           end.dispatchEvent(new Event('input', { bubbles: true }));
           end.dispatchEvent(new Event('change', { bubbles: true }));
+        })()`);
+        await waitForApp(
+          browser,
+          `document.querySelector('[aria-label="Phoneme end ${secondPhonemeId}"]')?.value === '500'`,
+          'M phoneme end time updated before changing its start',
+        );
+
+        await browser.evaluate(`(() => {
           const start = document.querySelector('[aria-label="Phoneme start ${secondPhonemeId}"]');
           if (!start) throw new Error('M phoneme start field is missing');
+          const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set;
           setter.call(start, '200');
           start.dispatchEvent(new Event('input', { bubbles: true }));
           start.dispatchEvent(new Event('change', { bubbles: true }));
+        })()`);
+        await waitForApp(
+          browser,
+          `document.querySelector('[aria-label="Phoneme start ${secondPhonemeId}"]')?.value === '200'`,
+          'M phoneme start time updated after its end time',
+        );
+
+        await browser.evaluate(`(() => {
           const coarticulation = document.querySelector('[data-testid="sm-phoneme-coarticulation-${facialRig.rigId}"]');
           if (!coarticulation) throw new Error('Co-articulation control is missing');
           Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(coarticulation, '85');
@@ -1035,8 +1054,8 @@ describe('Phase 2E — Native Animation State Machine V1 (Chromium E2E)', () => 
         })()`);
         await waitForApp(
           browser,
-          `document.querySelector('[aria-label="Phoneme start ${secondPhonemeId}"]')?.value === '200' && document.querySelector('[aria-label="Phoneme end ${secondPhonemeId}"]')?.value === '500' && document.querySelector('[data-testid="sm-phoneme-coarticulation-${facialRig.rigId}"]')?.value === '85'`,
-          'M interval timing and 85ms co-articulation saved in the editor',
+          `document.querySelector('[data-testid="sm-phoneme-coarticulation-${facialRig.rigId}"]')?.value === '85'`,
+          '85ms co-articulation saved in the editor',
         );
 
         // 5. Persist the real Component Master, including rig, clip, phonemes and State Machine.
