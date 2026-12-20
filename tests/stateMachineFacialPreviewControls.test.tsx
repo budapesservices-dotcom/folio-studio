@@ -49,36 +49,72 @@ describe('State Machine Facial Live Preview Controls', () => {
     });
     const nodes = collectVNodes(tree);
     const panel = nodes.find((node) => node.props?.['data-testid'] === 'sm-facial-preview-controls');
-    const expression = nodes.find((node) => node.props?.['data-testid'] === 'sm-facial-expression-face-rig');
+    const happy = nodes.find((node) => node.props?.['data-testid'] === 'sm-facial-expression-happy-face-rig');
+    const sad = nodes.find((node) => node.props?.['data-testid'] === 'sm-facial-expression-sad-face-rig');
     const viseme = nodes.find((node) => node.props?.['data-testid'] === 'sm-facial-viseme-face-rig');
     const jaw = nodes.find((node) => node.props?.['data-testid'] === 'sm-facial-channel-jawOpen-face-rig');
     const blink = nodes.find((node) => node.props?.['data-testid'] === 'sm-facial-channel-blinkLeft-face-rig');
 
     expect(panel).toBeDefined();
-    expect(expression?.props?.value).toBe('neutral');
+    expect(happy?.props?.value).toBe(0);
+    expect(happy?.props?.min).toBe(0);
+    expect(happy?.props?.max).toBe(1);
+    expect(sad?.props?.value).toBe(0);
     expect(viseme?.props?.value).toBe('silence');
     expect(jaw?.props?.min).toBe(0);
     expect(jaw?.props?.max).toBe(1);
     expect(blink?.props?.['aria-label']).toBe('Left Blink Hero Face');
   });
 
-  it('replaces the selected expression while preserving visemes and manual channels', () => {
+  it('updates one expression weight while preserving other expressions and facial inputs', () => {
     const onChange = vi.fn();
     const rig = makeRig('face-rig', 'Hero Face');
-    const current = { visemes: { AA: 1 }, channels: { jawOpen: 0.4, blinkLeft: 0.2 } };
+    const current = {
+      expressions: { angry: 0.25, sad: 0.2 },
+      visemes: { AA: 1 },
+      channels: { jawOpen: 0.4, blinkLeft: 0.2 },
+    };
     const tree = StateMachineFacialPreviewControls({
       rigs: [rig],
       inputsByRigId: { [rig.id]: current },
       isLivePlaying: true,
       onChange,
     });
-    const expression = collectVNodes(tree).find(
-      (node) => node.props?.['data-testid'] === 'sm-facial-expression-face-rig',
+    const happy = collectVNodes(tree).find(
+      (node) => node.props?.['data-testid'] === 'sm-facial-expression-happy-face-rig',
     );
-    const handler = expression?.props?.onChange as (event: unknown) => void;
-    handler({ currentTarget: { value: 'happy' } });
+    const handler = happy?.props?.onInput as (event: unknown) => void;
+    handler({ currentTarget: { value: '0.75' } });
 
-    expect(onChange).toHaveBeenCalledWith(rig.id, { ...current, expressions: { happy: 1 } });
+    expect(onChange).toHaveBeenCalledWith(rig.id, {
+      ...current,
+      expressions: { angry: 0.25, sad: 0.2, happy: 0.75 },
+    });
+  });
+
+  it('clamps expression weights and ignores non-finite input', () => {
+    const onChange = vi.fn();
+    const rig = makeRig('face-rig', 'Hero Face');
+    const nodes = collectVNodes(StateMachineFacialPreviewControls({
+      rigs: [rig],
+      inputsByRigId: {},
+      isLivePlaying: false,
+      onChange,
+    }));
+    const happy = nodes.find(
+      (node) => node.props?.['data-testid'] === 'sm-facial-expression-happy-face-rig',
+    );
+    const handler = happy?.props?.onInput as (event: unknown) => void;
+
+    handler({ currentTarget: { value: '2.5' } });
+    expect(onChange).toHaveBeenLastCalledWith(rig.id, { expressions: { happy: 1 } });
+
+    handler({ currentTarget: { value: '-1' } });
+    expect(onChange).toHaveBeenLastCalledWith(rig.id, { expressions: { happy: 0 } });
+
+    const callsBeforeInvalid = onChange.mock.calls.length;
+    handler({ currentTarget: { value: 'not-a-number' } });
+    expect(onChange).toHaveBeenCalledTimes(callsBeforeInvalid);
   });
 
   it('writes finite clamped channel values without replacing other facial inputs', () => {
