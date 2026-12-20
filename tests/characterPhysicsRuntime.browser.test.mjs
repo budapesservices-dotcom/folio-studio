@@ -2117,6 +2117,8 @@ describe('Character Physics runtime — browser integration', () => {
         }
         const heapBeforeBytes = performance.memory?.usedJSHeapSize ?? null;
         const samplesMs = [];
+        const frameIntervalsMs = [];
+        let previousRafTimestamp = await new Promise((resolve) => requestAnimationFrame(resolve));
         for (let frame = 0; frame < 120; frame += 1) {
           const startedAt = performance.now();
           runtime.step(16);
@@ -2129,6 +2131,13 @@ describe('Character Physics runtime — browser integration', () => {
               (transform === 'none' ? 0 : 1);
           }
           samplesMs.push(performance.now() - startedAt);
+
+          // Yield once per simulated frame. This allows browser rendering and
+          // Long Task observation to see individual frame workloads instead
+          // of one synthetic 120-frame JavaScript task.
+          const rafTimestamp = await new Promise((resolve) => requestAnimationFrame(resolve));
+          frameIntervalsMs.push(rafTimestamp - previousRafTimestamp);
+          previousRafTimestamp = rafTimestamp;
         }
 
         document.dispatchEvent(new KeyboardEvent('keyup', { key: 'd', bubbles: true }));
@@ -2137,8 +2146,9 @@ describe('Character Physics runtime — browser integration', () => {
         observer?.disconnect();
 
         const sorted = [...samplesMs].sort((a, b) => a - b);
-        const percentile = (fraction) =>
-          sorted[Math.min(sorted.length - 1, Math.ceil(sorted.length * fraction) - 1)];
+        const sortedFrameIntervals = [...frameIntervalsMs].sort((a, b) => a - b);
+        const percentile = (values, fraction) =>
+          values[Math.min(values.length - 1, Math.ceil(values.length * fraction) - 1)];
         const rounded = (value) => Math.round(value * 1000) / 1000;
         const heapAfterBytes = performance.memory?.usedJSHeapSize ?? null;
         return {
@@ -2152,12 +2162,19 @@ describe('Character Physics runtime — browser integration', () => {
           physicsActors: runtime.getCharacterPhysicsSnapshots().length,
           renderedNodesPerFrame: nodes.length,
           sampleCount: samplesMs.length,
-          p50Ms: rounded(percentile(0.50)),
-          p95Ms: rounded(percentile(0.95)),
-          p99Ms: rounded(percentile(0.99)),
+          p50Ms: rounded(percentile(sorted, 0.50)),
+          p95Ms: rounded(percentile(sorted, 0.95)),
+          p99Ms: rounded(percentile(sorted, 0.99)),
           maxMs: rounded(sorted[sorted.length - 1]),
           over16_67ms: samplesMs.filter((sample) => sample > 16.67).length,
           over33_33ms: samplesMs.filter((sample) => sample > 33.33).length,
+          rafSampleCount: frameIntervalsMs.length,
+          rafP50Ms: rounded(percentile(sortedFrameIntervals, 0.50)),
+          rafP95Ms: rounded(percentile(sortedFrameIntervals, 0.95)),
+          rafP99Ms: rounded(percentile(sortedFrameIntervals, 0.99)),
+          rafMaxMs: rounded(sortedFrameIntervals[sortedFrameIntervals.length - 1]),
+          rafOver16_67ms: frameIntervalsMs.filter((sample) => sample > 16.67).length,
+          rafOver33_33ms: frameIntervalsMs.filter((sample) => sample > 33.33).length,
           longTaskCount: longTasks.length,
           longestLongTaskMs: longTasks.length ? rounded(Math.max(...longTasks)) : null,
           heapBeforeBytes,
@@ -2172,7 +2189,9 @@ describe('Character Physics runtime — browser integration', () => {
       expect(metrics.actors).toBe(2);
       expect(metrics.physicsActors).toBe(2);
       expect(metrics.sampleCount).toBe(120);
+      expect(metrics.rafSampleCount).toBe(120);
       expect(metrics.p50Ms).toBeGreaterThanOrEqual(0);
+      expect(metrics.rafP50Ms).toBeGreaterThan(0);
       expect(metrics.p95Ms).toBeGreaterThanOrEqual(metrics.p50Ms);
       expect(Number.isFinite(metrics.layoutChecksum)).toBe(true);
       expect(browser.consoleErrors ?? []).toEqual([]);
