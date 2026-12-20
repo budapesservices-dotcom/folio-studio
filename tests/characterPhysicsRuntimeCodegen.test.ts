@@ -380,8 +380,8 @@ describe('Character Physics runtime code generation', () => {
       },
       parameters: [
         ...project.stateMachines![0].parameters,
-        { id: 'instance-constraint-x', name: 'Instance Constraint X', type: 'number', defaultValue: 80 },
-        { id: 'instance-constraint-y', name: 'Instance Constraint Y', type: 'number', defaultValue: 120 },
+        { id: 'instance-constraint-x', name: 'Instance Constraint X', type: 'number' as const, defaultValue: 80 },
+        { id: 'instance-constraint-y', name: 'Instance Constraint Y', type: 'number' as const, defaultValue: 120 },
       ],
       ikConstraints: [{
         id: 'instance-ik',
