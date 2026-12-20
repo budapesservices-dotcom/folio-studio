@@ -16,6 +16,7 @@ import {
   setStateMachineParameter,
   stepCharacterRuntimePlayback,
   type CharacterRuntimePlaybackState,
+  type FacialAnimationInput,
   type FacialAnimationInputsByRigId,
   type StateMachineRecoveryWarning,
   type StateMachineRuntimeState,
@@ -51,6 +52,9 @@ export interface StateMachinePlaybackController {
   readonly recoveryWarnings: readonly StateMachineRecoveryWarning[];
   readonly evaluatedDocument: FolioDocument | null;
   readonly evaluatedRigs: DocumentRigsEvaluationResult | null;
+  /** Transient per-rig facial preview inputs; never persisted to .flop. */
+  readonly facialAnimationInputsByRigId: FacialAnimationInputsByRigId;
+  readonly setFacialAnimationInput: (rigId: string, input: FacialAnimationInput) => void;
   readonly selectMachine: (machineId: string) => void;
   readonly createMachine: () => AnimationStateMachine | null;
   readonly updateMachine: (
@@ -90,6 +94,15 @@ export function useStateMachinePlayback({
   const [recoveryWarnings, setRecoveryWarnings] = useState<readonly StateMachineRecoveryWarning[]>([]);
   const [evaluatedDocument, setEvaluatedDocument] = useState<FolioDocument | null>(null);
   const [evaluatedRigs, setEvaluatedRigs] = useState<DocumentRigsEvaluationResult | null>(null);
+  const [facialInputsByRigId, setFacialInputsByRigId] = useState<FacialAnimationInputsByRigId>(
+    () => facialAnimationInputsByRigId ?? {},
+  );
+
+  useEffect(() => {
+    if (facialAnimationInputsByRigId !== undefined) {
+      setFacialInputsByRigId(facialAnimationInputsByRigId);
+    }
+  }, [facialAnimationInputsByRigId]);
 
   const activeMachine = useMemo(() => {
     if (scopeMachines.length === 0) return null;
@@ -112,8 +125,8 @@ export function useStateMachinePlayback({
   latestMachineRef.current = activeMachine;
   const latestRigPosesRef = useRef<Readonly<DocumentRigPoseInput>>(rigPosesByRigId);
   latestRigPosesRef.current = rigPosesByRigId;
-  const latestFacialAnimationInputsRef = useRef<FacialAnimationInputsByRigId | undefined>(facialAnimationInputsByRigId);
-  latestFacialAnimationInputsRef.current = facialAnimationInputsByRigId;
+  const latestFacialAnimationInputsRef = useRef<FacialAnimationInputsByRigId>(facialInputsByRigId);
+  latestFacialAnimationInputsRef.current = facialInputsByRigId;
 
   const pendingParamUpdatesRef = useRef<Record<string, boolean | number>>({});
   const pendingTriggersRef = useRef<string[]>([]);
@@ -147,6 +160,7 @@ export function useStateMachinePlayback({
       pendingTriggersRef.current = [];
       characterRuntimeRef.current = null;
       secondaryMotionStateRef.current = null;
+      setFacialInputsByRigId({});
     }
   }, [scopeKey, disposeClock]);
 
@@ -436,6 +450,13 @@ export function useStateMachinePlayback({
     }
   }, [activeMachine, isLivePlaying]);
 
+  const setFacialAnimationInput = useCallback(
+    (rigId: string, input: FacialAnimationInput) => {
+      setFacialInputsByRigId((previous) => ({ ...previous, [rigId]: input }));
+    },
+    [],
+  );
+
   const setLiveParameter = useCallback(
     (parameterId: string, value: boolean | number) => {
       if (!activeMachine) return;
@@ -496,6 +517,8 @@ export function useStateMachinePlayback({
     recoveryWarnings,
     evaluatedDocument,
     evaluatedRigs,
+    facialAnimationInputsByRigId: facialInputsByRigId,
+    setFacialAnimationInput,
     selectMachine,
     createMachine,
     updateMachine,
