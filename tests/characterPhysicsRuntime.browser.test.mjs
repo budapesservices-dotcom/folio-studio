@@ -2203,8 +2203,11 @@ describe('Character Physics runtime — browser integration', () => {
             rafP95Ms: rounded(percentile(sortedFrameIntervals, 0.95)),
             rafP99Ms: rounded(percentile(sortedFrameIntervals, 0.99)),
             rafMaxMs: rounded(sortedFrameIntervals[sortedFrameIntervals.length - 1]),
-            rafOver16_67ms: frameIntervalsMs.filter((sample) => sample > 16.67).length,
-            rafOver33_33ms: frameIntervalsMs.filter((sample) => sample > 33.33).length,
+            // rAF timestamps are browser-scheduled and commonly quantize to
+            // ~16.7 ms on a 60 Hz display. Keep a small scheduling tolerance
+            // so normal 16.7 ms cadence is not mislabeled as a missed frame.
+            rafOver17_5ms: frameIntervalsMs.filter((sample) => sample > 17.5).length,
+            rafOver34ms: frameIntervalsMs.filter((sample) => sample > 34).length,
             longTaskCount: longTasks.length,
             longestLongTaskMs: longTasks.length ? rounded(Math.max(...longTasks)) : null,
             heapBeforeBytes,
