@@ -302,4 +302,54 @@ describe('State Machine Facial Live Preview Controls', () => {
     expect(nodes.some((node) => node.props?.['data-testid'] === 'sm-facial-preview-controls')).toBe(true);
     expect(nodes.some((node) => node.props?.children === 'Add a Bone Rig to preview facial controls.')).toBe(true);
   });
+
+  it('renders proportional phoneme intervals on separate overlap lanes with a live playhead', () => {
+    const rig = makeRig('face-rig', 'Hero Face');
+    const clip: AnimationClip = {
+      id: 'lip-sync',
+      name: 'Lip Sync',
+      pageId: 'page-1',
+      durationMs: 1000,
+      loop: false,
+      autoplay: false,
+      tracks: [],
+      facialPhonemeTracks: [{
+        id: 'face-track',
+        rigId: rig.id,
+        coarticulationMs: 55,
+        tokens: [
+          { id: 'phoneme-aa', phoneme: 'AA', startMs: 100, endMs: 400 },
+          { id: 'phoneme-m', phoneme: 'M', startMs: 300, endMs: 500 },
+          { id: 'phoneme-b', phoneme: 'B', startMs: 500, endMs: 700 },
+        ],
+      }],
+      createdAt: '2026-12-20T00:00:00.000Z',
+      updatedAt: '2026-12-20T00:00:00.000Z',
+    };
+    const nodes = collectVNodes(StateMachineFacialPreviewControls({
+      rigs: [rig],
+      inputsByRigId: {},
+      isLivePlaying: true,
+      activeClip: clip,
+      currentTimeMs: 350,
+      onUpdateClip: vi.fn(() => true),
+      onChange: vi.fn(),
+    }));
+
+    const lane = nodes.find((node) => node.props?.['data-testid'] === 'sm-phoneme-lane-face-rig');
+    const track = nodes.find((node) => node.props?.['data-testid'] === 'sm-phoneme-lane-track-face-rig');
+    const playhead = nodes.find((node) => node.props?.['data-testid'] === 'sm-phoneme-lane-playhead-face-rig');
+    const aa = nodes.find((node) => node.props?.['data-testid'] === 'sm-phoneme-lane-token-phoneme-aa');
+    const m = nodes.find((node) => node.props?.['data-testid'] === 'sm-phoneme-lane-token-phoneme-m');
+    const b = nodes.find((node) => node.props?.['data-testid'] === 'sm-phoneme-lane-token-phoneme-b');
+
+    expect(lane?.props?.['aria-label']).toBe('Phoneme timing overview for Hero Face');
+    expect(track?.props?.style).toEqual({ height: '44px' });
+    expect(playhead?.props?.style).toEqual({ left: '35%' });
+    expect(aa?.props?.style).toEqual({ left: '10%', width: '30%', top: '4px' });
+    expect(m?.props?.style).toEqual({ left: '30%', width: '20%', top: '22px' });
+    expect(b?.props?.style).toEqual({ left: '50%', width: '20%', top: '4px' });
+    expect(playhead?.props?.['data-testid']).toBe('sm-phoneme-lane-playhead-face-rig');
+  });
+
 });
