@@ -291,7 +291,9 @@ function buildCharacterSecondaryMotionHtml() {
 
 
 const COMPONENT_CHARACTER_RIGHT_KEYS = Object.freeze([
-  'd', 'l', 'b', 'g', 'i', 'k', 'm', 'n', 'o', 'p', 'q', 'r', 's', 't', 'u', 'v',
+  // Avoid collisions with shared/default actions and the second instance's
+  // remapped left/jump keys so each input exercises movement only.
+  'd', 'l', 'b', 'g', 'm', 'n', 'o', 'p', 'q', 'r', 't', 'u', 'v', 'z', '1', '2',
 ]);
 
 function buildComponentCharacterPhysicsHtml(options = {}) {
@@ -2138,6 +2140,13 @@ describe('Character Physics runtime — browser integration', () => {
           const grounded = initialPhysics.length === actorCount && initialPhysics.every((snapshot) =>
             snapshot.active === true && snapshot.state.grounded === true &&
             snapshot.state.groundedColliderId === 'node:component-physics-platform');
+          const reservedActionKeys = new Set([
+            'a', 'arrowleft', 'd', 'arrowright', 'shift', 'space', 'w', 'arrowup',
+            'c', 's', 'arrowdown', 'f', 'e', 'h', 'x', 'j', 'i',
+          ]);
+          const rightKeysAreIsolated = new Set(rightKeys).size === rightKeys.length &&
+            rightKeys[0] === 'd' && rightKeys.slice(1).every((key) => !reservedActionKeys.has(key));
+          const actionNames = ['left', 'right', 'run', 'jump', 'crouch', 'attack', 'dash', 'hurt', 'die'];
           const cases = [];
 
           for (let actorIndex = 0; actorIndex < actorCount; actorIndex += 1) {
@@ -2146,16 +2155,16 @@ describe('Character Physics runtime — browser integration', () => {
             document.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true }));
             for (let frame = 0; frame < 18; frame += 1) runtime.step(16);
             const duringPhysics = runtime.getCharacterPhysicsSnapshots();
-            const heldIndices = duringPhysics
-              .map((snapshot, index) => snapshot.input && snapshot.input.held.right ? index : -1)
-              .filter((index) => index >= 0);
+            const activeActionsByActor = duringPhysics.map((snapshot) => actionNames.filter((action) =>
+              snapshot.input && snapshot.input.held && snapshot.input.held[action] === true,
+            ));
             const duringPositions = readPositions();
             document.dispatchEvent(new KeyboardEvent('keyup', { key, bubbles: true, cancelable: true }));
             for (let frame = 0; frame < 120; frame += 1) runtime.step(16);
             cases.push({
               actorIndex,
               key,
-              heldIndices,
+              activeActionsByActor,
               deltaByActor: duringPositions.map((position, index) => position - beforePositions[index]),
             });
           }
@@ -2166,6 +2175,7 @@ describe('Character Physics runtime — browser integration', () => {
             rootMarkerCount: rootMarkers.filter(Boolean).length,
             uniqueScopeCount,
             grounded,
+            rightKeysAreIsolated,
             actorPhysics: initialPhysics.map((snapshot) => ({
               scopeKey: snapshot.scopeKey,
               active: snapshot.active,
@@ -2193,9 +2203,15 @@ describe('Character Physics runtime — browser integration', () => {
           isolation.grounded,
           JSON.stringify({ actorCount, actors: isolation.actorPhysics }),
         ).toBe(true);
+        expect(isolation.rightKeysAreIsolated).toBe(true);
         expect(isolation.cases).toHaveLength(actorCount);
         for (const scenario of isolation.cases) {
-          expect(scenario.heldIndices).toEqual([scenario.actorIndex]);
+          expect(scenario.activeActionsByActor).toHaveLength(actorCount);
+          for (let actorIndex = 0; actorIndex < actorCount; actorIndex += 1) {
+            expect(scenario.activeActionsByActor[actorIndex]).toEqual(
+              actorIndex === scenario.actorIndex ? ['right'] : [],
+            );
+          }
           expect(scenario.deltaByActor[scenario.actorIndex]).toBeGreaterThan(0.5);
           expect(scenario.deltaByActor.every((delta, index) =>
             index === scenario.actorIndex || Math.abs(delta) < 0.05,
