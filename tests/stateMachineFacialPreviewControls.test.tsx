@@ -172,7 +172,7 @@ describe('State Machine Facial Live Preview Controls', () => {
   it('adds a timed phoneme interval at the active State Machine playhead', () => {
     const onUpdateClip = vi.fn((_clip: AnimationClip, _description: string) => true);
     const rig = makeRig('face-rig', 'Hero Face');
-    const clip = {
+    const clip: AnimationClip = {
       id: 'lip-sync',
       name: 'Lip Sync',
       pageId: 'page-1',
@@ -197,9 +197,7 @@ describe('State Machine Facial Live Preview Controls', () => {
     change({ currentTarget: { value: 'AA' } });
 
     expect(onUpdateClip).toHaveBeenCalledTimes(1);
-    const updated = onUpdateClip.mock.calls[0][0] as typeof clip & {
-      facialPhonemeTracks: Array<{ rigId: string; tokens: Array<{ phoneme: string; startMs: number; endMs: number }> }>;
-    };
+    const updated = onUpdateClip.mock.calls[0][0];
     expect(updated.facialPhonemeTracks[0].rigId).toBe(rig.id);
     expect(updated.facialPhonemeTracks[0].tokens[0]).toMatchObject({
       phoneme: 'AA',
@@ -209,7 +207,7 @@ describe('State Machine Facial Live Preview Controls', () => {
   });
 
   it('updates phoneme token timing and co-articulation through clip commands', () => {
-    const onUpdateClip = vi.fn(() => true);
+    const onUpdateClip = vi.fn((_clip: AnimationClip, _description: string) => true);
     const rig = makeRig('face-rig', 'Hero Face');
     const clip = {
       id: 'lip-sync',
@@ -240,7 +238,7 @@ describe('State Machine Facial Live Preview Controls', () => {
     const start = nodes.find((node) => node.props?.['aria-label'] === 'Phoneme start phoneme-aa');
     const startChange = start?.props?.onChange as (event: unknown) => void;
     startChange({ currentTarget: { value: '120' } });
-    const updated = onUpdateClip.mock.calls[0][0] as typeof clip;
+    const updated = onUpdateClip.mock.calls[0][0];
     expect(updated.facialPhonemeTracks[0].tokens[0].startMs).toBe(120);
 
     const coarticulation = nodes.find(
