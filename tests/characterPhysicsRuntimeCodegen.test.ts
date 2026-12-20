@@ -1243,6 +1243,225 @@ describe('Character Physics runtime code generation', () => {
     }
   });
 
+
+  it('keeps multiple HTML5 and React Character Physics controllers isolated at runtime', () => {
+    const { project, page } = createPhysicsProject();
+    const originalMachine = project.stateMachines?.[0];
+    const firstRig = page.document.rigs?.[0];
+    expect(originalMachine).toBeDefined();
+    expect(firstRig).toBeDefined();
+    if (!originalMachine || !firstRig) return;
+
+    const secondHero = {
+      ...createRectNode(2),
+      id: 'physics-hero-two',
+      name: 'Hero Body Two',
+      x: 500,
+      y: 180,
+      width: 40,
+      height: 64,
+    };
+    const secondRig = {
+      ...makeSingleRootRig(secondHero.id),
+      id: 'physics-character-rig-two',
+      name: 'Physics Character Two',
+      rootAnchor: { x: 520, y: 220 },
+    };
+    const multiPage = {
+      ...page,
+      document: {
+        ...page.document,
+        nodes: [...page.document.nodes, secondHero],
+        rigs: [firstRig, secondRig],
+      },
+    };
+    const firstMachine = {
+      ...originalMachine,
+      layer: { weight: 1, priority: 0 },
+      characterPhysics: {
+        enabled: true,
+        ...DEFAULT_CHARACTER_PHYSICS_CONFIG,
+        rigId: firstRig.id,
+        keyBindings: {
+          left: 'a', right: 'd', run: 'shift', jump: 'space', crouch: 'c',
+          attack: 'f', dash: 'e', hurt: 'h', die: 'x',
+        },
+      },
+    };
+    const secondMachine = {
+      ...originalMachine,
+      id: 'character-controller-two',
+      name: 'Character Controller Two',
+      layer: { weight: 1, priority: 1 },
+      characterPhysics: {
+        enabled: true,
+        ...DEFAULT_CHARACTER_PHYSICS_CONFIG,
+        rigId: secondRig.id,
+        keyBindings: {
+          left: 'j', right: 'l', run: 'shift', jump: 'i', crouch: 'k',
+          attack: 'o', dash: 'p', hurt: 'u', die: 'y',
+        },
+      },
+    };
+    const multiProject = {
+      ...project,
+      pages: project.pages.map((candidate) => candidate.id === page.id ? multiPage : candidate),
+      stateMachines: [firstMachine, secondMachine],
+    };
+    const script = buildLivePreviewStateMachineScript(multiProject, multiPage);
+    expect(script).not.toBeNull();
+    if (!script) return;
+
+    const htmlHarness = createPreviewDomHarness(
+      script,
+      ['physics-hero', 'physics-hero-two', 'physics-platform'],
+      {
+        pageWidth: multiPage.document.width,
+        pageHeight: multiPage.document.height,
+        initialAttrsById: {
+          'physics-platform': { 'data-folio-physics-solid': 'true' },
+        },
+        initialRectById: {
+          'physics-platform': {
+            left: 0,
+            top: 860,
+            width: multiPage.document.width,
+            height: 80,
+          },
+        },
+      },
+    );
+    const reactHarness = createReactTsxHarness(multiProject, page.id);
+
+    try {
+      type PhysicsSnapshot = {
+        readonly machineId: string;
+        readonly active: boolean;
+        readonly state: {
+          readonly position: { readonly x: number; readonly y: number };
+          readonly velocity: { readonly x: number; readonly y: number };
+          readonly grounded: boolean;
+          readonly groundedColliderId: string | null;
+          readonly tick: number;
+        };
+        readonly input: {
+          readonly held: Record<string, boolean>;
+          readonly pressed: Record<string, boolean>;
+          readonly released: Record<string, boolean>;
+        };
+        readonly sampling: {
+          readonly colliders: readonly {
+            readonly id: string;
+            readonly x: number;
+            readonly y: number;
+            readonly width: number;
+            readonly height: number;
+          }[];
+        };
+      };
+      type RuntimeApi = {
+        pause: () => boolean;
+        step: (dtMs: number) => boolean;
+        getCharacterPhysicsSnapshots: () => PhysicsSnapshot[];
+      };
+      const htmlApi = (htmlHarness.getWindow() as unknown as { __FOLIO_SM__?: RuntimeApi }).__FOLIO_SM__;
+      const reactApi = (reactHarness.getWindow() as unknown as { __FOLIO_SM__?: RuntimeApi }).__FOLIO_SM__;
+      expect(htmlApi).toBeDefined();
+      expect(reactApi).toBeDefined();
+      if (!htmlApi || !reactApi) return;
+
+      expect(htmlApi.pause()).toBe(true);
+      expect(reactApi.pause()).toBe(true);
+
+      const readActive = (api: RuntimeApi) => api.getCharacterPhysicsSnapshots()
+        .filter((snapshot) => snapshot.active)
+        .sort((a, b) => a.machineId.localeCompare(b.machineId))
+        .map((snapshot) => ({
+          machineId: snapshot.machineId,
+          state: snapshot.state,
+          input: snapshot.input,
+          colliders: snapshot.sampling.colliders.map((collider) => ({
+            id: collider.id,
+            x: collider.x,
+            y: collider.y,
+            width: collider.width,
+            height: collider.height,
+          })),
+        }));
+      const getCharacter = (api: RuntimeApi, machineId: string) => {
+        const snapshot = api.getCharacterPhysicsSnapshots().find((entry) => entry.machineId === machineId);
+        expect(snapshot?.active).toBe(true);
+        if (!snapshot) throw new Error('Missing Character Physics runtime: ' + machineId);
+        return snapshot;
+      };
+      const assertParity = () => {
+        expect(readActive(htmlApi)).toEqual(readActive(reactApi));
+        for (const id of ['physics-hero', 'physics-hero-two']) {
+          expect(htmlHarness.elements.get(id)?.style.transform ?? '').toBe(
+            reactHarness.getDomStyle(id).transform ?? '',
+          );
+        }
+      };
+
+      expect(readActive(htmlApi)).toHaveLength(2);
+      expect(readActive(reactApi)).toHaveLength(2);
+      assertParity();
+
+      for (let frame = 0; frame < 110; frame += 1) {
+        htmlApi.step(16);
+        reactApi.step(16);
+        assertParity();
+      }
+      expect(getCharacter(htmlApi, firstMachine.id).state.grounded).toBe(true);
+      expect(getCharacter(htmlApi, secondMachine.id).state.grounded).toBe(true);
+
+      const secondXBeforeFirstInput = getCharacter(htmlApi, secondMachine.id).state.position.x;
+      htmlHarness.keydown('d');
+      reactHarness.keydown('d');
+      expect(getCharacter(htmlApi, firstMachine.id).input.held.right).toBe(true);
+      expect(getCharacter(htmlApi, secondMachine.id).input.held.right).toBe(false);
+      expect(getCharacter(reactApi, firstMachine.id).input.held.right).toBe(true);
+      expect(getCharacter(reactApi, secondMachine.id).input.held.right).toBe(false);
+      for (let frame = 0; frame < 24; frame += 1) {
+        htmlApi.step(16);
+        reactApi.step(16);
+        assertParity();
+      }
+      expect(getCharacter(htmlApi, firstMachine.id).state.velocity.x).toBeGreaterThan(0);
+      expect(getCharacter(htmlApi, secondMachine.id).state.velocity.x).toBeCloseTo(0, 5);
+      expect(getCharacter(htmlApi, secondMachine.id).state.position.x).toBeCloseTo(secondXBeforeFirstInput, 5);
+
+      htmlHarness.keyup('d');
+      reactHarness.keyup('d');
+      expect(getCharacter(htmlApi, firstMachine.id).input.held.right).toBe(false);
+      expect(getCharacter(htmlApi, secondMachine.id).input.held.right).toBe(false);
+
+      htmlHarness.keydown('l');
+      reactHarness.keydown('l');
+      expect(getCharacter(htmlApi, firstMachine.id).input.held.right).toBe(false);
+      expect(getCharacter(htmlApi, secondMachine.id).input.held.right).toBe(true);
+      expect(getCharacter(reactApi, firstMachine.id).input.held.right).toBe(false);
+      expect(getCharacter(reactApi, secondMachine.id).input.held.right).toBe(true);
+      for (let frame = 0; frame < 24; frame += 1) {
+        htmlApi.step(16);
+        reactApi.step(16);
+        assertParity();
+      }
+      expect(getCharacter(htmlApi, secondMachine.id).state.velocity.x).toBeGreaterThan(0);
+      expect(getCharacter(htmlApi, firstMachine.id).input.held.right).toBe(false);
+
+      htmlHarness.keyup('l');
+      reactHarness.keyup('l');
+      htmlApi.step(16);
+      reactApi.step(16);
+      assertParity();
+      expect(getCharacter(htmlApi, firstMachine.id).input.held.right).toBe(false);
+      expect(getCharacter(htmlApi, secondMachine.id).input.held.right).toBe(false);
+    } finally {
+      reactHarness.unmount();
+    }
+  });
+
   it('keeps HTML5 and React Component Secondary Motion poses in runtime parity', () => {
     const { project, pageId } = createReactComponentSecondaryMotionFixture(true);
     const page = project.pages.find((candidate) => candidate.id === pageId);
