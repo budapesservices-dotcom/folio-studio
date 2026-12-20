@@ -1669,6 +1669,10 @@ describe('Character Physics runtime code generation', () => {
       const htmlSecondSensorEvents = () => readSensorEvents(htmlHarness.getDispatchedEvents(secondInstance.id, 'folio:physics-sensor-enter'));
       const reactFirstSensorEvents = () => readSensorEvents(reactHarness.getDispatchedEvents(firstInstance.id, 'folio:physics-sensor-enter'));
       const reactSecondSensorEvents = () => readSensorEvents(reactHarness.getDispatchedEvents(secondInstance.id, 'folio:physics-sensor-enter'));
+      const htmlFirstSensorExitEvents = () => readSensorEvents(htmlHarness.getDispatchedEvents(firstInstance.id, 'folio:physics-sensor-exit'));
+      const htmlSecondSensorExitEvents = () => readSensorEvents(htmlHarness.getDispatchedEvents(secondInstance.id, 'folio:physics-sensor-exit'));
+      const reactFirstSensorExitEvents = () => readSensorEvents(reactHarness.getDispatchedEvents(firstInstance.id, 'folio:physics-sensor-exit'));
+      const reactSecondSensorExitEvents = () => readSensorEvents(reactHarness.getDispatchedEvents(secondInstance.id, 'folio:physics-sensor-exit'));
 
       const getCharacter = (api: RuntimeApi, instanceId: string) => {
         const scopeKey = 'instance:' + instanceId + ':' + masterMachine.id;
@@ -1737,6 +1741,28 @@ describe('Character Physics runtime code generation', () => {
       expect(getCharacter(htmlApi, secondInstance.id).state.grounded).toBe(true);
       expect(getCharacter(htmlApi, firstInstance.id).state.groundedColliderId).toBe('node:' + firstFloorId);
       expect(getCharacter(htmlApi, secondInstance.id).state.groundedColliderId).toBe('node:' + secondFloorId);
+      // Both characters must leave their own sensor volumes; exit events may not
+      // leak across the two independently scoped Component Instance runtimes.
+      expect(htmlFirstSensorExitEvents()).toContain(firstSensorId);
+      expect(htmlSecondSensorExitEvents()).toContain(secondSensorId);
+      expect(reactFirstSensorExitEvents()).toContain(firstSensorId);
+      expect(reactSecondSensorExitEvents()).toContain(secondSensorId);
+      const reactSensorExitDispatches = reactHarness.getAllDispatchedEvents()
+        .filter((event) => event.type === 'folio:physics-sensor-exit');
+      expect(reactSensorExitDispatches).toEqual(expect.arrayContaining([
+        expect.objectContaining({
+          targetId: firstInstance.id,
+          detail: expect.objectContaining({ sensorIds: expect.arrayContaining([firstSensorId]) }),
+        }),
+        expect.objectContaining({
+          targetId: secondInstance.id,
+          detail: expect.objectContaining({ sensorIds: expect.arrayContaining([secondSensorId]) }),
+        }),
+      ]));
+      expect(htmlFirstSensorExitEvents()).not.toContain(secondSensorId);
+      expect(htmlSecondSensorExitEvents()).not.toContain(firstSensorId);
+      expect(reactFirstSensorExitEvents()).not.toContain(secondSensorId);
+      expect(reactSecondSensorExitEvents()).not.toContain(firstSensorId);
       expect(htmlFirstSensorEvents()).toContain(firstSensorId);
       expect(htmlSecondSensorEvents()).toContain(secondSensorId);
       const reactSensorDispatches = reactHarness.getAllDispatchedEvents()
@@ -1758,6 +1784,10 @@ describe('Character Physics runtime code generation', () => {
       expect(reactFirstSensorEvents()).not.toContain(secondSensorId);
       expect(reactSecondSensorEvents()).not.toContain(firstSensorId);
 
+      const firstPositionBeforeMovingFloor = getCharacter(htmlApi, firstInstance.id).state.position;
+      const secondPositionBeforeMovingFloor = getCharacter(htmlApi, secondInstance.id).state.position;
+      const reactFirstPositionBeforeMovingFloor = getCharacter(reactApi, firstInstance.id).state.position;
+      const reactSecondPositionBeforeMovingFloor = getCharacter(reactApi, secondInstance.id).state.position;
       await new Promise((resolve) => setTimeout(resolve, 40));
       const movedFirstFloorRect = { ...firstFloorRect, left: firstFloorRect.left + 20 };
       htmlHarness.setRect(firstFloorId, movedFirstFloorRect);
@@ -1765,6 +1795,16 @@ describe('Character Physics runtime code generation', () => {
       htmlApi.step(16);
       reactApi.step(16);
       assertParity();
+      const firstPositionAfterMovingFloor = getCharacter(htmlApi, firstInstance.id).state.position;
+      const secondPositionAfterMovingFloor = getCharacter(htmlApi, secondInstance.id).state.position;
+      const reactFirstPositionAfterMovingFloor = getCharacter(reactApi, firstInstance.id).state.position;
+      const reactSecondPositionAfterMovingFloor = getCharacter(reactApi, secondInstance.id).state.position;
+      expect(firstPositionAfterMovingFloor.x).toBeGreaterThan(firstPositionBeforeMovingFloor.x);
+      expect(reactFirstPositionAfterMovingFloor.x).toBeGreaterThan(reactFirstPositionBeforeMovingFloor.x);
+      expect(firstPositionAfterMovingFloor.y).toBeCloseTo(firstPositionBeforeMovingFloor.y, 5);
+      expect(reactFirstPositionAfterMovingFloor.y).toBeCloseTo(reactFirstPositionBeforeMovingFloor.y, 5);
+      expect(secondPositionAfterMovingFloor.x).toBeCloseTo(secondPositionBeforeMovingFloor.x, 5);
+      expect(reactSecondPositionAfterMovingFloor.x).toBeCloseTo(reactSecondPositionBeforeMovingFloor.x, 5);
       const htmlFirstMovingFloor = getCharacter(htmlApi, firstInstance.id).sampling.colliders.find((collider) => collider.id === 'node:' + firstFloorId);
       const htmlSecondMovingFloor = getCharacter(htmlApi, secondInstance.id).sampling.colliders.find((collider) => collider.id === 'node:' + secondFloorId);
       const reactFirstMovingFloor = getCharacter(reactApi, firstInstance.id).sampling.colliders.find((collider) => collider.id === 'node:' + firstFloorId);
