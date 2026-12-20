@@ -419,26 +419,34 @@ function buildComponentCharacterPhysicsHtml(options = {}) {
       },
     }],
   };
-  const firstInstance = {
-    ...createRectNode(0),
-    id: 'component-player-one',
-    name: 'Component Player One',
-    type: 'component-instance',
-    componentId: component.id,
-    overrides: {},
-    x: 140,
-    y: 100,
-    width: 80,
-    height: 128,
-    characterPhysicsKeyBindings: { left: 'a', right: 'd', jump: 'space' },
-  };
-  const secondInstance = {
-    ...firstInstance,
-    id: 'component-player-two',
-    name: 'Component Player Two',
-    x: 560,
-    characterPhysicsKeyBindings: { left: 'j', right: 'l', jump: 'i' },
-  };
+  const actorCount = options.actorCount ?? 2;
+  if (!Number.isInteger(actorCount) || actorCount < 1 || actorCount > 16) {
+    throw new Error('Component Character Physics fixture actorCount must be an integer from 1 to 16.');
+  }
+  const instances = Array.from({ length: actorCount }, (_, index) => {
+    const x = actorCount === 1
+      ? 140
+      : actorCount === 2
+        ? (index === 0 ? 140 : 560)
+        : 80 + (index * (page.document.width - 160)) / (actorCount - 1);
+    return {
+      ...createRectNode(index),
+      id: `component-player-${index + 1}`,
+      name: `Component Player ${index + 1}`,
+      type: 'component-instance',
+      componentId: component.id,
+      overrides: {},
+      x,
+      y: 100,
+      width: 80,
+      height: 128,
+      ...(index === 0
+        ? { characterPhysicsKeyBindings: { left: 'a', right: 'd', jump: 'space' } }
+        : index === 1
+          ? { characterPhysicsKeyBindings: { left: 'j', right: 'l', jump: 'i' } }
+          : {}),
+    };
+  });
   const platform = {
     ...createRectNode(1),
     id: 'component-physics-platform',
@@ -453,7 +461,7 @@ function buildComponentCharacterPhysicsHtml(options = {}) {
   };
   const pageWithInstances = {
     ...page,
-    document: { ...page.document, nodes: [firstInstance, secondInstance, platform] },
+    document: { ...page.document, nodes: [...instances, platform] },
   };
   const project = {
     ...base,
