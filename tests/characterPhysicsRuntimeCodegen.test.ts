@@ -1463,7 +1463,7 @@ describe('Character Physics runtime code generation', () => {
   });
 
 
-  it('keeps HTML5 and React Component Character Physics instances isolated at runtime', () => {
+  it('keeps HTML5 and React Component Character Physics instances isolated at runtime', async () => {
     const { project, page } = createPhysicsProject();
     const sourceMachine = project.stateMachines?.[0];
     expect(sourceMachine).toBeDefined();
@@ -1487,10 +1487,21 @@ describe('Character Physics runtime code generation', () => {
       width: 200,
       height: 20,
       physicsCollider: true,
+      physicsColliderMoving: true,
+    };
+    const componentSensor = {
+      ...createRectNode(2),
+      id: 'component-physics-sensor',
+      name: 'Component Physics Sensor',
+      x: 0,
+      y: 0,
+      width: 80,
+      height: 80,
+      physicsColliderSensor: true,
     };
     const baseComponent = buildComponentDefinitionFromNodes(
-      [componentHero, componentFloor],
-      [componentHero.id, componentFloor.id],
+      [componentHero, componentFloor, componentSensor],
+      [componentHero.id, componentFloor.id, componentSensor.id],
       'Physics Player',
       { id: 'component-physics-player-runtime' },
     );
@@ -1560,6 +1571,10 @@ describe('Character Physics runtime code generation', () => {
     const secondHeroId = secondInstance.id + '__' + componentHero.id;
     const firstFloorId = firstInstance.id + '__' + componentFloor.id;
     const secondFloorId = secondInstance.id + '__' + componentFloor.id;
+    const firstSensorId = firstInstance.id + '__' + componentSensor.id;
+    const secondSensorId = secondInstance.id + '__' + componentSensor.id;
+    const firstFloorRect = { left: 100, top: 100 + (250 * 500 / 270), width: 400, height: 20 * 500 / 270 };
+    const secondFloorRect = { left: 800, top: 100 + (250 * 500 / 270), width: 400, height: 20 * 500 / 270 };
     const htmlHarness = createPreviewDomHarness(
       htmlScript,
       [
@@ -1569,6 +1584,8 @@ describe('Character Physics runtime code generation', () => {
         secondHeroId,
         firstFloorId,
         secondFloorId,
+        firstSensorId,
+        secondSensorId,
       ],
       {
         pageWidth: pageWithInstances.document.width,
@@ -1576,14 +1593,18 @@ describe('Character Physics runtime code generation', () => {
         initialAttrsById: {
           [firstInstance.id]: { 'data-folio-component-instance-id': firstInstance.id },
           [secondInstance.id]: { 'data-folio-component-instance-id': secondInstance.id },
-          [firstFloorId]: { 'data-folio-physics-solid': 'true' },
-          [secondFloorId]: { 'data-folio-physics-solid': 'true' },
+          [firstFloorId]: { 'data-folio-physics-solid': 'true', 'data-folio-physics-moving': 'true' },
+          [secondFloorId]: { 'data-folio-physics-solid': 'true', 'data-folio-physics-moving': 'true' },
+          [firstSensorId]: { 'data-folio-physics-sensor': 'true' },
+          [secondSensorId]: { 'data-folio-physics-sensor': 'true' },
         },
         initialRectById: {
           [firstInstance.id]: { left: 100, top: 100, width: 400, height: 500 },
           [secondInstance.id]: { left: 800, top: 100, width: 400, height: 500 },
-          [firstFloorId]: { left: 100, top: 560, width: 400, height: 40 },
-          [secondFloorId]: { left: 800, top: 560, width: 400, height: 40 },
+          [firstFloorId]: firstFloorRect,
+          [secondFloorId]: secondFloorRect,
+          [firstSensorId]: { left: 100, top: 100, width: 160, height: 80 * 500 / 270 },
+          [secondSensorId]: { left: 800, top: 100, width: 160, height: 80 * 500 / 270 },
         },
       },
     );
@@ -1615,7 +1636,9 @@ describe('Character Physics runtime code generation', () => {
             readonly x: number;
             readonly y: number;
             readonly width: number;
-            readonly height: number;
+              readonly height: number;
+            readonly velocityX?: number;
+            readonly motionDeltaX?: number;
           }[];
         };
       };
@@ -1632,6 +1655,34 @@ describe('Character Physics runtime code generation', () => {
 
       expect(htmlApi.pause()).toBe(true);
       expect(reactApi.pause()).toBe(true);
+
+      const htmlFirstSensorEvents: string[][] = [];
+      const htmlSecondSensorEvents: string[][] = [];
+      const reactFirstSensorEvents: string[][] = [];
+      const reactSecondSensorEvents: string[][] = [];
+      const captureSensorIds = (target: string[][]) => (event: unknown) => {
+        const detail = (event as { detail?: { sensorIds?: unknown } }).detail;
+        const ids = Array.isArray(detail?.sensorIds)
+          ? detail.sensorIds.filter((id): id is string => typeof id === 'string')
+          : [];
+        target.push(ids);
+      };
+      htmlHarness.elements.get(firstInstance.id)?.addEventListener(
+        'folio:physics-sensor-enter',
+        captureSensorIds(htmlFirstSensorEvents),
+      );
+      htmlHarness.elements.get(secondInstance.id)?.addEventListener(
+        'folio:physics-sensor-enter',
+        captureSensorIds(htmlSecondSensorEvents),
+      );
+      reactHarness.getDomElement(firstInstance.id).addEventListener(
+        'folio:physics-sensor-enter',
+        captureSensorIds(reactFirstSensorEvents),
+      );
+      reactHarness.getDomElement(secondInstance.id).addEventListener(
+        'folio:physics-sensor-enter',
+        captureSensorIds(reactSecondSensorEvents),
+      );
 
       const getCharacter = (api: RuntimeApi, instanceId: string) => {
         const scopeKey = 'instance:' + instanceId + ':' + masterMachine.id;
@@ -1689,6 +1740,32 @@ describe('Character Physics runtime code generation', () => {
       expect(getCharacter(htmlApi, secondInstance.id).state.grounded).toBe(true);
       expect(getCharacter(htmlApi, firstInstance.id).state.groundedColliderId).toBe('node:' + firstFloorId);
       expect(getCharacter(htmlApi, secondInstance.id).state.groundedColliderId).toBe('node:' + secondFloorId);
+      expect(htmlFirstSensorEvents.flat()).toContain(firstSensorId);
+      expect(htmlSecondSensorEvents.flat()).toContain(secondSensorId);
+      expect(reactFirstSensorEvents.flat()).toContain(firstSensorId);
+      expect(reactSecondSensorEvents.flat()).toContain(secondSensorId);
+      expect(htmlFirstSensorEvents.flat()).not.toContain(secondSensorId);
+      expect(htmlSecondSensorEvents.flat()).not.toContain(firstSensorId);
+      expect(reactFirstSensorEvents.flat()).not.toContain(secondSensorId);
+      expect(reactSecondSensorEvents.flat()).not.toContain(firstSensorId);
+
+      await new Promise((resolve) => setTimeout(resolve, 40));
+      const movedFirstFloorRect = { ...firstFloorRect, left: firstFloorRect.left + 20 };
+      htmlHarness.setRect(firstFloorId, movedFirstFloorRect);
+      reactHarness.setRect(firstFloorId, movedFirstFloorRect);
+      htmlApi.step(16);
+      reactApi.step(16);
+      assertParity();
+      const htmlFirstMovingFloor = getCharacter(htmlApi, firstInstance.id).sampling.colliders.find((collider) => collider.id === 'node:' + firstFloorId);
+      const htmlSecondMovingFloor = getCharacter(htmlApi, secondInstance.id).sampling.colliders.find((collider) => collider.id === 'node:' + secondFloorId);
+      const reactFirstMovingFloor = getCharacter(reactApi, firstInstance.id).sampling.colliders.find((collider) => collider.id === 'node:' + firstFloorId);
+      const reactSecondMovingFloor = getCharacter(reactApi, secondInstance.id).sampling.colliders.find((collider) => collider.id === 'node:' + secondFloorId);
+      expect(htmlFirstMovingFloor?.motionDeltaX).toBeCloseTo(20, 5);
+      expect(reactFirstMovingFloor?.motionDeltaX).toBeCloseTo(20, 5);
+      expect(htmlFirstMovingFloor?.velocityX).toBeGreaterThan(0);
+      expect(reactFirstMovingFloor?.velocityX).toBeGreaterThan(0);
+      expect(htmlSecondMovingFloor?.motionDeltaX ?? 0).toBeCloseTo(0, 5);
+      expect(reactSecondMovingFloor?.motionDeltaX ?? 0).toBeCloseTo(0, 5);
 
       const secondXBeforeFirstInput = getCharacter(htmlApi, secondInstance.id).state.position.x;
       htmlHarness.keydown('d');
