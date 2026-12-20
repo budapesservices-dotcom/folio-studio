@@ -2138,6 +2138,11 @@ describe('Character Physics runtime — browser integration', () => {
         const heapAfterBytes = performance.memory?.usedJSHeapSize ?? null;
         return {
           cpuThrottleRate: 4,
+          browserUserAgent: navigator.userAgent,
+          hardwareConcurrency: navigator.hardwareConcurrency ?? null,
+          deviceMemoryGb: navigator.deviceMemory ?? null,
+          viewport: { width: innerWidth, height: innerHeight },
+          devicePixelRatio,
           actors: runtime.getSnapshots().length,
           physicsActors: runtime.getCharacterPhysicsSnapshots().length,
           renderedNodesPerFrame: nodes.length,
