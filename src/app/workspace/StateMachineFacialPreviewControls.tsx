@@ -79,6 +79,11 @@ export function StateMachineFacialPreviewControls({
         These controls feed the live facial pose layer. Record writes the evaluated facial pose to the active clip's bone tracks.
         Preview inputs stay transient until recorded.
       </p>
+      {!canRecordKeyframes && (
+        <span class="sm-field-hint">
+          Assign a single clip to the active State Machine state and wait for transitions to finish before recording.
+        </span>
+      )}
       {rigs.map((rig, rigIndex) => {
         const input = inputsByRigId[rig.id] ?? {};
         const activeExpression = resolveActiveExpression(input);
