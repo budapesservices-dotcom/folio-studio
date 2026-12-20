@@ -58,6 +58,8 @@ export function StateMachinePanel({
     fireLiveTrigger,
     facialAnimationInputsByRigId,
     setFacialAnimationInput,
+    canRecordFacialKeyframe,
+    recordFacialKeyframe,
   } = controller;
 
   const [selection, setSelection] = useState<StateMachineSelection>(null);
@@ -575,6 +577,8 @@ export function StateMachinePanel({
             isLivePlaying={isLivePlaying}
             facialAnimationInputsByRigId={facialAnimationInputsByRigId}
             onUpdateFacialAnimationInput={setFacialAnimationInput}
+            canRecordFacialKeyframe={canRecordFacialKeyframe}
+            onRecordFacialKeyframe={recordFacialKeyframe}
             onUpdateMachine={updateMachine}
             onSelect={setSelection}
             onStartConnect={setConnectFromId}

@@ -322,6 +322,11 @@ export {
 } from './inputMapping';
 
 export {
+  recordFacialPoseKeyframesInClip,
+  type RecordFacialPoseKeyframesResult,
+} from './facialAnimationRecording';
+
+export {
   FACIAL_EXPRESSION_NAMES,
   VISEME_IDS,
   evaluateFacialAnimation,
