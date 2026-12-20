@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import type { AnimationClip, FacialPhonemeTrack, RigDefinition } from '../src/core/document/types';
-import { createInitialProject } from '../src/core/document/factory';
+import type { AnimationClip, ComponentDefinition, FacialPhonemeTrack, RigDefinition } from '../src/core/document/types';
+import { createEmptyDocument, createInitialProject } from '../src/core/document/factory';
 import { parseFlopZipArchive, serializeProjectToFlopZip } from '../src/core/persistence/flopArchive';
 import {
   createPhonemeTimelineToken,
@@ -129,11 +129,49 @@ describe('Facial phoneme timeline', () => {
       pageId: page.id,
       facialPhonemeTracks: [track],
     });
+    const componentRig: RigDefinition = {
+      ...rig,
+      id: 'component-face-rig',
+      name: 'Component Face Rig',
+      rootBoneId: 'component-face-root',
+      bones: [{
+        ...rig.bones[0],
+        id: 'component-face-root',
+      }],
+    };
+    const componentTrack: FacialPhonemeTrack = {
+      ...track,
+      id: 'component-face-speech-track',
+      rigId: componentRig.id,
+      tokens: [
+        { id: 'component-token-aa', phoneme: 'AA', startMs: 40, endMs: 180 },
+        { id: 'component-token-m', phoneme: 'M', startMs: 160, endMs: 300 },
+      ],
+    };
+    const component: ComponentDefinition = {
+      id: 'component-phoneme',
+      name: 'Phoneme Component',
+      scope: 'global',
+      createdAt: '2026-12-20T00:00:00.000Z',
+      updatedAt: '2026-12-20T00:00:00.000Z',
+      document: {
+        ...createEmptyDocument('Phoneme Component Document'),
+        id: 'phoneme-component-document',
+        rigs: [componentRig],
+      },
+      animations: [makeClip({
+        id: 'component-lipsync',
+        name: 'Component Lip Sync',
+        pageId: 'component',
+        facialPhonemeTracks: [componentTrack],
+      })],
+    };
     const project = {
       ...source,
       pages: source.pages.map((entry) => entry.id === page.id
         ? { ...entry, document: { ...entry.document, rigs: [rig] } }
         : entry),
+      components: [component],
       animations: [clip],
     };
 
@@ -142,6 +180,9 @@ describe('Facial phoneme timeline', () => {
     expect(restored.formatVersion).toBe(2);
     expect(restored.pages.find((entry) => entry.id === page.id)?.document.rigs?.[0]?.id).toBe(rig.id);
     expect(restored.animations?.[0]?.facialPhonemeTracks).toEqual([track]);
+    const restoredComponent = restored.components.find((entry) => entry.id === component.id);
+    expect(restoredComponent?.document.rigs?.[0]?.id).toBe(componentRig.id);
+    expect(restoredComponent?.animations?.[0]?.facialPhonemeTracks).toEqual([componentTrack]);
   });
 
 });
