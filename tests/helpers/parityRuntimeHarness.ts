@@ -406,10 +406,9 @@ function resolveModulePath(fromPath: string, specifier: string): string {
 }
 
 /**
- * Compiles a project to React TSX, verifies zero TypeScript diagnostics across
- * all generated `.tsx` files, and executes the target page + its components
- * inside a zero-dependency React hooks mini-runtime so behavioral parity is
- * verified against real executed React TSX output.
+ * Compiles a project to React TSX, verifies generated TypeScript/TSX syntax,
+ * and executes the target page, components, and generated runtime hooks inside
+ * a zero-dependency React hooks mini-runtime for behavioral export parity.
  */
 export function createReactTsxHarness(
   project: FolioProject,
@@ -424,9 +423,10 @@ export function createReactTsxHarness(
   const reactFiles: readonly CompiledCodeFile[] = compileReactProjectFiles(project);
   const tsxFiles = reactFiles.filter((f) => f.language === 'tsx');
   expect(tsxFiles.length).toBeGreaterThanOrEqual(2);
+  const executableFiles = reactFiles.filter((f) => f.language === 'tsx' || f.language === 'ts');
 
   const transpiledByPath = new Map<string, string>();
-  for (const file of tsxFiles) {
+  for (const file of executableFiles) {
     const strictCheck = ts.transpileModule(file.content, {
       fileName: file.path,
       reportDiagnostics: true,
@@ -449,7 +449,7 @@ export function createReactTsxHarness(
         esModuleInterop: true,
       },
     });
-    const noExt = file.path.replace(/\.tsx$/, '');
+    const noExt = file.path.replace(/\.(?:tsx|ts)$/, '');
     transpiledByPath.set(file.path, cjs.outputText);
     transpiledByPath.set(noExt, cjs.outputText);
   }
