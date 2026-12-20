@@ -40,6 +40,7 @@ import {
 } from '../src/core/document/pathStudio';
 import { evaluateEasing } from '../src/engines/animation/easing';
 import { createMorphPresetSnapshot } from '../src/core/document/pathMorph';
+import { createRigidBoneBinding } from '../src/engines/rig';
 
 interface MockSvgParent {
   readonly children: MockSvgGeometry[];
@@ -550,7 +551,9 @@ describe('Phase 2E.3: End-to-End State Machine Runtime, Codegen & Node Logic Bri
   it('bakes authored phoneme timelines into additive bone tracks for HTML5 and React export', () => {
     const { project, pageId } = buildTestProjectWithPageAndComponentStateMachines();
     const originalPage = project.pages.find((candidate) => candidate.id === pageId)!;
-    const faceRig: RigDefinition = {
+    const faceMesh = originalPage.document.nodes.find((node) => node.id === 'hero-box');
+    if (!faceMesh) throw new Error('Facial export fixture mesh is missing.');
+    const faceRigDraft: RigDefinition = {
       id: 'rig-export-face',
       name: 'Export Face',
       schemaVersion: 1,
@@ -575,6 +578,10 @@ describe('Phase 2E.3: End-to-End State Machine Runtime, Codegen & Node Logic Bri
         },
       ],
       bindings: [],
+    };
+    const faceRig: RigDefinition = {
+      ...faceRigDraft,
+      bindings: [createRigidBoneBinding(faceRigDraft, 'jaw', faceMesh)],
     };
     const speechTrack = {
       id: 'facial-phonemes',
