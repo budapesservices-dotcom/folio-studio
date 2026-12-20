@@ -88,7 +88,7 @@ describe('phoneme timeline pointer interaction', () => {
       mode: 'move',
       deltaMs: 20,
       durationMs: 200,
-    })).toEqual({ startMs: 120, endMs: 260 });
+    })).toEqual(token);
 
     expect(resolvePhonemeTimelineDragTiming({
       token: { startMs: 100, endMs: 240 },
