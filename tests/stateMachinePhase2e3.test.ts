@@ -662,7 +662,7 @@ describe('Phase 2E.3: End-to-End State Machine Runtime, Codegen & Node Logic Bri
       ...componentFaceRigDraft,
       bindings: [createRigidBoneBinding(componentFaceRigDraft, 'jaw', componentMesh)],
     };
-    const componentAnimations = originalComponent.animations.map((clip) =>
+    const componentAnimations = (originalComponent.animations ?? []).map((clip) =>
       clip.id === 'clip-badge-on'
         ? {
             ...clip,
