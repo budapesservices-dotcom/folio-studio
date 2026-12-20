@@ -1,7 +1,7 @@
 # FOLIO Character Runtime Architecture Decision
 
 **Decision ID:** FOLIO-ADR-CHAR-001  
-**Version:** 1.2  
+**Version:** 1.3  
 **Date:** 2026-12-20  
 **Status:** Accepted — core runtime integration landed in main; product acceptance remains staged  
 **Scope:** Character Controller, physics, input mapping, root motion, facial animation, secondary motion, State Machine integration, component instances, preview, and export
@@ -67,7 +67,11 @@ Transient runtime state is scoped by machine and stable `instancePath`; mismatch
 
 The semantic skeletal facial runtime is implemented in `src/engines/animation/facialAnimation.ts` and the State Machine evaluator bridge. It supports weighted expressions, independent blink channels, eye gaze, jaw/mouth movement, and supplied phoneme/viseme values. Per-rig preview inputs remain transient until explicitly recorded into animation tracks. Facial pose composition is integrated before secondary motion and final constraints.
 
-This is skeletal pose generation from supplied phoneme/viseme data. It is **not** audio recognition, speech transcription, or automatic phoneme generation.
+Authored facial speech timing is persisted as optional per-rig `AnimationClip.facialPhonemeTracks` intervals. The native phoneme timeline editor supports ARPAbet-style symbols, token timing, overlap, and bounded co-articulation. The State Machine evaluator samples those tracks through the same viseme/facial pose layer used by live preview.
+
+State Machine HTML5 and React export compile phoneme intervals into additive bone tracks at build time. The generated runtime consumes ordinary compiled bone tracks; it does not introduce a second phoneme engine or require editor state. Additive facial deltas compose with authored bone tracks before the single FK pass.
+
+This is skeletal pose generation from manually supplied phoneme timing. It is **not** audio recognition, speech transcription, automatic phoneme generation, or automatic audio alignment.
 
 ### 3.5 Secondary motion — one live kernel and deterministic baking
 
@@ -126,6 +130,7 @@ The existing single-clip fast path must remain available when no facial, spring,
 - Every component instance has isolated physics and secondary-motion state keyed by stable instance identity/path.
 - State Machine evaluation, live preview, and browser preview must use the same pose ordering and collision-resolved root-motion semantics.
 - Static clip export bakes spring output into ordinary bone keyframes using bounded sample cadence, loop warm-up, and a hard frame-count limit.
+- Authored facial phoneme intervals are sampled at compile time into additive bone keyframes for the State Machine HTML5 and React payloads. Export consumes the same compiled rig runtime; phoneme authoring metadata is not a browser-side runtime dependency.
 - HTML5, SVG/SMIL, React, and video exports must not require an active editor spring runtime.
 - Runtime physics/input export parity is a separate gate: exporting an interactive character must not imply that arbitrary browser Gamepad input or an un-authored collision world can be reproduced in a static asset.
 
@@ -140,7 +145,7 @@ No bulk merge of PR #25, #26, or #27 is permitted. Their useful capabilities hav
 | C | Extend the canonical physics facade/kernel | **Complete.** Sensor lifecycle and authoring/export events, crouch clearance/foot anchoring, and requested/applied/blocked root-motion deltas are present alongside the established controller. See physics and codegen tests cited above. |
 | D | Input mapping and browser adapter | **Complete.** Device-neutral sampling, remapping/deadzones, edge-trigger actions, listener cleanup, and inspector authoring are integrated and tested. |
 | E | Character Runtime orchestration | **Complete.** Clip/Blend 1D/2D/transition root-motion sampling, physics mapping, one State Machine evaluation, and instance scope are integrated and tested. |
-| F | Facial and secondary-motion layers | **Core complete.** Per-rig facial channels, a single bounded spring kernel, evaluator ordering, and State Machine recording are integrated. Audio recognition and advanced facial authoring remain out of scope. |
+| F | Facial and secondary-motion layers | **Core complete.** Per-rig facial channels, a single bounded spring kernel, evaluator ordering, State Machine recording, manual phoneme timeline authoring, co-articulation preview, and additive HTML5/React bone-track export are integrated. Audio recognition, automatic phoneme generation/alignment, and advanced facial curve automation remain out of scope. |
 | G | Secondary-motion baker | **Complete.** The canonical solver can be baked into clip bone tracks with warm-up and frame guards. |
 | H | Product acceptance and advanced authoring/export | **In progress.** Full component-instance E2E, advanced interactive-world export parity, advanced mesh/cloth/chain simulation, and measured low-spec hardware acceptance remain separate gates; solid and sensor collider authoring plus scoped sensor enter/exit events are integrated. |
 
@@ -156,7 +161,7 @@ After the selective ports and validation are complete, the three original draft 
 
 ## 9. Explicit non-goals and maturity honesty
 
-This ADR does not declare Character Runtime 10/10. Remaining work is product acceptance rather than a second engine implementation: advanced collider/world authoring workflows beyond the current solid/sensor volume controls; advanced rotating rigid-body interactions beyond current moving-platform carry; full visual E2E coverage across multiple component instances; facial timeline authoring and audio-to-phoneme input (recognition is not implemented); advanced mesh/cloth/chain simulation; interactive-world export parity; and measured low-spec hardware acceptance.
+This ADR does not declare Character Runtime 10/10. Remaining work is product acceptance rather than a second engine implementation: advanced collider/world authoring workflows beyond the current solid/sensor volume controls; advanced rotating rigid-body interactions beyond current moving-platform carry; full visual E2E coverage across multiple component instances; automatic audio-to-phoneme recognition/alignment and advanced facial curve automation (manual phoneme timeline authoring and static State Machine export are implemented); advanced mesh/cloth/chain simulation; interactive-world export parity; and measured low-spec hardware acceptance.
 
 Core physics, input, root-motion, facial pose, secondary-motion, and static-bake paths are integrated, but those facts do not establish that every editor workflow, export target, or low-spec device is production-ready.
 
