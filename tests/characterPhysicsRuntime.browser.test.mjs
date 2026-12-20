@@ -582,10 +582,10 @@ describe('Character Physics runtime — browser integration', () => {
         var sensor = document.querySelector('[data-folio-id="physics-platform"]');
         var events = [];
         pageRoot.addEventListener("folio:physics-sensor-enter", function (event) {
-          events.push({ phase: "enter", sensorIds: event.detail && event.detail.sensorIds || [] });
+          events.push({ phase: "enter", machineId: event.detail && event.detail.machineId, instanceId: event.detail && event.detail.instanceId, scopeKey: event.detail && event.detail.scopeKey, sensorIds: event.detail && event.detail.sensorIds || [] });
         });
         pageRoot.addEventListener("folio:physics-sensor-exit", function (event) {
-          events.push({ phase: "exit", sensorIds: event.detail && event.detail.sensorIds || [] });
+          events.push({ phase: "exit", machineId: event.detail && event.detail.machineId, instanceId: event.detail && event.detail.instanceId, scopeKey: event.detail && event.detail.scopeKey, sensorIds: event.detail && event.detail.sensorIds || [] });
         });
         for (var frame = 0; frame < 180; frame++) window.__FOLIO_SM__.step(16);
         var hero = document.querySelector('[data-folio-id="physics-hero"]');
@@ -597,8 +597,8 @@ describe('Character Physics runtime — browser integration', () => {
           sensorBottom: sensorRect.bottom,
         };
       })()`);
-      expect(result.events.some((event) => event.phase === 'enter' && event.sensorIds.includes('physics-platform'))).toBe(true);
-      expect(result.events.some((event) => event.phase === 'exit' && event.sensorIds.includes('physics-platform'))).toBe(true);
+      expect(result.events.some((event) => event.phase === 'enter' && event.sensorIds.includes('physics-platform') && (event.machineId === 'physics-controller-one' || event.machineId === 'physics-controller-two') && event.scopeKey.startsWith('page:'))).toBe(true);
+      expect(result.events.some((event) => event.phase === 'exit' && event.sensorIds.includes('physics-platform') && (event.machineId === 'physics-controller-one' || event.machineId === 'physics-controller-two') && event.scopeKey.startsWith('page:'))).toBe(true);
       expect(result.heroTop).toBeGreaterThan(result.sensorBottom);
       expect(browser.consoleErrors ?? []).toEqual([]);
       expect(browser.pageErrors ?? []).toEqual([]);
