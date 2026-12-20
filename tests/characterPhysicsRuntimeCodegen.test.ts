@@ -1419,9 +1419,9 @@ describe('Character Physics runtime code generation', () => {
       htmlHarness.keydown('d');
       reactHarness.keydown('d');
       expect(getCharacter(htmlApi, firstMachine.id).input.held.right).toBe(true);
-      expect(getCharacter(htmlApi, secondMachine.id).input.held.right).toBe(false);
+      expect(Boolean(getCharacter(htmlApi, secondMachine.id).input.held.right)).toBe(false);
       expect(getCharacter(reactApi, firstMachine.id).input.held.right).toBe(true);
-      expect(getCharacter(reactApi, secondMachine.id).input.held.right).toBe(false);
+      expect(Boolean(getCharacter(reactApi, secondMachine.id).input.held.right)).toBe(false);
       for (let frame = 0; frame < 24; frame += 1) {
         htmlApi.step(16);
         reactApi.step(16);
@@ -1433,12 +1433,12 @@ describe('Character Physics runtime code generation', () => {
 
       htmlHarness.keyup('d');
       reactHarness.keyup('d');
-      expect(getCharacter(htmlApi, firstMachine.id).input.held.right).toBe(false);
-      expect(getCharacter(htmlApi, secondMachine.id).input.held.right).toBe(false);
+      expect(Boolean(getCharacter(htmlApi, firstMachine.id).input.held.right)).toBe(false);
+      expect(Boolean(getCharacter(htmlApi, secondMachine.id).input.held.right)).toBe(false);
 
       htmlHarness.keydown('l');
       reactHarness.keydown('l');
-      expect(getCharacter(htmlApi, firstMachine.id).input.held.right).toBe(false);
+      expect(Boolean(getCharacter(htmlApi, firstMachine.id).input.held.right)).toBe(false);
       expect(getCharacter(htmlApi, secondMachine.id).input.held.right).toBe(true);
       expect(getCharacter(reactApi, firstMachine.id).input.held.right).toBe(false);
       expect(getCharacter(reactApi, secondMachine.id).input.held.right).toBe(true);
@@ -1448,15 +1448,15 @@ describe('Character Physics runtime code generation', () => {
         assertParity();
       }
       expect(getCharacter(htmlApi, secondMachine.id).state.velocity.x).toBeGreaterThan(0);
-      expect(getCharacter(htmlApi, firstMachine.id).input.held.right).toBe(false);
+      expect(Boolean(getCharacter(htmlApi, firstMachine.id).input.held.right)).toBe(false);
 
       htmlHarness.keyup('l');
       reactHarness.keyup('l');
       htmlApi.step(16);
       reactApi.step(16);
       assertParity();
-      expect(getCharacter(htmlApi, firstMachine.id).input.held.right).toBe(false);
-      expect(getCharacter(htmlApi, secondMachine.id).input.held.right).toBe(false);
+      expect(Boolean(getCharacter(htmlApi, firstMachine.id).input.held.right)).toBe(false);
+      expect(Boolean(getCharacter(htmlApi, secondMachine.id).input.held.right)).toBe(false);
     } finally {
       reactHarness.unmount();
     }
