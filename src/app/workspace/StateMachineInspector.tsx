@@ -844,6 +844,20 @@ export function StateMachineInspector({
                   </select>
                   <span class="sm-field-hint">Each controller should own one rig. Assign a different rig to each character.</span>
                 </label>
+                <label class="sm-checkbox-label">
+                  <input
+                    type="checkbox"
+                    aria-label="Collide with Other Characters"
+                    data-testid="sm-physics-character-collision"
+                    checked={characterPhysicsSettings.characterCollisionEnabled === true}
+                    onChange={(e) => updateCharacterPhysics(
+                      { characterCollisionEnabled: e.currentTarget.checked },
+                      'Update Character Physics character collision',
+                    )}
+                  />
+                  <span>Collide with other characters</span>
+                </label>
+                <span class="sm-field-hint">Both controllers must enable this option. Opted-in characters block one another on the same page.</span>
                 <div class="sm-field-label">Character Body (document px)</div>
                 {renderPhysicsNumberField('Body Width', 'sm-physics-body-width', characterPhysicsSettings.body.width, 4, 2000, 1,
                   (value) => updateCharacterPhysics({ body: { width: value } }, 'Update Character Physics body width', `sm-physics-body-width:${machine.id}`))}

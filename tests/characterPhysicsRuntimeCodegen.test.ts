@@ -1281,6 +1281,7 @@ describe('Character Physics runtime code generation', () => {
       characterPhysics: {
         enabled: true,
         ...DEFAULT_CHARACTER_PHYSICS_CONFIG,
+        characterCollisionEnabled: true,
         rigId: firstRig.id,
         keyBindings: {
           left: 'a', right: 'd', run: 'shift', jump: 'space', crouch: 'c',
@@ -1296,6 +1297,7 @@ describe('Character Physics runtime code generation', () => {
       characterPhysics: {
         enabled: true,
         ...DEFAULT_CHARACTER_PHYSICS_CONFIG,
+        characterCollisionEnabled: true,
         rigId: secondRig.id,
         keyBindings: {
           left: 'j', right: 'l', run: 'shift', jump: 'i', crouch: 'k',
@@ -1306,7 +1308,7 @@ describe('Character Physics runtime code generation', () => {
     const multiProject = {
       ...project,
       pages: project.pages.map((candidate) => candidate.id === page.id ? multiPage : candidate),
-      stateMachines: [firstMachine, secondMachine],
+      stateMachines: [secondMachine, firstMachine],
     };
     const script = buildLivePreviewStateMachineScript(multiProject, multiPage);
     expect(script).not.toBeNull();
@@ -1457,6 +1459,33 @@ describe('Character Physics runtime code generation', () => {
       assertParity();
       expect(Boolean(getCharacter(htmlApi, firstMachine.id).input.held.right)).toBe(false);
       expect(Boolean(getCharacter(htmlApi, secondMachine.id).input.held.right)).toBe(false);
+
+      // Simultaneous head-on movement must not tunnel through either character.
+      htmlHarness.keydown('d');
+      htmlHarness.keydown('j');
+      reactHarness.keydown('d');
+      reactHarness.keydown('j');
+      for (let frame = 0; frame < 90; frame += 1) {
+        htmlApi.step(16);
+        reactApi.step(16);
+        assertParity();
+      }
+      htmlHarness.keyup('d');
+      htmlHarness.keyup('j');
+      reactHarness.keyup('d');
+      reactHarness.keyup('j');
+      htmlApi.step(16);
+      reactApi.step(16);
+      assertParity();
+      const firstCollisionState = getCharacter(htmlApi, firstMachine.id).state;
+      const secondCollisionState = getCharacter(htmlApi, secondMachine.id).state;
+      expect(firstCollisionState.position.x).toBeLessThan(secondCollisionState.position.x);
+      expect(secondCollisionState.position.x - firstCollisionState.position.x)
+        .toBeGreaterThanOrEqual(DEFAULT_CHARACTER_PHYSICS_CONFIG.body.width - 0.5);
+      expect(firstCollisionState.velocity.x).toBeCloseTo(0, 5);
+      expect(secondCollisionState.velocity.x).toBeCloseTo(0, 5);
+      expect(getCharacter(reactApi, firstMachine.id).state.position.x).toBeCloseTo(firstCollisionState.position.x, 5);
+      expect(getCharacter(reactApi, secondMachine.id).state.position.x).toBeCloseTo(secondCollisionState.position.x, 5);
     } finally {
       reactHarness.unmount();
     }

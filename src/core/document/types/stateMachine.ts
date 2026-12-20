@@ -246,6 +246,8 @@ export interface StateMachineCharacterPhysicsKeyBindings {
 
 export interface StateMachineCharacterPhysicsConfig {
   enabled: boolean;
+  /** Enables solid-body contact with other Character Physics controllers that also opt in. */
+  characterCollisionEnabled?: boolean;
   /** Exact rig controlled by this Physics controller. Omitted means legacy auto-selection. */
   rigId?: string;
   /** Independent keyboard map; different controllers may use different keys. */

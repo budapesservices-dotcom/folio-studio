@@ -16,6 +16,7 @@ export function isValidCharacterPhysicsKeyBindingsOverride(value: unknown): bool
 
 export function isValidCharacterPhysicsConfig(value: unknown): boolean {
   if (!isRecord(value) || typeof value.enabled !== 'boolean' || !isRecord(value.body)) return false;
+  if (value.characterCollisionEnabled !== undefined && typeof value.characterCollisionEnabled !== 'boolean') return false;
   if (
     value.rigId !== undefined &&
     (!isString(value.rigId) || value.rigId.trim().length === 0 || value.rigId.length > 128)
