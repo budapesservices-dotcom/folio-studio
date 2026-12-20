@@ -21,6 +21,7 @@ export interface MockDomElement {
   contains: (other: unknown) => boolean;
   closest: (selector: string) => MockDomElement | null;
   dispatch: (type: string, ev?: Record<string, unknown>) => void;
+  dispatchEvent: (event: { type: string; detail?: unknown }) => boolean;
 }
 
 export interface MockToastElement {
@@ -64,6 +65,7 @@ export function createPreviewDomHarness(
   options: PreviewHarnessOptions = {},
 ) {
   const elements = new Map<string, MockDomElement>();
+  const rectOverrides = new Map<string, { left: number; top: number; width: number; height: number }>();
   for (const id of ids) {
     const initialDisplay = options.initialDisplayById?.[id];
     const el: MockDomElement = {
@@ -74,7 +76,7 @@ export function createPreviewDomHarness(
       disabled: false,
       style: initialDisplay ? { display: initialDisplay } : {},
       getBoundingClientRect() {
-        const rect = options.initialRectById?.[id] ?? { left: 0, top: 0, width: 0, height: 0 };
+        const rect = rectOverrides.get(id) ?? options.initialRectById?.[id] ?? { left: 0, top: 0, width: 0, height: 0 };
         return { ...rect, right: rect.left + rect.width, bottom: rect.top + rect.height };
       },
       listeners: {},
@@ -113,6 +115,10 @@ export function createPreviewDomHarness(
         for (const cb of this.listeners[type] ?? []) {
           cb({ target: this, currentTarget: this, preventDefault: () => {}, ...ev });
         }
+      },
+      dispatchEvent(event) {
+        this.dispatch(event.type, { detail: event.detail, bubbles: true });
+        return true;
       },
     };
     elements.set(id, el);
@@ -293,6 +299,9 @@ export function createPreviewDomHarness(
 
   return {
     elements,
+    setRect(id: string, rect: { left: number; top: number; width: number; height: number }) {
+      rectOverrides.set(id, { ...rect });
+    },
     toasts,
     getWindow: () => mockWindow,
     docElementAttrs,
@@ -550,12 +559,16 @@ export function createReactTsxHarness(
     querySelectorAll: (selector: string) => readonly [];
     contains: (other: unknown) => boolean;
     closest: (selector: string) => MockHarnessEl | null;
+    addEventListener: (type: string, cb: (ev: unknown) => void) => void;
+    dispatchEvent: (event: { type: string; detail?: unknown }) => boolean;
     focus: () => void;
     blur: () => void;
     reset: () => void;
     scrollIntoView: (opts?: unknown) => void;
   };
   const mockDomCache = new Map<string, MockHarnessEl>();
+  const mockDomListeners = new Map<string, Record<string, Array<(ev: unknown) => void>>>();
+  const rectOverrides = new Map<string, { left: number; top: number; width: number; height: number }>();
   const getOrCreateMockEl = (targetId: string): MockHarnessEl => {
     let el = mockDomCache.get(targetId);
     if (!el) {
@@ -584,6 +597,10 @@ export function createReactTsxHarness(
         id: targetId,
         style: Object.fromEntries(Object.entries(style).map(([key, value]) => [key, String(value)])),
         getBoundingClientRect() {
+          const override = rectOverrides.get(targetId);
+          if (override) {
+            return { ...override, right: override.left + override.width, bottom: override.top + override.height };
+          }
           const currentNode = findNodeByPredicate(currentTree, (node) =>
             node.props['data-folio-id'] === targetId
             || node.props['data-folio-component-instance-id'] === targetId,
@@ -636,6 +653,16 @@ export function createReactTsxHarness(
         },
         querySelectorAll() {
           return [];
+        },
+        addEventListener(type: string, cb: (ev: unknown) => void) {
+          const listeners = mockDomListeners.get(targetId) ?? {};
+          if (!listeners[type]) listeners[type] = [];
+          listeners[type].push(cb);
+          mockDomListeners.set(targetId, listeners);
+        },
+        dispatchEvent(event: { type: string; detail?: unknown }) {
+          for (const cb of mockDomListeners.get(targetId)?.[event.type] ?? []) cb(event);
+          return true;
         },
         closest(selector: string) {
           if (!selector.includes('data-folio-component-instance-id')) return null;
@@ -999,6 +1026,10 @@ export function createReactTsxHarness(
     sessionStorageStore: reactSessionStore.store,
     getTree: () => currentTree,
     getByFolioId,
+    getDomElement: (id: string) => getOrCreateMockEl(id),
+    setRect(id: string, rect: { left: number; top: number; width: number; height: number }) {
+      rectOverrides.set(id, { ...rect });
+    },
     getWindow: () => mockWindow,
     getDomStyle(id: string): Record<string, string> {
       return { ...(mockDomCache.get(id)?.style ?? {}) };
