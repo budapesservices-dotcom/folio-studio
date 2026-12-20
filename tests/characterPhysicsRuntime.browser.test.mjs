@@ -2160,6 +2160,21 @@ describe('Character Physics runtime — browser integration', () => {
             rootMarkerCount: rootMarkers.filter(Boolean).length,
             uniqueScopeCount,
             grounded,
+            actorPhysics: initialPhysics.map((snapshot) => ({
+              scopeKey: snapshot.scopeKey,
+              active: snapshot.active,
+              grounded: snapshot.state?.grounded,
+              groundedColliderId: snapshot.state?.groundedColliderId,
+              position: snapshot.state?.position,
+              velocity: snapshot.state?.velocity,
+              colliders: snapshot.sampling?.colliders?.map((collider) => ({
+                id: collider.id,
+                x: collider.x,
+                y: collider.y,
+                width: collider.width,
+                height: collider.height,
+              })),
+            })),
             cases,
           };
         })()`);
@@ -2168,7 +2183,10 @@ describe('Character Physics runtime — browser integration', () => {
         expect(isolation.activeCount).toBe(actorCount);
         expect(isolation.rootMarkerCount).toBe(actorCount);
         expect(isolation.uniqueScopeCount).toBe(actorCount);
-        expect(isolation.grounded).toBe(true);
+        expect(
+          isolation.grounded,
+          JSON.stringify({ actorCount, actors: isolation.actorPhysics }),
+        ).toBe(true);
         expect(isolation.cases).toHaveLength(actorCount);
         for (const scenario of isolation.cases) {
           expect(scenario.heldIndices).toEqual([scenario.actorIndex]);
