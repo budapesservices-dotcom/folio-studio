@@ -22,6 +22,8 @@ const FACIAL_CHANNEL_FIELDS: readonly FacialChannelField[] = [
   { key: 'smile', label: 'Smile', min: -1, max: 1, step: 0.01 },
   { key: 'mouthWide', label: 'Mouth Wide', min: 0, max: 1, step: 0.01 },
   { key: 'mouthPucker', label: 'Mouth Pucker', min: 0, max: 1, step: 0.01 },
+  { key: 'browRaise', label: 'Brow Raise', min: -1, max: 1, step: 0.01 },
+  { key: 'browFurrow', label: 'Brow Furrow', min: 0, max: 1, step: 0.01 },
   { key: 'blinkLeft', label: 'Left Blink', min: 0, max: 1, step: 0.01 },
   { key: 'blinkRight', label: 'Right Blink', min: 0, max: 1, step: 0.01 },
   { key: 'eyeLookX', label: 'Eye Look X', min: -1, max: 1, step: 0.01 },
