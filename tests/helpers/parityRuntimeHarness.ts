@@ -626,7 +626,10 @@ export function createReactTsxHarness(
       if (!selector.includes('data-folio-physics-solid') && !selector.includes('data-folio-physics-sensor')) return [];
       return findAllNodesByPredicate(
         currentTree,
-        (node) => node.props['data-folio-physics-solid'] === 'true' || node.props['data-folio-physics-sensor'] === 'true',
+        (node) => node.props['data-folio-physics-solid'] === true ||
+          node.props['data-folio-physics-solid'] === 'true' ||
+          node.props['data-folio-physics-sensor'] === true ||
+          node.props['data-folio-physics-sensor'] === 'true',
       ).map((node) => getOrCreateMockEl(String(node.props['data-folio-id'])));
     },
   };
