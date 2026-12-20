@@ -717,6 +717,7 @@ export function compilePageHtmlCss(
       !requiredAnchorIds
       || requiredAnchorIds.has(emittedId)
       || node.physicsCollider === true
+      || node.physicsColliderSensor === true
       || (Boolean(idPrefix) && idPrefix.endsWith('__') && requiredAnchorIds.has(`${idPrefix.slice(0, -2)}::${node.id}`));
     if (needsFolioIdAnchor) {
       attrs.push(`data-folio-id="${escapeAttr(emittedId)}"`);
