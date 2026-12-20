@@ -1726,6 +1726,18 @@ describe('Character Physics runtime code generation', () => {
       expect(getCharacter(htmlApi, secondInstance.id).state.groundedColliderId).toBe('node:' + secondFloorId);
       expect(htmlFirstSensorEvents()).toContain(firstSensorId);
       expect(htmlSecondSensorEvents()).toContain(secondSensorId);
+      const reactSensorDispatches = reactHarness.getAllDispatchedEvents()
+        .filter((event) => event.type === 'folio:physics-sensor-enter');
+      expect(reactSensorDispatches).toEqual(expect.arrayContaining([
+        expect.objectContaining({
+          targetId: firstInstance.id,
+          detail: expect.objectContaining({ sensorIds: expect.arrayContaining([firstSensorId]) }),
+        }),
+        expect.objectContaining({
+          targetId: secondInstance.id,
+          detail: expect.objectContaining({ sensorIds: expect.arrayContaining([secondSensorId]) }),
+        }),
+      ]));
       expect(reactFirstSensorEvents()).toContain(firstSensorId);
       expect(reactSecondSensorEvents()).toContain(secondSensorId);
       expect(htmlFirstSensorEvents()).not.toContain(secondSensorId);
