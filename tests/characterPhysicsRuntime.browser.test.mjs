@@ -289,7 +289,7 @@ function buildCharacterSecondaryMotionHtml() {
 
 
 
-function buildComponentCharacterPhysicsHtml() {
+function buildComponentCharacterPhysicsHtml(options = {}) {
   const base = createInitialProject('Component Character Physics Runtime Browser E2E');
   const page = base.pages[0];
   const masterHero = {
@@ -401,6 +401,7 @@ function buildComponentCharacterPhysicsHtml() {
     width: page.document.width,
     height: 40,
     physicsCollider: true,
+    ...(options.sensor ? { physicsColliderSensor: true } : {}),
     style: { fill: '#475569', stroke: '#0f172a', strokeWidth: 1 },
   };
   const pageWithInstances = {
@@ -600,6 +601,51 @@ describe('Character Physics runtime — browser integration', () => {
       expect(result.events.some((event) => event.phase === 'enter' && event.sensorIds.includes('physics-platform') && (event.machineId === 'physics-controller-one' || event.machineId === 'physics-controller-two') && event.scopeKey.startsWith('page:'))).toBe(true);
       expect(result.events.some((event) => event.phase === 'exit' && event.sensorIds.includes('physics-platform') && (event.machineId === 'physics-controller-one' || event.machineId === 'physics-controller-two') && event.scopeKey.startsWith('page:'))).toBe(true);
       expect(result.heroTop).toBeGreaterThan(result.sensorBottom);
+      expect(browser.consoleErrors ?? []).toEqual([]);
+      expect(browser.pageErrors ?? []).toEqual([]);
+    } finally {
+      await browser?.close();
+      if (sensorFixture?.server) {
+        await new Promise((resolve) => sensorFixture.server.close(resolve));
+      }
+    }
+  }, 30_000);
+
+  it('dispatches sensor events from isolated component Character Controller instances', async () => {
+    let browser;
+    let sensorFixture;
+    try {
+      sensorFixture = await startHtmlFixtureServer(buildComponentCharacterPhysicsHtml({ sensor: true }));
+      browser = await launchChromiumSession(sensorFixture.url, {
+        chromiumBin: chromium,
+        profilePrefix: 'folio-component-physics-sensor-',
+        matchUrlPrefix: sensorFixture.url,
+        waitForComplete: true,
+        commandTimeoutMs: 20_000,
+        initialViewport: { width: 1280, height: 900 },
+      });
+      await waitFor(
+        browser,
+        'Boolean(window.__FOLIO_SM__) && window.__FOLIO_SM__.getSnapshots().length === 2',
+        'two component Character Controller instances mounted with a sensor volume',
+      );
+      await browser.evaluate('window.__FOLIO_SM__.pause();');
+      const result = await browser.evaluate(`(() => {
+        var pageRoot = document.querySelector("[data-folio-page]");
+        var events = [];
+        pageRoot.addEventListener("folio:physics-sensor-enter", function (event) {
+          events.push({ phase: "enter", instanceId: event.detail && event.detail.instanceId, scopeKey: event.detail && event.detail.scopeKey, sensorIds: event.detail && event.detail.sensorIds || [] });
+        });
+        pageRoot.addEventListener("folio:physics-sensor-exit", function (event) {
+          events.push({ phase: "exit", instanceId: event.detail && event.detail.instanceId, scopeKey: event.detail && event.detail.scopeKey, sensorIds: event.detail && event.detail.sensorIds || [] });
+        });
+        for (var frame = 0; frame < 180; frame++) window.__FOLIO_SM__.step(16);
+        return { events: events };
+      })()`);
+      for (const instanceId of ['component-player-one', 'component-player-two']) {
+        expect(result.events.some((event) => event.phase === 'enter' && event.instanceId === instanceId && event.sensorIds.includes('component-physics-platform') && event.scopeKey.startsWith('instance:'))).toBe(true);
+        expect(result.events.some((event) => event.phase === 'exit' && event.instanceId === instanceId && event.sensorIds.includes('component-physics-platform') && event.scopeKey.startsWith('instance:'))).toBe(true);
+      }
       expect(browser.consoleErrors ?? []).toEqual([]);
       expect(browser.pageErrors ?? []).toEqual([]);
     } finally {
