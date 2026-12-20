@@ -30,6 +30,7 @@ import { sanitizeJsText } from '../codegen/sanitize';
 import {
   compileBoneTrackToRuntime,
   compileDocumentBoneRigs,
+  encodeBoneEasingSpec,
   emitBoneRigFkKernelLines,
   type CompiledBoneRig,
   type CompiledBoneTrack,
@@ -52,6 +53,7 @@ import {
 } from '../physics/characterPhysics';
 import { getDefaultNodePropertyValue } from './evaluator/properties';
 import { emitPathSkinningRuntimeLines } from './pathSkinningCodegen';
+import { evaluateFacialAnimation, sampleVisemesFromPhonemes } from './facialAnimation';
 
 /**
  * Properties that the State Machine DOM runtime can currently apply to HTML/SVG nodes.
@@ -393,6 +395,63 @@ function extractBaseNodeInfo(node: DesignNode): CompiledStateMachineBaseNode {
   };
 }
 
+function compileFacialPhonemeBoneTracks(
+  clip: AnimationClip,
+  rigs: readonly RigDefinition[] | undefined,
+  validRigIds: ReadonlySet<string>,
+): CompiledBoneTrack[] {
+  if (!clip.facialPhonemeTracks?.length || !rigs?.length) return [];
+  const rigsById = new Map(rigs.map((rig) => [rig.id, rig]));
+  const compiled: CompiledBoneTrack[] = [];
+
+  for (const track of clip.facialPhonemeTracks) {
+    if (!validRigIds.has(track.rigId)) continue;
+    const rig = rigsById.get(track.rigId);
+    if (!rig) continue;
+
+    const coarticulationMs = Math.max(0, Math.min(250, track.coarticulationMs ?? 55));
+    const sampleTimes = new Set<number>([0, clip.durationMs]);
+    const addTime = (time: number) => {
+      if (!Number.isFinite(time)) return;
+      sampleTimes.add(Math.max(0, Math.min(clip.durationMs, time)));
+    };
+    for (const token of track.tokens) {
+      addTime(token.startMs - coarticulationMs);
+      addTime(token.startMs);
+      addTime(token.endMs);
+      addTime(token.endMs + coarticulationMs);
+      if (coarticulationMs > 0 && token.endMs - token.startMs < coarticulationMs * 2) {
+        addTime((token.startMs + token.endMs) / 2);
+      }
+    }
+
+    const sortedTimes = [...sampleTimes].sort((a, b) => a - b);
+    const posesByTime = new Map<number, Readonly<Record<string, import('../../core/document/types').BonePose>>>();
+    const animatedBoneIds = new Set<string>();
+    for (const timeMs of sortedTimes) {
+      const visemes = sampleVisemesFromPhonemes(track.tokens, timeMs, coarticulationMs);
+      const poses = evaluateFacialAnimation(rig, { visemes }).poses;
+      posesByTime.set(timeMs, poses);
+      for (const boneId of Object.keys(poses)) animatedBoneIds.add(boneId);
+    }
+
+    for (const boneId of animatedBoneIds) {
+      compiled.push({
+        rigId: track.rigId,
+        boneId,
+        blendMode: 'additive',
+        keyframes: sortedTimes.map((timeMs) => ({
+          timeMs,
+          pose: { ...(posesByTime.get(timeMs)?.[boneId] ?? {}) },
+          easing: encodeBoneEasingSpec('linear'),
+        })),
+      });
+    }
+  }
+
+  return compiled;
+}
+
 function compileSingleMachinePayload(args: {
   machine: AnimationStateMachine;
   scopeKey: string;
@@ -420,8 +479,11 @@ function compileSingleMachinePayload(args: {
   const trackDiagnostics: CompiledStateMachineTrackDiagnostic[] = [];
 
   const physicsRigId = machine.characterPhysics?.enabled !== false ? machine.characterPhysics?.rigId : undefined;
+  const facialRigIds = new Set(
+    clips.flatMap((clip) => (clip.facialPhonemeTracks ?? []).map((track) => track.rigId)),
+  );
   const rigsForMachine = physicsRigId
-    ? (rigs ?? []).filter((rig) => rig.id === physicsRigId)
+    ? (rigs ?? []).filter((rig) => rig.id === physicsRigId || facialRigIds.has(rig.id))
     : rigs;
   const compiledRigsResult = compileDocumentBoneRigs(rigsForMachine, nodesById, rewriteNodeId);
   const validRigIds = new Set(compiledRigsResult.rigs.map((r) => r.id));
@@ -702,6 +764,7 @@ function compileSingleMachinePayload(args: {
         if (compiledBt) compiledBoneTracks.push(compiledBt);
       }
     }
+    compiledBoneTracks.push(...compileFacialPhonemeBoneTracks(clip, rigsForMachine, validRigIds));
     const scrollDriven = Boolean(clip.scrollTrigger?.enabled);
     compiledClips[clip.id] = {
       id: clip.id,
