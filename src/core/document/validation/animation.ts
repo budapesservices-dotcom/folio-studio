@@ -431,7 +431,8 @@ export function validateClipBoneTracksReferences(
 ): string | null {
   let bonesByRigId: Map<string, Set<string>> | null = null;
   for (const clip of clips) {
-    if (!clip.boneTracks || clip.boneTracks.length === 0) continue;
+    if ((!clip.boneTracks || clip.boneTracks.length === 0) &&
+        (!clip.facialPhonemeTracks || clip.facialPhonemeTracks.length === 0)) continue;
     if (!bonesByRigId) {
       bonesByRigId = new Map<string, Set<string>>();
       if (rigs) {
@@ -440,7 +441,12 @@ export function validateClipBoneTracksReferences(
         }
       }
     }
-    for (const bt of clip.boneTracks) {
+    for (const facialTrack of clip.facialPhonemeTracks ?? []) {
+      if (!bonesByRigId.has(facialTrack.rigId)) {
+        return `Animation clip "${clip.name}" in ${scopeLabel} references missing or out-of-scope facial rig "${facialTrack.rigId}".`;
+      }
+    }
+    for (const bt of clip.boneTracks ?? []) {
       const boneIds = bonesByRigId.get(bt.rigId);
       if (!boneIds) {
         return `Animation clip "${clip.name}" in ${scopeLabel} references missing or out-of-scope rig "${bt.rigId}".`;
