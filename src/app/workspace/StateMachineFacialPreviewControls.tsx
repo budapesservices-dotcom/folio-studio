@@ -68,7 +68,7 @@ function layoutPhonemeLane(tokens: readonly PhonemeTimelineToken[]): PhonemeLane
     });
 }
 
-interface PhonemeTimelineLaneProps {
+export interface PhonemeTimelineLaneProps {
   readonly rigId: string;
   readonly rigName: string;
   readonly durationMs: number;
@@ -76,7 +76,7 @@ interface PhonemeTimelineLaneProps {
   readonly tokens: readonly PhonemeTimelineToken[];
 }
 
-function PhonemeTimelineLane({
+export function PhonemeTimelineLane({
   rigId,
   rigName,
   durationMs,
