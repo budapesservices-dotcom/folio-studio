@@ -2084,7 +2084,17 @@ describe('Character Physics runtime — browser integration', () => {
       await browser.evaluate('window.__FOLIO_SM__.pause();');
       await browser.send('Emulation.setCPUThrottlingRate', { rate: browserRuntimeCpuThrottleRate });
 
-      const metrics = await browser.evaluate(`(async () => {
+      const hostMetadata = {
+        cpuThrottleRate: browserRuntimeCpuThrottleRate,
+        hostPlatform: process.platform,
+        hostArchitecture: process.arch,
+        hostOsRelease: os.release(),
+        hostCpuModel: os.cpus()[0]?.model ?? null,
+        hostLogicalCpuCount: os.cpus().length,
+        hostMemoryTotalBytes: os.totalmem(),
+        hostMemoryFreeBytes: os.freemem(),
+      };
+      const browserMetrics = await browser.evaluate(`(async () => {
         const runtime = window.__FOLIO_SM__;
         const nodeIds = [
           'component-player-one__component-physics-hero',
@@ -2153,15 +2163,7 @@ describe('Character Physics runtime — browser integration', () => {
         const rounded = (value) => Math.round(value * 1000) / 1000;
         const heapAfterBytes = performance.memory?.usedJSHeapSize ?? null;
         return {
-          cpuThrottleRate: browserRuntimeCpuThrottleRate,
           browserUserAgent: navigator.userAgent,
-          hostPlatform: process.platform,
-          hostArchitecture: process.arch,
-          hostOsRelease: os.release(),
-          hostCpuModel: os.cpus()[0]?.model ?? null,
-          hostLogicalCpuCount: os.cpus().length,
-          hostMemoryTotalBytes: os.totalmem(),
-          hostMemoryFreeBytes: os.freemem(),
           hardwareConcurrency: navigator.hardwareConcurrency ?? null,
           deviceMemoryGb: navigator.deviceMemory ?? null,
           viewport: { width: innerWidth, height: innerHeight },
@@ -2193,6 +2195,7 @@ describe('Character Physics runtime — browser integration', () => {
           layoutChecksum: rounded(layoutChecksum),
         };
       })()`);
+      const metrics = { ...hostMetadata, ...browserMetrics };
 
       expect(metrics.actors).toBe(2);
       expect(metrics.physicsActors).toBe(2);
