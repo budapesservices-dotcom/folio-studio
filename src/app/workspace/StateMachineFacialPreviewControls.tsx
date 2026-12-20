@@ -5,7 +5,6 @@ import {
   type FacialAnimationInput,
   type FacialAnimationInputsByRigId,
   type FacialChannels,
-  type FacialExpressionName,
   type VisemeId,
 } from '../../engines/animation';
 
@@ -34,10 +33,13 @@ function clampChannel(value: number, field: FacialChannelField): number {
   return Math.min(field.max, Math.max(field.min, value));
 }
 
-function resolveActiveExpression(input: FacialAnimationInput): FacialExpressionName {
-  return FACIAL_EXPRESSION_NAMES.find((name) =>
-    name !== 'neutral' && (input.expressions?.[name] ?? 0) > 0,
-  ) ?? 'neutral';
+const FACIAL_BLEND_EXPRESSIONS = FACIAL_EXPRESSION_NAMES.filter(
+  (name) => name !== 'neutral',
+);
+
+function clampExpressionWeight(value: number | undefined): number {
+  if (typeof value !== 'number' || !Number.isFinite(value)) return 0;
+  return Math.min(1, Math.max(0, value));
 }
 
 function resolveActiveViseme(input: FacialAnimationInput): VisemeId {
@@ -88,7 +90,6 @@ export function StateMachineFacialPreviewControls({
       )}
       {rigs.map((rig, rigIndex) => {
         const input = inputsByRigId[rig.id] ?? {};
-        const activeExpression = resolveActiveExpression(input);
         const activeViseme = resolveActiveViseme(input);
         return (
           <details
@@ -98,28 +99,39 @@ export function StateMachineFacialPreviewControls({
             open={rigIndex === 0}
           >
             <summary>{rig.name}</summary>
-            <label class="sm-field">
-              <span class="sm-field-label">Expression</span>
-              <select
-                class="sm-select"
-                aria-label={`Facial expression ${rig.name}`}
-                data-testid={`sm-facial-expression-${rig.id}`}
-                value={activeExpression}
-                onChange={(event) => {
-                  const expression = event.currentTarget.value as FacialExpressionName;
-                  onChange(rig.id, {
-                    ...input,
-                    expressions: expression === 'neutral' ? {} : { [expression]: 1 },
-                  });
-                }}
-              >
-                {FACIAL_EXPRESSION_NAMES.map((expression) => (
-                  <option key={expression} value={expression}>
-                    {expression.charAt(0).toUpperCase() + expression.slice(1)}
-                  </option>
-                ))}
-              </select>
-            </label>
+            <div class="sm-field-label">Expression Blend</div>
+            {FACIAL_BLEND_EXPRESSIONS.map((expression) => {
+              const value = clampExpressionWeight(input.expressions?.[expression]);
+              const label = expression.charAt(0).toUpperCase() + expression.slice(1);
+              return (
+                <label class="sm-facial-preview-channel" key={expression}>
+                  <span class="sm-facial-preview-channel-head">
+                    <span>{label}</span>
+                    <output>{value.toFixed(2)}</output>
+                  </span>
+                  <input
+                    type="range"
+                    aria-label={`${label} expression ${rig.name}`}
+                    data-testid={`sm-facial-expression-${expression}-${rig.id}`}
+                    min={0}
+                    max={1}
+                    step={0.01}
+                    value={value}
+                    onInput={(event) => {
+                      const nextValue = Number.parseFloat(event.currentTarget.value);
+                      if (!Number.isFinite(nextValue)) return;
+                      onChange(rig.id, {
+                        ...input,
+                        expressions: {
+                          ...input.expressions,
+                          [expression]: clampExpressionWeight(nextValue),
+                        },
+                      });
+                    }}
+                  />
+                </label>
+              );
+            })}
             <label class="sm-field">
               <span class="sm-field-label">Viseme</span>
               <select
