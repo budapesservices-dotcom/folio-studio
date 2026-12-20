@@ -11,6 +11,7 @@ export interface MockDomElement {
   value: string;
   disabled: boolean;
   style: Record<string, string>;
+  getBoundingClientRect: () => { left: number; top: number; width: number; height: number; right: number; bottom: number };
   listeners: Record<string, Array<(ev: unknown) => void>>;
   attributes: Record<string, string>;
   addEventListener: (type: string, cb: (ev: unknown) => void) => void;
@@ -43,6 +44,9 @@ export interface PreviewHarnessOptions {
   readonly initialDisplayById?: Readonly<Record<string, string>>;
   readonly tagNameById?: Readonly<Record<string, string>>;
   readonly initialAttrsById?: Readonly<Record<string, Readonly<Record<string, string>>>>;
+  readonly initialRectById?: Readonly<Record<string, { left: number; top: number; width: number; height: number }>>;
+  readonly pageWidth?: number;
+  readonly pageHeight?: number;
   readonly initialLocalStorage?: Readonly<Record<string, string>>;
   readonly initialSessionStorage?: Readonly<Record<string, string>>;
   readonly fetchMock?: (url: string, init?: Record<string, unknown>) => Promise<{
@@ -68,6 +72,10 @@ export function createPreviewDomHarness(
       value: options.initialValueById?.[id] ?? '',
       disabled: false,
       style: initialDisplay ? { display: initialDisplay } : {},
+      getBoundingClientRect() {
+        const rect = options.initialRectById?.[id] ?? { left: 0, top: 0, width: 0, height: 0 };
+        return { ...rect, right: rect.left + rect.width, bottom: rect.top + rect.height };
+      },
       listeners: {},
       attributes: { 'data-folio-id': id, ...(options.initialAttrsById?.[id] ?? {}) },
       addEventListener(type, cb) {
@@ -104,8 +112,35 @@ export function createPreviewDomHarness(
   const docClassList = new Set<string>();
   const navigatedRoutes: string[] = [];
 
+  const pageWidth = Math.max(1, options.pageWidth ?? 1440);
+  const pageHeight = Math.max(1, options.pageHeight ?? 986);
+  const mockPageRoot = {
+    scrollWidth: pageWidth,
+    scrollHeight: pageHeight,
+    getAttribute(name: string) {
+      if (name === 'data-folio-page') return 'true';
+      if (name === 'data-folio-document-width') return String(pageWidth);
+      if (name === 'data-folio-document-height') return String(pageHeight);
+      return null;
+    },
+    getBoundingClientRect() {
+      return { left: 0, top: 0, width: pageWidth, height: pageHeight, right: pageWidth, bottom: pageHeight };
+    },
+    contains(other: unknown) {
+      return other === this || elements.has((other as { id?: string } | null)?.id ?? '');
+    },
+    querySelectorAll(selector: string) {
+      if (!selector.includes('data-folio-physics-solid') && !selector.includes('data-folio-physics-sensor')) return [];
+      return Array.from(elements.values()).filter((element) =>
+        element.getAttribute('data-folio-physics-solid') === 'true' ||
+        element.getAttribute('data-folio-physics-sensor') === 'true',
+      );
+    },
+  };
+
   const mockDocument = {
     readyState: 'complete',
+    visibilityState: 'visible',
     documentElement: {
       dataset: {} as Record<string, string>,
       style: {} as Record<string, string>,
@@ -131,6 +166,7 @@ export function createPreviewDomHarness(
       },
     },
     querySelector(selector: string) {
+      if (selector === '[data-folio-page]') return mockPageRoot;
       const match = /\[data-folio-id="([^"]+)"\]/.exec(selector);
       if (match) return elements.get(match[1]) ?? null;
       return null;
@@ -159,6 +195,10 @@ export function createPreviewDomHarness(
     addEventListener(type: string, cb: (ev: unknown) => void) {
       if (!docListeners[type]) docListeners[type] = [];
       docListeners[type].push(cb);
+    },
+    removeEventListener(type: string, cb: (ev: unknown) => void) {
+      if (!docListeners[type]) return;
+      docListeners[type] = docListeners[type].filter((fn) => fn !== cb);
     },
   };
 
@@ -191,7 +231,10 @@ export function createPreviewDomHarness(
       if (!winListeners[type]) winListeners[type] = [];
       winListeners[type].push(cb);
     },
-    removeEventListener: () => {},
+    removeEventListener: (type: string, cb: (ev: unknown) => void) => {
+      if (!winListeners[type]) return;
+      winListeners[type] = winListeners[type].filter((fn) => fn !== cb);
+    },
     dispatchEvent: () => {},
     setTimeout,
     clearTimeout,
@@ -476,6 +519,7 @@ export function createReactTsxHarness(
   type MockHarnessEl = {
     id: string;
     style: Record<string, string>;
+    getBoundingClientRect: () => { left: number; top: number; width: number; height: number; right: number; bottom: number };
     getAttribute: (attr: string) => string | null;
     setAttribute: (attr: string, value: string) => void;
     removeAttribute: (attr: string) => void;
@@ -491,10 +535,39 @@ export function createReactTsxHarness(
   const getOrCreateMockEl = (targetId: string): MockHarnessEl => {
     let el = mockDomCache.get(targetId);
     if (!el) {
+      const renderedNode = findNodeByPredicate(currentTree, (node) => node.props['data-folio-id'] === targetId);
       const attributes: Record<string, string> = { 'data-folio-id': targetId };
+      for (const [key, value] of Object.entries(renderedNode?.props ?? {})) {
+        if (!key.startsWith('data-') || value === undefined || value === null) continue;
+        attributes[key] = typeof value === 'string' ? value : String(value);
+      }
+      const renderedStyle = renderedNode?.props.style;
+      const style = typeof renderedStyle === 'object' && renderedStyle !== null
+        ? { ...(renderedStyle as Record<string, string | number>) }
+        : {};
+      const toPx = (value: unknown): number => {
+        if (typeof value === 'number' && Number.isFinite(value)) return value;
+        if (typeof value === 'string') {
+          const parsed = Number.parseFloat(value);
+          return Number.isFinite(parsed) ? parsed : 0;
+        }
+        return 0;
+      };
       el = {
         id: targetId,
-        style: {},
+        style: Object.fromEntries(Object.entries(style).map(([key, value]) => [key, String(value)])),
+        getBoundingClientRect() {
+          const currentNode = findNodeByPredicate(currentTree, (node) => node.props['data-folio-id'] === targetId);
+          const currentStyle = currentNode?.props.style;
+          const current = typeof currentStyle === 'object' && currentStyle !== null
+            ? currentStyle as Record<string, unknown>
+            : style;
+          const left = toPx(current.left ?? current.marginLeft);
+          const top = toPx(current.top ?? current.marginTop);
+          const width = toPx(current.width ?? currentNode?.props.width);
+          const height = toPx(current.height ?? currentNode?.props.height);
+          return { left, top, width, height, right: left + width, bottom: top + height };
+        },
         getAttribute(attr: string) {
           return attributes[attr] ?? null;
         },
@@ -531,7 +604,35 @@ export function createReactTsxHarness(
     return el;
   };
 
+  const activePage = project.pages.find((candidate) => candidate.id === pageId);
+  const pageWidth = Math.max(1, activePage?.document.width ?? 1440);
+  const pageHeight = Math.max(1, activePage?.document.height ?? 986);
+  const mockPageRoot = {
+    scrollWidth: pageWidth,
+    scrollHeight: pageHeight,
+    getAttribute(name: string) {
+      if (name === 'data-folio-page') return 'true';
+      if (name === 'data-folio-document-width') return String(pageWidth);
+      if (name === 'data-folio-document-height') return String(pageHeight);
+      return null;
+    },
+    getBoundingClientRect() {
+      return { left: 0, top: 0, width: pageWidth, height: pageHeight, right: pageWidth, bottom: pageHeight };
+    },
+    contains(other: unknown) {
+      return other === this || mockDomCache.has((other as { id?: string } | null)?.id ?? '');
+    },
+    querySelectorAll(selector: string) {
+      if (!selector.includes('data-folio-physics-solid') && !selector.includes('data-folio-physics-sensor')) return [];
+      return findAllNodesByPredicate(
+        currentTree,
+        (node) => node.props['data-folio-physics-solid'] === 'true' || node.props['data-folio-physics-sensor'] === 'true',
+      ).map((node) => getOrCreateMockEl(String(node.props['data-folio-id'])));
+    },
+  };
+
   const mockDocument = {
+    visibilityState: 'visible',
     documentElement: {
       dataset: {} as Record<string, string>,
       style: {} as Record<string, string>,
@@ -560,6 +661,7 @@ export function createReactTsxHarness(
       docListeners[type] = docListeners[type].filter((fn) => fn !== cb);
     },
     querySelector: (selector: string) => {
+      if (selector === '[data-folio-page]') return mockPageRoot;
       const match = /\[data-folio-id="([^"]+)"\]/.exec(selector);
       if (!match) return null;
       const targetId = match[1];
@@ -895,6 +997,9 @@ export function createReactTsxHarness(
         altKey: Boolean(mods.altKey),
         metaKey: Boolean(mods.metaKey),
       };
+      for (const cb of docListeners.keydown ?? []) {
+        cb(ev);
+      }
       for (const cb of winListeners.keydown ?? []) {
         cb(ev);
       }
@@ -908,6 +1013,9 @@ export function createReactTsxHarness(
         altKey: Boolean(mods.altKey),
         metaKey: Boolean(mods.metaKey),
       };
+      for (const cb of docListeners.keyup ?? []) {
+        cb(ev);
+      }
       for (const cb of winListeners.keyup ?? []) {
         cb(ev);
       }

@@ -1126,6 +1126,123 @@ describe('Character Physics runtime code generation', () => {
   );
 
 
+  it('keeps HTML5 and React Character Physics state, input, and rig transforms in parity', () => {
+    const { project, page } = createPhysicsProject();
+    const script = buildLivePreviewStateMachineScript(project, page);
+    expect(script).not.toBeNull();
+    if (!script) return;
+
+    const htmlHarness = createPreviewDomHarness(script, ['physics-hero', 'physics-platform'], {
+      pageWidth: page.document.width,
+      pageHeight: page.document.height,
+      initialAttrsById: {
+        'physics-platform': { 'data-folio-physics-solid': 'true' },
+      },
+      initialRectById: {
+        'physics-platform': {
+          left: 0,
+          top: 860,
+          width: page.document.width,
+          height: 80,
+        },
+      },
+    });
+    const reactHarness = createReactTsxHarness(project, page.id);
+
+    try {
+      type PhysicsSnapshot = {
+        readonly active: boolean;
+        readonly state: {
+          readonly position: { readonly x: number; readonly y: number };
+          readonly velocity: { readonly x: number; readonly y: number };
+          readonly grounded: boolean;
+          readonly groundedColliderId: string | null;
+          readonly tick: number;
+          readonly jumpBufferRemainingMs: number;
+          readonly coyoteTimeRemainingMs: number;
+        };
+        readonly input: {
+          readonly held: Record<string, boolean>;
+          readonly pressed: Record<string, boolean>;
+          readonly released: Record<string, boolean>;
+        };
+        readonly sampling: {
+          readonly colliders: readonly { readonly id: string; readonly x: number; readonly y: number; readonly width: number; readonly height: number }[];
+        };
+      };
+      type RuntimeApi = {
+        pause: () => boolean;
+        step: (dtMs: number) => boolean;
+        getCharacterPhysicsSnapshots: () => PhysicsSnapshot[];
+      };
+      const htmlApi = (htmlHarness.getWindow() as unknown as { __FOLIO_SM__?: RuntimeApi }).__FOLIO_SM__;
+      const reactApi = (reactHarness.getWindow() as unknown as { __FOLIO_SM__?: RuntimeApi }).__FOLIO_SM__;
+      expect(htmlApi).toBeDefined();
+      expect(reactApi).toBeDefined();
+      if (!htmlApi || !reactApi) return;
+
+      expect(htmlApi.pause()).toBe(true);
+      expect(reactApi.pause()).toBe(true);
+
+      const readPhysics = (api: RuntimeApi) => {
+        const snapshot = api.getCharacterPhysicsSnapshots()[0];
+        expect(snapshot?.active).toBe(true);
+        if (!snapshot) return null;
+        return {
+          state: snapshot.state,
+          input: snapshot.input,
+          colliders: snapshot.sampling.colliders.map((collider) => ({
+            id: collider.id,
+            x: collider.x,
+            y: collider.y,
+            width: collider.width,
+            height: collider.height,
+          })),
+        };
+      };
+      const assertParity = () => {
+        expect(readPhysics(htmlApi)).toEqual(readPhysics(reactApi));
+        expect(htmlHarness.elements.get('physics-hero')?.style.transform ?? '').toBe(
+          reactHarness.getDomStyle('physics-hero').transform ?? '',
+        );
+      };
+
+      assertParity();
+      for (let frame = 0; frame < 100; frame += 1) {
+        htmlApi.step(16);
+        reactApi.step(16);
+        assertParity();
+      }
+      expect(readPhysics(htmlApi)?.state.grounded).toBe(true);
+
+      htmlHarness.keydown('d');
+      reactHarness.keydown('d');
+      expect(readPhysics(htmlApi)?.input.held.right).toBe(true);
+      expect(readPhysics(reactApi)?.input.held.right).toBe(true);
+      for (let frame = 0; frame < 24; frame += 1) {
+        htmlApi.step(16);
+        reactApi.step(16);
+        assertParity();
+      }
+      expect(readPhysics(htmlApi)?.state.velocity.x).toBeGreaterThan(0);
+
+      htmlHarness.keyup('d');
+      reactHarness.keyup('d');
+      for (let frame = 0; frame < 36; frame += 1) {
+        htmlApi.step(16);
+        reactApi.step(16);
+        assertParity();
+      }
+      expect(readPhysics(htmlApi)?.input.held.right).toBe(false);
+      expect(readPhysics(reactApi)?.input.held.right).toBe(false);
+      expect(reactHarness.getDomStyle('physics-hero').transform).toBe(
+        htmlHarness.elements.get('physics-hero')?.style.transform,
+      );
+    } finally {
+      reactHarness.unmount();
+    }
+  });
+
   it('keeps HTML5 and React Component Secondary Motion poses in runtime parity', () => {
     const { project, pageId } = createReactComponentSecondaryMotionFixture(true);
     const page = project.pages.find((candidate) => candidate.id === pageId);
