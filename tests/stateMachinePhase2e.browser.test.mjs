@@ -897,29 +897,42 @@ describe('Phase 2E — Native Animation State Machine V1 (Chromium E2E)', () => 
           `Boolean(document.querySelector('[data-testid="bone-inspector-name"]')) && Boolean(document.querySelector('[data-testid="bone-inspector-joint-type"]'))`,
           'New child bone selected in Component Rig Inspector',
         );
-        const facialRig = await browser.evaluate(`(() => {
+        const facialRigSelection = await browser.evaluate(`(() => {
           const selectedRow = document.querySelector('.bone-tree-row.is-selected');
           const rowId = selectedRow?.getAttribute('data-testid') || '';
           const jawBoneId = rowId.startsWith('bone-tree-row-') ? rowId.slice('bone-tree-row-'.length) : null;
           const nameInput = document.querySelector('[data-testid="bone-inspector-name"]');
-          const jointSelect = document.querySelector('[data-testid="bone-inspector-joint-type"]');
-          if (!jawBoneId || !nameInput || !jointSelect) throw new Error('Selected child bone Inspector is incomplete');
-          Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(nameInput, 'Jaw');
+          if (!jawBoneId || !nameInput) throw new Error('Selected child bone Inspector is incomplete');
+          const shape = document.querySelector('[data-testid="bone-shape-' + jawBoneId + '"]');
+          const rigId = shape?.getAttribute('data-rig-id') || null;
+          const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set;
+          setter.call(nameInput, 'Jaw');
           nameInput.dispatchEvent(new Event('input', { bubbles: true }));
+          return { jawBoneId, rigId };
+        })()`);
+        expect(facialRigSelection.jawBoneId).toBeTruthy();
+        expect(facialRigSelection.rigId).toBeTruthy();
+        await waitForApp(
+          browser,
+          `document.querySelector('[data-testid="bone-inspector-name"]')?.value === 'Jaw'`,
+          'Component Jaw bone rename committed before editing its joint',
+        );
+        await browser.evaluate(`(() => {
+          const jointSelect = document.querySelector('[data-testid="bone-inspector-joint-type"]');
+          if (!jointSelect) throw new Error('Bone joint type selector is missing');
           jointSelect.value = 'hinge';
           jointSelect.dispatchEvent(new Event('change', { bubbles: true }));
-          const shape = document.querySelector('[data-testid="bone-shape-' + jawBoneId + '"]');
-          return {
-            jawBoneId,
-            rigId: shape?.getAttribute('data-rig-id') || null,
-            boneName: nameInput.value,
-            jointType: jointSelect.value,
-          };
         })()`);
-        expect(facialRig.jawBoneId).toBeTruthy();
-        expect(facialRig.rigId).toBeTruthy();
-        expect(facialRig.boneName).toBe('Jaw');
-        expect(facialRig.jointType).toBe('hinge');
+        await waitForApp(
+          browser,
+          `document.querySelector('[data-testid="bone-inspector-joint-type"]')?.value === 'hinge'`,
+          'Component Jaw hinge joint committed',
+        );
+        const facialRig = {
+          ...facialRigSelection,
+          boneName: 'Jaw',
+          jointType: 'hinge',
+        };
 
         // 3. Create a Component clip before its State Machine so its default state owns that clip.
         await browser.evaluate(`(() => {
@@ -994,6 +1007,7 @@ describe('Phase 2E — Native Animation State Machine V1 (Chromium E2E)', () => 
           const input = document.querySelector('[aria-label="Phoneme end ${firstPhonemeId}"]');
           if (!input) throw new Error('AA phoneme end field is missing');
           Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(input, '1200');
+          input.dispatchEvent(new Event('input', { bubbles: true }));
           input.dispatchEvent(new Event('change', { bubbles: true }));
         })()`);
         await waitForApp(
@@ -1089,8 +1103,18 @@ describe('Phase 2E — Native Animation State Machine V1 (Chromium E2E)', () => 
             const jaw = rig?.bones?.find((bone) => bone.id === ${JSON.stringify(facialRig.jawBoneId)});
             const clip = component?.animations?.find((entry) => entry.id === ${JSON.stringify(componentClipId)});
             const track = clip?.facialPhonemeTracks?.find((entry) => entry.rigId === ${JSON.stringify(facialRig.rigId)});
-            const machine = component?.stateMachines?.find((entry) => entry.pageId === 'component');
-            last = { componentId: component?.id ?? null, rigId: rig?.id ?? null, jawName: jaw?.name ?? null, jawJoint: jaw?.joint?.type ?? null, clipId: clip?.id ?? null, machineId: machine?.id ?? null, track };
+            const machine = component?.stateMachines?.[0] ?? null;
+            last = {
+              componentId: component?.id ?? null,
+              rigId: rig?.id ?? null,
+              jawName: jaw?.name ?? null,
+              jawJoint: jaw?.joint?.type ?? null,
+              clipId: clip?.id ?? null,
+              machineId: machine?.id ?? null,
+              machinePageId: machine?.pageId ?? null,
+              machineCount: component?.stateMachines?.length ?? 0,
+              track,
+            };
             if (component && jaw?.name === 'Jaw' && jaw?.joint?.type === 'hinge' && clip && machine && track?.tokens?.length === 2) {
               return {
                 componentId: component.id,
