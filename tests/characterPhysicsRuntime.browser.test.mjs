@@ -2055,6 +2055,128 @@ describe('Character Physics runtime — browser integration', () => {
     }
   }, 30_000);
 
+
+  it('reports throttled browser step and DOM layout cost for two scaled Component Runtime actors', async () => {
+    let browser;
+    let componentFixture;
+    try {
+      componentFixture = await startHtmlFixtureServer(buildComponentCharacterPhysicsHtml());
+      browser = await launchChromiumSession(componentFixture.url, {
+        chromiumBin: chromium,
+        profilePrefix: 'folio-character-runtime-browser-perf-',
+        matchUrlPrefix: componentFixture.url,
+        waitForComplete: true,
+        commandTimeoutMs: 30_000,
+        initialViewport: { width: 1280, height: 900 },
+      });
+
+      await waitFor(
+        browser,
+        'Boolean(window.__FOLIO_SM__) && window.__FOLIO_SM__.getSnapshots().length === 2 && window.__FOLIO_SM__.getCharacterPhysicsSnapshots().length === 2',
+        'two scaled Component Character Runtime actors mounted for browser performance telemetry',
+      );
+      await browser.evaluate('window.__FOLIO_SM__.pause();');
+      await browser.send('Emulation.setCPUThrottlingRate', { rate: 4 });
+
+      const metrics = await browser.evaluate(`(async () => {
+        const runtime = window.__FOLIO_SM__;
+        const nodeIds = [
+          'component-player-one__component-physics-hero',
+          'component-player-one__component-physics-hair',
+          'component-player-two__component-physics-hero',
+          'component-player-two__component-physics-hair',
+        ];
+        const nodes = nodeIds.map((id) => {
+          const element = document.querySelector('[data-folio-id="' + id + '"]');
+          if (!element) throw new Error('Missing rendered Component Runtime node: ' + id);
+          return element;
+        });
+        const longTasks = [];
+        let observer = null;
+        if (typeof PerformanceObserver !== 'undefined' &&
+            PerformanceObserver.supportedEntryTypes?.includes('longtask')) {
+          observer = new PerformanceObserver((list) => {
+            for (const entry of list.getEntries()) longTasks.push(entry.duration);
+          });
+          observer.observe({ type: 'longtask', buffered: true });
+        }
+        const heapBeforeBytes = performance.memory?.usedJSHeapSize ?? null;
+        let layoutChecksum = 0;
+
+        // Exercise both independent instance input paths while the real browser
+        // runtime is advanced manually at a fixed 60 Hz simulation delta.
+        document.dispatchEvent(new KeyboardEvent('keydown', { key: 'd', bubbles: true }));
+        document.dispatchEvent(new KeyboardEvent('keydown', { key: 'l', bubbles: true }));
+        for (let frame = 0; frame < 24; frame += 1) runtime.step(16);
+
+        const samplesMs = [];
+        for (let frame = 0; frame < 120; frame += 1) {
+          const startedAt = performance.now();
+          runtime.step(16);
+          // Force style/layout reads after each update so this includes the
+          // browser DOM update path, not just the pure TypeScript kernel.
+          for (const node of nodes) {
+            const rect = node.getBoundingClientRect();
+            const transform = getComputedStyle(node).transform;
+            layoutChecksum += rect.left + rect.top + rect.width + rect.height +
+              (transform === 'none' ? 0 : 1);
+          }
+          samplesMs.push(performance.now() - startedAt);
+        }
+
+        document.dispatchEvent(new KeyboardEvent('keyup', { key: 'd', bubbles: true }));
+        document.dispatchEvent(new KeyboardEvent('keyup', { key: 'l', bubbles: true }));
+        await new Promise((resolve) => setTimeout(resolve, 0));
+        observer?.disconnect();
+
+        const sorted = [...samplesMs].sort((a, b) => a - b);
+        const percentile = (fraction) =>
+          sorted[Math.min(sorted.length - 1, Math.ceil(sorted.length * fraction) - 1)];
+        const rounded = (value) => Math.round(value * 1000) / 1000;
+        const heapAfterBytes = performance.memory?.usedJSHeapSize ?? null;
+        return {
+          cpuThrottleRate: 4,
+          actors: runtime.getSnapshots().length,
+          physicsActors: runtime.getCharacterPhysicsSnapshots().length,
+          renderedNodesPerFrame: nodes.length,
+          sampleCount: samplesMs.length,
+          p50Ms: rounded(percentile(0.50)),
+          p95Ms: rounded(percentile(0.95)),
+          p99Ms: rounded(percentile(0.99)),
+          maxMs: rounded(sorted[sorted.length - 1]),
+          over16_67ms: samplesMs.filter((sample) => sample > 16.67).length,
+          over33_33ms: samplesMs.filter((sample) => sample > 33.33).length,
+          longTaskCount: longTasks.length,
+          longestLongTaskMs: longTasks.length ? rounded(Math.max(...longTasks)) : null,
+          heapBeforeBytes,
+          heapAfterBytes,
+          layoutChecksum: rounded(layoutChecksum),
+        };
+      })()`);
+
+      expect(metrics.actors).toBe(2);
+      expect(metrics.physicsActors).toBe(2);
+      expect(metrics.sampleCount).toBe(120);
+      expect(metrics.p50Ms).toBeGreaterThanOrEqual(0);
+      expect(metrics.p95Ms).toBeGreaterThanOrEqual(metrics.p50Ms);
+      expect(Number.isFinite(metrics.layoutChecksum)).toBe(true);
+      expect(browser.consoleErrors ?? []).toEqual([]);
+      expect(browser.pageErrors ?? []).toEqual([]);
+
+      // Telemetry is intentionally reported without a machine-specific pass
+      // threshold. The 4x CPU throttle is a stress proxy, not a laptop claim.
+      process.stdout.write('[FOLIO_BROWSER_RUNTIME_PERF] ' + JSON.stringify(metrics) + '\\n');
+    } finally {
+      if (browser) {
+        await browser.send('Emulation.setCPUThrottlingRate', { rate: 1 }).catch(() => {});
+        await browser.close();
+      }
+      if (componentFixture?.server) {
+        await new Promise((resolve) => componentFixture.server.close(resolve));
+      }
+    }
+  }, 45_000);
+
 });
 
 describe('Component State Machine rig constraint isolation — Chromium E2E', () => {
