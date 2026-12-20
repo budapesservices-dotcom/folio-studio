@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { createInitialProject, createRectNode } from '../src/core/document/factory';
 import type {
+  AnimationClip,
   AnimationStateMachine,
   ComponentDefinition,
   ComponentInstanceNode,
@@ -235,6 +236,176 @@ function createReactComponentConstraintFixture(kind: ComponentConstraintKind): {
 }
 
 
+
+
+function createReactComponentSecondaryMotionFixture(enableSpring: boolean): {
+  readonly project: FolioProject;
+  readonly pageId: string;
+} {
+  const base = createInitialProject('React Component Secondary Motion Runtime');
+  const page = base.pages[0];
+  const body = {
+    ...createRectNode(0),
+    id: 'secondary-body',
+    name: 'Secondary Motion Body',
+    x: 0,
+    y: 30,
+    width: 60,
+    height: 24,
+  };
+  const hair = {
+    ...createRectNode(1),
+    id: 'secondary-hair',
+    name: 'Secondary Motion Hair',
+    x: 60,
+    y: 44,
+    width: 40,
+    height: 12,
+  };
+  const rig: RigDefinition = {
+    id: 'secondary-component-rig',
+    name: 'Secondary Component Rig',
+    schemaVersion: 1,
+    rootBoneId: 'root',
+    rootAnchor: { x: 20, y: 50 },
+    bones: [
+      {
+        id: 'root',
+        name: 'Root',
+        parentBoneId: null,
+        restPose: { x: 0, y: 0, rotationDeg: 0, length: 60 },
+        joint: { type: 'hinge', limits: { minRotationDeg: -180, maxRotationDeg: 180 } },
+        capabilities: { rigid: true },
+      },
+      {
+        id: 'hair',
+        name: 'Hair',
+        parentBoneId: 'root',
+        attachRatio: 1,
+        restPose: { x: 0, y: 0, rotationDeg: 0, length: 40 },
+        joint: { type: 'hinge', limits: { minRotationDeg: -180, maxRotationDeg: 180 } },
+        capabilities: { rigid: true, elasticSpring: enableSpring },
+        ...(enableSpring
+          ? { secondaryMotion: { stiffness: 180, damping: 12, inertiaSeconds: 0.4, linearInertiaSeconds: 0.06, maxAngleDeg: 45 } }
+          : {}),
+      },
+    ],
+    bindings: [
+      {
+        id: 'secondary-body-binding',
+        kind: 'rigid',
+        boneId: 'root',
+        targetNodeId: body.id,
+        offsetX: 0,
+        offsetY: 0,
+        rotationOffsetDeg: 0,
+        inheritScale: true,
+        bindWidth: body.width,
+        bindHeight: body.height,
+      },
+      {
+        id: 'secondary-hair-binding',
+        kind: 'rigid',
+        boneId: 'hair',
+        targetNodeId: hair.id,
+        offsetX: 0,
+        offsetY: 0,
+        rotationOffsetDeg: 0,
+        inheritScale: true,
+        bindWidth: hair.width,
+        bindHeight: hair.height,
+      },
+    ],
+  };
+  const clip: AnimationClip = {
+    id: 'component-secondary-motion-clip',
+    name: 'Component Secondary Motion Turn',
+    pageId: 'secondary-motion-component',
+    durationMs: 1000,
+    loop: true,
+    autoplay: false,
+    tracks: [],
+    boneTracks: [{
+      id: 'secondary-root-track',
+      rigId: rig.id,
+      boneId: 'root',
+      keyframes: [
+        { id: 'secondary-root-start', timeMs: 0, pose: { rotationDeg: 0 }, easing: 'linear' },
+        { id: 'secondary-root-end', timeMs: 1000, pose: { rotationDeg: 90 }, easing: 'linear' },
+      ],
+    }],
+    createdAt: '2026-12-20T00:00:00.000Z',
+    updatedAt: '2026-12-20T00:00:00.000Z',
+  };
+  const machine: AnimationStateMachine = {
+    id: 'component-secondary-motion-machine',
+    name: 'Component Secondary Motion',
+    schemaVersion: 1,
+    pageId: 'secondary-motion-component',
+    enabled: true,
+    defaultStateId: 'rest',
+    exitBehavior: 'hold-last-pose',
+    parameters: [{ id: 'turn', name: 'Turn', type: 'boolean', defaultValue: false }],
+    states: [
+      { id: 'rest', name: 'Rest', clipId: null, playbackMode: 'hold', speed: 1 },
+      { id: 'turn', name: 'Turn', clipId: clip.id, playbackMode: 'loop', speed: 1 },
+    ],
+    transitions: [{
+      id: 'start-turn',
+      fromStateId: 'rest',
+      toStateId: 'turn',
+      priority: 0,
+      hasExitTime: false,
+      durationMs: 0,
+      conditions: [{ id: 'turn-enabled', parameterId: 'turn', op: 'isTrue' }],
+    }],
+    createdAt: '2026-12-20T00:00:00.000Z',
+    updatedAt: '2026-12-20T00:00:00.000Z',
+  };
+  const component: ComponentDefinition = {
+    id: 'secondary-motion-component',
+    name: 'Secondary Motion Component',
+    scope: 'global',
+    document: {
+      ...page.document,
+      id: 'secondary-motion-component-document',
+      name: 'Secondary Motion Component',
+      width: 120,
+      height: 100,
+      nodes: [body, hair],
+      rigs: [rig],
+    },
+    animations: [clip],
+    stateMachines: [machine],
+    createdAt: '2026-12-20T00:00:00.000Z',
+    updatedAt: '2026-12-20T00:00:00.000Z',
+  };
+  const makeInstance = (id: string, x: number): ComponentInstanceNode => ({
+    ...createRectNode(2),
+    id,
+    name: id,
+    type: 'component-instance',
+    componentId: component.id,
+    overrides: {},
+    x,
+    y: 120,
+    width: 120,
+    height: 100,
+  });
+  const first = makeInstance('secondary-instance-a', 100);
+  const second = makeInstance('secondary-instance-b', 440);
+  const pageWithInstances = {
+    ...page,
+    document: { ...page.document, nodes: [first, second] },
+  };
+  const project: FolioProject = {
+    ...base,
+    pages: base.pages.map((candidate) => candidate.id === page.id ? pageWithInstances : candidate),
+    components: [component],
+    stateMachines: [],
+  };
+  return { project, pageId: page.id };
+}
 
 function createPhysicsProject() {
   const base = createInitialProject('Character Physics Runtime Export');
@@ -953,5 +1124,65 @@ describe('Character Physics runtime code generation', () => {
       }
     },
   );
+
+
+  it('executes React secondary motion per Component Instance and changes only the driven spring pose', () => {
+    const springFixture = createReactComponentSecondaryMotionFixture(true);
+    const plainFixture = createReactComponentSecondaryMotionFixture(false);
+    const harness = createReactTsxHarness(springFixture.project, springFixture.pageId);
+    const plainHarness = createReactTsxHarness(plainFixture.project, plainFixture.pageId);
+    try {
+      type RuntimeApi = {
+        pause: () => boolean;
+        setParameter: (
+          scopeOrMachineId: string,
+          parameterId: string,
+          value: boolean | number | string,
+          instanceId?: string,
+        ) => boolean;
+        step: (dtMs: number) => boolean;
+      };
+      const api = (harness.getWindow() as unknown as { __FOLIO_SM__?: RuntimeApi }).__FOLIO_SM__;
+      const plainApi = (plainHarness.getWindow() as unknown as { __FOLIO_SM__?: RuntimeApi }).__FOLIO_SM__;
+      expect(api).toBeDefined();
+      expect(plainApi).toBeDefined();
+      if (!api || !plainApi) return;
+
+      api.pause();
+      plainApi.pause();
+      const firstHairId = 'secondary-instance-a__secondary-hair';
+      const secondHairId = 'secondary-instance-b__secondary-hair';
+      const beforeFirst = harness.getDomStyle(firstHairId).transform;
+      const beforeSecond = harness.getDomStyle(secondHairId).transform;
+      expect(beforeFirst).toBeTruthy();
+      expect(beforeSecond).toBeTruthy();
+
+      expect(api.setParameter(
+        'component-secondary-motion-machine',
+        'turn',
+        true,
+        'secondary-instance-a',
+      )).toBe(true);
+      expect(plainApi.setParameter(
+        'component-secondary-motion-machine',
+        'turn',
+        true,
+        'secondary-instance-a',
+      )).toBe(true);
+      api.step(100);
+      plainApi.step(100);
+
+      const springFirst = harness.getDomStyle(firstHairId).transform;
+      const plainFirst = plainHarness.getDomStyle(firstHairId).transform;
+      const afterSecond = harness.getDomStyle(secondHairId).transform;
+      expect(springFirst).not.toBe(beforeFirst);
+      expect(springFirst).not.toBe(plainFirst);
+      expect(afterSecond).toBe(beforeSecond);
+    } finally {
+      harness.unmount();
+      plainHarness.unmount();
+    }
+  });
+
 
 });
