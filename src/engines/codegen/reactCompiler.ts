@@ -570,19 +570,23 @@ function buildPageReactFile(
     }
     attrs.push(`className=${escapeTsString(`${cls}${extraClass}`)}`);
     if (node.physicsCollider === true) {
-      attrs.push('data-folio-physics-solid="true"');
-      if (node.physicsColliderOneWay === true) attrs.push('data-folio-physics-one-way="true"');
-      if (node.physicsColliderMoving === true) attrs.push('data-folio-physics-moving="true"');
-      if (node.physicsColliderMaterial && node.physicsColliderMaterial !== 'default') {
-        attrs.push(`data-folio-physics-material=${escapeTsString(node.physicsColliderMaterial)}`);
-      }
-      if (node.physicsColliderSlope) attrs.push(`data-folio-physics-slope=${escapeTsString(node.physicsColliderSlope)}`);
-      if (node.physicsColliderTerrain) {
-        const terrainProfile = node.physicsColliderTerrain
-          .map((point) => `${roundCss(point.x * 100)},${roundCss(point.y * 100)}`)
-          .join(';');
-        attrs.push(`data-folio-physics-terrain=${escapeTsString(terrainProfile)}`);
-        if (node.physicsColliderTerrainMode === 'smooth') attrs.push('data-folio-physics-terrain-mode="smooth"');
+      if (node.physicsColliderSensor === true) {
+        attrs.push('data-folio-physics-sensor="true"');
+      } else {
+        attrs.push('data-folio-physics-solid="true"');
+        if (node.physicsColliderOneWay === true) attrs.push('data-folio-physics-one-way="true"');
+        if (node.physicsColliderMoving === true) attrs.push('data-folio-physics-moving="true"');
+        if (node.physicsColliderMaterial && node.physicsColliderMaterial !== 'default') {
+          attrs.push(`data-folio-physics-material=${escapeTsString(node.physicsColliderMaterial)}`);
+        }
+        if (node.physicsColliderSlope) attrs.push(`data-folio-physics-slope=${escapeTsString(node.physicsColliderSlope)}`);
+        if (node.physicsColliderTerrain) {
+          const terrainProfile = node.physicsColliderTerrain
+            .map((point) => `${roundCss(point.x * 100)},${roundCss(point.y * 100)}`)
+            .join(';');
+          attrs.push(`data-folio-physics-terrain=${escapeTsString(terrainProfile)}`);
+          if (node.physicsColliderTerrainMode === 'smooth') attrs.push('data-folio-physics-terrain-mode="smooth"');
+        }
       }
     }
     if (!requiredAnchorIds || requiredAnchorIds.has(node.id) || node.physicsCollider === true) {
