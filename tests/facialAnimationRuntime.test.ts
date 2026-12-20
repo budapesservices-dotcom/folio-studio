@@ -3,7 +3,7 @@ import type { AnimationStateMachine, RigDefinition } from '../src/core/document/
 import { createEmptyDocument } from '../src/core/document/factory';
 import {
   createStateMachineRuntimeState,
-  stepCharacterRuntimePlayback,
+  evaluateStateMachineOnDocument,
 } from '../src/engines/animation';
 import {
   evaluateFacialAnimation,
@@ -80,7 +80,7 @@ describe('Facial animation pose layer', () => {
     expect(source[rig.id].jaw.rotationDeg).toBe(10);
   });
 
-  it('routes facial pose inputs through the canonical Character Runtime evaluation boundary', () => {
+  it('composes facial poses inside the canonical State Machine evaluator', () => {
     const rig = makeFacialRig();
     const document = {
       ...createEmptyDocument('Facial Animation'),
@@ -101,18 +101,17 @@ describe('Facial animation pose layer', () => {
       createdAt: '2026-12-01T00:00:00.000Z',
       updatedAt: '2026-12-01T00:00:00.000Z',
     };
-    const result = stepCharacterRuntimePlayback({
+    const result = evaluateStateMachineOnDocument(
       document,
-      clips: [],
+      [],
       machine,
-      runtimeState: createStateMachineRuntimeState(machine),
-      deltaMs: 16,
-      evaluationOptions: {
-        facialAnimationInputsByRigId: { [rig.id]: { channels: { jawOpen: 0.5, blinkLeft: 1 } } },
-      },
-    });
+      createStateMachineRuntimeState(machine),
+      16,
+      undefined,
+      { facialAnimationInputsByRigId: { [rig.id]: { channels: { jawOpen: 0.5, blinkLeft: 1 } } } },
+    );
 
-    expect(result.evaluation.blendedBonePoses[rig.id].jaw?.rotationDeg).toBe(16);
-    expect(result.evaluation.blendedBonePoses[rig.id]['left-lid']?.rotationDeg).toBe(35);
+    expect(result.blendedBonePoses[rig.id].jaw?.rotationDeg).toBe(16);
+    expect(result.blendedBonePoses[rig.id]['left-lid']?.rotationDeg).toBe(35);
   });
 });
