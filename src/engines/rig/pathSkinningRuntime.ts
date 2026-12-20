@@ -18,6 +18,23 @@ export interface DocumentPathSkinningResult {
 }
 
 const scratchByPreparedSkin = new WeakMap<PreparedPathSkinning, PathSkinningScratchBuffer>();
+// Source node arrays are immutable AST snapshots and can be shared by transient document
+// wrappers across animation frames. Cache by the nodes array so root-anchor-only updates
+// do not rebuild this O(node count) lookup on every Path Skinning pass.
+const sourceNodeMapByNodeList = new WeakMap<readonly DesignNode[], ReadonlyMap<string, DesignNode>>();
+
+function getSourceNodeMap(nodes: readonly DesignNode[]): ReadonlyMap<string, DesignNode> {
+  const cached = sourceNodeMapByNodeList.get(nodes);
+  if (cached) return cached;
+
+  const nodeById = new Map<string, DesignNode>();
+  for (let index = 0; index < nodes.length; index += 1) {
+    const node = nodes[index];
+    nodeById.set(node.id, node);
+  }
+  sourceNodeMapByNodeList.set(nodes, nodeById);
+  return nodeById;
+}
 
 function createIssue(
   rig: RigDefinition,
@@ -61,12 +78,9 @@ export function applyRigPathSkinningToDocument(
     rigResultsById.set(rigResults[i].rigId, rigResults[i]);
   }
 
-  const sourceNodesById = new Map<string, DesignNode>();
+  const sourceNodesById = getSourceNodeMap(sourceDocument.nodes);
   const evaluatedNodesById = new Map<string, DesignNode>();
   const evaluatedIndexById = new Map<string, number>();
-  for (let i = 0; i < sourceDocument.nodes.length; i += 1) {
-    sourceNodesById.set(sourceDocument.nodes[i].id, sourceDocument.nodes[i]);
-  }
   for (let i = 0; i < evaluatedDocument.nodes.length; i += 1) {
     const node = evaluatedDocument.nodes[i];
     evaluatedNodesById.set(node.id, node);
