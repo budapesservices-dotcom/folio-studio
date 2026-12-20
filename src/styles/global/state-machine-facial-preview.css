@@ -166,6 +166,8 @@
 }
 .sm-phoneme-lane-track {
   position: relative;
+  touch-action: none;
+  user-select: none;
   width: 100%;
   min-height: 26px;
   overflow: hidden;
@@ -208,6 +210,36 @@
   line-height: 10px;
   text-overflow: clip;
   white-space: nowrap;
+  cursor: grab;
+  touch-action: none;
+  user-select: none;
+}
+.sm-phoneme-lane-token.is-dragging {
+  z-index: 4;
+  cursor: grabbing;
+}
+.sm-phoneme-lane-token-label {
+  min-width: 0;
+  pointer-events: none;
+}
+.sm-phoneme-lane-token-handle {
+  position: absolute;
+  z-index: 2;
+  top: -1px;
+  bottom: -1px;
+  width: 5px;
+  border-radius: 2px;
+  background: rgba(224, 242, 254, 0.42);
+  cursor: ew-resize;
+}
+.sm-phoneme-lane-token-handle.is-start {
+  left: 0;
+}
+.sm-phoneme-lane-token-handle.is-end {
+  right: 0;
+}
+.sm-phoneme-lane-token:hover .sm-phoneme-lane-token-handle {
+  background: rgba(224, 242, 254, 0.72);
 }
 [data-studio-theme="light"] .sm-phoneme-lane-ruler {
   color: #64748b;
@@ -231,5 +263,8 @@
   border-color: rgba(3, 105, 161, 0.45);
   color: #f0f9ff;
   background: rgba(2, 132, 199, 0.78);
+}
+[data-studio-theme="light"] .sm-phoneme-lane-token-handle {
+  background: rgba(240, 249, 255, 0.55);
 }
 
