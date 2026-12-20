@@ -61,6 +61,9 @@ export interface StateMachineInspectorProps {
   onUpdateFacialAnimationInput?: (rigId: string, input: FacialAnimationInput) => void;
   canRecordFacialKeyframe?: boolean;
   onRecordFacialKeyframe?: (rigId: string) => boolean;
+  activeClip?: AnimationClip | null;
+  currentTimeMs?: number;
+  onUpdateClip?: (clip: AnimationClip, description: string) => boolean;
   onUpdateMachine: (
     nextMachine: AnimationStateMachine,
     description?: string,
@@ -796,6 +799,9 @@ export function StateMachineInspector({
           onChange={onUpdateFacialAnimationInput ?? (() => undefined)}
           canRecordKeyframes={canRecordFacialKeyframe}
           onRecordKeyframes={onRecordFacialKeyframe ?? (() => false)}
+          activeClip={activeClip}
+          currentTimeMs={currentTimeMs}
+          onUpdateClip={onUpdateClip}
         />
 
         <section class="sm-ik-constraints" data-testid="sm-character-physics-settings">
