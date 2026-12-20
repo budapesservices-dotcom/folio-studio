@@ -46,8 +46,8 @@ export interface StateMachineFacialPreviewControlsProps {
   readonly rigs: readonly RigDefinition[];
   readonly inputsByRigId: FacialAnimationInputsByRigId;
   readonly isLivePlaying: boolean;
-  readonly canRecordKeyframes: boolean;
-  readonly onRecordKeyframes: (rigId: string) => boolean;
+  readonly canRecordKeyframes?: boolean;
+  readonly onRecordKeyframes?: (rigId: string) => boolean;
   readonly onChange: (rigId: string, input: FacialAnimationInput) => void;
 }
 
@@ -56,8 +56,8 @@ export function StateMachineFacialPreviewControls({
   rigs,
   inputsByRigId,
   isLivePlaying,
-  canRecordKeyframes,
-  onRecordKeyframes,
+  canRecordKeyframes = false,
+  onRecordKeyframes = () => false,
   onChange,
 }: StateMachineFacialPreviewControlsProps) {
   if (rigs.length === 0) {
