@@ -1095,6 +1095,40 @@ describe('Phase 2E — Native Animation State Machine V1 (Chromium E2E)', () => 
         expect(visualPhonemeLane.mLeft).not.toBe('0%');
         expect(visualPhonemeLane.aaTop).not.toBe(visualPhonemeLane.mTop);
 
+        // Drag the M interval on the lane. The pointer gesture must update both
+        // numeric fields while preserving its 300ms duration and a single timing edit.
+        await browser.evaluate(`(() => {
+          const token = document.querySelector('[data-testid="sm-phoneme-lane-token-${secondPhonemeId}"]');
+          const track = token?.closest('.sm-phoneme-lane-track');
+          if (!token || !track) throw new Error('M phoneme lane token or track is missing');
+          const rect = track.getBoundingClientRect();
+          const durationText = track.parentElement?.querySelector('.sm-phoneme-lane-ruler span:last-child')?.textContent ?? '';
+          const durationMs = Number.parseFloat(durationText);
+          if (!Number.isFinite(durationMs) || durationMs <= 0 || rect.width <= 0) {
+            throw new Error('M phoneme lane has invalid time or width metrics');
+          }
+          const startMs = Number(document.querySelector('[aria-label="Phoneme start ${secondPhonemeId}"]')?.value);
+          const endMs = Number(document.querySelector('[aria-label="Phoneme end ${secondPhonemeId}"]')?.value);
+          const startX = rect.left + rect.width * (((startMs + endMs) / 2) / durationMs);
+          const nextX = startX + rect.width * (24 / durationMs);
+          const dispatch = (type, clientX) => token.dispatchEvent(new PointerEvent(type, {
+            bubbles: true,
+            cancelable: true,
+            pointerId: 41,
+            button: 0,
+            buttons: type === 'pointerup' ? 0 : 1,
+            clientX,
+          }));
+          dispatch('pointerdown', startX);
+          dispatch('pointermove', nextX);
+          dispatch('pointerup', nextX);
+        })()`);
+        await waitForApp(
+          browser,
+          `document.querySelector('[aria-label="Phoneme start ${secondPhonemeId}"]')?.value === '220' && document.querySelector('[aria-label="Phoneme end ${secondPhonemeId}"]')?.value === '520'`,
+          'Dragging the phoneme lane moves the interval as one snapped 300ms block',
+        );
+
         // 5. Persist the real Component Master, including rig, clip, phonemes and State Machine.
         await browser.evaluate(`document.querySelector('.component-master-save-button').click()`);
         const persistedFacialComponent = await browser.evaluate(`(async () => {
@@ -1161,7 +1195,7 @@ describe('Phase 2E — Native Animation State Machine V1 (Chromium E2E)', () => 
           machineId: expect.any(String),
           tokens: [
             { phoneme: 'AA', startMs: 0, endMs: 1200 },
-            { phoneme: 'M', startMs: 200, endMs: 500 },
+            { phoneme: 'M', startMs: 220, endMs: 520 },
           ],
           coarticulationMs: 85,
         });
@@ -1215,7 +1249,7 @@ describe('Phase 2E — Native Animation State Machine V1 (Chromium E2E)', () => 
         })`);
         expect(restoredFacialTokens).toEqual([
           expect.objectContaining({ phoneme: 'AA', startMs: 0, endMs: 1200 }),
-          expect.objectContaining({ phoneme: 'M', startMs: 200, endMs: 500 }),
+          expect.objectContaining({ phoneme: 'M', startMs: 220, endMs: 520 }),
         ]);
         const aaLaneTokenId = restoredFacialTokens.find((token) => token.phoneme === 'AA')?.id;
         const mLaneTokenId = restoredFacialTokens.find((token) => token.phoneme === 'M')?.id;
