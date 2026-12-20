@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import type { RigDefinition } from '../src/core/document/types';
+import type { AnimationClip, RigDefinition } from '../src/core/document/types';
 import { StateMachineFacialPreviewControls } from '../src/app/workspace/StateMachineFacialPreviewControls';
 
 interface VNodeLike {
@@ -170,7 +170,7 @@ describe('State Machine Facial Live Preview Controls', () => {
   });
 
   it('adds a timed phoneme interval at the active State Machine playhead', () => {
-    const onUpdateClip = vi.fn(() => true);
+    const onUpdateClip = vi.fn((_clip: AnimationClip, _description: string) => true);
     const rig = makeRig('face-rig', 'Hero Face');
     const clip = {
       id: 'lip-sync',
