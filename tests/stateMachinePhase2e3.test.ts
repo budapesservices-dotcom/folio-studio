@@ -625,6 +625,78 @@ describe('Phase 2E.3: End-to-End State Machine Runtime, Codegen & Node Logic Bri
     expect(html5Runtime).toContain('"blendMode":"additive"');
     const reactRuntime = buildReactStateMachineHookSource();
     expect(reactRuntime).toContain('tr.blendMode === "additive"');
+
+    // Component-scoped phoneme tracks must compile through the same baked bone-track path
+    // for every placed instance, without a separate browser-side facial runtime.
+    const originalComponent = exportProject.components.find((entry) => entry.id === 'comp-badge');
+    if (!originalComponent) throw new Error('Facial export fixture component is missing.');
+    const componentMesh = originalComponent.document.nodes.find((node) => node.id === 'badge-rect');
+    if (!componentMesh) throw new Error('Facial export fixture component mesh is missing.');
+    const componentFaceRigDraft: RigDefinition = {
+      id: 'rig-component-export-face',
+      name: 'Component Export Face',
+      schemaVersion: 1,
+      rootBoneId: 'root',
+      rootAnchor: { x: 0, y: 0 },
+      bones: [
+        {
+          id: 'root',
+          name: 'Root',
+          parentBoneId: null,
+          restPose: { x: 0, y: 0, rotationDeg: 0, length: 40 },
+          joint: { type: 'fixed' },
+          capabilities: {},
+        },
+        {
+          id: 'jaw',
+          name: 'Jaw',
+          parentBoneId: 'root',
+          restPose: { x: 0, y: 0, rotationDeg: 0, length: 12 },
+          joint: { type: 'hinge' },
+          capabilities: {},
+        },
+      ],
+      bindings: [],
+    };
+    const componentFaceRig: RigDefinition = {
+      ...componentFaceRigDraft,
+      bindings: [createRigidBoneBinding(componentFaceRigDraft, 'jaw', componentMesh)],
+    };
+    const componentAnimations = originalComponent.animations.map((clip) =>
+      clip.id === 'clip-badge-on'
+        ? {
+            ...clip,
+            facialPhonemeTracks: [{
+              id: 'component-facial-phonemes',
+              rigId: componentFaceRig.id,
+              coarticulationMs: 50,
+              tokens: [{ id: 'component-phoneme-aa', phoneme: 'AA' as const, startMs: 80, endMs: 220 }],
+            }],
+          }
+        : clip,
+    );
+    const projectWithComponentFace: FolioProject = {
+      ...exportProject,
+      components: exportProject.components.map((entry) => entry.id === originalComponent.id
+        ? {
+            ...entry,
+            document: { ...entry.document, rigs: [componentFaceRig] },
+            animations: componentAnimations,
+          }
+        : entry),
+    };
+    const componentPayload = compilePageStateMachinesPayload(projectWithComponentFace, exportPage);
+    const componentEntries = componentPayload.filter((entry) => entry.scopeKind === 'component-instance');
+    expect(componentEntries).toHaveLength(2);
+    for (const entry of componentEntries) {
+      const compiledComponentClip = entry.clips['clip-badge-on'];
+      const componentJawTrack = compiledComponentClip.boneTracks?.find(
+        (track) => track.rigId === componentFaceRig.id && track.boneId === 'jaw',
+      );
+      expect(componentJawTrack?.blendMode).toBe('additive');
+      expect(componentJawTrack?.keyframes.find((keyframe) => keyframe.timeMs === 80)?.pose.rotationDeg)
+        .toBeCloseTo(32);
+    }
   });
 
   it('reports State Machine tracks omitted by the DOM runtime and exposes diagnostics to preview/export consumers', () => {
