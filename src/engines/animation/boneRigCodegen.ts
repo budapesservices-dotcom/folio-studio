@@ -127,6 +127,8 @@ export interface CompiledBoneTrack {
   readonly rigId: string;
   readonly boneId: string;
   readonly keyframes: readonly CompiledBoneTrackKeyframe[];
+  /** Optional additive pose contribution, used by compiled facial phoneme tracks. */
+  readonly blendMode?: 'additive';
 }
 
 export interface CompiledBoneClip {
@@ -649,7 +651,14 @@ export function emitBoneRigFkKernelLines(
     `${indent}    if (!p) continue;`,
     `${indent}    if (!out[tr.rigId]) out[tr.rigId] = Object.create(null);`,
     `${indent}    ${v} prev = out[tr.rigId][tr.boneId];`,
-    `${indent}    out[tr.rigId][tr.boneId] = prev ? Object.assign(Object.create(null), prev, p) : p;`,
+    `${indent}    if (tr.blendMode === "additive" && prev) {`,
+    `${indent}      ${v} nextPose = Object.assign(Object.create(null), prev);`,
+    `${indent}      ${v} additiveKeys = ["rotationDeg", "translateX", "translateY", "slide"];`,
+    `${indent}      for (var ki = 0; ki < additiveKeys.length; ki++) { var key = additiveKeys[ki]; if (typeof p[key] === "number") nextPose[key] = (typeof prev[key] === "number" ? prev[key] : 0) + p[key]; }`,
+    `${indent}      out[tr.rigId][tr.boneId] = nextPose;`,
+    `${indent}    } else {`,
+    `${indent}      out[tr.rigId][tr.boneId] = prev ? Object.assign(Object.create(null), prev, p) : p;`,
+    `${indent}    }`,
     `${indent}  }`,
     `${indent}  return out;`,
     `${indent}}`,
