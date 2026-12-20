@@ -1486,6 +1486,32 @@ describe('Character Physics runtime code generation', () => {
       expect(secondCollisionState.velocity.x).toBeCloseTo(0, 5);
       expect(getCharacter(reactApi, firstMachine.id).state.position.x).toBeCloseTo(firstCollisionState.position.x, 5);
       expect(getCharacter(reactApi, secondMachine.id).state.position.x).toBeCloseTo(secondCollisionState.position.x, 5);
+
+      // A single moving character can push a passive character while preserving contact.
+      const pusherXBefore = firstCollisionState.position.x;
+      const pushedXBefore = secondCollisionState.position.x;
+      htmlHarness.keydown('d');
+      reactHarness.keydown('d');
+      for (let frame = 0; frame < 45; frame += 1) {
+        htmlApi.step(16);
+        reactApi.step(16);
+        assertParity();
+      }
+      htmlHarness.keyup('d');
+      reactHarness.keyup('d');
+      htmlApi.step(16);
+      reactApi.step(16);
+      assertParity();
+      const pusherAfter = getCharacter(htmlApi, firstMachine.id).state;
+      const pushedAfter = getCharacter(htmlApi, secondMachine.id).state;
+      expect(pusherAfter.position.x).toBeGreaterThan(pusherXBefore + 20);
+      expect(pushedAfter.position.x).toBeGreaterThan(pushedXBefore + 20);
+      expect(pushedAfter.position.x - pusherAfter.position.x)
+        .toBeGreaterThanOrEqual(DEFAULT_CHARACTER_PHYSICS_CONFIG.body.width - 0.5);
+      expect(pushedAfter.position.x - pusherAfter.position.x)
+        .toBeLessThanOrEqual(DEFAULT_CHARACTER_PHYSICS_CONFIG.body.width + 1);
+      expect(getCharacter(reactApi, firstMachine.id).state.position.x).toBeCloseTo(pusherAfter.position.x, 5);
+      expect(getCharacter(reactApi, secondMachine.id).state.position.x).toBeCloseTo(pushedAfter.position.x, 5);
     } finally {
       reactHarness.unmount();
     }
