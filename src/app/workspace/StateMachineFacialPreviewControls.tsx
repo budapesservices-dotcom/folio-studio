@@ -74,6 +74,7 @@ export interface PhonemeTimelineLaneProps {
   readonly durationMs: number;
   readonly currentTimeMs: number;
   readonly tokens: readonly PhonemeTimelineToken[];
+  readonly onCommit?: (token: PhonemeTimelineToken, timing: { startMs: number; endMs: number }, mode: 'move' | 'start' | 'end') => boolean;
 }
 
 export function PhonemeTimelineLane({
@@ -82,6 +83,7 @@ export function PhonemeTimelineLane({
   durationMs,
   currentTimeMs,
   tokens,
+  onCommit,
 }: PhonemeTimelineLaneProps) {
   const duration = Number.isFinite(durationMs) && durationMs > 0 ? durationMs : 1;
   const layout = layoutPhonemeLane(tokens);
@@ -90,6 +92,7 @@ export function PhonemeTimelineLane({
   const playheadPercent = Math.max(0, Math.min(100, (safeCurrentTime / duration) * 100));
   const playheadTime = Math.max(0, Math.min(duration, safeCurrentTime));
   const crowdedCount = layout.filter((item) => item.lane >= laneCount).length;
+  const pointerHandlers = onCommit ? createPhonemeTimelinePointerHandlers({ tokens, durationMs: duration, onCommit }) : null;
 
   return (
     <div class="sm-phoneme-lane" role="group" aria-label={`Phoneme timing overview for ${rigName}`} data-testid={`sm-phoneme-lane-${rigId}`}>
@@ -102,6 +105,11 @@ export function PhonemeTimelineLane({
         class="sm-phoneme-lane-track"
         data-testid={`sm-phoneme-lane-track-${rigId}`}
         style={{ height: `${laneCount * 18 + 8}px` }}
+        onPointerDown={pointerHandlers?.onPointerDown}
+        onPointerMove={pointerHandlers?.onPointerMove}
+        onPointerUp={pointerHandlers?.onPointerUp}
+        onPointerCancel={pointerHandlers?.onPointerCancel}
+        onLostPointerCapture={pointerHandlers?.onPointerCancel}
       >
         <div
           class="sm-phoneme-lane-playhead"
@@ -118,6 +126,8 @@ export function PhonemeTimelineLane({
               key={token.id}
               class="sm-phoneme-lane-token"
               data-testid={`sm-phoneme-lane-token-${token.id}`}
+              data-phoneme-token-id={token.id}
+              data-phoneme-symbol={token.phoneme}
               aria-label={`${token.phoneme}, ${Math.round(token.startMs)} to ${Math.round(token.endMs)} milliseconds`}
               title={`${token.phoneme}: ${Math.round(token.startMs)}–${Math.round(token.endMs)} ms`}
               style={{
@@ -126,7 +136,9 @@ export function PhonemeTimelineLane({
                 top: `${visualLane * 18 + 4}px`,
               }}
             >
-              {token.phoneme}
+              <span class="sm-phoneme-lane-token-handle is-start" data-phoneme-resize="start" aria-hidden="true" />
+              <span class="sm-phoneme-lane-token-label">{token.phoneme}</span>
+              <span class="sm-phoneme-lane-token-handle is-end" data-phoneme-resize="end" aria-hidden="true" />
             </span>
           );
         })}
@@ -322,6 +334,15 @@ export function StateMachineFacialPreviewControls({
                     durationMs={activeClip.durationMs}
                     currentTimeMs={currentTimeMs}
                     tokens={phonemeTrack?.tokens ?? []}
+                    onCommit={(token, timing, mode) => {
+                      const nextToken = { ...token, ...timing };
+                      const action = mode === 'move' ? 'Move' : mode === 'start' ? 'Resize start of' : 'Resize end of';
+                      const time = mode === 'end' ? timing.endMs : timing.startMs;
+                      return onUpdateClip(
+                        upsertPhonemeTokenInClip(activeClip, rig.id, nextToken),
+                        `${action} ${token.phoneme} phoneme to ${Math.round(time)}ms`,
+                      );
+                    }}
                   />
                   {phonemeTrack && (
                     <label class="sm-facial-preview-channel">
@@ -417,7 +438,7 @@ export function StateMachineFacialPreviewControls({
                       </button>
                     </div>
                   ))}
-                  <span class="sm-field-hint">Overlapping intervals are supported for smooth co-articulation. Audio recognition is not required; author phoneme timing directly.</span>
+                  <span class="sm-field-hint">Drag a block to move it; drag either edge to resize. Timing snaps to 10 ms; hold Alt for unsnapped precision. Overlapping intervals remain supported.</span>
                 </>
               )}
             </section>
