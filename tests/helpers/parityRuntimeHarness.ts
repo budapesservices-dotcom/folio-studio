@@ -228,6 +228,7 @@ export function createPreviewDomHarness(
   return {
     elements,
     toasts,
+    getWindow: () => mockWindow,
     docElementAttrs,
     docClassList,
     navigatedRoutes,

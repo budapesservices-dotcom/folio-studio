@@ -15,7 +15,7 @@ import { buildLivePreviewHtml } from '../src/engines/codegen/htmlCssCompiler';
 import { compileReactProjectFiles } from '../src/engines/codegen/reactCompiler';
 import { DEFAULT_CHARACTER_PHYSICS_CONFIG } from '../src/engines/physics';
 import { isAnimationStateMachine } from '../src/core/document/validation/stateMachine';
-import { createReactTsxHarness } from './helpers/parityRuntimeHarness';
+import { createPreviewDomHarness, createReactTsxHarness } from './helpers/parityRuntimeHarness';
 
 function makeSingleRootRig(targetNodeId: string): RigDefinition {
   return {
@@ -1125,6 +1125,108 @@ describe('Character Physics runtime code generation', () => {
     },
   );
 
+
+  it('keeps HTML5 and React Component Secondary Motion poses in runtime parity', () => {
+    const { project, pageId } = createReactComponentSecondaryMotionFixture(true);
+    const page = project.pages.find((candidate) => candidate.id === pageId);
+    expect(page).toBeDefined();
+    if (!page) return;
+
+    const htmlScript = buildLivePreviewStateMachineScript(project, page);
+    expect(htmlScript).not.toBeNull();
+    if (!htmlScript) return;
+
+    const firstBodyId = 'secondary-instance-a__secondary-body';
+    const firstHairId = 'secondary-instance-a__secondary-hair';
+    const secondBodyId = 'secondary-instance-b__secondary-body';
+    const secondHairId = 'secondary-instance-b__secondary-hair';
+    const htmlHarness = createPreviewDomHarness(htmlScript, [
+      firstBodyId,
+      firstHairId,
+      secondBodyId,
+      secondHairId,
+    ]);
+    const reactHarness = createReactTsxHarness(project, pageId);
+
+    try {
+      type RuntimeApi = {
+        pause: () => boolean;
+        setParameter: (
+          scopeOrMachineId: string,
+          parameterId: string,
+          value: boolean | number | string,
+          instanceId?: string,
+        ) => boolean;
+        step: (dtMs: number) => boolean;
+        getSnapshots: () => Array<{
+          readonly instanceId: string | null;
+          readonly activeStateId: string;
+          readonly parameters: Array<{ readonly id: string; readonly value: boolean | number | null }>;
+        }>;
+      };
+      const htmlApi = (htmlHarness.getWindow() as unknown as { __FOLIO_SM__?: RuntimeApi }).__FOLIO_SM__;
+      const reactApi = (reactHarness.getWindow() as unknown as { __FOLIO_SM__?: RuntimeApi }).__FOLIO_SM__;
+      expect(htmlApi).toBeDefined();
+      expect(reactApi).toBeDefined();
+      if (!htmlApi || !reactApi) return;
+
+      expect(htmlApi.pause()).toBe(true);
+      expect(reactApi.pause()).toBe(true);
+
+      const readHtmlTransform = (id: string) => htmlHarness.elements.get(id)?.style.transform ?? '';
+      const readReactTransform = (id: string) => reactHarness.getDomStyle(id).transform ?? '';
+      const htmlInitial = {
+        body: readHtmlTransform(firstBodyId),
+        hair: readHtmlTransform(firstHairId),
+        secondBody: readHtmlTransform(secondBodyId),
+        secondHair: readHtmlTransform(secondHairId),
+      };
+      const reactInitial = {
+        body: readReactTransform(firstBodyId),
+        hair: readReactTransform(firstHairId),
+        secondBody: readReactTransform(secondBodyId),
+        secondHair: readReactTransform(secondHairId),
+      };
+      expect(htmlInitial.body).toBeTruthy();
+      expect(htmlInitial.hair).toBeTruthy();
+      expect(reactInitial.body).toBeTruthy();
+      expect(reactInitial.hair).toBeTruthy();
+
+      for (const api of [htmlApi, reactApi]) {
+        expect(api.setParameter(
+          'component-secondary-motion-machine',
+          'turn',
+          true,
+          'secondary-instance-a',
+        )).toBe(true);
+      }
+
+      for (const deltaMs of [8.3333333333, 16.6666666667, 33.3333333333, 100, 0, 12.5]) {
+        expect(htmlApi.step(deltaMs)).toBeTypeOf('boolean');
+        expect(reactApi.step(deltaMs)).toBeTypeOf('boolean');
+      }
+
+      expect(readHtmlTransform(firstBodyId)).toBe(readReactTransform(firstBodyId));
+      expect(readHtmlTransform(firstHairId)).toBe(readReactTransform(firstHairId));
+      expect(readHtmlTransform(secondBodyId)).toBe(htmlInitial.secondBody);
+      expect(readHtmlTransform(secondHairId)).toBe(htmlInitial.secondHair);
+      expect(readReactTransform(secondBodyId)).toBe(reactInitial.secondBody);
+      expect(readReactTransform(secondHairId)).toBe(reactInitial.secondHair);
+      expect(htmlApi.getSnapshots().map((snapshot) => ({
+        instanceId: snapshot.instanceId,
+        activeStateId: snapshot.activeStateId,
+        parameters: snapshot.parameters.map((parameter) => ({ id: parameter.id, value: parameter.value })),
+      }))).toEqual(reactApi.getSnapshots().map((snapshot) => ({
+        instanceId: snapshot.instanceId,
+        activeStateId: snapshot.activeStateId,
+        parameters: snapshot.parameters.map((parameter) => ({ id: parameter.id, value: parameter.value })),
+      })));
+      expect(readHtmlTransform(firstHairId)).not.toBe(htmlInitial.hair);
+      expect(readReactTransform(firstHairId)).not.toBe(reactInitial.hair);
+    } finally {
+      reactHarness.unmount();
+    }
+  });
 
   it('executes React secondary motion per Component Instance and changes only the driven spring pose', () => {
     const springFixture = createReactComponentSecondaryMotionFixture(true);
