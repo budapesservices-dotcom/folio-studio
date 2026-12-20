@@ -19,7 +19,7 @@ import {
   type RigDefinition,
   type StateTransitionInterruptionPolicy,
 } from '../../core/document/types';
-import type { StateMachineStepEvent } from '../../engines/animation';
+import type { StateMachineStepEvent, FacialAnimationInput, FacialAnimationInputsByRigId } from '../../engines/animation';
 import { resolvePreferredCharacterAimBone } from '../../engines/rig';
 import { NumericTextInput } from './NumericTextInput';
 import {
@@ -47,6 +47,7 @@ import {
 } from './stateMachineEditorModel';
 import { StateMachineBlendInspector } from './StateMachineBlendInspector';
 import { StateMachineInputInspector } from './StateMachineInputInspector';
+import { StateMachineFacialPreviewControls } from './StateMachineFacialPreviewControls';
 import type { StateMachineSelection } from './StateMachineGraphCanvas';
 
 export interface StateMachineInspectorProps {
@@ -55,6 +56,9 @@ export interface StateMachineInspectorProps {
   rigs: readonly RigDefinition[];
   selection: StateMachineSelection;
   recentEvents: readonly StateMachineStepEvent[];
+  isLivePlaying?: boolean;
+  facialAnimationInputsByRigId?: FacialAnimationInputsByRigId;
+  onUpdateFacialAnimationInput?: (rigId: string, input: FacialAnimationInput) => void;
   onUpdateMachine: (
     nextMachine: AnimationStateMachine,
     description?: string,
@@ -157,6 +161,9 @@ export function StateMachineInspector({
   rigs,
   selection,
   recentEvents,
+  isLivePlaying = false,
+  facialAnimationInputsByRigId = {},
+  onUpdateFacialAnimationInput,
   onUpdateMachine,
   onSelect,
   onStartConnect,
@@ -777,6 +784,13 @@ export function StateMachineInspector({
         </label>
 
         <StateMachineInputInspector machine={machine} onUpdateMachine={onUpdateMachine} />
+
+        <StateMachineFacialPreviewControls
+          rigs={rigs}
+          inputsByRigId={facialAnimationInputsByRigId}
+          isLivePlaying={isLivePlaying}
+          onChange={onUpdateFacialAnimationInput ?? (() => undefined)}
+        />
 
         <section class="sm-ik-constraints" data-testid="sm-character-physics-settings">
             <div class="sm-ik-constraints-heading">

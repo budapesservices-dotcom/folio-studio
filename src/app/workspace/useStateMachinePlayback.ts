@@ -16,6 +16,7 @@ import {
   setStateMachineParameter,
   stepCharacterRuntimePlayback,
   type CharacterRuntimePlaybackState,
+  type FacialAnimationInput,
   type FacialAnimationInputsByRigId,
   type StateMachineRecoveryWarning,
   type StateMachineRuntimeState,
@@ -27,6 +28,29 @@ import { createBrowserCharacterInputAdapter } from './characterInputAdapter';
 import { createDefaultStateMachineForScope } from './stateMachineEditorModel';
 
 const EMPTY_RIG_POSES: Readonly<DocumentRigPoseInput> = Object.freeze({});
+
+function hasActiveFacialAnimationInput(input: FacialAnimationInput): boolean {
+  const hasExpression = Object.entries(input.expressions ?? {}).some(([name, weight]) =>
+    name !== 'neutral' && typeof weight === 'number' && Number.isFinite(weight) && weight > 0,
+  );
+  const hasViseme = Object.entries(input.visemes ?? {}).some(([name, weight]) =>
+    name !== 'silence' && typeof weight === 'number' && Number.isFinite(weight) && weight > 0,
+  );
+  const hasChannel = Object.values(input.channels ?? {}).some(
+    (value) => typeof value === 'number' && Number.isFinite(value) && value !== 0,
+  );
+  return hasExpression || hasViseme || hasChannel;
+}
+
+function normalizeFacialAnimationInputs(
+  inputs: FacialAnimationInputsByRigId | undefined,
+): FacialAnimationInputsByRigId {
+  const normalized: Record<string, FacialAnimationInput> = {};
+  for (const [rigId, input] of Object.entries(inputs ?? {})) {
+    if (hasActiveFacialAnimationInput(input)) normalized[rigId] = input;
+  }
+  return normalized;
+}
 
 export interface UseStateMachinePlaybackOptions {
   workspaceScope: 'main' | 'component';
@@ -51,6 +75,9 @@ export interface StateMachinePlaybackController {
   readonly recoveryWarnings: readonly StateMachineRecoveryWarning[];
   readonly evaluatedDocument: FolioDocument | null;
   readonly evaluatedRigs: DocumentRigsEvaluationResult | null;
+  /** Transient per-rig facial preview inputs; never persisted to .flop. */
+  readonly facialAnimationInputsByRigId: FacialAnimationInputsByRigId;
+  readonly setFacialAnimationInput: (rigId: string, input: FacialAnimationInput) => void;
   readonly selectMachine: (machineId: string) => void;
   readonly createMachine: () => AnimationStateMachine | null;
   readonly updateMachine: (
@@ -90,6 +117,15 @@ export function useStateMachinePlayback({
   const [recoveryWarnings, setRecoveryWarnings] = useState<readonly StateMachineRecoveryWarning[]>([]);
   const [evaluatedDocument, setEvaluatedDocument] = useState<FolioDocument | null>(null);
   const [evaluatedRigs, setEvaluatedRigs] = useState<DocumentRigsEvaluationResult | null>(null);
+  const [facialInputsByRigId, setFacialInputsByRigId] = useState<FacialAnimationInputsByRigId>(
+    () => normalizeFacialAnimationInputs(facialAnimationInputsByRigId),
+  );
+
+  useEffect(() => {
+    if (facialAnimationInputsByRigId !== undefined) {
+      setFacialInputsByRigId(normalizeFacialAnimationInputs(facialAnimationInputsByRigId));
+    }
+  }, [facialAnimationInputsByRigId]);
 
   const activeMachine = useMemo(() => {
     if (scopeMachines.length === 0) return null;
@@ -112,8 +148,8 @@ export function useStateMachinePlayback({
   latestMachineRef.current = activeMachine;
   const latestRigPosesRef = useRef<Readonly<DocumentRigPoseInput>>(rigPosesByRigId);
   latestRigPosesRef.current = rigPosesByRigId;
-  const latestFacialAnimationInputsRef = useRef<FacialAnimationInputsByRigId | undefined>(facialAnimationInputsByRigId);
-  latestFacialAnimationInputsRef.current = facialAnimationInputsByRigId;
+  const latestFacialAnimationInputsRef = useRef<FacialAnimationInputsByRigId>(facialInputsByRigId);
+  latestFacialAnimationInputsRef.current = facialInputsByRigId;
 
   const pendingParamUpdatesRef = useRef<Record<string, boolean | number>>({});
   const pendingTriggersRef = useRef<string[]>([]);
@@ -147,6 +183,7 @@ export function useStateMachinePlayback({
       pendingTriggersRef.current = [];
       characterRuntimeRef.current = null;
       secondaryMotionStateRef.current = null;
+      setFacialInputsByRigId({});
     }
   }, [scopeKey, disposeClock]);
 
@@ -436,6 +473,18 @@ export function useStateMachinePlayback({
     }
   }, [activeMachine, isLivePlaying]);
 
+  const setFacialAnimationInput = useCallback(
+    (rigId: string, input: FacialAnimationInput) => {
+      setFacialInputsByRigId((previous) => {
+        const next = { ...previous };
+        if (hasActiveFacialAnimationInput(input)) next[rigId] = input;
+        else delete next[rigId];
+        return next;
+      });
+    },
+    [],
+  );
+
   const setLiveParameter = useCallback(
     (parameterId: string, value: boolean | number) => {
       if (!activeMachine) return;
@@ -496,6 +545,8 @@ export function useStateMachinePlayback({
     recoveryWarnings,
     evaluatedDocument,
     evaluatedRigs,
+    facialAnimationInputsByRigId: facialInputsByRigId,
+    setFacialAnimationInput,
     selectMachine,
     createMachine,
     updateMachine,

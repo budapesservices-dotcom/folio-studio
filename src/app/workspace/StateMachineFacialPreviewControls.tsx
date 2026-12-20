@@ -1,0 +1,174 @@
+import type { RigDefinition } from '../../core/document/types';
+import {
+  FACIAL_EXPRESSION_NAMES,
+  VISEME_IDS,
+  type FacialAnimationInput,
+  type FacialAnimationInputsByRigId,
+  type FacialChannels,
+  type FacialExpressionName,
+  type VisemeId,
+} from '../../engines/animation';
+
+interface FacialChannelField {
+  readonly key: keyof FacialChannels;
+  readonly label: string;
+  readonly min: number;
+  readonly max: number;
+  readonly step: number;
+}
+
+const FACIAL_CHANNEL_FIELDS: readonly FacialChannelField[] = [
+  { key: 'jawOpen', label: 'Jaw Open', min: 0, max: 1, step: 0.01 },
+  { key: 'smile', label: 'Smile', min: -1, max: 1, step: 0.01 },
+  { key: 'mouthWide', label: 'Mouth Wide', min: 0, max: 1, step: 0.01 },
+  { key: 'mouthPucker', label: 'Mouth Pucker', min: 0, max: 1, step: 0.01 },
+  { key: 'blinkLeft', label: 'Left Blink', min: 0, max: 1, step: 0.01 },
+  { key: 'blinkRight', label: 'Right Blink', min: 0, max: 1, step: 0.01 },
+  { key: 'eyeLookX', label: 'Eye Look X', min: -1, max: 1, step: 0.01 },
+  { key: 'eyeLookY', label: 'Eye Look Y', min: -1, max: 1, step: 0.01 },
+];
+
+function clampChannel(value: number, field: FacialChannelField): number {
+  return Math.min(field.max, Math.max(field.min, value));
+}
+
+function resolveActiveExpression(input: FacialAnimationInput): FacialExpressionName {
+  return FACIAL_EXPRESSION_NAMES.find((name) =>
+    name !== 'neutral' && (input.expressions?.[name] ?? 0) > 0,
+  ) ?? 'neutral';
+}
+
+function resolveActiveViseme(input: FacialAnimationInput): VisemeId {
+  return VISEME_IDS.find((name) => (input.visemes?.[name] ?? 0) > 0) ?? 'silence';
+}
+
+export interface StateMachineFacialPreviewControlsProps {
+  readonly rigs: readonly RigDefinition[];
+  readonly inputsByRigId: FacialAnimationInputsByRigId;
+  readonly isLivePlaying: boolean;
+  readonly onChange: (rigId: string, input: FacialAnimationInput) => void;
+}
+
+/** Transient preview controls using the same facial pose layer as State Machine evaluation. */
+export function StateMachineFacialPreviewControls({
+  rigs,
+  inputsByRigId,
+  isLivePlaying,
+  onChange,
+}: StateMachineFacialPreviewControlsProps) {
+  if (rigs.length === 0) {
+    return (
+      <section class="sm-facial-preview-controls" data-testid="sm-facial-preview-controls">
+        <span class="sm-field-label">Facial Live Preview</span>
+        <span class="sm-empty-hint">Add a Bone Rig to preview facial controls.</span>
+      </section>
+    );
+  }
+
+  return (
+    <details class="sm-facial-preview-controls" data-testid="sm-facial-preview-controls">
+      <summary>
+        Facial Live Preview
+        <span class="sm-pane-subtitle">{isLivePlaying ? ' · Live' : ' · Preview only'}</span>
+      </summary>
+      <p class="sm-facial-preview-copy">
+        These controls feed the live facial pose layer. Start Play Live to see changes on the stage.
+        Values are transient and are not saved to .flop.
+      </p>
+      {rigs.map((rig, rigIndex) => {
+        const input = inputsByRigId[rig.id] ?? {};
+        const activeExpression = resolveActiveExpression(input);
+        const activeViseme = resolveActiveViseme(input);
+        return (
+          <details
+            key={rig.id}
+            class="sm-facial-preview-rig"
+            data-testid={`sm-facial-preview-rig-${rig.id}`}
+            open={rigIndex === 0}
+          >
+            <summary>{rig.name}</summary>
+            <label class="sm-field">
+              <span class="sm-field-label">Expression</span>
+              <select
+                class="sm-select"
+                aria-label={`Facial expression ${rig.name}`}
+                data-testid={`sm-facial-expression-${rig.id}`}
+                value={activeExpression}
+                onChange={(event) => {
+                  const expression = event.currentTarget.value as FacialExpressionName;
+                  onChange(rig.id, {
+                    ...input,
+                    expressions: expression === 'neutral' ? {} : { [expression]: 1 },
+                  });
+                }}
+              >
+                {FACIAL_EXPRESSION_NAMES.map((expression) => (
+                  <option key={expression} value={expression}>
+                    {expression.charAt(0).toUpperCase() + expression.slice(1)}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <label class="sm-field">
+              <span class="sm-field-label">Viseme</span>
+              <select
+                class="sm-select"
+                aria-label={`Facial viseme ${rig.name}`}
+                data-testid={`sm-facial-viseme-${rig.id}`}
+                value={activeViseme}
+                onChange={(event) => {
+                  const viseme = event.currentTarget.value as VisemeId;
+                  onChange(rig.id, { ...input, visemes: { [viseme]: 1 } });
+                }}
+              >
+                {VISEME_IDS.map((viseme) => (
+                  <option key={viseme} value={viseme}>{viseme}</option>
+                ))}
+              </select>
+            </label>
+            <div class="sm-field-label">Facial Channels</div>
+            {FACIAL_CHANNEL_FIELDS.map((field) => {
+              const value = clampChannel(input.channels?.[field.key] ?? 0, field);
+              return (
+                <label class="sm-facial-preview-channel" key={field.key}>
+                  <span class="sm-facial-preview-channel-head">
+                    <span>{field.label}</span>
+                    <output>{value.toFixed(2)}</output>
+                  </span>
+                  <input
+                    type="range"
+                    aria-label={`${field.label} ${rig.name}`}
+                    data-testid={`sm-facial-channel-${field.key}-${rig.id}`}
+                    min={field.min}
+                    max={field.max}
+                    step={field.step}
+                    value={value}
+                    onInput={(event) => {
+                      const nextValue = Number.parseFloat(event.currentTarget.value);
+                      if (!Number.isFinite(nextValue)) return;
+                      onChange(rig.id, {
+                        ...input,
+                        channels: {
+                          ...input.channels,
+                          [field.key]: clampChannel(nextValue, field),
+                        },
+                      });
+                    }}
+                  />
+                </label>
+              );
+            })}
+            <button
+              type="button"
+              class="mt-btn sm-btn-compact"
+              data-testid={`sm-facial-reset-${rig.id}`}
+              onClick={() => onChange(rig.id, {})}
+            >
+              Reset Facial Preview
+            </button>
+          </details>
+        );
+      })}
+    </details>
+  );
+}

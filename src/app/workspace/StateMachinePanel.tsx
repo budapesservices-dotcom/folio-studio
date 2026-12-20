@@ -56,6 +56,8 @@ export function StateMachinePanel({
     resetLiveRuntime,
     setLiveParameter,
     fireLiveTrigger,
+    facialAnimationInputsByRigId,
+    setFacialAnimationInput,
   } = controller;
 
   const [selection, setSelection] = useState<StateMachineSelection>(null);
@@ -570,6 +572,9 @@ export function StateMachinePanel({
             rigs={rigs}
             selection={selection}
             recentEvents={recentEvents}
+            isLivePlaying={isLivePlaying}
+            facialAnimationInputsByRigId={facialAnimationInputsByRigId}
+            onUpdateFacialAnimationInput={setFacialAnimationInput}
             onUpdateMachine={updateMachine}
             onSelect={setSelection}
             onStartConnect={setConnectFromId}
