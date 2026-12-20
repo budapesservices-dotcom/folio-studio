@@ -1019,11 +1019,14 @@ describe('Phase 2E — Native Animation State Machine V1 (Chromium E2E)', () => 
         await browser.evaluate(`(() => {
           const end = document.querySelector('[aria-label="Phoneme end ${secondPhonemeId}"]');
           if (!end) throw new Error('M phoneme end field is missing');
-          Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(end, '500');
+          const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set;
+          setter.call(end, '500');
+          end.dispatchEvent(new Event('input', { bubbles: true }));
           end.dispatchEvent(new Event('change', { bubbles: true }));
           const start = document.querySelector('[aria-label="Phoneme start ${secondPhonemeId}"]');
           if (!start) throw new Error('M phoneme start field is missing');
-          Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(start, '200');
+          setter.call(start, '200');
+          start.dispatchEvent(new Event('input', { bubbles: true }));
           start.dispatchEvent(new Event('change', { bubbles: true }));
           const coarticulation = document.querySelector('[data-testid="sm-phoneme-coarticulation-${facialRig.rigId}"]');
           if (!coarticulation) throw new Error('Co-articulation control is missing');
