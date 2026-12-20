@@ -209,7 +209,7 @@ describe('State Machine Facial Live Preview Controls', () => {
   it('updates phoneme token timing and co-articulation through clip commands', () => {
     const onUpdateClip = vi.fn((_clip: AnimationClip, _description: string) => true);
     const rig = makeRig('face-rig', 'Hero Face');
-    const clip = {
+    const clip: AnimationClip = {
       id: 'lip-sync',
       name: 'Lip Sync',
       pageId: 'page-1',
