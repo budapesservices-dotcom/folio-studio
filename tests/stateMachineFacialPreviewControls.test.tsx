@@ -15,6 +15,11 @@ function collectVNodes(node: unknown, output: VNodeLike[] = []): VNodeLike[] {
   }
   const vnode = node as VNodeLike;
   output.push(vnode);
+  if (typeof vnode.type === 'function') {
+    const renderComponent = vnode.type as (props: Record<string, unknown>) => unknown;
+    collectVNodes(renderComponent(vnode.props ?? {}), output);
+    return output;
+  }
   if (vnode.props && 'children' in vnode.props) collectVNodes(vnode.props.children, output);
   return output;
 }
