@@ -42,7 +42,7 @@ The guiding rule is:
 
 The canonical physics engine now includes the previously identified selective extensions as well as the established controller behavior:
 
-- Sensor AABBs with deterministic enter/stay/exit overlap state and events.
+- Sensor AABBs with deterministic overlap state and enter/exit events. `DesignNode.physicsColliderSensor` is an optional, validated authoring flag; the canonical collector and HTML/React runtime exports preserve sensor identity without turning it into a solid collider. Generated runtimes dispatch bubbling `folio:physics-sensor-enter` and `folio:physics-sensor-exit` events from the page or component-instance scope, with `{ machineId, instanceId, scopeKey, sensorIds }` in `event.detail`.
 - Crouch hitbox resizing that preserves the foot anchor and prevents standing when a solid ceiling blocks the expanded body.
 - External root-motion displacement passed into collision resolution, with requested/applied/blocked deltas reported separately from normal velocity.
 - Existing fixed-step, one-way platforms, coyote time, jump buffering, dash/cooldown, wall slide/jump, variable-height jump, drop-through, slopes/custom terrain, step-up/down, surface response, and moving-platform carry.
@@ -137,12 +137,12 @@ No bulk merge of PR #25, #26, or #27 is permitted. Their useful capabilities hav
 |---|---|---|
 | A | Freeze the three draft branch SHAs and retain them as research references | **Complete.** Original draft branches remain available as research history; do not rewrite or bulk-merge them. |
 | B | Reconcile rig schema and State Machine input schema | **Complete.** Canonical `RigBone.secondaryMotion` and optional `AnimationStateMachine.input` contracts have validation and safe defaults. |
-| C | Extend the canonical physics facade/kernel | **Complete.** Sensors, crouch clearance/foot anchoring, and requested/applied/blocked root-motion deltas are present alongside the established controller. See physics and codegen tests cited above. |
+| C | Extend the canonical physics facade/kernel | **Complete.** Sensor lifecycle and authoring/export events, crouch clearance/foot anchoring, and requested/applied/blocked root-motion deltas are present alongside the established controller. See physics and codegen tests cited above. |
 | D | Input mapping and browser adapter | **Complete.** Device-neutral sampling, remapping/deadzones, edge-trigger actions, listener cleanup, and inspector authoring are integrated and tested. |
 | E | Character Runtime orchestration | **Complete.** Clip/Blend 1D/2D/transition root-motion sampling, physics mapping, one State Machine evaluation, and instance scope are integrated and tested. |
 | F | Facial and secondary-motion layers | **Core complete.** Per-rig facial channels, a single bounded spring kernel, evaluator ordering, and State Machine recording are integrated. Audio recognition and advanced facial authoring remain out of scope. |
 | G | Secondary-motion baker | **Complete.** The canonical solver can be baked into clip bone tracks with warm-up and frame guards. |
-| H | Product acceptance and advanced authoring/export | **In progress.** Collider/world authoring UI, full component-instance E2E, interactive-world export parity, advanced mesh/cloth/chain simulation, and low-spec hardware acceptance remain separate gates. |
+| H | Product acceptance and advanced authoring/export | **In progress.** Full component-instance E2E, advanced interactive-world export parity, advanced mesh/cloth/chain simulation, and measured low-spec hardware acceptance remain separate gates; solid and sensor collider authoring plus scoped sensor enter/exit events are integrated. |
 
 A stage is not complete because it type-checks. It must pass focused unit tests, browser tests where user interaction is involved, export parity tests where serialization is involved, and benchmarks for the affected workload.
 
@@ -156,7 +156,7 @@ After the selective ports and validation are complete, the three original draft 
 
 ## 9. Explicit non-goals and maturity honesty
 
-This ADR does not declare Character Runtime 10/10. Remaining work is product acceptance rather than a second engine implementation: collider/world authoring UI; advanced rotating rigid-body interactions beyond current moving-platform carry; full visual E2E coverage across multiple component instances; facial timeline authoring and audio-to-phoneme input (recognition is not implemented); advanced mesh/cloth/chain simulation; interactive-world export parity; and measured low-spec hardware acceptance.
+This ADR does not declare Character Runtime 10/10. Remaining work is product acceptance rather than a second engine implementation: advanced collider/world authoring workflows beyond the current solid/sensor volume controls; advanced rotating rigid-body interactions beyond current moving-platform carry; full visual E2E coverage across multiple component instances; facial timeline authoring and audio-to-phoneme input (recognition is not implemented); advanced mesh/cloth/chain simulation; interactive-world export parity; and measured low-spec hardware acceptance.
 
 Core physics, input, root-motion, facial pose, secondary-motion, and static-bake paths are integrated, but those facts do not establish that every editor workflow, export target, or low-spec device is production-ready.
 

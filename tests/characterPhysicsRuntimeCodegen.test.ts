@@ -417,6 +417,40 @@ describe('Character Physics runtime code generation', () => {
     expect(html).toContain('data-folio-component-instance-id="component-player-two"');
   });
 
+  it('exports sensor volumes without solid collision and dispatches scoped overlap events', () => {
+    const { project, page } = createPhysicsProject();
+    const sensorPage = {
+      ...page,
+      document: {
+        ...page.document,
+        nodes: page.document.nodes.map((node) =>
+          node.id === 'physics-platform'
+            ? { ...node, physicsColliderSensor: true }
+            : node,
+        ),
+      },
+    };
+    const sensorProject = {
+      ...project,
+      pages: project.pages.map((candidate) => candidate.id === page.id ? sensorPage : candidate),
+    };
+
+    const html = buildLivePreviewHtml(sensorProject, { pageId: page.id });
+    const script = buildLivePreviewStateMachineScript(sensorProject, sensorPage);
+    const reactFiles = compileReactProjectFiles(sensorProject, page.id);
+
+    expect(html).toContain('data-folio-physics-sensor="true"');
+    expect(html).not.toContain('data-folio-physics-solid="true"');
+    expect(script).toContain('pageRoot.querySelectorAll("[data-folio-physics-solid], [data-folio-physics-sensor]")');
+    expect(script).toContain('if (isSensor) collider.sensor = true;');
+    expect(script).toContain('new CustomEvent("folio:physics-sensor-enter"');
+    expect(script).toContain('new CustomEvent("folio:physics-sensor-exit"');
+    expect(script).toContain('machineId: runtime.machineId, instanceId: runtime.instanceId, scopeKey: runtime.scopeKey');
+    expect(script).toContain('var sensorEventTarget = runtime.scopeElement;');
+    expect(reactFiles.some((file) => file.content.includes('data-folio-physics-sensor="true"'))).toBe(true);
+    expect(reactFiles.some((file) => file.content.includes('data-folio-physics-solid="true"'))).toBe(false);
+  });
+
   it('emits one-way collider metadata for Live Preview, HTML5, and React exports', () => {
     const { project, page } = createPhysicsProject();
     const oneWayPage = {

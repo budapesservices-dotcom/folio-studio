@@ -196,6 +196,7 @@ export function collectCharacterPhysicsWorld(
       : undefined;
     const motionDeltaX = movingPosition ? clippedBounds.x - movingPosition.x : 0;
     const motionDeltaY = movingPosition ? clippedBounds.y - movingPosition.y : 0;
+    const isSensor = node.physicsColliderSensor === true;
     const collider: CharacterPhysicsCollider = {
       id: node.id,
       x: clippedBounds.x,
@@ -203,11 +204,12 @@ export function collectCharacterPhysicsWorld(
       width: clippedBounds.width,
       height: clippedBounds.height,
       enabled: true,
-      ...(node.physicsColliderOneWay === true ? { oneWay: true } : {}),
-      ...(node.physicsColliderSlope ? { slopeDirection: node.physicsColliderSlope } : {}),
-      ...(node.physicsColliderMaterial ? { surfaceMaterial: node.physicsColliderMaterial } : {}),
-      ...(node.physicsColliderTerrainMode ? { terrainMode: node.physicsColliderTerrainMode } : {}),
-      ...(node.physicsColliderMoving === true
+      ...(isSensor ? { sensor: true } : {}),
+      ...(!isSensor && node.physicsColliderOneWay === true ? { oneWay: true } : {}),
+      ...(!isSensor && node.physicsColliderSlope ? { slopeDirection: node.physicsColliderSlope } : {}),
+      ...(!isSensor && node.physicsColliderMaterial ? { surfaceMaterial: node.physicsColliderMaterial } : {}),
+      ...(!isSensor && node.physicsColliderTerrainMode ? { terrainMode: node.physicsColliderTerrainMode } : {}),
+      ...(!isSensor && node.physicsColliderMoving === true
         ? {
             motionDeltaX,
             motionDeltaY,
@@ -217,12 +219,12 @@ export function collectCharacterPhysicsWorld(
         : {}),
     };
 
-    const terrainPoints = resolveClippedTerrain(node, originalBounds, clippedBounds);
+    const terrainPoints = isSensor ? undefined : resolveClippedTerrain(node, originalBounds, clippedBounds);
     if (terrainPoints) {
       (collider as { terrainPoints?: readonly { readonly x: number; readonly y: number }[] }).terrainPoints = terrainPoints;
     }
 
-    if (node.physicsColliderMoving === true) {
+    if (!isSensor && node.physicsColliderMoving === true) {
       nextPositionsById[node.id] = { x: clippedBounds.x, y: clippedBounds.y };
     }
 
