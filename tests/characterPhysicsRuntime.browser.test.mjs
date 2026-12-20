@@ -1,4 +1,5 @@
 import http from 'node:http';
+import { existsSync } from 'node:fs';
 import os from 'node:os';
 import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { dirname, join, resolve } from 'node:path';
@@ -59,6 +60,106 @@ async function startCompiledExportServer(files) {
   };
 }
 
+
+function hasOfficialReactDomTestRuntime() {
+  const modulesRoot = process.env.FOLIO_REACT_DOM_NODE_MODULES;
+  return Boolean(
+    modulesRoot
+    && existsSync(join(modulesRoot, 'react', 'index.js'))
+    && existsSync(join(modulesRoot, 'react-dom', 'client.js')),
+  );
+}
+
+async function startReactDomExportServer(files) {
+  const modulesRoot = process.env.FOLIO_REACT_DOM_NODE_MODULES;
+  if (!hasOfficialReactDomTestRuntime()) {
+    throw new Error(
+      'Official React DOM test runtime is missing. Set FOLIO_REACT_DOM_NODE_MODULES to an isolated node_modules directory containing react and react-dom.',
+    );
+  }
+
+  const root = await mkdtemp(join(process.cwd(), '.folio-react-dom-export-'));
+  let server = null;
+  try {
+    const sourceFiles = files.filter((file) => file.path.startsWith('src/'));
+    if (!sourceFiles.some((file) => file.path === 'src/App.tsx')) {
+      throw new Error('React export is missing src/App.tsx.');
+    }
+    for (const file of sourceFiles) {
+      const target = join(root, file.path);
+      await mkdir(dirname(target), { recursive: true });
+      await writeFile(target, file.content, 'utf8');
+    }
+    await writeFile(join(root, 'package.json'), JSON.stringify({
+      private: true,
+      type: 'module',
+    }), 'utf8');
+    await writeFile(join(root, 'index.html'), [
+      '<!doctype html>',
+      '<html lang="en"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1.0"><title>FOLIO Official React DOM Export E2E</title></head>',
+      '<body><div id="root"></div><script type="module" src="/src/main.tsx"></script></body></html>',
+    ].join('\\n'), 'utf8');
+    await writeFile(join(root, 'src/main.tsx'), [
+      "import React from 'react';",
+      "import { createRoot } from 'react-dom/client';",
+      "import { App } from './App';",
+      "const element = document.getElementById('root');",
+      "if (!element) throw new Error('React export mount root is missing.');",
+      "const root = createRoot(element);",
+      "window.__FOLIO_REACT_RUNTIME__ = { reactVersion: React.version, renderer: 'react-dom' };",
+      "root.render(React.createElement(App, {}));",
+      '',
+    ].join('\\n'), 'utf8');
+
+    server = await createViteServer({
+      configFile: false,
+      root,
+      base: '/',
+      mode: 'test',
+      logLevel: 'error',
+      clearScreen: false,
+      resolve: {
+        alias: [
+          { find: /^react$/, replacement: join(modulesRoot, 'react', 'index.js') },
+          { find: /^react-dom\\/client$/, replacement: join(modulesRoot, 'react-dom', 'client.js') },
+        ],
+        dedupe: ['react', 'react-dom'],
+      },
+      server: { host: '127.0.0.1', port: 0, strictPort: false, open: false },
+    });
+    await server.listen();
+    const address = server.httpServer?.address();
+    if (!address || typeof address === 'string') {
+      throw new Error('Official React DOM export Vite server did not expose a port.');
+    }
+    const url = 'http://127.0.0.1:' + address.port + '/';
+    let ready = false;
+    for (let attempt = 0; attempt < 100; attempt += 1) {
+      try {
+        const response = await fetch(url);
+        if (response.ok) {
+          ready = true;
+          break;
+        }
+      } catch {
+        // Vite is still starting.
+      }
+      await new Promise((resolveReady) => setTimeout(resolveReady, 50));
+    }
+    if (!ready) throw new Error('Official React DOM export Vite server did not become ready.');
+    return {
+      url,
+      close: async () => {
+        await server?.close();
+        await rm(root, { recursive: true, force: true });
+      },
+    };
+  } catch (error) {
+    await server?.close();
+    await rm(root, { recursive: true, force: true });
+    throw error;
+  }
+}
 
 async function startPreactCompatReactExportServer(files) {
   const root = await mkdtemp(join(process.cwd(), '.folio-react-export-'));
@@ -2551,7 +2652,153 @@ describe('Character Physics runtime — browser integration', () => {
     }
   }, 60_000);
 
-  it('profiles browser runtime scaling across 1, 2, 4, 8, and 16 Component actors', async () => {
+  it.skipIf(!hasOfficialReactDomTestRuntime())('executes compiled Character Physics React export with official React DOM in Chromium and isolated instance input'
+    let browser;
+    let reactFixture;
+    try {
+      const { project, pageId } = createComponentCharacterPhysicsProject();
+      const compiled = compileFolioProject(project, { target: 'react', pageId });
+      reactFixture = await startReactDomExportServer(compiled.files);
+      browser = await launchChromiumSession(reactFixture.url, {
+        chromiumBin: chromium,
+        profilePrefix: 'folio-character-physics-react-dom-export-',
+        matchUrlPrefix: reactFixture.url,
+        waitForComplete: true,
+        commandTimeoutMs: 25_000,
+        initialViewport: { width: 1280, height: 900 },
+      });
+
+      const reactRuntime = await browser.evaluate('window.__FOLIO_REACT_RUNTIME__');
+      expect(reactRuntime).toEqual({ reactVersion: '19.3.1', renderer: 'react-dom' });
+\n      await waitFor(
+        browser,
+        'Boolean(window.__FOLIO_SM__) && window.__FOLIO_SM__.getSnapshots().length === 2',
+        'compiled React export mounted both Component Character Physics instances',
+      );
+      await waitFor(
+        browser,
+        'window.__FOLIO_SM__.getCharacterPhysicsSnapshots().length === 2 && window.__FOLIO_SM__.getCharacterPhysicsSnapshots().every((snapshot) => snapshot.active === true && snapshot.state.grounded === true && snapshot.state.groundedColliderId === "node:component-physics-platform")',
+        'compiled React export grounded both characters on the shared platform',
+      );
+      await browser.evaluate('window.__FOLIO_SM__.pause();');
+
+      const initial = await browser.evaluate("(() => {\n  const readLeft = (id) => {\n    const node = document.querySelector('[data-folio-id=\"' + id + '\"]');\n    if (!node) throw new Error('Missing React-exported actor node: ' + id);\n    return node.getBoundingClientRect().left;\n  };\n  return {\n    firstLeft: readLeft('component-player-one__component-physics-hero'),\n    secondLeft: readLeft('component-player-two__component-physics-hero'),\n  };\n})()");
+      await browser.evaluate("document.dispatchEvent(new KeyboardEvent('keydown', { key: 'd', bubbles: true, cancelable: true }));");
+      const firstMoved = await browser.evaluate("(() => {\n  for (let frame = 0; frame < 18; frame += 1) window.__FOLIO_SM__.step(16);\n  const physics = window.__FOLIO_SM__.getCharacterPhysicsSnapshots();\n  const readLeft = (id) => document.querySelector('[data-folio-id=\"' + id + '\"]').getBoundingClientRect().left;\n  return {\n    firstLeft: readLeft('component-player-one__component-physics-hero'),\n    secondLeft: readLeft('component-player-two__component-physics-hero'),\n    firstRight: Boolean(physics[0]?.input?.held?.right),\n    secondRight: Boolean(physics[1]?.input?.held?.right),\n  };\n})()");
+      await browser.evaluate("document.dispatchEvent(new KeyboardEvent('keyup', { key: 'd', bubbles: true, cancelable: true }));");
+      await browser.evaluate('for (let frame = 0; frame < 120; frame += 1) window.__FOLIO_SM__.step(16);');
+      const firstStopped = await browser.evaluate("(() => ({\n  firstLeft: document.querySelector('[data-folio-id=\"component-player-one__component-physics-hero\"]').getBoundingClientRect().left,\n  secondLeft: document.querySelector('[data-folio-id=\"component-player-two__component-physics-hero\"]').getBoundingClientRect().left,\n  held: window.__FOLIO_SM__.getCharacterPhysicsSnapshots().map((entry) => Boolean(entry.input?.held?.right)),\n}))()");
+
+      expect(firstMoved.firstRight).toBe(true);
+      expect(firstMoved.secondRight).toBe(false);
+      expect(firstMoved.firstLeft - initial.firstLeft).toBeGreaterThan(0.5);
+      expect(firstMoved.secondLeft).toBeCloseTo(initial.secondLeft, 1);
+      expect(firstStopped.held).toEqual([false, false]);
+
+      await browser.evaluate("document.dispatchEvent(new KeyboardEvent('keydown', { key: 'l', bubbles: true, cancelable: true }));");
+      const secondMoved = await browser.evaluate("(() => {\n  for (let frame = 0; frame < 18; frame += 1) window.__FOLIO_SM__.step(16);\n  const physics = window.__FOLIO_SM__.getCharacterPhysicsSnapshots();\n  const readLeft = (id) => document.querySelector('[data-folio-id=\"' + id + '\"]').getBoundingClientRect().left;\n  return {\n    firstLeft: readLeft('component-player-one__component-physics-hero'),\n    secondLeft: readLeft('component-player-two__component-physics-hero'),\n    firstRight: Boolean(physics[0]?.input?.held?.right),\n    secondRight: Boolean(physics[1]?.input?.held?.right),\n  };\n})()");
+      await browser.evaluate("document.dispatchEvent(new KeyboardEvent('keyup', { key: 'l', bubbles: true, cancelable: true }));");
+
+      expect(secondMoved.firstRight).toBe(false);
+      expect(secondMoved.secondRight).toBe(true);
+      expect(secondMoved.firstLeft).toBeCloseTo(firstStopped.firstLeft, 1);
+      expect(secondMoved.secondLeft).toBeGreaterThan(firstStopped.secondLeft + 0.5);
+      expect(browser.consoleErrors ?? []).toEqual([]);
+      expect(browser.pageErrors ?? []).toEqual([]);
+    } finally {
+      await browser?.close();
+      await reactFixture?.close();
+    }
+  }, 60_000);\n\n\nit.skipIf(!hasOfficialReactDomTestRuntime())('executes compiled Component State Machine React export with official React DOM in Chromium and per-instance isolation'
+    let browser;
+    let reactFixture;
+    try {
+      const { project, pageId } = createComponentStateMachineReactExportProject();
+      const compiled = compileFolioProject(project, { target: 'react', pageId });
+      reactFixture = await startReactDomExportServer(compiled.files);
+      browser = await launchChromiumSession(reactFixture.url, {
+        chromiumBin: chromium,
+        profilePrefix: 'folio-component-state-machine-react-dom-export-',
+        matchUrlPrefix: reactFixture.url,
+        waitForComplete: true,
+        commandTimeoutMs: 25_000,
+        initialViewport: { width: 1280, height: 900 },
+      });
+
+      const reactRuntime = await browser.evaluate('window.__FOLIO_REACT_RUNTIME__');
+      expect(reactRuntime).toEqual({ reactVersion: '19.3.1', renderer: 'react-dom' });
+\n      await waitFor(
+        browser,
+        'Boolean(window.__FOLIO_SM__) && window.__FOLIO_SM__.getSnapshots().filter((snapshot) => snapshot.machineId === "sm-react-dom-export-badge").length === 2',
+        'React TSX export mounted two isolated Component State Machine instances',
+      );
+      await browser.evaluate('window.__FOLIO_SM__.pause();');
+
+      const readStateExpression = [
+        '(() => {',
+        '  const readOpacity = (id) => {',
+        '    const node = Array.from(document.querySelectorAll("[data-folio-id]")).find((element) => element.getAttribute("data-folio-id") === id);',
+        '    if (!node) throw new Error("Missing React-exported badge node: " + id);',
+        '    return Number(getComputedStyle(node).opacity);',
+        '  };',
+        '  const states = Object.fromEntries(window.__FOLIO_SM__.getSnapshots().filter((snapshot) => snapshot.machineId === "sm-react-dom-export-badge").map((snapshot) => [snapshot.instanceId, snapshot.activeStateId]));',
+        '  return { firstOpacity: readOpacity("instance-a__react-dom-export-state-machine-badge"), secondOpacity: readOpacity("instance-b__react-dom-export-state-machine-badge"), states };',
+        '})()',
+      ].join("\n");
+      const readState = () => browser.evaluate(readStateExpression);
+      const initial = await readState();
+      expect(initial.firstOpacity).toBeCloseTo(0.5, 3);
+      expect(initial.secondOpacity).toBeCloseTo(0.5, 3);
+      expect(initial.states).toEqual({
+        'instance-a': 'state-off',
+        'instance-b': 'state-off',
+      });
+
+      const firstSet = await browser.evaluate(
+        'window.__FOLIO_SM__.setParameter("sm-react-dom-export-badge", "parameter-lit", true, "instance-a");',
+      );
+      expect(firstSet).toBe(true);
+      await browser.evaluate('window.__FOLIO_SM__.step(16);');
+      const firstActivated = await readState();
+      expect(firstActivated.firstOpacity).toBeCloseTo(1, 3);
+      expect(firstActivated.secondOpacity).toBeCloseTo(0.5, 3);
+      expect(firstActivated.states).toEqual({
+        'instance-a': 'state-on',
+        'instance-b': 'state-off',
+      });
+
+      const secondSet = await browser.evaluate(
+        'window.__FOLIO_SM__.setParameter("sm-react-dom-export-badge", "parameter-lit", true, "instance-b");',
+      );
+      expect(secondSet).toBe(true);
+      await browser.evaluate('window.__FOLIO_SM__.step(16);');
+      const bothActivated = await readState();
+      expect(bothActivated.firstOpacity).toBeCloseTo(1, 3);
+      expect(bothActivated.secondOpacity).toBeCloseTo(1, 3);
+      expect(bothActivated.states).toEqual({
+        'instance-a': 'state-on',
+        'instance-b': 'state-on',
+      });
+
+      const firstReset = await browser.evaluate(
+        'window.__FOLIO_SM__.setParameter("sm-react-dom-export-badge", "parameter-lit", false, "instance-a");',
+      );
+      expect(firstReset).toBe(true);
+      await browser.evaluate('window.__FOLIO_SM__.step(16);');
+      const firstReturned = await readState();
+      expect(firstReturned.firstOpacity).toBeCloseTo(0.5, 3);
+      expect(firstReturned.secondOpacity).toBeCloseTo(1, 3);
+      expect(firstReturned.states).toEqual({
+        'instance-a': 'state-off',
+        'instance-b': 'state-on',
+      });
+      expect(browser.consoleErrors ?? []).toEqual([]);
+      expect(browser.pageErrors ?? []).toEqual([]);
+    } finally {
+      await browser?.close();
+      await reactFixture?.close();
+    }
+  }, 60_000);\n\nit('profiles browser runtime scaling across 1, 2, 4, 8, and 16 Component actors', async () => {
     const actorCounts = [1, 2, 4, 8, 16];
     const scenarioMetrics = [];
 
