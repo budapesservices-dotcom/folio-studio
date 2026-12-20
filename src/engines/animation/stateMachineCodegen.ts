@@ -1010,6 +1010,9 @@ function emitCharacterPhysicsRuntimeLines(indent: string): string[] {
   lines.push(q('    baseRootAnchorY: baseRootAnchorY,'));
   lines.push(q('    scopeKind: machine.scopeKind,'));
   lines.push(q('    scopeElement: scopeElement,'));
+  lines.push(q('    machineId: machine.machineId,'));
+  lines.push(q('    instanceId: machine.instanceId,'));
+  lines.push(q('    scopeKey: machine.scopeKey,'));
   lines.push(q('    coordinateScaleX: coordinateScaleX,'));
   lines.push(q('    coordinateScaleY: coordinateScaleY,'));
   lines.push(q('    config: config,'));
@@ -1238,8 +1241,8 @@ function emitCharacterPhysicsRuntimeLines(indent: string): string[] {
   lines.push(q('    if (sensorEventTarget && typeof sensorEventTarget.dispatchEvent === "function" && typeof CustomEvent === "function" && result.sensorEvents) {'));
   lines.push(q('      var enteredSensorIds = Array.isArray(result.sensorEvents.enteredSensorIds) ? result.sensorEvents.enteredSensorIds : [];'));
   lines.push(q('      var exitedSensorIds = Array.isArray(result.sensorEvents.exitedSensorIds) ? result.sensorEvents.exitedSensorIds : [];'));
-  lines.push(q('      if (enteredSensorIds.length > 0) sensorEventTarget.dispatchEvent(new CustomEvent("folio:physics-sensor-enter", { bubbles: true, detail: { sensorIds: enteredSensorIds.slice() } }));'));
-  lines.push(q('      if (exitedSensorIds.length > 0) sensorEventTarget.dispatchEvent(new CustomEvent("folio:physics-sensor-exit", { bubbles: true, detail: { sensorIds: exitedSensorIds.slice() } }));'));
+  lines.push(q('      if (enteredSensorIds.length > 0) sensorEventTarget.dispatchEvent(new CustomEvent("folio:physics-sensor-enter", { bubbles: true, detail: { machineId: runtime.machineId, instanceId: runtime.instanceId, scopeKey: runtime.scopeKey, sensorIds: enteredSensorIds.slice() } }));'));
+  lines.push(q('      if (exitedSensorIds.length > 0) sensorEventTarget.dispatchEvent(new CustomEvent("folio:physics-sensor-exit", { bubbles: true, detail: { machineId: runtime.machineId, instanceId: runtime.instanceId, scopeKey: runtime.scopeKey, sensorIds: exitedSensorIds.slice() } }));'));
   lines.push(q('    }'));
   lines.push(q('    writeCharacterPhysicsParameter(instance, "moveSpeed", result.animation.moveSpeed);'));
   lines.push(q('    writeCharacterPhysicsParameter(instance, "facing", result.animation.facing);'));
