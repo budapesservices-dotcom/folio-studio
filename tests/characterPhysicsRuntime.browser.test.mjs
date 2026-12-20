@@ -2085,7 +2085,7 @@ describe('Component State Machine rig constraint isolation — Chromium E2E', ()
         );
         await browser.evaluate('window.__FOLIO_SM__.pause();');
 
-        const focusNodeId = kind === 'follow' ? 'constraint-tip' : 'constraint-body';
+        const focusNodeId = kind === 'aim' ? 'constraint-body' : 'constraint-tip';
         const readState = await browser.evaluate(`(() => {
           const readAngle = (instanceId) => {
             const element = document.querySelector('[data-folio-id="' + instanceId + '__' + '${focusNodeId}' + '"]');
