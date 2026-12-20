@@ -441,7 +441,7 @@ describe('Character Physics runtime code generation', () => {
 
     expect(html).toContain('data-folio-physics-sensor="true"');
     expect(html).not.toContain('data-folio-physics-solid="true"');
-    expect(script).toContain('querySelectorAll("[data-folio-physics-solid], [data-folio-physics-sensor]")');
+    expect(script).toContain('pageRoot.querySelectorAll("[data-folio-physics-solid], [data-folio-physics-sensor]")');
     expect(script).toContain('if (isSensor) collider.sensor = true;');
     expect(script).toContain('new CustomEvent("folio:physics-sensor-enter"');
     expect(script).toContain('new CustomEvent("folio:physics-sensor-exit"');
