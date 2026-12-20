@@ -169,6 +169,34 @@ describe('Unified Motion Pipeline — Path Skinning M2', () => {
     expect(result.pathSkinningDiagnostics).toEqual([]);
   });
 
+  it('rebuilds the cached source node index when an immutable AST snapshot replaces its node list', () => {
+    const { document } = makeDocument();
+    const rigResults = evaluateDocumentRigsFk(document, {
+      'rig-character': { 'bone-root': { rotationDeg: 90 } },
+    }).results;
+
+    // Prime the WeakMap with the original immutable node array.
+    const initial = applyRigPathSkinningToDocument(document, document, rigResults);
+    expect(initial.diagnostics).toEqual([]);
+
+    // A later AST snapshot can reuse the document and node IDs while replacing
+    // the immutable node array. The source index must not retain removed nodes.
+    const nextSourceSnapshot: FolioDocument = {
+      ...document,
+      nodes: [],
+    };
+    const next = applyRigPathSkinningToDocument(nextSourceSnapshot, document, rigResults);
+
+    expect(next.document).toBe(document);
+    expect(next.diagnostics).toEqual([
+      expect.objectContaining({
+        code: 'PATH_TOPOLOGY_MISMATCH',
+        targetNodeId: 'path-character',
+        rigId: 'rig-character',
+      }),
+    ]);
+  });
+
   it('fails safely when sampled geometry changes its stable topology IDs', () => {
     const { document, node } = makeDocument();
     const rigs = evaluateDocumentRigsFk(document, {
