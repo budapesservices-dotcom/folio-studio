@@ -1,7 +1,7 @@
 # FOLIO Character Runtime Architecture Decision
 
 **Decision ID:** FOLIO-ADR-CHAR-001  
-**Version:** 1.5  
+**Version:** 1.6  
 **Date:** 2026-12-20  
 **Status:** Accepted — core runtime integration landed in main; product acceptance remains staged  
 **Scope:** Character Controller, physics, input mapping, root motion, facial animation, secondary motion, State Machine integration, component instances, preview, and export
@@ -151,7 +151,7 @@ No bulk merge of PR #25, #26, or #27 is permitted. Their useful capabilities hav
 | E | Character Runtime orchestration | **Complete.** Clip/Blend 1D/2D/transition root-motion sampling, physics mapping, one State Machine evaluation, and instance scope are integrated and tested. |
 | F | Facial and secondary-motion layers | **Core authoring/runtime path complete.** Per-rig facial channels, a single bounded spring kernel, evaluator ordering, State Machine recording, manual phoneme timeline authoring with visual move/edge-resize editing, co-articulation preview, and additive HTML5/React bone-track export are integrated. Timeline gestures commit once through Native Commands and survive live re-renders. Audio recognition, automatic phoneme generation/alignment, and advanced facial curve automation remain out of scope. |
 | G | Secondary-motion baker | **Complete.** The canonical solver can be baked into clip bone tracks with warm-up and frame guards. |
-| H | Product acceptance and advanced authoring/export | **In progress.** Full component-instance E2E, advanced interactive-world export parity, advanced mesh/cloth/chain simulation, and measured low-spec hardware acceptance remain separate gates; solid and sensor collider authoring plus scoped sensor enter/exit events are integrated. |
+| H | Product acceptance and advanced authoring/export | **In progress.** Browser telemetry now exercises two scaled Component Character Runtime instances in Chromium with 4× CPU throttling and records p50/p95/p99/max step cost, frame-budget misses, optional heap telemetry, and forced DOM-layout reads. This is an integration stress proxy, not GPU/render-throughput measurement or low-spec hardware acceptance. Full visual E2E across broader component configurations, interactive-world export parity, advanced mesh/cloth/chain simulation, and measurements on representative low-spec hardware remain open; solid and sensor collider authoring plus scoped sensor enter/exit events are integrated. |
 
 A stage is not complete because it type-checks. It must pass focused unit tests, browser tests where user interaction is involved, export parity tests where serialization is involved, and benchmarks for the affected workload.
 
@@ -167,6 +167,6 @@ After the selective ports and validation are complete, the three original draft 
 
 This ADR does not declare Character Runtime 10/10. Remaining work is product acceptance rather than a second engine implementation: advanced collider/world authoring workflows beyond the current solid/sensor volume controls; advanced rotating rigid-body interactions beyond current moving-platform carry; broader full visual E2E coverage across additional component configurations and multiple component instances; automatic audio-to-phoneme recognition/alignment and advanced facial curve automation (manual phoneme timeline authoring and static State Machine export are implemented); advanced mesh/cloth/chain simulation; interactive-world export parity; and measured low-spec hardware acceptance.
 
-Core physics, input, root-motion, facial pose, secondary-motion, and static-bake paths are integrated, but those facts do not establish that every editor workflow, export target, or low-spec device is production-ready.
+Core physics, input, root-motion, facial pose, secondary-motion, and static-bake paths are integrated, but those facts do not establish that every editor workflow, export target, or low-spec device is production-ready. The new Chromium performance probe measures each fixed-delta runtime step plus forced DOM layout under a 4× CPU throttle; its p50/p95/p99/max and frame-budget counts are useful for CI trend comparisons, but must not be presented as laptop FPS, actual rendered frame cadence, GPU throughput, or a substitute for testing on representative low-spec hardware.
 
 No Rust/WASM or GPU migration is authorized by Character Runtime integration. TypeScript remains the production reference and fallback. Any future native/GPU work stays behind the separate measured-adoption gates in `FOLIO_MULTI_LANGUAGE_ENGINE_ARCHITECTURE.md`.
