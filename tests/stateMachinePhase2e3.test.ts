@@ -14,6 +14,7 @@ import {
   type FolioProject,
   type LogicGraph,
   type MotionPathBinding,
+  type RigDefinition,
 } from '../src/core/document/types';
 import {
   createEmptyDocument,
@@ -544,6 +545,79 @@ describe('Phase 2E.3: End-to-End State Machine Runtime, Codegen & Node Logic Bri
     expect(entryA!.scopeKey).not.toBe(entryB!.scopeKey);
     expect(entryA!.baseNodes[`${instAId}__${compChildId}`]).toBeDefined();
     expect(entryB!.baseNodes[`${instBId}__${compChildId}`]).toBeDefined();
+  });
+
+  it('bakes authored phoneme timelines into additive bone tracks for HTML5 and React export', () => {
+    const { project, pageId } = buildTestProjectWithPageAndComponentStateMachines();
+    const originalPage = project.pages.find((candidate) => candidate.id === pageId)!;
+    const faceRig: RigDefinition = {
+      id: 'rig-export-face',
+      name: 'Export Face',
+      schemaVersion: 1,
+      rootBoneId: 'root',
+      rootAnchor: { x: 0, y: 0 },
+      bones: [
+        {
+          id: 'root',
+          name: 'Root',
+          parentBoneId: null,
+          restPose: { x: 0, y: 0, rotationDeg: 0, length: 40 },
+          joint: { type: 'fixed' },
+          capabilities: {},
+        },
+        {
+          id: 'jaw',
+          name: 'Jaw',
+          parentBoneId: 'root',
+          restPose: { x: 0, y: 0, rotationDeg: 0, length: 12 },
+          joint: { type: 'hinge' },
+          capabilities: {},
+        },
+      ],
+      bindings: [],
+    };
+    const speechTrack = {
+      id: 'facial-phonemes',
+      rigId: faceRig.id,
+      coarticulationMs: 50,
+      tokens: [{ id: 'phoneme-aa', phoneme: 'AA' as const, startMs: 100, endMs: 250 }],
+    };
+    const animations = (project.animations ?? []).map((clip) =>
+      clip.id === 'clip-active'
+        ? { ...clip, facialPhonemeTracks: [speechTrack] }
+        : clip,
+    );
+    const pageWithFaceRig = {
+      ...originalPage,
+      document: {
+        ...originalPage.document,
+        rigs: [faceRig],
+      },
+    };
+    const exportProject: FolioProject = {
+      ...project,
+      pages: project.pages.map((candidate) =>
+        candidate.id === pageId ? pageWithFaceRig : candidate,
+      ),
+      animations,
+    };
+    const exportPage = exportProject.pages.find((candidate) => candidate.id === pageId)!;
+    const payload = compilePageStateMachinesPayload(exportProject, exportPage);
+    const pageMachine = payload.find((entry) => entry.scopeKind === 'page');
+    expect(pageMachine).toBeDefined();
+
+    const compiledClip = pageMachine!.clips['clip-active'];
+    const jawTrack = compiledClip.boneTracks?.find(
+      (track) => track.rigId === faceRig.id && track.boneId === 'jaw',
+    );
+    expect(jawTrack?.blendMode).toBe('additive');
+    expect(jawTrack?.keyframes.find((keyframe) => keyframe.timeMs === 100)?.pose.rotationDeg)
+      .toBeCloseTo(32);
+
+    const html5Runtime = buildLivePreviewStateMachineScript(exportProject, exportPage);
+    expect(html5Runtime).toContain('"blendMode":"additive"');
+    const reactRuntime = buildReactStateMachineHookSource();
+    expect(reactRuntime).toContain('tr.blendMode === "additive"');
   });
 
   it('reports State Machine tracks omitted by the DOM runtime and exposes diagnostics to preview/export consumers', () => {
