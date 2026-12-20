@@ -52,6 +52,17 @@ describe('Facial animation pose layer', () => {
     expect(result.missingRoles).toContain('head');
   });
 
+  it('normalizes simultaneously weighted expressions into a deterministic blend', () => {
+    const result = evaluateFacialAnimation(makeFacialRig(), {
+      expressions: { happy: 1, sad: 0.5 },
+    });
+
+    expect(result.channels.smile).toBeCloseTo((1 - 0.75 * 0.5) / 1.5, 8);
+    expect(result.channels.browRaise).toBeCloseTo((0.12 + 0.2 * 0.5) / 1.5, 8);
+    expect(result.channels.browFurrow).toBeCloseTo(0.25 * 0.5 / 1.5, 8);
+    expect(result.channels.mouthWide).toBeCloseTo(0.25 / 1.5, 8);
+  });
+
   it('samples supplied phoneme timing with bounded coarticulation windows', () => {
     const tokens = [
       { phoneme: 'AA0', startMs: 100, endMs: 200 },
