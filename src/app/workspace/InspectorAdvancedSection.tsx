@@ -864,7 +864,7 @@ export function InspectorAdvancedSection({
             </button>
           )}
           {selectedNode.physicsColliderSensor === true && (
-            <span class="folio-field-hint">Detects character overlap without blocking movement. Runtime emits bubbling `folio:physics-sensor-enter` and `folio:physics-sensor-exit` DOM events with the sensor node IDs.</span>
+            <span class="folio-field-hint">Detects character overlap without blocking movement. Runtime emits bubbling `folio:physics-sensor-enter` and `folio:physics-sensor-exit` events with controller/instance scope and sensor node IDs in `event.detail`.</span>
           )}
           {selectedNode.physicsCollider === true && selectedNode.physicsColliderSensor !== true && (
             <>
