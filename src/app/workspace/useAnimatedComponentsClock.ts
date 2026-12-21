@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
 import type { ComponentDefinition, DesignNode, FolioDocument } from '../../core/document/types';
 import { getCanvasAnimationFrameScopeKey, publishCanvasAnimationFrame } from '../../engines/canvas/animationFrameBridge';
+import { componentAnimationsNeedPreactFrameFallback } from '../../engines/canvas/componentAnimationFrames';
 import {
   createMotionRuntimeClock,
   documentHasAnyAnimations,
@@ -60,7 +61,12 @@ export function useAnimatedComponentsClock(options: UseAnimatedComponentsClockOp
   );
 
   const [componentAnimPlaying, setComponentAnimPlaying] = useState(true);
+  const [componentAnimRenderTimeMs, setComponentAnimRenderTimeMs] = useState(0);
   const componentAnimTimeMsRef = useRef(0);
+  const needsPreactFrameFallback = useMemo(
+    () => componentAnimationsNeedPreactFrameFallback(nodes, components),
+    [nodes, components],
+  );
 
   // Suspend main-canvas component clock whenever Main Canvas is hidden behind
   // Animation Workspace, Component Editor, an active main timeline playback, or reduced motion.
@@ -76,6 +82,7 @@ export function useAnimatedComponentsClock(options: UseAnimatedComponentsClockOp
       return;
     }
     componentAnimTimeMsRef.current = 0;
+    setComponentAnimRenderTimeMs(0);
     const publishAt = (timeMs: number) => {
       publishCanvasAnimationFrame(canvasFrameScopeKey, 'component', {
         document: latestDocumentRef.current,
@@ -83,14 +90,20 @@ export function useAnimatedComponentsClock(options: UseAnimatedComponentsClockOp
         animationTimeMs: timeMs,
       });
     };
-    publishAt(0);
+    if (!needsPreactFrameFallback) publishAt(0);
     const clock = createMotionRuntimeClock({
       maxDeltaMs: 100,
       pauseWhenHidden: true,
       onTick: (dt) => {
         if (dt > 0) {
           componentAnimTimeMsRef.current += dt;
-          publishAt(componentAnimTimeMsRef.current);
+          if (needsPreactFrameFallback) {
+            // Advanced SVG channels without a dedicated DOM patcher retain the
+            // previous render path until their renderer is implemented.
+            setComponentAnimRenderTimeMs(componentAnimTimeMsRef.current);
+          } else {
+            publishAt(componentAnimTimeMsRef.current);
+          }
         }
         return true;
       },
@@ -98,17 +111,26 @@ export function useAnimatedComponentsClock(options: UseAnimatedComponentsClockOp
     clock.start();
     return () => {
       clock.dispose();
-      // Restore the deterministic entry pose before revealing any lower-priority source.
-      publishAt(0);
-      publishCanvasAnimationFrame(canvasFrameScopeKey, 'component', null);
+      if (!needsPreactFrameFallback) {
+        // Restore the deterministic entry pose before revealing any lower-priority source.
+        publishAt(0);
+        publishCanvasAnimationFrame(canvasFrameScopeKey, 'component', null);
+      }
       componentAnimTimeMsRef.current = 0;
+      setComponentAnimRenderTimeMs(0);
     };
-  }, [canvasFrameScopeKey, hasAnimatedComponentsOnMain, componentAnimPlaying, isMainCanvasClockSuppressed]);
+  }, [
+    canvasFrameScopeKey,
+    hasAnimatedComponentsOnMain,
+    componentAnimPlaying,
+    isMainCanvasClockSuppressed,
+    needsPreactFrameFallback,
+  ]);
 
   const effectiveMainAnimationTimeMs = hasAnimatedComponentsOnMain
     ? (activeEditorId === 'main' && motionOpen && (motionPlaying || motionPreviewActive)
       ? motionPlayheadMs
-      : 0)
+      : (needsPreactFrameFallback ? componentAnimRenderTimeMs : 0))
     : undefined;
 
   return {
