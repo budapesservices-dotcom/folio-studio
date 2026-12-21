@@ -493,9 +493,8 @@ export function interpolateTransformChannels(
   if (!from || !to) return undefined;
   if (rawProgress <= 0) return from;
   if (rawProgress >= 1) return to;
-  const lerp = (start: number, end: number) => start + (end - start) * easedProgress;
-  const scaleX = lerp(from.scaleX, to.scaleX);
-  const scaleY = lerp(from.scaleY, to.scaleY);
+  const scaleX = from.scaleX + (to.scaleX - from.scaleX) * easedProgress;
+  const scaleY = from.scaleY + (to.scaleY - from.scaleY) * easedProgress;
   const output = (reusableOutput ?? {}) as {
     translateX: number;
     translateY: number;
@@ -504,9 +503,9 @@ export function interpolateTransformChannels(
     scaleY: number;
     uniformScale: boolean;
   };
-  output.translateX = lerp(from.translateX, to.translateX);
-  output.translateY = lerp(from.translateY, to.translateY);
-  output.rotate = lerp(from.rotate, to.rotate);
+  output.translateX = from.translateX + (to.translateX - from.translateX) * easedProgress;
+  output.translateY = from.translateY + (to.translateY - from.translateY) * easedProgress;
+  output.rotate = from.rotate + (to.rotate - from.rotate) * easedProgress;
   output.scaleX = scaleX;
   output.scaleY = scaleY;
   output.uniformScale = Math.abs(scaleX - scaleY) < 0.0005;
@@ -853,8 +852,9 @@ export function emitPreviewTransitionEngineLines(indent = '  '): string[] {
     `${i}  return { ok: true, v: def };`,
     `${i}}`,
     `${i}function serializeVisualTr(v) {`,
-    `${i}  function rd(n, d) { var f = Math.pow(10, d); var r = Math.round(n * f) / f; return r === 0 ? 0 : r; }`,
-    `${i}  var tx = rd(v.tx, 2), ty = rd(v.ty, 2), rot = rd(v.rot, 2), sx = rd(v.sx, 3), sy = rd(v.sy, 3);`,
+    `${i}  var tx = Math.round(v.tx * 100) / 100, ty = Math.round(v.ty * 100) / 100, rot = Math.round(v.rot * 100) / 100;`,
+    `${i}  var sx = Math.round(v.sx * 1000) / 1000, sy = Math.round(v.sy * 1000) / 1000;`,
+    `${i}  if (tx === 0) tx = 0; if (ty === 0) ty = 0; if (rot === 0) rot = 0; if (sx === 0) sx = 0; if (sy === 0) sy = 0;`,
     `${i}  var result = "";`,
     `${i}  if (tx !== 0 && ty !== 0) result = "translate(" + tx + "px, " + ty + "px)";`,
     `${i}  else if (tx !== 0) result = "translateX(" + tx + "px)";`,
