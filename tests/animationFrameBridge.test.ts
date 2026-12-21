@@ -21,6 +21,7 @@ describe('Canvas animation frame bridge',()=>{
     publishCanvasAnimationFrame(scope,'state-machine',stateMachine);
     publishCanvasAnimationFrame(scope,'motion',null);
     publishCanvasAnimationFrame(scope,'state-machine',null);
+    publishCanvasAnimationFrame(scope,'component',null);
     stop();
     expect(received).toEqual([null,component,motion,stateMachine,component,null]);
   });
