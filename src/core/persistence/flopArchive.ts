@@ -11,6 +11,7 @@ import {
   findUnmaterializedInternalAssets,
 } from './projectPortability';
 import { parseProjectJsonSafe } from './projectFile';
+import { isAstDepthWithinLimit, MAX_AST_DEPTH } from '../document/validation/nodesAndDocument';
 
 export const FLOP_ARCHIVE_MANIFEST_PATH = 'manifest.json';
 export const FLOP_ARCHIVE_PROJECT_PATH = 'project.json';
@@ -302,6 +303,10 @@ export function parseFlopZipArchive(bytes: Uint8Array): FolioProject {
 
   if (typeof parsedProject !== 'object' || parsedProject === null || Array.isArray(parsedProject)) {
     throw new Error('Invalid .flop archive: project.json does not contain a project object.');
+  }
+
+  if (!isAstDepthWithinLimit(parsedProject)) {
+    throw new Error('Invalid .flop archive: project AST exceeds the maximum supported depth of ' + MAX_AST_DEPTH + '.');
   }
 
   const candidate = parsedProject as Record<string, unknown>;

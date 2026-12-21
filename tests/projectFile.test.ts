@@ -6,6 +6,7 @@ import type { ComponentInstanceNode, FolioProject, GroupNode } from '../src/core
 import { downloadProject, readProjectFile } from '../src/core/persistence/projectFile';
 import { validateProject } from '../src/core/document/validation';
 import { MAX_AST_DEPTH } from '../src/core/document/validation/nodesAndDocument';
+import { buildZipArchive } from '../src/engines/codegen/zipArchive';
 
 function fileFromContent(content: string, name = 'project.flop'): File {
   return { name, text: async () => content } as File;
@@ -13,6 +14,15 @@ function fileFromContent(content: string, name = 'project.flop'): File {
 
 function fileFromProject(project: unknown, name = 'project.flop'): File {
   return fileFromContent(JSON.stringify(project), name);
+}
+
+function fileFromArchiveBytes(bytes: Uint8Array, name = 'project.flop'): File {
+  const copy = bytes.slice();
+  return {
+    name,
+    size: copy.byteLength,
+    arrayBuffer: async () => copy.buffer as ArrayBuffer,
+  } as File;
 }
 
 function createCompleteProject(): FolioProject & Record<string, unknown> {
@@ -470,6 +480,36 @@ describe('Project JSON AST depth safety', () => {
     };
 
     await expect(readProjectFile(fileFromProject(deeplyNestedProject)))
+      .rejects.toThrow('maximum supported depth of ' + MAX_AST_DEPTH);
+  });
+})
+
+  it('rejects deeply nested project JSON inside a ZIP archive before migration', async () => {
+    const project = createInitialProject('Deeply nested archived project');
+    let nestedPayload: unknown = { leaf: true };
+    for (let index = 0; index < MAX_AST_DEPTH + 8; index += 1) {
+      nestedPayload = { child: nestedPayload };
+    }
+
+    const deeplyNestedProject = {
+      ...project,
+      extensionPayload: nestedPayload,
+    };
+    const archiveBytes = buildZipArchive([
+      {
+        path: 'manifest.json',
+        content: JSON.stringify({
+          containerFormat: 'flop-archive',
+          containerVersion: 1,
+        }),
+      },
+      {
+        path: 'project.json',
+        content: JSON.stringify(deeplyNestedProject),
+      },
+    ]);
+
+    await expect(readProjectFile(fileFromArchiveBytes(archiveBytes)))
       .rejects.toThrow('maximum supported depth of ' + MAX_AST_DEPTH);
   });
 });
