@@ -146,7 +146,12 @@ export interface ComputeKernelRuntimeStatus {
   readonly wasmModuleBytes: number;
   readonly workerSupported: boolean;
   readonly workerActive: boolean;
+  readonly workerInitializationAttempted: boolean;
+  readonly workerInitializationFailed: boolean;
+  readonly workerRuntimeFailures: number;
   readonly workerCompletedJobs: number;
+  readonly wasmSpatialInitializationStatus: 'not-started' | 'initializing' | 'active' | 'failed' | 'unavailable';
+  readonly wasmSpatialInitializationFailures: number;
   readonly workerFallbackJobs: number;
   readonly workerFailedJobs: number;
   readonly workerCancelledJobs: number;

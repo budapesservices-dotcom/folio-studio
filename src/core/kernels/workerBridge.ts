@@ -53,6 +53,10 @@ interface PendingJob {
 export interface ComputeWorkerStats {
   readonly workerSupported: boolean;
   readonly workerActive: boolean;
+  readonly workerInitializationAttempted: boolean;
+  readonly workerInitializationFailed: boolean;
+  readonly workerRuntimeFailures: number;
+  readonly workerCompletedJobs: number;
   readonly completedJobs: number;
   readonly lastDurationMs: number;
   readonly fallbackJobs: number;
@@ -92,6 +96,9 @@ export class ComputeKernelDispatchError extends Error {
 export class ComputeWorkerClient {
   private worker: Worker | null = null;
   private workerInitAttempted = false;
+  private workerInitializationFailed = false;
+  private workerRuntimeFailures = 0;
+  private workerCompletedJobs = 0;
   private nextRequestId = 1;
   private pending = new Map<number, PendingJob>();
   private completedJobs = 0;
@@ -113,10 +120,10 @@ export class ComputeWorkerClient {
   private ensureWorker(): Worker | null {
     if (this.worker) return this.worker;
     if (this.workerInitAttempted) return null;
-    this.workerInitAttempted = true;
     if (typeof Worker === 'undefined' || typeof window === 'undefined') {
       return null;
     }
+    this.workerInitAttempted = true;
     try {
       const worker = new Worker(new URL('./compute.worker.ts', import.meta.url), {
         type: 'module',
@@ -135,6 +142,7 @@ export class ComputeWorkerClient {
       return worker;
     } catch {
       this.worker = null;
+      this.workerInitializationFailed = true;
       return null;
     }
   }
@@ -278,6 +286,7 @@ export class ComputeWorkerClient {
 
     if (response.ok) {
       this.completedJobs += 1;
+      if (!executedLocally) this.workerCompletedJobs += 1;
       this.lastDurationMs = response.durationMs;
       if (job.request.type === 'spatial.sync') {
         this.lastSpatialSyncRequest = job.request;
@@ -393,6 +402,7 @@ export class ComputeWorkerClient {
     const failedWorker = this.worker;
     this.worker = null;
     this.workerInitAttempted = true;
+    this.workerRuntimeFailures += 1;
     failedWorker.terminate();
 
     // Preserve request order so a pending spatial.sync is replayed before
@@ -404,8 +414,12 @@ export class ComputeWorkerClient {
 
   getStats(): ComputeWorkerStats {
     return {
-      workerSupported: typeof Worker !== 'undefined',
+      workerSupported: typeof Worker !== 'undefined' && typeof window !== 'undefined',
       workerActive: this.worker !== null,
+      workerInitializationAttempted: this.workerInitAttempted,
+      workerInitializationFailed: this.workerInitializationFailed,
+      workerRuntimeFailures: this.workerRuntimeFailures,
+      workerCompletedJobs: this.workerCompletedJobs,
       completedJobs: this.completedJobs,
       lastDurationMs: this.lastDurationMs,
       fallbackJobs: this.fallbackJobs,

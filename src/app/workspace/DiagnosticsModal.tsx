@@ -3,6 +3,8 @@ import type { FolioProject } from '../../core/document/types';
 import {
   analyzeProjectHealth,
   runLiveSceneProfile,
+  getDiagnosticStatusLabel,
+  getDiagnosticStatusTone,
   type LiveSceneProfileResult,
 } from '../../engines/diagnostics/studioProfiler';
 import { activateModalDialog, trapModalDialogKeydown } from '../modalFocus';
@@ -140,7 +142,7 @@ export default function DiagnosticsModal({
                 {health.historyUndoCount} / {health.historyRedoCount}
               </strong>
               <span class="diagnostics-kpi-meta">
-                {health.computeKernels.spatialBackend.toUpperCase()} · {health.computeKernels.workerActive ? 'Worker' : 'Sync'} · GPU &ge;{health.spatialCullingThreshold}
+                {health.computeKernels.spatialBackend.toUpperCase()} · {health.computeKernels.workerActive ? health.computeKernels.workerCompletedJobs > 0 ? 'Worker active' : 'Worker starting' : health.computeKernels.workerSupported ? 'Sync fallback' : 'Worker N/A'} · {health.gpuRuntime.active ? `GPU ${health.gpuRuntime.backend?.toUpperCase() ?? 'unknown'}` : `GPU standby ≥${health.spatialCullingThreshold}`}
               </span>
             </div>
           </div>
@@ -163,9 +165,9 @@ export default function DiagnosticsModal({
             <h3 class="diagnostics-section-title">Cross-Studio Health Checks</h3>
             <ul class="diagnostics-check-list">
               {health.checks.map((check) => (
-                <li key={check.id} class={`diagnostics-check-item is-${check.status}`}>
-                  <span class={`diagnostics-status-badge is-${check.status}`}>
-                    {check.status === 'healthy' ? 'OK' : check.status === 'warning' ? 'WARN' : 'ERR'}
+                <li key={check.id} class={`diagnostics-check-item is-${getDiagnosticStatusTone(check.status)}`}>
+                  <span class={`diagnostics-status-badge is-${getDiagnosticStatusTone(check.status)}`}>
+                    {getDiagnosticStatusLabel(check.status)}
                   </span>
                   <div class="diagnostics-check-copy">
                     <div class="diagnostics-check-label">{check.label}</div>

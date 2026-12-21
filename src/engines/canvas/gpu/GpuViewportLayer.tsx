@@ -20,7 +20,11 @@ import { isVideoFillPaint } from '../../../core/document/mediaFill';
 import type { PrototypeNodeOverride } from '../../prototype/overrideResolution';
 import { subscribeCanvasAnimationFrame, type CanvasAnimationFrame } from '../animationFrameBridge';
 import { subscribeAssetCacheUpdates } from '../../../core/persistence/assetStore';
-import { HybridGpuViewportEngine } from './gpuRenderer';
+import {
+  HybridGpuViewportEngine,
+  recordHybridGpuInitializationFailure,
+  recordHybridGpuRenderFailure,
+} from './gpuRenderer';
 import type { GpuSceneMetrics, ViewportRect } from './types';
 
 export interface GpuViewportLayerProps {
@@ -139,7 +143,13 @@ export const GpuViewportLayer = memo(function GpuViewportLayer({
     const tile = tileCanvasRef.current;
     if (!instanced || !tile) return;
 
-    const engine = new HybridGpuViewportEngine(instanced, tile, 64);
+    let engine: HybridGpuViewportEngine;
+    try {
+      engine = new HybridGpuViewportEngine(instanced, tile, 64);
+    } catch (error) {
+      recordHybridGpuInitializationFailure(error);
+      return;
+    }
     engineRef.current = engine;
 
     let cancelled = false;
@@ -179,7 +189,9 @@ export const GpuViewportLayer = memo(function GpuViewportLayer({
     };
     const frameTimeMs = animationFrameRef.current?.animationTimeMs ?? animationTimeMs;
 
-    const metrics = engineRef.current.renderFrame({
+    let metrics: GpuSceneMetrics;
+    try {
+      metrics = engineRef.current.renderFrame({
       docWidth,
       docHeight,
       background,
@@ -209,7 +221,11 @@ export const GpuViewportLayer = memo(function GpuViewportLayer({
           setAssetVersion((v) => v + 1);
         },
       },
-    });
+      });
+    } catch (error) {
+      recordHybridGpuRenderFailure(error);
+      return;
+    }
 
     const now = performance.now();
     if (

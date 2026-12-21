@@ -1,12 +1,135 @@
 import { describe, expect, it } from 'vitest';
+import type { ComputeKernelRuntimeStatus } from '../src/core/kernels';
+import type { HybridGpuRuntimeStatus } from '../src/engines/canvas/gpu/gpuRenderer';
 import { createFrameNode, createInitialProject, createRectNode } from '../src/core/document/factory';
 import { getActivePage } from '../src/core/document/project';
 import { createInteractiveStarterProject } from '../src/app/workspace/nodeLogicGraphHelpers';
 import {
   analyzeProjectHealth,
+  getDiagnosticStatusLabel,
+  getDiagnosticStatusTone,
+  resolveComputeKernelDiagnostic,
+  resolveSpatialCullingDiagnostic,
   runLiveSceneProfile,
   SPATIAL_CULLING_THRESHOLD,
 } from '../src/engines/diagnostics/studioProfiler';
+
+const healthyComputeStatus: ComputeKernelRuntimeStatus = {
+  spatialBackend: 'wasm',
+  vectorBackend: 'ts-default',
+  layoutBackend: 'ts-default',
+  a11yBackend: 'ts-default',
+  wasmSupported: true,
+  wasmSpatialActive: true,
+  wasmModuleBytes: 190,
+  wasmSpatialInitializationStatus: 'active',
+  wasmSpatialInitializationFailures: 0,
+  workerSupported: true,
+  workerActive: true,
+  workerInitializationAttempted: true,
+  workerInitializationFailed: false,
+  workerRuntimeFailures: 0,
+  workerCompletedJobs: 12,
+  workerFallbackJobs: 0,
+  workerFailedJobs: 0,
+  workerCancelledJobs: 0,
+  workerStaleResultsDropped: 0,
+  workerProtocolErrors: 0,
+};
+
+const healthyGpuStatus: HybridGpuRuntimeStatus = {
+  active: true,
+  activeInstances: 1,
+  backend: 'webgl2',
+  backends: ['webgl2'],
+  allOperational: true,
+  initializationFailures: 0,
+  renderFailures: 0,
+  lastError: null,
+};
+
+describe('Scene Profiler runtime backend diagnostics', () => {
+  it('reports healthy only when WASM, Worker and the accelerated viewport backend are active', () => {
+    expect(resolveComputeKernelDiagnostic(healthyComputeStatus).status).toBe('healthy');
+    expect(resolveSpatialCullingDiagnostic(500, healthyComputeStatus, healthyGpuStatus).status).toBe('healthy');
+  });
+
+  it('reports degraded when the runtime is using synchronous and Canvas2D fallbacks', () => {
+    const fallbackComputeStatus: ComputeKernelRuntimeStatus = {
+      ...healthyComputeStatus,
+      spatialBackend: 'ts-default',
+      wasmSpatialActive: false,
+      wasmSpatialInitializationStatus: 'not-started',
+      workerActive: false,
+      workerInitializationAttempted: false,
+      workerCompletedJobs: 0,
+    };
+    const fallbackGpuStatus: HybridGpuRuntimeStatus = {
+      ...healthyGpuStatus,
+      backend: 'canvas2d-tiled',
+      backends: ['canvas2d-tiled'],
+    };
+
+    expect(resolveComputeKernelDiagnostic(fallbackComputeStatus).status).toBe('degraded');
+    expect(resolveSpatialCullingDiagnostic(500, fallbackComputeStatus, fallbackGpuStatus).status).toBe('degraded');
+  });
+
+  it('reports errors for failed initialization and worker crashes instead of hiding them behind fallback', () => {
+    const failedComputeStatus: ComputeKernelRuntimeStatus = {
+      ...healthyComputeStatus,
+      wasmSpatialInitializationStatus: 'failed',
+      wasmSpatialInitializationFailures: 1,
+      workerActive: false,
+      workerRuntimeFailures: 1,
+    };
+    const failedGpuStatus: HybridGpuRuntimeStatus = {
+      ...healthyGpuStatus,
+      renderFailures: 1,
+      lastError: 'WebGL context lost',
+    };
+
+    expect(resolveComputeKernelDiagnostic(failedComputeStatus).status).toBe('error');
+    expect(resolveSpatialCullingDiagnostic(500, failedComputeStatus, failedGpuStatus).status).toBe('error');
+  });
+
+  it('reports unavailable backends distinctly from fallback and keeps small scenes healthy while GPU is idle', () => {
+    const unavailableComputeStatus: ComputeKernelRuntimeStatus = {
+      ...healthyComputeStatus,
+      spatialBackend: 'ts-default',
+      wasmSupported: false,
+      wasmSpatialActive: false,
+      wasmSpatialInitializationStatus: 'unavailable',
+      workerSupported: false,
+      workerActive: false,
+    };
+    const unavailableGpuStatus: HybridGpuRuntimeStatus = {
+      ...healthyGpuStatus,
+      backend: 'svg-dom',
+      backends: ['svg-dom'],
+      allOperational: false,
+    };
+    const idleGpuStatus: HybridGpuRuntimeStatus = {
+      ...healthyGpuStatus,
+      active: false,
+      activeInstances: 0,
+      backend: null,
+      backends: [],
+      allOperational: false,
+    };
+
+    expect(resolveComputeKernelDiagnostic(unavailableComputeStatus).status).toBe('unavailable');
+    expect(resolveSpatialCullingDiagnostic(500, unavailableComputeStatus, unavailableGpuStatus).status).toBe('unavailable');
+    expect(resolveSpatialCullingDiagnostic(20, unavailableComputeStatus, idleGpuStatus).status).toBe('healthy');
+  });
+
+  it('shows fallback and unavailable as warning treatments, not error badges', () => {
+    expect(getDiagnosticStatusLabel('degraded')).toBe('FALLBACK');
+    expect(getDiagnosticStatusLabel('unavailable')).toBe('N/A');
+    expect(getDiagnosticStatusTone('degraded')).toBe('warning');
+    expect(getDiagnosticStatusTone('unavailable')).toBe('warning');
+    expect(getDiagnosticStatusTone('error')).toBe('error');
+  });
+});
 
 describe('P2-2 — Studio Scene Profiler & Project Health Diagnostics', () => {
   it('computes accurate structural metrics and cross-studio health checks for the interactive starter project', () => {

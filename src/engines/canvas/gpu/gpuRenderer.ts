@@ -861,6 +861,62 @@ export interface RenderHybridFrameParams {
   readonly richContext: RichNodeRenderContext;
 }
 
+export interface HybridGpuRuntimeStatus {
+  readonly active: boolean;
+  readonly activeInstances: number;
+  readonly backend: GpuBackendKind | null;
+  readonly backends: readonly GpuBackendKind[];
+  readonly allOperational: boolean;
+  readonly initializationFailures: number;
+  readonly renderFailures: number;
+  readonly lastError: string | null;
+}
+
+const activeHybridGpuEngines = new Map<object, { backend: GpuBackendKind; operational: boolean }>();
+let hybridGpuInitializationFailures = 0;
+let hybridGpuRenderFailures = 0;
+let hybridGpuLastError: string | null = null;
+
+function registerHybridGpuEngine(engine: object, backend: GpuBackendKind, operational: boolean): void {
+  activeHybridGpuEngines.set(engine, { backend, operational });
+}
+
+function updateHybridGpuEngineBackend(engine: object, backend: GpuBackendKind, operational = true): void {
+  if (activeHybridGpuEngines.has(engine)) activeHybridGpuEngines.set(engine, { backend, operational });
+}
+
+export function recordHybridGpuInitializationFailure(error: unknown): void {
+  hybridGpuInitializationFailures += 1;
+  hybridGpuLastError = error instanceof Error ? error.message : 'Hybrid GPU initialization failed.';
+}
+
+export function recordHybridGpuRenderFailure(error: unknown): void {
+  hybridGpuRenderFailures += 1;
+  hybridGpuLastError = error instanceof Error ? error.message : 'Hybrid GPU rendering failed.';
+}
+
+export function getHybridGpuRuntimeStatus(): HybridGpuRuntimeStatus {
+  const entries = Array.from(activeHybridGpuEngines.values());
+  const priority: Record<GpuBackendKind, number> = {
+    webgpu: 0,
+    webgl2: 1,
+    'canvas2d-tiled': 2,
+    'svg-dom': 3,
+  };
+  const backends = [...new Set(entries.map((entry) => entry.backend))];
+  const backend = backends.sort((a, b) => priority[b] - priority[a])[0] ?? null;
+  return {
+    active: entries.length > 0,
+    activeInstances: entries.length,
+    backend,
+    backends,
+    allOperational: entries.length > 0 && entries.every((entry) => entry.operational),
+    initializationFailures: hybridGpuInitializationFailures,
+    renderFailures: hybridGpuRenderFailures,
+    lastError: hybridGpuLastError,
+  };
+}
+
 function applyCanvasViewportStyle(canvas: HTMLCanvasElement, proj: GpuViewportProjection): void {
   canvas.style.left = `${proj.leftPct}%`;
   canvas.style.top = `${proj.topPct}%`;
@@ -900,7 +956,12 @@ export class HybridGpuViewportEngine {
     this.fallback2d = this.webgl2 ? null : instancedCanvas.getContext('2d');
     this.tileCtx = tileCanvas.getContext('2d');
     this.tileCache = new TileCacheManager(maxTiles);
-    this.backend = this.webgl2 ? 'webgl2' : 'canvas2d-tiled';
+    const hasInstancedContext = Boolean(this.webgl2 || this.fallback2d);
+    const operational = hasInstancedContext && Boolean(this.tileCtx);
+    this.backend = operational
+      ? this.webgl2 ? 'webgl2' : 'canvas2d-tiled'
+      : 'svg-dom';
+    registerHybridGpuEngine(this, this.backend, operational);
   }
 
   /**
@@ -918,6 +979,7 @@ export class HybridGpuViewportEngine {
     this.webgpu = renderer;
     this.webgpuCanvas = webgpuCanvas;
     this.backend = 'webgpu';
+    updateHybridGpuEngineBackend(this, 'webgpu', Boolean(this.tileCtx));
     if (this.webgl2) {
       this.webgl2.dispose();
       this.webgl2 = null;
@@ -1178,6 +1240,7 @@ export class HybridGpuViewportEngine {
 
   public dispose(): void {
     this.disposed = true;
+    activeHybridGpuEngines.delete(this);
     this.webgpu?.dispose();
     this.webgpu = null;
     this.webgl2?.dispose();

@@ -15,8 +15,11 @@ import {
   getComputeKernels,
   type ComputeKernelRuntimeStatus,
 } from '../../core/kernels';
+import {
+  getHybridGpuRuntimeStatus,
+  type HybridGpuRuntimeStatus,
+} from '../canvas/gpu/gpuRenderer';
 import { packSceneToGpuBatches } from '../canvas/gpu/scenePacker';
-import { GPU_HYBRID_AUTO_THRESHOLD } from '../canvas/gpu/types';
 import { auditPageAccessibility } from '../codegen/a11yAudit';
 import { compileFolioProject } from '../codegen';
 import { computeAutoLayoutNodes } from '../layout/autoLayout';
@@ -24,7 +27,169 @@ import { validateProjectLogicGraphs } from '../prototype/validator';
 
 export const SPATIAL_CULLING_THRESHOLD = 250;
 
-export type DiagnosticStatus = 'healthy' | 'warning' | 'error';
+export type DiagnosticStatus = 'healthy' | 'warning' | 'degraded' | 'error' | 'unavailable';
+export type DiagnosticStatusTone = 'healthy' | 'warning' | 'error';
+
+export function getDiagnosticStatusLabel(status: DiagnosticStatus): string {
+  switch (status) {
+    case 'healthy': return 'OK';
+    case 'warning': return 'WARN';
+    case 'degraded': return 'FALLBACK';
+    case 'unavailable': return 'N/A';
+    case 'error': return 'ERR';
+  }
+}
+
+export function getDiagnosticStatusTone(status: DiagnosticStatus): DiagnosticStatusTone {
+  if (status === 'healthy' || status === 'error') return status;
+  return 'warning';
+}
+
+export function resolveComputeKernelDiagnostic(status: ComputeKernelRuntimeStatus): ProjectHealthCheck {
+  const workerFailed =
+    status.workerInitializationFailed ||
+    status.workerRuntimeFailures > 0 ||
+    status.workerFailedJobs > 0 ||
+    status.workerProtocolErrors > 0;
+  const wasmFailed =
+    status.wasmSpatialInitializationStatus === 'failed' ||
+    status.wasmSpatialInitializationFailures > 0;
+
+  if (workerFailed || wasmFailed) {
+    const failures = [
+      workerFailed
+        ? `Worker failure(s): init=${status.workerInitializationFailed ? 1 : 0}, crash=${status.workerRuntimeFailures}, job=${status.workerFailedJobs}, protocol=${status.workerProtocolErrors}.`
+        : '',
+      wasmFailed ? `WASM spatial initialization failed ${status.wasmSpatialInitializationFailures || 1} time(s).` : '',
+    ].filter(Boolean).join(' ');
+    return {
+      id: 'compute-kernels',
+      label: 'WASM Spatial & Worker Compute Engine',
+      status: 'error',
+      summary: failures,
+    };
+  }
+
+  const workerStatus: DiagnosticStatus = !status.workerSupported
+    ? 'unavailable'
+    : !status.workerActive || status.workerCompletedJobs === 0 || status.workerFallbackJobs > 0
+      ? 'degraded'
+      : 'healthy';
+  const wasmStatus: DiagnosticStatus = !status.wasmSupported
+    ? 'unavailable'
+    : status.wasmSpatialInitializationStatus === 'active' &&
+        status.wasmSpatialActive &&
+        status.spatialBackend === 'wasm'
+      ? 'healthy'
+      : 'degraded';
+
+  const componentStatuses = [workerStatus, wasmStatus];
+  const diagnosticStatus: DiagnosticStatus =
+    componentStatuses.every((item) => item === 'unavailable')
+      ? 'unavailable'
+      : componentStatuses.some((item) => item === 'degraded' || item === 'warning')
+        ? 'degraded'
+        : componentStatuses.some((item) => item === 'unavailable')
+          ? 'degraded'
+          : 'healthy';
+
+  const workerDetail = workerStatus === 'healthy'
+    ? `Worker active (${status.workerCompletedJobs} verified job(s))`
+    : workerStatus === 'unavailable'
+      ? 'Worker unavailable in this environment'
+      : status.workerActive
+        ? `Worker started; ${status.workerFallbackJobs} fallback job(s), ${status.workerCompletedJobs} verified worker job(s)`
+        : 'Worker not active; TypeScript sync fallback is in use';
+  const wasmDetail = wasmStatus === 'healthy'
+    ? 'WASM spatial active'
+    : wasmStatus === 'unavailable'
+      ? 'WASM unavailable in this environment'
+      : status.wasmSpatialInitializationStatus === 'initializing'
+        ? 'WASM spatial initialization in progress; TypeScript fallback is active'
+        : status.wasmSpatialInitializationStatus === 'not-started'
+          ? 'WASM spatial not initialized; TypeScript fallback is active'
+          : `WASM spatial inactive; ${status.spatialBackend.toUpperCase()} fallback is active`;
+
+  return {
+    id: 'compute-kernels',
+    label: 'WASM Spatial & Worker Compute Engine',
+    status: diagnosticStatus,
+    summary: `${workerDetail} · ${wasmDetail} · ${status.spatialBackend.toUpperCase()} spatial backend.`,
+  };
+}
+
+export function resolveSpatialCullingDiagnostic(
+  activeNodeCount: number,
+  computeStatus: ComputeKernelRuntimeStatus,
+  gpuStatus: HybridGpuRuntimeStatus,
+): ProjectHealthCheck {
+  if (
+    gpuStatus.initializationFailures > 0 ||
+    gpuStatus.renderFailures > 0 ||
+    computeStatus.wasmSpatialInitializationStatus === 'failed' ||
+    computeStatus.wasmSpatialInitializationFailures > 0
+  ) {
+    return {
+      id: 'spatial-culling',
+      label: 'Canvas Viewport Spatial Culling & Hybrid GPU',
+      status: 'error',
+      summary: `Runtime failure detected: GPU init ${gpuStatus.initializationFailures}, GPU render ${gpuStatus.renderFailures}, WASM init ${computeStatus.wasmSpatialInitializationFailures}.${gpuStatus.lastError ? ` Last GPU error: ${gpuStatus.lastError}` : ''}`,
+    };
+  }
+
+  if (activeNodeCount < SPATIAL_CULLING_THRESHOLD) {
+    return {
+      id: 'spatial-culling',
+      label: 'Canvas Viewport Spatial Culling & Hybrid GPU',
+      status: 'healthy',
+      summary: `Standby: ${activeNodeCount}/${SPATIAL_CULLING_THRESHOLD} nodes; viewport culling and Hybrid GPU are not required for this scene size.`,
+    };
+  }
+
+  if (gpuStatus.activeInstances > 0 && !gpuStatus.allOperational) {
+    return {
+      id: 'spatial-culling',
+      label: 'Canvas Viewport Spatial Culling & Hybrid GPU',
+      status: 'unavailable',
+      summary: 'Hybrid GPU viewport mounted, but one or more required canvas rendering contexts are unavailable.',
+    };
+  }
+
+  if (gpuStatus.backend === 'svg-dom') {
+    return {
+      id: 'spatial-culling',
+      label: 'Canvas Viewport Spatial Culling & Hybrid GPU',
+      status: 'unavailable',
+      summary: 'Hybrid GPU contexts are unavailable; the renderer cannot activate its GPU or Canvas2D layers.',
+    };
+  }
+
+  if (!gpuStatus.active || !gpuStatus.backend) {
+    return {
+      id: 'spatial-culling',
+      label: 'Canvas Viewport Spatial Culling & Hybrid GPU',
+      status: 'degraded',
+      summary: `Scene requires viewport optimization (${activeNodeCount} nodes), but no Hybrid GPU renderer is currently active; the SVG/TypeScript path remains in use.`,
+    };
+  }
+
+  const spatialFallback = computeStatus.spatialBackend === 'ts-default';
+  const gpuFallback = gpuStatus.backends.includes('canvas2d-tiled');
+  const diagnosticStatus: DiagnosticStatus = spatialFallback || gpuFallback ? 'degraded' : 'healthy';
+  const backendSummary = gpuStatus.backends.map((backend) => backend.toUpperCase()).join(', ');
+  const summary = [
+    `Hybrid renderer ${backendSummary} active across ${gpuStatus.activeInstances} instance(s)`,
+    spatialFallback ? 'TypeScript spatial-index fallback active' : `${computeStatus.spatialBackend.toUpperCase()} spatial index active`,
+    gpuFallback ? 'Canvas2D tile fallback active' : '',
+  ].filter(Boolean).join(' · ');
+
+  return {
+    id: 'spatial-culling',
+    label: 'Canvas Viewport Spatial Culling & Hybrid GPU',
+    status: diagnosticStatus,
+    summary,
+  };
+}
 
 export interface ProjectHealthCheck {
   readonly id: string;
@@ -66,6 +231,7 @@ export interface ProjectHealthSnapshot {
   readonly historyRedoCount: number;
   readonly a11yScore: number;
   readonly computeKernels: ComputeKernelRuntimeStatus;
+  readonly gpuRuntime: HybridGpuRuntimeStatus;
   readonly nodeBreakdown: NodeTypeBreakdown;
   readonly boneAnimationRecovery: BoneAnimationRecoveryReport | null;
   readonly stateMachineRecovery: StateMachineRecoveryReport | null;
@@ -245,6 +411,7 @@ export function analyzeProjectHealth(
     (project.stateMachines?.length ?? 0) +
     project.components.reduce((sum, comp) => sum + (comp.stateMachines?.length ?? 0), 0);
   const computeKernels = getComputeKernelRuntimeStatus();
+  const gpuRuntime = getHybridGpuRuntimeStatus();
 
   const checks: ProjectHealthCheck[] = [
     {
@@ -287,21 +454,8 @@ export function analyzeProjectHealth(
             ? `${(project.animations?.length ?? 0) + project.components.reduce((sum, c) => sum + (c.animations?.length ?? 0), 0)} clip(s) cleanly bound to existing AST nodes and rigs.`
             : `${orphanAnimationTracks} node track(s) and ${orphanBoneTracks} bone track(s) reference missing targets.`,
     },
-    {
-      id: 'spatial-culling',
-      label: 'Canvas Viewport Spatial Culling & Hybrid GPU',
-      status: 'healthy',
-      summary:
-        activeNodes.length >= GPU_HYBRID_AUTO_THRESHOLD
-          ? `Active (${activeNodes.length} >= ${GPU_HYBRID_AUTO_THRESHOLD} nodes · Hybrid GPU SDF + 512px Tile Cache).`
-          : `Standby (${activeNodes.length} / ${GPU_HYBRID_AUTO_THRESHOLD} node auto-GPU threshold).`,
-    },
-    {
-      id: 'compute-kernels',
-      label: 'WASM Spatial & Worker Compute Engine',
-      status: 'healthy',
-      summary: `Spatial: ${computeKernels.spatialBackend.toUpperCase()} · Worker: ${computeKernels.workerActive ? 'Active' : computeKernels.workerSupported ? 'Standby' : 'Sync Fallback'} · WASM: ${computeKernels.wasmSupported ? 'Supported' : 'Fallback'}.`,
-    },
+    resolveSpatialCullingDiagnostic(activeNodes.length, computeKernels, gpuRuntime),
+    resolveComputeKernelDiagnostic(computeKernels),
   ];
 
   if (boneAnimationRecovery && boneAnimationRecovery.entries.length > 0) {
@@ -354,6 +508,7 @@ export function analyzeProjectHealth(
     historyRedoCount: options.historyRedoCount ?? 0,
     a11yScore: a11y.score,
     computeKernels,
+    gpuRuntime,
     nodeBreakdown,
     boneAnimationRecovery,
     stateMachineRecovery,

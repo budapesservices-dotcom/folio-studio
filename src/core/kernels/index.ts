@@ -9,6 +9,7 @@ import { defaultSpatialIndexKernel } from './spatialIndex';
 import {
   WASM_SPATIAL_MODULE_BYTES,
   createWasmSpatialIndexKernelAsync,
+  getWasmSpatialKernelRuntimeStatus,
   isWebAssemblySupported,
 } from './wasmSpatialKernel';
 import { warmupWasmGeometryKernelAsync } from './wasmGeometryKernel';
@@ -101,6 +102,7 @@ export async function bootMonsterComputeKernels(): Promise<ComputeKernelRuntimeS
 
 export function getComputeKernelRuntimeStatus(): ComputeKernelRuntimeStatus {
   const workerStats = getComputeWorkerClient().getStats();
+  const wasmSpatialStatus = getWasmSpatialKernelRuntimeStatus();
   return {
     spatialBackend: activeKernels.spatial.backend,
     vectorBackend: activeKernels.vector.backend,
@@ -109,9 +111,14 @@ export function getComputeKernelRuntimeStatus(): ComputeKernelRuntimeStatus {
     wasmSupported: isWebAssemblySupported(),
     wasmSpatialActive: activeKernels.spatial.backend === 'wasm',
     wasmModuleBytes: WASM_SPATIAL_MODULE_BYTES.byteLength,
+    wasmSpatialInitializationStatus: wasmSpatialStatus.initializationStatus,
+    wasmSpatialInitializationFailures: wasmSpatialStatus.initializationFailures,
     workerSupported: workerStats.workerSupported,
     workerActive: workerStats.workerActive,
-    workerCompletedJobs: workerStats.completedJobs,
+    workerInitializationAttempted: workerStats.workerInitializationAttempted,
+    workerInitializationFailed: workerStats.workerInitializationFailed,
+    workerRuntimeFailures: workerStats.workerRuntimeFailures,
+    workerCompletedJobs: workerStats.workerCompletedJobs,
     workerFallbackJobs: workerStats.fallbackJobs,
     workerFailedJobs: workerStats.failedJobs,
     workerCancelledJobs: workerStats.cancelledJobs,

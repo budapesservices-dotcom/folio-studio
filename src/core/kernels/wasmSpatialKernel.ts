@@ -363,9 +363,25 @@ export class WasmAcceleratedSpatialIndex implements SpatialIndexHandle {
 
 let cachedWasmModule: WebAssembly.Module | null = null;
 let cachedWasmKernel: SpatialIndexKernel | null = null;
+type WasmSpatialInitializationStatus = 'not-started' | 'initializing' | 'active' | 'failed' | 'unavailable';
+let wasmSpatialInitializationStatus: WasmSpatialInitializationStatus = 'not-started';
+let wasmSpatialInitializationFailures = 0;
 
 export function isWebAssemblySupported(): boolean {
   return typeof WebAssembly !== 'undefined' && typeof WebAssembly.Module === 'function';
+}
+
+export function getWasmSpatialKernelRuntimeStatus(): {
+  readonly supported: boolean;
+  readonly initializationStatus: WasmSpatialInitializationStatus;
+  readonly initializationFailures: number;
+} {
+  const supported = isWebAssemblySupported();
+  return {
+    supported,
+    initializationStatus: supported ? cachedWasmKernel ? 'active' : wasmSpatialInitializationStatus : 'unavailable',
+    initializationFailures: wasmSpatialInitializationFailures,
+  };
 }
 
 /**
@@ -374,7 +390,11 @@ export function isWebAssemblySupported(): boolean {
  */
 export function createWasmSpatialIndexKernel(): SpatialIndexKernel | null {
   if (cachedWasmKernel) return cachedWasmKernel;
-  if (!isWebAssemblySupported()) return null;
+  if (!isWebAssemblySupported()) {
+    wasmSpatialInitializationStatus = 'unavailable';
+    return null;
+  }
+  wasmSpatialInitializationStatus = 'initializing';
   try {
     if (!cachedWasmModule) {
       cachedWasmModule = new WebAssembly.Module(WASM_SPATIAL_MODULE_BYTES as BufferSource);
@@ -386,8 +406,11 @@ export function createWasmSpatialIndexKernel(): SpatialIndexKernel | null {
         return new WasmAcceleratedSpatialIndex(entries, runtime, cellSize);
       },
     };
+    wasmSpatialInitializationStatus = 'active';
     return cachedWasmKernel;
   } catch {
+    wasmSpatialInitializationFailures += 1;
+    wasmSpatialInitializationStatus = 'failed';
     return null;
   }
 }
@@ -397,7 +420,11 @@ export function createWasmSpatialIndexKernel(): SpatialIndexKernel | null {
  */
 export async function createWasmSpatialIndexKernelAsync(): Promise<SpatialIndexKernel | null> {
   if (cachedWasmKernel) return cachedWasmKernel;
-  if (!isWebAssemblySupported()) return null;
+  if (!isWebAssemblySupported()) {
+    wasmSpatialInitializationStatus = 'unavailable';
+    return null;
+  }
+  wasmSpatialInitializationStatus = 'initializing';
   try {
     if (!cachedWasmModule) {
       cachedWasmModule = await WebAssembly.compile(WASM_SPATIAL_MODULE_BYTES as BufferSource);
@@ -409,8 +436,11 @@ export async function createWasmSpatialIndexKernelAsync(): Promise<SpatialIndexK
         return new WasmAcceleratedSpatialIndex(entries, runtime, cellSize);
       },
     };
+    wasmSpatialInitializationStatus = 'active';
     return cachedWasmKernel;
   } catch {
+    wasmSpatialInitializationFailures += 1;
+    wasmSpatialInitializationStatus = 'failed';
     return null;
   }
 }
