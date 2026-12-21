@@ -46,7 +46,7 @@ import {
 } from './evaluator/facialAnimationRuntime';
 import type { FacialAnimationInput } from './facialAnimation';
 import { sampleFacialPhonemeTracksAtTime } from './phonemeTimeline';
-import { resolveBlend2DWeights } from './blendSpace2D';
+import { resolveBlend2DWeights, type WeightedBlend2DEntry } from './blendSpace2D';
 import {
   evaluateDocumentRigsFk,
   evaluateRigFk,
@@ -71,6 +71,43 @@ import {
 } from './stateMachine';
 
 const EMPTY_BONE_POSE: Readonly<BonePose> = Object.freeze({});
+
+type Blend1DEntry = NonNullable<AnimationStateNode['blend1D']>['entries'][number];
+type Blend2DEntry = NonNullable<AnimationStateNode['blend2D']>['entries'][number];
+interface CachedStateBlendEntries {
+  readonly blend1D: readonly Blend1DEntry[];
+  readonly blend2D: readonly Blend2DEntry[];
+}
+const blendEntriesByState = new WeakMap<AnimationStateNode, WeakMap<object, CachedStateBlendEntries>>();
+const blend2DWeightScratchByState = new WeakMap<AnimationStateNode, WeightedBlend2DEntry[]>();
+
+function getCachedStateBlendEntries(
+  state: AnimationStateNode,
+  clipsById: ReadonlyMap<string, AnimationClip>,
+): CachedStateBlendEntries {
+  let byClipLookup = blendEntriesByState.get(state);
+  if (!byClipLookup) {
+    byClipLookup = new WeakMap<object, CachedStateBlendEntries>();
+    blendEntriesByState.set(state, byClipLookup);
+  }
+  const cached = byClipLookup.get(clipsById as object);
+  if (cached) return cached;
+  const available: CachedStateBlendEntries = {
+    blend1D: state.blend1D?.entries.filter((entry) => clipsById.has(entry.clipId)) ?? [],
+    blend2D: state.blend2D?.entries.filter((entry) => clipsById.has(entry.clipId)) ?? [],
+  };
+  byClipLookup.set(clipsById as object, available);
+  return available;
+}
+
+function getBlend2DWeightScratch(state: AnimationStateNode): WeightedBlend2DEntry[] {
+  let scratch = blend2DWeightScratchByState.get(state);
+  if (!scratch) {
+    scratch = [];
+    blend2DWeightScratchByState.set(state, scratch);
+  }
+  return scratch;
+}
 
 /**
  * Pure pre-FK joint-space bone pose blending between two `DocumentRigPoseInput` maps.
@@ -254,8 +291,8 @@ function filterRigPoseLayersByBoneMask(
   poseLayers: readonly MotionPoseLayer[],
   rigs: readonly RigDefinition[] | undefined,
   boneMask: Readonly<Record<string, readonly string[]>> | undefined,
-): MotionPoseLayer[] {
-  if (!boneMask) return [...poseLayers];
+): readonly MotionPoseLayer[] {
+  if (!boneMask) return poseLayers;
   const allowedNodeIds = new Set<string>();
   for (const rig of rigs ?? []) {
     const allowedBoneIds = new Set(boneMask[rig.id] ?? []);
@@ -499,11 +536,17 @@ export function blendVisualMotionPoses(
   alpha: number,
 ): MotionPoseMap {
   const clampedAlpha = Math.min(1, Math.max(0, Number.isFinite(alpha) ? alpha : 0));
-  const hasFrom = Object.keys(fromPoses).length > 0;
-  const hasTo = Object.keys(toPoses).length > 0;
+  const hasEntries = (poses: Readonly<MotionPoseMap>): boolean => {
+    for (const nodeId in poses) {
+      if (Object.prototype.hasOwnProperty.call(poses, nodeId)) return true;
+    }
+    return false;
+  };
+  const hasFrom = hasEntries(fromPoses);
+  const hasTo = hasEntries(toPoses);
   if (!hasFrom && !hasTo) return {};
-  if (clampedAlpha <= 0) return hasFrom ? { ...fromPoses } : {};
-  if (clampedAlpha >= 1) return hasTo ? { ...toPoses } : {};
+  if (clampedAlpha <= 0) return fromPoses as MotionPoseMap;
+  if (clampedAlpha >= 1) return toPoses as MotionPoseMap;
 
   // Build destination pose map supplemented with canonical AST base values for any
   // numeric channel animated in `fromPoses` but absent in `toPoses`, ensuring exact
@@ -597,8 +640,14 @@ function sampleStateVisualAndBonePoses(
   baseNodesById: ReadonlyMap<string, DesignNode>,
 ): StateMachineFrozenPoseSnapshot {
   if (stateNode?.blend2D) {
-    const availableEntries = stateNode.blend2D.entries.filter((entry) => clipsById.has(entry.clipId));
-    const weights = resolveBlend2DWeights(stateNode.blend2D, machine.parameters, parameters, availableEntries);
+    const availableEntries = getCachedStateBlendEntries(stateNode, clipsById).blend2D;
+    const weights = resolveBlend2DWeights(
+      stateNode.blend2D,
+      machine.parameters,
+      parameters,
+      availableEntries,
+      getBlend2DWeightScratch(stateNode),
+    );
     if (weights.length === 0) return { visualPoses: {}, bonePoses: {} };
     // The blend timeline must not change when the query lands exactly on a point
     // (which intentionally returns a single weighted entry).
@@ -634,15 +683,13 @@ function sampleStateVisualAndBonePoses(
   }
 
   const blend = stateNode.blend1D;
-  const parameter = machine.parameters.find((candidate) =>
-    candidate.id === blend.parameterId && candidate.type === 'number',
-  );
+  const parameter = getPreparedStateMachine(machine).parametersById.get(blend.parameterId);
   const rawValue = parameters[blend.parameterId];
   const blendValue = typeof rawValue === 'number' && Number.isFinite(rawValue)
     ? rawValue
     : parameter && parameter.type === 'number' ? parameter.defaultValue : blend.entries[0].threshold;
 
-  const availableEntries = blend.entries.filter((entry) => clipsById.has(entry.clipId));
+  const availableEntries = getCachedStateBlendEntries(stateNode!, clipsById).blend1D;
   if (availableEntries.length === 0) return { visualPoses: {}, bonePoses: {} };
   if (availableEntries.length === 1) {
     const onlyClip = clipsById.get(availableEntries[0].clipId);
@@ -945,7 +992,11 @@ function removeConsumedRootMotionTranslation(
 function hasFacialAnimationInputs(
   inputs: FacialAnimationInputsByRigId | undefined,
 ): boolean {
-  return Boolean(inputs && Object.keys(inputs).length > 0);
+  if (!inputs) return false;
+  for (const rigId in inputs) {
+    if (Object.prototype.hasOwnProperty.call(inputs, rigId)) return true;
+  }
+  return false;
 }
 
 function sampleFacialInputsForState(

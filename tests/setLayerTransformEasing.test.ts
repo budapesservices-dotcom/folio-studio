@@ -461,6 +461,13 @@ describe('FOLIO Set Layer — Transform, Easing, Spring Physics & Multi-Node Rel
     expect(at200?.transform).toBe('translateX(50px)');
     expect(at200?.opacity).toBeCloseTo(0.2, 3);
 
+    const nativeFrameBuffer: Record<string, import('../src/engines/prototype').PrototypeNodeOverride> = {};
+    const nativeFrame = rt.evaluateOverridesAtTime(100, nativeFrameBuffer, {
+      serializeTransformChannels: false,
+    });
+    expect(nativeFrame[boxAId]?.transform).toBeUndefined();
+    expect(nativeFrame[boxAId]?.transformChannels?.translateX).toBe(25);
+
     // Verify invalid Transform value (e.g. boolean "true" or bare number "0.5" from pipelineRef) is rejected cleanly
     expect(validateAndSanitizeTransform('true').valid).toBe(false);
     expect(validateAndSanitizeTransform('false').valid).toBe(false);

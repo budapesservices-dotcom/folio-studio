@@ -1,5 +1,8 @@
 import { describe, expect, it } from 'vitest';
-import { resolveNodeEffectiveSvgTransform } from '../src/engines/canvas/transformUtils';
+import {
+  resolveNodeEffectiveSvgTransform,
+  resolveNodeRuntimeSvgTransform,
+} from '../src/engines/canvas/transformUtils';
 import {
   composeSamePassTransformChannels,
   interpolateTransformChannels,
@@ -72,6 +75,27 @@ describe('Node Logic numeric transform channels', () => {
     expect(first).toBe(scratch);
     expect(second).toBe(scratch);
     expect(second).toMatchObject({ translateX: 50, translateY: 20, rotate: 40, scaleX: 1.5 });
+  });
+
+  it('treats identity numeric channels as an explicit clear over stale CSS compatibility text', () => {
+    const cleared = {
+      [node.id]: {
+        transform: 'translateX(120px)',
+        transformChannels: {
+          translateX: 0,
+          translateY: 0,
+          rotate: 0,
+          scaleX: 1,
+          scaleY: 1,
+          uniformScale: true,
+        },
+      },
+    };
+    expect(resolveNodeRuntimeSvgTransform(node, cleared)).toBeUndefined();
+    expect(resolveNodeEffectiveSvgTransform(node, cleared)).toMatchObject({
+      svgTransform: undefined,
+      hasOverrideTransform: false,
+    });
   });
 
   it('keeps advanced CSS transforms on the lossless compatibility path', () => {

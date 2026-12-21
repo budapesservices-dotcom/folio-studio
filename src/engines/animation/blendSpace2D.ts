@@ -5,8 +5,8 @@ import type {
 } from '../../core/document/types';
 
 export interface WeightedBlend2DEntry {
-  readonly entry: AnimationBlend2DEntry;
-  readonly weight: number;
+  entry: AnimationBlend2DEntry;
+  weight: number;
 }
 
 const EXACT_POINT_EPSILON_SQ = 1e-12;
@@ -21,48 +21,102 @@ export function resolveBlend2DWeights(
   parameterDefinitions: readonly StateMachineParameter[],
   parameterValues: Readonly<Record<string, boolean | number>>,
   entries: readonly AnimationBlend2DEntry[] = blend.entries,
+  reusableOutput?: WeightedBlend2DEntry[],
 ): WeightedBlend2DEntry[] {
-  if (entries.length === 0) return [];
+  const output = reusableOutput ?? [];
+  if (entries.length === 0) {
+    output.length = 0;
+    return output;
+  }
 
-  const parameterX = parameterDefinitions.find(
-    (parameter) => parameter.id === blend.parameterXId && parameter.type === 'number',
-  );
-  const parameterY = parameterDefinitions.find(
-    (parameter) => parameter.id === blend.parameterYId && parameter.type === 'number',
-  );
+  let parameterX: Extract<StateMachineParameter, { type: 'number' }> | undefined;
+  let parameterY: Extract<StateMachineParameter, { type: 'number' }> | undefined;
+  for (let i = 0; i < parameterDefinitions.length; i += 1) {
+    const parameter = parameterDefinitions[i];
+    if (parameter.type !== 'number') continue;
+    if (parameter.id === blend.parameterXId) parameterX = parameter;
+    else if (parameter.id === blend.parameterYId) parameterY = parameter;
+    if (parameterX && parameterY) break;
+  }
+
   const rawX = parameterValues[blend.parameterXId];
   const rawY = parameterValues[blend.parameterYId];
   const queryX = typeof rawX === 'number' && Number.isFinite(rawX)
     ? rawX
-    : parameterX?.type === 'number' ? parameterX.defaultValue : entries[0].x;
+    : parameterX?.defaultValue ?? entries[0].x;
   const queryY = typeof rawY === 'number' && Number.isFinite(rawY)
     ? rawY
-    : parameterY?.type === 'number' ? parameterY.defaultValue : entries[0].y;
+    : parameterY?.defaultValue ?? entries[0].y;
 
-  const minX = Math.min(...entries.map((entry) => entry.x));
-  const maxX = Math.max(...entries.map((entry) => entry.x));
-  const minY = Math.min(...entries.map((entry) => entry.y));
-  const maxY = Math.max(...entries.map((entry) => entry.y));
-  const declaredRangeX = parameterX?.type === 'number' && parameterX.min !== undefined && parameterX.max !== undefined
+  let minX = Number.POSITIVE_INFINITY;
+  let maxX = Number.NEGATIVE_INFINITY;
+  let minY = Number.POSITIVE_INFINITY;
+  let maxY = Number.NEGATIVE_INFINITY;
+  for (let i = 0; i < entries.length; i += 1) {
+    const entry = entries[i];
+    if (entry.x < minX) minX = entry.x;
+    if (entry.x > maxX) maxX = entry.x;
+    if (entry.y < minY) minY = entry.y;
+    if (entry.y > maxY) maxY = entry.y;
+  }
+
+  const declaredRangeX = parameterX?.min !== undefined && parameterX.max !== undefined
     ? parameterX.max - parameterX.min : 0;
-  const declaredRangeY = parameterY?.type === 'number' && parameterY.min !== undefined && parameterY.max !== undefined
+  const declaredRangeY = parameterY?.min !== undefined && parameterY.max !== undefined
     ? parameterY.max - parameterY.min : 0;
   const rangeX = declaredRangeX > 0 ? declaredRangeX : Math.max(1, maxX - minX);
   const rangeY = declaredRangeY > 0 ? declaredRangeY : Math.max(1, maxY - minY);
 
-  const distances = entries.map((entry) => {
+  let exactIndex = -1;
+  let totalWeight = 0;
+  for (let i = 0; i < entries.length; i += 1) {
+    const entry = entries[i];
     const dx = (queryX - entry.x) / rangeX;
     const dy = (queryY - entry.y) / rangeY;
-    return dx * dx + dy * dy;
-  });
-  const exactIndex = distances.findIndex((distance) => distance <= EXACT_POINT_EPSILON_SQ);
-  if (exactIndex >= 0) return [{ entry: entries[exactIndex], weight: 1 }];
+    const distance = dx * dx + dy * dy;
+    if (distance <= EXACT_POINT_EPSILON_SQ) {
+      exactIndex = i;
+      break;
+    }
+    totalWeight += 1 / Math.max(EXACT_POINT_EPSILON_SQ, distance);
+  }
 
-  const rawWeights = distances.map((distance) => 1 / Math.max(EXACT_POINT_EPSILON_SQ, distance));
-  const totalWeight = rawWeights.reduce((sum, weight) => sum + weight, 0);
+  const writeWeightedEntry = (
+    index: number,
+    entry: AnimationBlend2DEntry,
+    weight: number,
+  ): void => {
+    const record = output[index];
+    if (record) {
+      record.entry = entry;
+      record.weight = weight;
+    } else {
+      output[index] = { entry, weight };
+    }
+  };
+
+  if (exactIndex >= 0) {
+    writeWeightedEntry(0, entries[exactIndex], 1);
+    output.length = 1;
+    return output;
+  }
+
   if (!Number.isFinite(totalWeight) || totalWeight <= 0) {
     const equalWeight = 1 / entries.length;
-    return entries.map((entry) => ({ entry, weight: equalWeight }));
+    for (let i = 0; i < entries.length; i += 1) {
+      writeWeightedEntry(i, entries[i], equalWeight);
+    }
+    output.length = entries.length;
+    return output;
   }
-  return entries.map((entry, index) => ({ entry, weight: rawWeights[index] / totalWeight }));
+
+  for (let i = 0; i < entries.length; i += 1) {
+    const entry = entries[i];
+    const dx = (queryX - entry.x) / rangeX;
+    const dy = (queryY - entry.y) / rangeY;
+    const distance = dx * dx + dy * dy;
+    writeWeightedEntry(i, entry, (1 / Math.max(EXACT_POINT_EPSILON_SQ, distance)) / totalWeight);
+  }
+  output.length = entries.length;
+  return output;
 }
