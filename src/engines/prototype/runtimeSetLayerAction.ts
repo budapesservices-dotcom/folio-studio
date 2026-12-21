@@ -565,7 +565,7 @@ export function executeSetLayerNodeAction(
       dispatch.initialTransformByTarget.set(targetNodeId, currentTransform);
     }
     fromValue = dispatch.initialTransformByTarget.get(targetNodeId) ?? '';
-    fromTransformChannels = prevEffectiveOv?.transformChannels ?? parseTransformChannels(String(fromValue));
+    fromTransformChannels = parseTransformChannels(String(fromValue));
     const rawTransform = String(hasDynVal ? connectedVal ?? '' : node.data.transform ?? '').trim();
     const safeRaw = sanitizeCssTransformValue(rawTransform);
     if (rawTransform && !safeRaw) {
