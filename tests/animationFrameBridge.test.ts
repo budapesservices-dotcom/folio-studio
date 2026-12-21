@@ -16,14 +16,25 @@ describe('Canvas animation frame bridge',()=>{
   it('keeps embedded component frames below Motion and State Machine frames',()=> {
     const scope=getCanvasAnimationFrameScopeKey('main','doc-c'),component={document:{id:'doc-c'} as FolioDocument,rigs:null,animationTimeMs:32},motion={document:{id:'doc-c'} as FolioDocument,rigs:null},stateMachine={document:{id:'doc-c'} as FolioDocument,rigs:null},received:Array<CanvasAnimationFrame|null>=[];
     const stop=subscribeCanvasAnimationFrame(scope,value=>received.push(value));
+    const componentNext={...component,animationTimeMs:48};
     publishCanvasAnimationFrame(scope,'component',component);
     publishCanvasAnimationFrame(scope,'motion',motion);
     publishCanvasAnimationFrame(scope,'state-machine',stateMachine);
+    publishCanvasAnimationFrame(scope,'component',componentNext);
     publishCanvasAnimationFrame(scope,'motion',null);
     publishCanvasAnimationFrame(scope,'state-machine',null);
     publishCanvasAnimationFrame(scope,'component',null);
     stop();
-    expect(received).toEqual([null,component,motion,stateMachine,component,null]);
+    expect(received).toEqual([
+      null,
+      component,
+      {...motion,animationTimeMs:32},
+      {...stateMachine,animationTimeMs:32},
+      {...stateMachine,animationTimeMs:48},
+      {...stateMachine,animationTimeMs:48},
+      componentNext,
+      null,
+    ]);
   });
 
 });
