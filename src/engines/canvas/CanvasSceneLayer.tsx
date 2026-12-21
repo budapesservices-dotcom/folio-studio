@@ -16,7 +16,7 @@ import type {
 import { MaskedNodeArtwork, MemoDocumentMaskDefs, type InstanceRigPoseMap } from './artwork';
 import { buildSmoothSvgTrailPath } from './canvasHelpers';
 import { hasPersistentTransformInChain, hasPersistentVisualTransform } from '../../core/transform';
-import { getAncestorGroupSvgTransforms } from './transformUtils';
+import { getAncestorGroupSvgTransformEntries, type AncestorGroupSvgTransformEntry } from './transformUtils';
 import type { PrototypeNodeOverride } from '../prototype/runtime';
 
 const EMPTY_STRING_ARRAY: readonly string[] = Object.freeze([]);
@@ -124,6 +124,7 @@ interface MemoCanvasLayerItemProps {
   readonly maskIds: readonly string[];
   readonly frameIds: readonly string[];
   readonly ancestorTransformsKey: string;
+  readonly ancestorTransformEntries: readonly AncestorGroupSvgTransformEntry[];
   readonly ancestorPersistentKey: string;
   readonly nodeById?: ReadonlyMap<string, DesignNode>;
   readonly maskPrefix: string;
@@ -143,7 +144,8 @@ const MemoCanvasLayerItem = memo(function MemoCanvasLayerItem({
   node,
   maskIds,
   frameIds,
-  ancestorTransformsKey,
+  ancestorTransformsKey: _ancestorTransformsKey,
+  ancestorTransformEntries,
   ancestorPersistentKey: _ancestorPersistentKey,
   nodeById,
   maskPrefix,
@@ -158,9 +160,6 @@ const MemoCanvasLayerItem = memo(function MemoCanvasLayerItem({
   eraserMode,
   liveEraserMaskId,
 }: MemoCanvasLayerItemProps) {
-  const ancestorTransforms = ancestorTransformsKey
-    ? ancestorTransformsKey.split('\0')
-    : EMPTY_STRING_ARRAY;
   const artwork = (
     <MaskedNodeArtwork
       node={node}
@@ -170,7 +169,7 @@ const MemoCanvasLayerItem = memo(function MemoCanvasLayerItem({
       maskPrefix={maskPrefix}
       resolvedMaskIds={maskIds}
       resolvedFrameIds={frameIds}
-      resolvedAncestorTransforms={ancestorTransforms}
+      resolvedAncestorTransformEntries={ancestorTransformEntries}
       nodeById={nodeById}
       componentById={componentById}
       assetById={assetById}
@@ -482,11 +481,12 @@ export const CanvasSceneLayer = memo(function CanvasSceneLayer({
           ) {
             stableClipIdsByNodeId.current.set(node.id, { maskIds, frameIds });
           }
-          const ancestorTransforms = node.parentId
-            ? getAncestorGroupSvgTransforms(node, nodeById, nodeOverrides, '')
-            : EMPTY_STRING_ARRAY;
-          const ancestorTransformsKey =
-            ancestorTransforms.length === 0 ? '' : ancestorTransforms.join('\0');
+          const ancestorTransformEntries = node.parentId
+            ? getAncestorGroupSvgTransformEntries(node, nodeById, nodeOverrides, '')
+            : [];
+          const ancestorTransformsKey = ancestorTransformEntries.length === 0
+            ? ''
+            : ancestorTransformEntries.map((entry) => `${entry.id}:${entry.part}:${entry.transform}`).join('\\0');
           const hasPersistentAncestor = Boolean(
             node.parentId && hasPersistentTransformInChain(node, nodeById),
           );
@@ -520,6 +520,7 @@ export const CanvasSceneLayer = memo(function CanvasSceneLayer({
               maskIds={maskIds}
               frameIds={frameIds}
               ancestorTransformsKey={ancestorTransformsKey}
+              ancestorTransformEntries={ancestorTransformEntries}
               ancestorPersistentKey={ancestorPersistentKey}
               nodeById={hasPersistentAncestor ? nodeById : undefined}
               maskPrefix={maskPrefix}

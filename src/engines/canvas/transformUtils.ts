@@ -299,13 +299,18 @@ export function resolveNodeEffectiveSvgTransform(
  * Used so flat SVG Canvas rendering AND `DocumentMaskDefs` apply ancestor group transforms
  * identically and strictly ONCE (never double-transforming group descendants).
  */
-export function getAncestorGroupSvgTransforms(
+export interface AncestorGroupSvgTransformEntry {
+  readonly id: string;
+  readonly part: 'runtime' | 'tilt';
+  readonly transform: string;
+}
+export function getAncestorGroupSvgTransformEntries(
   node: DesignNode,
   nodeById: ReadonlyMap<string, DesignNode>,
   nodeOverrides?: Readonly<Record<string, PrototypeNodeOverride>>,
   overrideIdPrefix = '',
   stopAtAncestorId?: string,
-): string[] {
+): AncestorGroupSvgTransformEntry[] {
   if (!node.parentId) return [];
   const chain: DesignNode[] = [];
   const visited = new Set<string>([node.id]);
@@ -313,32 +318,35 @@ export function getAncestorGroupSvgTransforms(
   while (current && !visited.has(current.id)) {
     if (stopAtAncestorId && current.id === stopAtAncestorId) break;
     visited.add(current.id);
-    if (isContainerNode(current)) {
-      chain.push(current);
-    }
+    if (isContainerNode(current)) chain.push(current);
     current = current.parentId ? nodeById.get(current.parentId) : undefined;
   }
-  if (chain.length === 0) return [];
-
-  const transforms: string[] = [];
-  for (let i = chain.length - 1; i >= 0; i -= 1) {
-    const containerNode = chain[i];
-    const svgTransform = resolveNodeRuntimeSvgTransform(containerNode, nodeOverrides, overrideIdPrefix);
-    if (svgTransform) {
-      transforms.push(svgTransform);
-    }
+  const entries: AncestorGroupSvgTransformEntry[] = [];
+  for (let index = chain.length - 1; index >= 0; index -= 1) {
+    const containerNode = chain[index];
+    const scopedId = overrideIdPrefix ? `${overrideIdPrefix}${containerNode.id}` : containerNode.id;
+    const runtimeTransform = resolveNodeRuntimeSvgTransform(containerNode, nodeOverrides, overrideIdPrefix);
+    if (runtimeTransform) entries.push({ id: scopedId, part: 'runtime', transform: runtimeTransform });
     if (containerNode.type === 'group' && containerNode.surface3d) {
-      const tiltProps = computeCanvasTiltTransformProps(
+      const tiltTransform = computeCanvasTiltTransformProps(
         containerNode.surface3d,
         containerNode.x + containerNode.width / 2,
         containerNode.y + containerNode.height / 2,
-      );
-      if (tiltProps?.svgTransform) {
-        transforms.push(tiltProps.svgTransform);
-      }
+      )?.svgTransform;
+      if (tiltTransform) entries.push({ id: scopedId, part: 'tilt', transform: tiltTransform });
     }
   }
-  return transforms;
+  return entries;
+}
+export function getAncestorGroupSvgTransforms(
+  node: DesignNode,
+  nodeById: ReadonlyMap<string, DesignNode>,
+  nodeOverrides?: Readonly<Record<string, PrototypeNodeOverride>>,
+  overrideIdPrefix = '',
+  stopAtAncestorId?: string,
+): string[] {
+  return getAncestorGroupSvgTransformEntries(node,nodeById,nodeOverrides,overrideIdPrefix,stopAtAncestorId)
+    .map((entry) => entry.transform);
 }
 
 export function hasActiveTransformOverrides(

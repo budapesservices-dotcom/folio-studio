@@ -316,6 +316,7 @@ export const BoneCanvasOverlay = memo(function BoneCanvasOverlay({
       class="canvas-bone-rig-overlay"
       data-testid="canvas-bone-rig-overlay"
       data-active-tool={toolId}
+      data-folio-inv-zoom={invZoom}
     >
       {/* Hover highlight on target Canvas node for Bind / Unbind tools */}
       {hoveredNode && (
@@ -477,6 +478,8 @@ export const BoneCanvasOverlay = memo(function BoneCanvasOverlay({
                   <line
                     key={`conn-${bone.id}`}
                     class="canvas-bone-parent-connector"
+                    data-folio-bone-connector={bone.id}
+                    data-rig-id={rig.id}
                     x1={attachX}
                     y1={attachY}
                     x2={evalBone.headX}
@@ -574,6 +577,9 @@ export const BoneCanvasOverlay = memo(function BoneCanvasOverlay({
                   {/* Center Spine Hairline */}
                   <line
                     class="canvas-bone-spine"
+                    data-folio-bone-spine="true"
+                    data-rig-id={rig.id}
+                    data-bone-id={bone.id}
                     x1={evalBone.headX}
                     y1={evalBone.headY}
                     x2={evalBone.tailX}
@@ -585,6 +591,7 @@ export const BoneCanvasOverlay = memo(function BoneCanvasOverlay({
                   {/* Joint Pivot Glyph at World Head */}
                   <g
                     class={`canvas-bone-joint-glyph is-joint-${bone.joint.type}`}
+                    data-folio-bone-head="true"
                     transform={`translate(${evalBone.headX}, ${evalBone.headY})`}
                     data-bone-handle={showHeadHandle ? 'head' : undefined}
                     data-bone-body={!showHeadHandle ? 'true' : undefined}
@@ -659,6 +666,7 @@ export const BoneCanvasOverlay = memo(function BoneCanvasOverlay({
                     data-rig-id={rig.id}
                     data-bone-id={bone.id}
                     data-testid={`bone-tail-${bone.id}`}
+                    data-folio-bone-tail="true"
                     pointer-events={showTailHandle ? 'all' : 'none'}
                   >
                     {showTailHandle && <circle r={hitR} fill="transparent" />}
@@ -669,6 +677,7 @@ export const BoneCanvasOverlay = memo(function BoneCanvasOverlay({
                   {showRotateHandle && (
                     <g
                       class="canvas-bone-rotate-handle"
+                      data-folio-bone-rotate="true"
                       data-bone-handle="rotate"
                       data-rig-id={rig.id}
                       data-bone-id={bone.id}
@@ -698,6 +707,9 @@ export const BoneCanvasOverlay = memo(function BoneCanvasOverlay({
                   {isSelected && (
                     <g
                       class="canvas-bone-label"
+                      data-folio-bone-label="true"
+                      data-rig-id={rig.id}
+                      data-bone-id={bone.id}
                       transform={`translate(${(evalBone.headX + evalBone.tailX) * 0.5}, ${Math.min(evalBone.headY, evalBone.tailY) - 10 * invZoom})`}
                       pointer-events="none"
                     >

@@ -59,7 +59,8 @@ import {
   type PrototypeNodeOverride,
 } from '../prototype/overrideResolution';
 import {
-  getAncestorGroupSvgTransforms,
+  getAncestorGroupSvgTransformEntries,
+  type AncestorGroupSvgTransformEntry,
   resolveNodeEffectiveSvgTransform,
 } from './transformUtils';
 
@@ -2011,7 +2012,7 @@ export function MaskedNodeArtwork({
   frameClipMap,
   resolvedMaskIds,
   resolvedFrameIds,
-  resolvedAncestorTransforms,
+  resolvedAncestorTransformEntries,
   componentById,
   assetById,
   tokens,
@@ -2034,7 +2035,7 @@ export function MaskedNodeArtwork({
   frameClipMap?: ReadonlyMap<string, string[]>;
   resolvedMaskIds?: readonly string[];
   resolvedFrameIds?: readonly string[];
-  resolvedAncestorTransforms?: readonly string[];
+  resolvedAncestorTransformEntries?: readonly AncestorGroupSvgTransformEntry[];
   componentById?: ReadonlyMap<string, ComponentDefinition>;
   assetById?: ReadonlyMap<string, AssetReference>;
   tokens?: DesignTokenCollection;
@@ -2047,7 +2048,7 @@ export function MaskedNodeArtwork({
   includeOffCanvasNodes?: boolean;
 }) {
   const resolvedNodeById =
-    resolvedMaskIds !== undefined && resolvedFrameIds !== undefined && resolvedAncestorTransforms !== undefined
+    resolvedMaskIds !== undefined && resolvedFrameIds !== undefined && resolvedAncestorTransformEntries !== undefined
       ? undefined
       : (nodeById ?? new Map(nodes.map((item) => [item.id, item])));
   const maskIds =
@@ -2056,14 +2057,9 @@ export function MaskedNodeArtwork({
   const frameIds =
     resolvedFrameIds ??
     (frameClipMap ? (frameClipMap.get(node.id) ?? []) : getLayerFrameClipAncestorIds(nodes, node.id, resolvedNodeById));
-  const ancestorGroupTransforms =
-    resolvedAncestorTransforms ??
-    getAncestorGroupSvgTransforms(
-      node,
-      resolvedNodeById!,
-      nodeOverrides,
-      overrideIdPrefix,
-    );
+  const ancestorGroupTransformEntries =
+    resolvedAncestorTransformEntries ??
+    getAncestorGroupSvgTransformEntries(node, resolvedNodeById!, nodeOverrides, overrideIdPrefix);
   const effectiveNodeById =
     nodeById ??
     resolvedNodeById ??
@@ -2088,8 +2084,12 @@ export function MaskedNodeArtwork({
       includeOffCanvasNodes={includeOffCanvasNodes}
     />
   );
-  const groupTransformed = ancestorGroupTransforms.reduceRight(
-    (artwork, groupTransform) => <g transform={groupTransform}>{artwork}</g>,
+  const groupTransformed = ancestorGroupTransformEntries.reduceRight(
+    (artwork, entry) => (
+      <g data-folio-ancestor-transform-id={entry.id} data-folio-ancestor-transform-part={entry.part} transform={entry.transform}>
+        {artwork}
+      </g>
+    ),
     baseArtwork,
   );
   const frameClipped = frameIds.reduceRight(
