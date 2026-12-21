@@ -617,7 +617,10 @@ ${markup}
       commandTimeoutMs: 15000,
     });
     try {
-      await browser.evaluate("window.__FOLIO_SM__.step(400)");
+      // The State Machine runtime clamps each call to 100ms; advance four bounded ticks for 400ms.
+      for (let tick = 0; tick < 4; tick += 1) {
+        await browser.evaluate("window.__FOLIO_SM__.step(100)");
+      }
       const additiveResult = await browser.evaluate(`(() => ({
         baseD: window.__folioSmMorphBaseD,
         resultD: document.querySelector("[data-folio-morph-path]").getAttribute("d"),
