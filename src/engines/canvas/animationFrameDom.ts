@@ -227,6 +227,29 @@ function updateAncestorTransforms(
   }
 }
 
+function updateNodeStyleTargets(
+  wrapper: SVGGElement,
+  node: DesignNode,
+): void {
+  if (!('style' in node)) return;
+  const style = node.style as Record<string, unknown>;
+  if (typeof style.fill === 'string') {
+    wrapper.querySelectorAll<SVGElement>('[data-folio-anim-fill-target="true"]').forEach((target) => {
+      setAttributeIfChanged(target, 'fill', style.fill as string);
+    });
+  }
+  if (typeof style.stroke === 'string') {
+    wrapper.querySelectorAll<SVGElement>('[data-folio-anim-stroke-target="true"]').forEach((target) => {
+      setAttributeIfChanged(target, 'stroke', style.stroke as string);
+    });
+  }
+  if (typeof style.strokeWidth === 'number' && Number.isFinite(style.strokeWidth)) {
+    wrapper.querySelectorAll<SVGElement>('[data-folio-anim-stroke-target="true"]').forEach((target) => {
+      setAttributeIfChanged(target, 'stroke-width', formatNumber(style.strokeWidth as number));
+    });
+  }
+}
+
 function updateNodeFrame(
   cache: CanvasAnimationDomCache,
   wrapper: SVGGElement,
@@ -264,6 +287,7 @@ function updateNodeFrame(
     'opacity',
     Number.isFinite(nextNode.opacity) ? String(nextNode.opacity) : null,
   );
+  updateNodeStyleTargets(wrapper, nextNode);
 
   if (
     baseNode.type === 'path' &&
