@@ -2085,9 +2085,18 @@ export function MaskedNodeArtwork({
       includeOffCanvasNodes={includeOffCanvasNodes}
     />
   );
+  const componentInstancePath = !emitNodeId && overrideIdPrefix.endsWith('__')
+    ? overrideIdPrefix.slice(0, -2)
+    : undefined;
   const groupTransformed = ancestorGroupTransformEntries.reduceRight(
     (artwork, entry) => (
-      <g data-folio-ancestor-transform-id={entry.id} data-folio-ancestor-transform-part={entry.part} transform={entry.transform}>
+      <g
+        data-folio-ancestor-transform-id={entry.id}
+        data-folio-ancestor-transform-local-id={componentInstancePath ? entry.id.slice(overrideIdPrefix.length) : undefined}
+        data-folio-instance-path={componentInstancePath}
+        data-folio-ancestor-transform-part={entry.part}
+        transform={entry.transform}
+      >
         {artwork}
       </g>
     ),
@@ -2097,7 +2106,7 @@ export function MaskedNodeArtwork({
     (artwork, frameId) => <g clip-path={`url(#${buildFrameClipElementId(maskPrefix, frameId)})`}>{artwork}</g>,
     groupTransformed,
   );
-  return maskIds.reduceRight(
+  const maskedArtwork = maskIds.reduceRight(
     (artwork, maskId) => {
       const isOutside = maskId === node.clipMaskBaseId && node.clipMaskMode === 'outside';
       const urlId = isOutside
@@ -2107,6 +2116,16 @@ export function MaskedNodeArtwork({
     },
     frameClipped,
   );
+  return componentInstancePath
+    ? (
+      <g
+        data-folio-instance-path={componentInstancePath}
+        data-folio-instance-node-id={node.id}
+      >
+        {maskedArtwork}
+      </g>
+    )
+    : maskedArtwork;
 }
 
 export function DocumentArtworkContent({
