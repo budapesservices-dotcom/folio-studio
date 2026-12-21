@@ -1,9 +1,9 @@
 import type { FolioDocument } from '../../core/document/types';
 import type { DocumentRigsEvaluationResult } from '../rig';
-export type CanvasAnimationFrameSource = 'motion' | 'state-machine';
-export interface CanvasAnimationFrame { readonly document: FolioDocument; readonly rigs: DocumentRigsEvaluationResult | null; }
+export type CanvasAnimationFrameSource = 'component' | 'motion' | 'state-machine';
+export interface CanvasAnimationFrame { readonly document: FolioDocument; readonly rigs: DocumentRigsEvaluationResult | null; /** Clock time for direct embedded Component Instance DOM updates. */ readonly animationTimeMs?: number; }
 type FrameListener = (frame: CanvasAnimationFrame | null) => void;
-const SOURCE_PRIORITY: Readonly<Record<CanvasAnimationFrameSource, number>> = { motion: 1, 'state-machine': 2 };
+const SOURCE_PRIORITY: Readonly<Record<CanvasAnimationFrameSource, number>> = { component: 0, motion: 1, 'state-machine': 2 };
 const framesByScope = new Map<string, Map<CanvasAnimationFrameSource, CanvasAnimationFrame>>();
 const listenersByScope = new Map<string, Set<FrameListener>>();
 export function getCanvasAnimationFrameScopeKey(scope: 'main' | 'component', documentId: string): string { return `${scope}:${documentId}`; }
