@@ -9,6 +9,7 @@ import {
   parseTransformChannels,
 } from '../src/engines/prototype/layerTransition';
 import { serializeVisualTransformToCss } from '../src/engines/prototype/transformValue';
+import { emitPreviewTransitionEngineLines } from '../src/engines/prototype/layerTransition';
 
 const node = {
   id: 'node-1',
@@ -96,6 +97,17 @@ describe('Node Logic numeric transform channels', () => {
       svgTransform: undefined,
       hasOverrideTransform: false,
     });
+  });
+
+  it('pre-parses Live Preview transform endpoints once and reuses numeric scratch per frame', () => {
+    const emitted = emitPreviewTransitionEngineLines().join('\n');
+    expect(emitted).toContain('var transformFromParsed = prop === "transform" ? parseVisualTransform(fromVal || "") : null;');
+    expect(emitted).toContain('var transformToParsed = prop === "transform" ? parseVisualTransform(toVal || "") : null;');
+    expect(emitted).toContain('var transformScratch = { tx: 0, ty: 0, rot: 0, sx: 1, sy: 1 };');
+    expect(emitted).toContain('interpParsedTr(transformFromParsed, transformToParsed, fromVal, toVal, eased, rawT, transformScratch)');
+    expect(emitted).not.toContain('if (prop === "transform") frameVal = interpTrStr(fromVal, toVal, eased, rawT);');
+    expect(emitted).toContain('var result = "";');
+    expect(emitted).not.toContain('var parts = [];');
   });
 
   it('keeps advanced CSS transforms on the lossless compatibility path', () => {
