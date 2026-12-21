@@ -92,18 +92,19 @@ function buildScenario(instanceCount: number) {
     id: 'benchmark-main-document-' + instanceCount,
     nodes: instances,
   };
-  return { component, child, instances, mainDocument };
+  const components = [component];
+  return { component, components, child, instances, mainDocument };
 }
 
 function BenchmarkHarness(props: { instanceCount: number; scenario: ReturnType<typeof buildScenario> }) {
-  const { component, child, instances, mainDocument } = props.scenario;
+  const { component, components, child, instances, mainDocument } = props.scenario;
   const svgRef = useRef<SVGSVGElement | null>(null);
   if (activeState) activeState.renderCount += 1;
 
   const controller = useAnimatedComponentsClock({
     document: mainDocument,
     nodes: mainDocument.nodes,
-    components: [component],
+    components,
     activeEditorId: 'main',
     motionOpen: false,
     motionPlaying: false,
@@ -129,7 +130,7 @@ function BenchmarkHarness(props: { instanceCount: number; scenario: ReturnType<t
         mainDocument,
         frame,
         undefined,
-        [component],
+        components,
       );
       const finishedAt = performance.now();
       const state = activeState;
