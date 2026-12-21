@@ -231,6 +231,56 @@ function appendSubpathD(
   if (closed) parts.push('Z');
 }
 
+function appendSubpathDCompact(
+  parts: string[],
+  rawPoints: readonly VectorAnchorPoint[],
+  closed: boolean,
+): void {
+  const points = applyCornerRoundingToAnchors(rawPoints, closed);
+  if (points.length === 0) return;
+  parts.push(`M ${roundCoord(points[0].x)} ${roundCoord(points[0].y)}`);
+
+  let previousCommand: 'C' | 'L' | null = null;
+  const segmentCount = closed ? points.length : points.length - 1;
+  for (let i = 0; i < segmentCount; i += 1) {
+    const a = points[i];
+    const b = points[(i + 1) % points.length];
+    const hOut = a.handleOut;
+    const hIn = b.handleIn;
+    if (hOut || hIn) {
+      if (previousCommand !== 'C') parts.push('C');
+      const c1 = hOut ?? { x: a.x, y: a.y };
+      const c2 = hIn ?? { x: b.x, y: b.y };
+      parts.push(
+        `${roundCoord(c1.x)} ${roundCoord(c1.y)} ${roundCoord(c2.x)} ${roundCoord(c2.y)} ${roundCoord(b.x)} ${roundCoord(b.y)}`,
+      );
+      previousCommand = 'C';
+    } else {
+      if (previousCommand !== 'L') parts.push('L');
+      parts.push(`${roundCoord(b.x)} ${roundCoord(b.y)}`);
+      previousCommand = 'L';
+    }
+  }
+  if (closed) parts.push('Z');
+}
+
+export function serializePathPointsToSvgDCompactWithScratch(
+  points: readonly VectorAnchorPoint[],
+  closed: boolean,
+  subpaths: readonly VectorSubpath[] | undefined,
+  scratch: PathPointsSvgSerializationScratch,
+): string {
+  const parts = scratch.parts;
+  parts.length = 0;
+  appendSubpathDCompact(parts, points, closed);
+  if (subpaths) {
+    for (const subpath of subpaths) {
+      appendSubpathDCompact(parts, subpath.points, subpath.closed);
+    }
+  }
+  return parts.join(' ');
+}
+
 export function serializePathPointsToSvgDWithScratch(
   points: readonly VectorAnchorPoint[],
   closed: boolean,

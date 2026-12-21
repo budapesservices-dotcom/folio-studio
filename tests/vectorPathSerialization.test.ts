@@ -3,6 +3,7 @@ import type { VectorAnchorPoint, VectorSubpath } from '../src/core/document/type
 import {
   createPathPointsSvgSerializationScratch,
   serializePathPointsToSvgD,
+  serializePathPointsToSvgDCompactWithScratch,
   serializePathPointsToSvgDWithScratch,
 } from '../src/core/document/vector';
 
@@ -91,6 +92,47 @@ describe('Path SVG serialization scratch buffer', () => {
     expect(actual).toBe(expected);
     expect(actual).toContain('C ');
     expect(actual).not.toContain('undefined');
+  });
+
+  it('groups consecutive SVG line and curve coordinate sets without changing their command order', () => {
+    const points: VectorAnchorPoint[] = [
+      {
+        id: 'c0',
+        x: 0,
+        y: 0,
+        handleOut: { x: 2, y: 0 },
+        pointType: 'smooth',
+      },
+      {
+        id: 'c1',
+        x: 10,
+        y: 0,
+        handleIn: { x: 8, y: 0 },
+        handleOut: { x: 12, y: 0 },
+        pointType: 'smooth',
+      },
+      {
+        id: 'c2',
+        x: 20,
+        y: 10,
+        handleIn: { x: 18, y: 10 },
+        pointType: 'smooth',
+      },
+      { id: 'l0', x: 30, y: 10, pointType: 'corner' },
+    ];
+    const subpaths: VectorSubpath[] = [{
+      points: [
+        { id: 's0', x: 40, y: 40, pointType: 'corner' },
+        { id: 's1', x: 50, y: 40, pointType: 'corner' },
+        { id: 's2', x: 50, y: 50, pointType: 'corner' },
+      ],
+      closed: true,
+    }];
+    const scratch = createPathPointsSvgSerializationScratch();
+
+    expect(serializePathPointsToSvgDCompactWithScratch(points, false, subpaths, scratch)).toBe(
+      'M 0 0 C 2 0 8 0 10 0 12 0 18 10 20 10 L 30 10 M 40 40 L 50 40 50 50 Z',
+    );
   });
 
   it('clears previous contour commands before serializing an empty path', () => {

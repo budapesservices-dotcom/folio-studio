@@ -274,6 +274,28 @@ describe('Bone Rig Path Skinning — production Canvas scale (Chromium)', () => 
         serializer.reusableAvgMs,
         serializer.reusableP95Ms,
       ].every((value) => Number.isFinite(value) && value > 0)).toBe(true);
+
+      const compactSerializer = await browser.evaluate(
+        'window.__FOLIO_PATH_SKINNING_CANVAS_SCALE__.benchmarkCompactSerializer()',
+      );
+      console.log(
+        '[PathSkinningCompactSerialization] paths=48 anchors=24576 samples=12' +
+        ' legacyAvgMs=' + compactSerializer.legacyAvgMs.toFixed(3) +
+        ' legacyP95Ms=' + compactSerializer.legacyP95Ms.toFixed(3) +
+        ' compactAvgMs=' + compactSerializer.compactAvgMs.toFixed(3) +
+        ' compactP95Ms=' + compactSerializer.compactP95Ms.toFixed(3) +
+        ' legacyOutputLength=' + compactSerializer.legacyOutputLength +
+        ' compactOutputLength=' + compactSerializer.compactOutputLength +
+        ' geometryMatches=' + compactSerializer.geometryMatches,
+      );
+      expect(compactSerializer.geometryMatches).toBe(true);
+      expect(compactSerializer.compactOutputLength).toBeLessThan(compactSerializer.legacyOutputLength);
+      expect([
+        compactSerializer.legacyAvgMs,
+        compactSerializer.legacyP95Ms,
+        compactSerializer.compactAvgMs,
+        compactSerializer.compactP95Ms,
+      ].every((value) => Number.isFinite(value) && value > 0)).toBe(true);
     },
     45_000,
   );

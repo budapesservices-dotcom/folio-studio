@@ -6,6 +6,7 @@ import { createFrameNode } from '../../src/core/document/factory';
 import {
   createPathPointsSvgSerializationScratch,
   serializePathPointsToSvgD,
+  serializePathPointsToSvgDCompactWithScratch,
   serializePathPointsToSvgDWithScratch,
   type PathPointsSvgSerializationScratch,
 } from '../../src/core/document/vector';
@@ -49,6 +50,15 @@ declare global {
         readonly transientOutputLength: number;
         readonly reusableOutputLength: number;
       };
+      benchmarkCompactSerializer: () => {
+        readonly legacyAvgMs: number;
+        readonly legacyP95Ms: number;
+        readonly compactAvgMs: number;
+        readonly compactP95Ms: number;
+        readonly legacyOutputLength: number;
+        readonly compactOutputLength: number;
+        readonly geometryMatches: boolean;
+      };
     };
   }
 }
@@ -78,6 +88,7 @@ const root: HTMLElement = rootElement;
 let latestSnapshot: CanvasScaleSnapshot | null = null;
 let latestPathNodes: PathNode[] = [];
 const serializerScratchByNodeId = new Map<string, PathPointsSvgSerializationScratch>();
+const compactSerializerScratchByNodeId = new Map<string, PathPointsSvgSerializationScratch>();
 
 function evaluateAndRender(frame: number): CanvasScaleSnapshot {
   const started = performance.now();
@@ -274,6 +285,152 @@ function benchmarkPathSerializer() {
   };
 }
 
+function benchmarkCompactPathSerializer() {
+  if (latestPathNodes.length !== PATH_COUNT) {
+    throw new Error('Compact path serializer benchmark requires all skinned PathNodes.');
+  }
+
+  for (const node of latestPathNodes) {
+    if (!serializerScratchByNodeId.has(node.id)) {
+      serializerScratchByNodeId.set(node.id, createPathPointsSvgSerializationScratch());
+    }
+    if (!compactSerializerScratchByNodeId.has(node.id)) {
+      compactSerializerScratchByNodeId.set(node.id, createPathPointsSvgSerializationScratch());
+    }
+  }
+
+  const run = (compact: boolean) => {
+    const started = performance.now();
+    let outputLength = 0;
+    let firstOutput = '';
+    let lastOutput = '';
+    for (let index = 0; index < latestPathNodes.length; index += 1) {
+      const node = latestPathNodes[index];
+      const d = compact
+        ? serializePathPointsToSvgDCompactWithScratch(
+            node.points,
+            node.closed,
+            node.subpaths,
+            compactSerializerScratchByNodeId.get(node.id)!,
+          )
+        : serializePathPointsToSvgDWithScratch(
+            node.points,
+            node.closed,
+            node.subpaths,
+            serializerScratchByNodeId.get(node.id)!,
+          );
+      if (index === 0) firstOutput = d;
+      if (index === latestPathNodes.length - 1) lastOutput = d;
+      outputLength += d.length;
+    }
+    return {
+      elapsedMs: performance.now() - started,
+      outputLength,
+      firstOutput,
+      lastOutput,
+    };
+  };
+
+  for (let warmup = 0; warmup < 4; warmup += 1) {
+    run(false);
+    run(true);
+  }
+  const legacySamples: number[] = [];
+  const compactSamples: number[] = [];
+  let legacyResult = run(false);
+  let compactResult = run(true);
+  for (let sample = 0; sample < 12; sample += 1) {
+    const compactFirst = sample % 2 === 1;
+    const first = run(compactFirst);
+    const second = run(!compactFirst);
+    if (compactFirst) {
+      compactSamples.push(first.elapsedMs);
+      legacySamples.push(second.elapsedMs);
+      compactResult = first;
+      legacyResult = second;
+    } else {
+      legacySamples.push(first.elapsedMs);
+      compactSamples.push(second.elapsedMs);
+      legacyResult = first;
+      compactResult = second;
+    }
+  }
+
+  const summarize = (values: number[]) => {
+    const sorted = [...values].sort((a, b) => a - b);
+    return {
+      average: values.reduce((sum, value) => sum + value, 0) / values.length,
+      p95: sorted[Math.ceil(sorted.length * 0.95) - 1],
+    };
+  };
+  const legacy = summarize(legacySamples);
+  const compact = summarize(compactSamples);
+
+  const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+  svg.setAttribute('width', '1');
+  svg.setAttribute('height', '1');
+  svg.style.position = 'fixed';
+  svg.style.left = '-10000px';
+  svg.style.top = '0';
+  svg.style.opacity = '0';
+  svg.style.pointerEvents = 'none';
+  const geometryPairs: Array<{ legacy: SVGPathElement; compact: SVGPathElement }> = [];
+  for (const node of latestPathNodes) {
+    const legacyPath = document.createElementNS('http://www.w3.org/2000/svg', 'path');
+    const compactPath = document.createElementNS('http://www.w3.org/2000/svg', 'path');
+    legacyPath.setAttribute('d', serializePathPointsToSvgDWithScratch(
+      node.points,
+      node.closed,
+      node.subpaths,
+      serializerScratchByNodeId.get(node.id)!,
+    ));
+    compactPath.setAttribute('d', serializePathPointsToSvgDCompactWithScratch(
+      node.points,
+      node.closed,
+      node.subpaths,
+      compactSerializerScratchByNodeId.get(node.id)!,
+    ));
+    svg.append(legacyPath, compactPath);
+    geometryPairs.push({ legacy: legacyPath, compact: compactPath });
+  }
+  document.body.appendChild(svg);
+  let geometryMatches = true;
+  try {
+    for (const pair of geometryPairs) {
+      const legacyLength = pair.legacy.getTotalLength();
+      const compactLength = pair.compact.getTotalLength();
+      if (Math.abs(legacyLength - compactLength) > 0.01) {
+        geometryMatches = false;
+        break;
+      }
+      for (const ratio of [0, 0.17, 0.39, 0.61, 0.83, 1]) {
+        const legacyPoint = pair.legacy.getPointAtLength(legacyLength * ratio);
+        const compactPoint = pair.compact.getPointAtLength(compactLength * ratio);
+        if (
+          Math.abs(legacyPoint.x - compactPoint.x) > 0.02 ||
+          Math.abs(legacyPoint.y - compactPoint.y) > 0.02
+        ) {
+          geometryMatches = false;
+          break;
+        }
+      }
+      if (!geometryMatches) break;
+    }
+  } finally {
+    svg.remove();
+  }
+
+  return {
+    legacyAvgMs: Number(legacy.average.toFixed(3)),
+    legacyP95Ms: Number(legacy.p95.toFixed(3)),
+    compactAvgMs: Number(compact.average.toFixed(3)),
+    compactP95Ms: Number(compact.p95.toFixed(3)),
+    legacyOutputLength: legacyResult.outputLength,
+    compactOutputLength: compactResult.outputLength,
+    geometryMatches,
+  };
+}
+
 window.__FOLIO_PATH_SKINNING_CANVAS_SCALE__ = {
   getSnapshot: () => {
     if (!latestSnapshot) throw new Error('Canvas scale fixture has not rendered.');
@@ -281,4 +438,5 @@ window.__FOLIO_PATH_SKINNING_CANVAS_SCALE__ = {
   },
   setPose: (frame) => evaluateAndRender(frame),
   benchmarkSerializer: benchmarkPathSerializer,
+  benchmarkCompactSerializer: benchmarkCompactPathSerializer,
 };

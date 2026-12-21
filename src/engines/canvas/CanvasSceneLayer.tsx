@@ -3,7 +3,7 @@ import { useLayoutEffect, useRef } from 'preact/hooks';
 import { isTransparentColor } from '../../core/document/styling';
 import {
   createPathPointsSvgSerializationScratch,
-  serializePathPointsToSvgDWithScratch,
+  serializePathPointsToSvgDCompactWithScratch,
   type PathPointsSvgSerializationScratch,
 } from '../../core/document/vector';
 import type {
@@ -342,7 +342,7 @@ export const CanvasSceneLayer = memo(function CanvasSceneLayer({
       if (geometryUnchanged && cachedTargetsValid) continue;
 
       const serializationScratch = cached?.serializationScratch ?? createPathPointsSvgSerializationScratch();
-      const pathD = serializePathPointsToSvgDWithScratch(
+      const pathD = serializePathPointsToSvgDCompactWithScratch(
         node.points,
         node.closed,
         node.subpaths,
