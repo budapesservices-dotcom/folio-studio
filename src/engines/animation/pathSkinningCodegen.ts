@@ -177,7 +177,7 @@ export function emitPathSkinningRuntimeLines(indent: string, mode: 'js' | 'ts'):
     indent + '  return scratch;',
     indent + '}',
     indent + 'var skinDomTreeVersion = 0;',
-    indent + 'var skinDomTreeObserver = null;',
+    indent + 'var skinDomTreeObserver' + (isTs ? ': MutationObserver | null' : '') + ' = null;',
     indent + 'function skinGetDomTreeVersion()' + (isTs ? ': number' : '') + ' {',
     indent + '  if (!skinDomTreeObserver && typeof MutationObserver === "function" && typeof document !== "undefined" && document.documentElement) {',
     indent + '    skinDomTreeObserver = new MutationObserver(function(records) {',
