@@ -813,24 +813,29 @@ export function stepStateMachine(
   // a parameter default or explicit input actually changes a value.
   let nextParams: Readonly<Record<string, boolean | number>> = state.parameters;
   let writableNextParams: Record<string, boolean | number> | null = null;
-  const writeNextParam = (id: string, value: boolean | number): void => {
-    if (nextParams[id] === value) return;
-    if (!writableNextParams) {
-      writableNextParams = { ...state.parameters };
-      nextParams = writableNextParams;
-    }
-    writableNextParams[id] = value;
-  };
 
   for (const param of machine.parameters) {
     const current = nextParams[param.id];
     if (param.type === 'boolean' && typeof current !== 'boolean') {
-      writeNextParam(param.id, param.defaultValue);
+      if (current !== param.defaultValue) {
+        if (!writableNextParams) {
+          writableNextParams = { ...state.parameters };
+          nextParams = writableNextParams;
+        }
+        writableNextParams[param.id] = param.defaultValue;
+      }
     } else if (
       param.type === 'number' &&
       (typeof current !== 'number' || !Number.isFinite(current))
     ) {
-      writeNextParam(param.id, clampNumberForParam(param, param.defaultValue));
+      const defaultValue = clampNumberForParam(param, param.defaultValue);
+      if (current !== defaultValue) {
+        if (!writableNextParams) {
+          writableNextParams = { ...state.parameters };
+          nextParams = writableNextParams;
+        }
+        writableNextParams[param.id] = defaultValue;
+      }
     }
   }
   if (inputs?.parameters) {
@@ -840,9 +845,22 @@ export function stepStateMachine(
       const param = resolveParameter(prepared, key);
       if (!param || param.type === 'trigger') continue;
       if (param.type === 'boolean' && typeof rawVal === 'boolean') {
-        writeNextParam(param.id, rawVal);
+        if (nextParams[param.id] !== rawVal) {
+          if (!writableNextParams) {
+            writableNextParams = { ...state.parameters };
+            nextParams = writableNextParams;
+          }
+          writableNextParams[param.id] = rawVal;
+        }
       } else if (param.type === 'number' && typeof rawVal === 'number' && Number.isFinite(rawVal)) {
-        writeNextParam(param.id, clampNumberForParam(param, rawVal));
+        const nextValue = clampNumberForParam(param, rawVal);
+        if (nextParams[param.id] !== nextValue) {
+          if (!writableNextParams) {
+            writableNextParams = { ...state.parameters };
+            nextParams = writableNextParams;
+          }
+          writableNextParams[param.id] = nextValue;
+        }
       } else {
         warnings.push({
           code: 'invalid-parameter-value',
