@@ -99,10 +99,10 @@ function refreshDomCache(svg: SVGSVGElement, cache: CanvasAnimationDomCache): vo
     else if (element.matches('[data-folio-bone-tail="true"]')) targets.tail = element as SVGGElement;
     else if (element.matches('[data-folio-bone-rotate="true"]')) {
       targets.rotateLine = element.querySelector('line') ?? undefined;
-      targets.rotateKnob = element.querySelector('.canvas-bone-rotate-knob') ?? undefined;
+      targets.rotateKnob = element.querySelector<SVGCircleElement>('.canvas-bone-rotate-knob') ?? undefined;
     } else if (element.matches('[data-folio-bone-label="true"]')) {
       targets.label = element as SVGGElement;
-      targets.labelText = element.querySelector('text') ?? undefined;
+      targets.labelText = element.querySelector<SVGTextElement>('text') ?? undefined;
     }
   });
 
