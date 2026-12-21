@@ -121,6 +121,7 @@ describe('Path Skinning browser codegen contract', () => {
     const createRuntimeFunction = Function(js + '\nreturn skinApplyMorphCornerRadii;') as () => (
       points: Array<{ id: string; pointType: string; cornerRadius?: number }>,
       radii: number[],
+      pointTypes?: Array<'c' | 's' | 'y'>,
     ) => typeof points;
     const applyMorphCornerRadii = createRuntimeFunction();
     const points = [
@@ -129,12 +130,13 @@ describe('Path Skinning browser codegen contract', () => {
       { id: 'radius-c', pointType: 'smooth' },
     ];
 
-    const result = applyMorphCornerRadii(points, [0, 4.5, 0]);
+    const result = applyMorphCornerRadii(points, [0, 4.5, 0], ['s', 'c', 'y']);
     expect(result).toHaveLength(3);
     expect(result.map((point) => point.id)).toEqual(['radius-a', 'radius-b', 'radius-c']);
     expect(result[0].cornerRadius).toBeUndefined();
     expect(result[1].cornerRadius).toBe(4.5);
     expect(result[2].cornerRadius).toBeUndefined();
+    expect(result.map((point) => point.pointType)).toEqual(['smooth', 'corner', 'symmetric']);
 
     expect(emitPathSkinningRuntimeLines('', 'js').join('\n')).toContain('data-folio-path-skin-bound');
   });
@@ -226,11 +228,14 @@ describe('Path Skinning browser codegen contract', () => {
     expect(js).toContain('skinTransformPoint(source.x, source.y, pi, binding, localBoneMatrices, point);');
     expect(js).toContain('var skinMorphPathParseCache = new WeakMap();');
     expect(js).toContain('function skinGetMorphPathPoints(targetPath, sourceD, binding) {');
-    expect(js).toContain('function skinApplyMorphCornerRadii(points, radii) {');
+    expect(js).toContain('function skinApplyMorphCornerRadii(points, radii, pointTypes) {');
+    expect(js).toContain('var hasRadii = Array.isArray(radii) && radii.length === points.length;');
+    expect(js).toContain('var hasTypes = Array.isArray(pointTypes) && pointTypes.length === points.length;');
     expect(js).toContain('targetPath.__folioPathSkinCornerRadii');
+    expect(js).toContain('targetPath.__folioPathSkinPointTypes');
     expect(js).toContain('data-folio-path-skin-bound');
     expect(js).toContain('var points = cached && cached.sourceD === sourceD && cached.binding === binding && cached.sourcePoints === binding.points && cached.sourceContours === binding.contours');
-    expect(js).toContain('return skinApplyMorphCornerRadii(points, targetPath.__folioPathSkinCornerRadii);');
+    expect(js).toContain('return skinApplyMorphCornerRadii(points, targetPath.__folioPathSkinCornerRadii, targetPath.__folioPathSkinPointTypes);');
     expect(js).toContain('skinMorphPathParseCache.set(targetPath, { sourceD: sourceD, binding: binding, sourcePoints: binding.points, sourceContours: binding.contours, points: points });');
     expect(js).toContain('var sourcePoints = sourceD ? skinGetMorphPathPoints(targetPath, sourceD, binding) : binding.points;');
     expect(ts).toContain('function skinRoundCorners(points: any, closed: boolean, hasRoundedCorners: boolean): any');

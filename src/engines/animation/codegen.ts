@@ -1652,6 +1652,8 @@ export interface CompiledMorphContour {
   /** Optional linearly interpolated per-anchor corner radii; kept out of the geometry stride. */
   cornerRadiiFrom?: number[];
   cornerRadiiTo?: number[];
+  pointTypesFrom?: Array<'c' | 's' | 'y'>;
+  pointTypesTo?: Array<'c' | 's' | 'y'>;
 }
 
 export interface CompiledMorphSegment {
@@ -1666,6 +1668,8 @@ export interface CompiledMorphSegment {
   /** Optional linearly interpolated per-anchor corner radii; kept out of the geometry stride. */
   cornerRadiiFrom?: number[];
   cornerRadiiTo?: number[];
+  pointTypesFrom?: Array<'c' | 's' | 'y'>;
+  pointTypesTo?: Array<'c' | 's' | 'y'>;
   /** Optional matched subpath / hole contours for multi-contour morphing. */
   subpaths?: CompiledMorphContour[];
 }
@@ -1719,6 +1723,10 @@ function packBuffer6(buf: Float64Array, flags: Uint8Array, count: number): numbe
   return out;
 }
 
+function packPointTypes(types: ReadonlyArray<'c' | 's' | 'y'>): Array<'c' | 's' | 'y'> {
+  return Array.from(types);
+}
+
 function packCornerRadii(buf: Float64Array, flags: Uint8Array, count: number): number[] | undefined {
   const radii = new Array<number>(count);
   let hasRadius = false;
@@ -1755,17 +1763,21 @@ export function compileMorphTrack(
     const pair = prepareMorphPair(snapStr, snapStr);
     if (pair && pair.compatible && pair.pointCount >= 2) {
       const packed = packBuffer6(pair.fromBuf, pair.flags, pair.pointCount);
+      const pointTypes = packPointTypes(pair.fromTypes);
       const radii = packCornerRadii(pair.fromBuf, pair.flags, pair.pointCount);
       const subpaths: CompiledMorphContour[] | undefined =
         pair.subpathPairs && pair.subpathPairs.length > 0
           ? pair.subpathPairs.map((sp) => {
               const spPacked = packBuffer6(sp.fromBuf, sp.flags, sp.pointCount);
+              const spPointTypes = packPointTypes(sp.fromTypes);
               const spRadii = packCornerRadii(sp.fromBuf, sp.flags, sp.pointCount);
               return {
                 n: sp.pointCount,
                 closed: sp.closed,
                 from: spPacked,
                 to: spPacked,
+                pointTypesFrom: spPointTypes,
+                pointTypesTo: spPointTypes,
                 ...(spRadii ? { cornerRadiiFrom: spRadii, cornerRadiiTo: spRadii } : {}),
               };
             })
@@ -1778,6 +1790,8 @@ export function compileMorphTrack(
         closed: pair.closed,
         from: packed,
         to: packed,
+        pointTypesFrom: pointTypes,
+        pointTypesTo: pointTypes,
         ...(radii ? { cornerRadiiFrom: radii, cornerRadiiTo: radii } : {}),
         ...(subpaths ? { subpaths } : {}),
       });
@@ -1788,11 +1802,15 @@ export function compileMorphTrack(
       const b = sorted[i + 1];
       const pair = prepareMorphPair(String(a.value), String(b.value));
       if (!pair || !pair.compatible || pair.pointCount < 2) continue;
+      const pointTypesFrom = packPointTypes(pair.fromTypes);
+      const pointTypesTo = packPointTypes(pair.toTypes);
       const radiiFrom = packCornerRadii(pair.fromBuf, pair.flags, pair.pointCount);
       const radiiTo = packCornerRadii(pair.toBuf, pair.flags, pair.pointCount);
       const subpaths: CompiledMorphContour[] | undefined =
         pair.subpathPairs && pair.subpathPairs.length > 0
           ? pair.subpathPairs.map((sp) => {
+              const spPointTypesFrom = packPointTypes(sp.fromTypes);
+              const spPointTypesTo = packPointTypes(sp.toTypes);
               const spRadiiFrom = packCornerRadii(sp.fromBuf, sp.flags, sp.pointCount);
               const spRadiiTo = packCornerRadii(sp.toBuf, sp.flags, sp.pointCount);
               return {
@@ -1800,6 +1818,8 @@ export function compileMorphTrack(
                 closed: sp.closed,
                 from: packBuffer6(sp.fromBuf, sp.flags, sp.pointCount),
                 to: packBuffer6(sp.toBuf, sp.flags, sp.pointCount),
+                pointTypesFrom: spPointTypesFrom,
+                pointTypesTo: spPointTypesTo,
                 ...(spRadiiFrom ? { cornerRadiiFrom: spRadiiFrom } : {}),
                 ...(spRadiiTo ? { cornerRadiiTo: spRadiiTo } : {}),
               };
@@ -1813,6 +1833,8 @@ export function compileMorphTrack(
         closed: pair.closed,
         from: packBuffer6(pair.fromBuf, pair.flags, pair.pointCount),
         to: packBuffer6(pair.toBuf, pair.flags, pair.pointCount),
+        pointTypesFrom,
+        pointTypesTo,
         ...(radiiFrom ? { cornerRadiiFrom: radiiFrom } : {}),
         ...(radiiTo ? { cornerRadiiTo: radiiTo } : {}),
         ...(subpaths ? { subpaths } : {}),
@@ -1944,22 +1966,19 @@ export function buildLivePreviewMorphScript(
     "      var openEndpoint=!closed&&(i===0||i===count-1);",
     "      var hasHandles=Boolean(current.handleIn||current.handleOut);",
     "      if(radius<=0.01||openEndpoint||hasHandles||current.pointType!==\"corner\"){",
-    "        expanded.push({x:current.x,y:current.y,handleIn:current.handleIn});",
-    "        expanded.push({x:current.x,y:current.y,handleOut:current.handleOut});",
+    "        expanded.push(current);",
     "        continue;",
     "      }",
     "      var previous=points[(i-1+count)%count],next=points[(i+1)%count];",
     "      var vx=previous.x-current.x,vy=previous.y-current.y,nx=next.x-current.x,ny=next.y-current.y;",
     "      var previousLength=Math.hypot(vx,vy),nextLength=Math.hypot(nx,ny);",
     "      if(previousLength<0.1||nextLength<0.1){",
-    "        expanded.push({x:current.x,y:current.y,handleIn:current.handleIn});",
-    "        expanded.push({x:current.x,y:current.y,handleOut:current.handleOut});",
+    "        expanded.push(current);",
     "        continue;",
     "      }",
     "      var distance=Math.min(radius,previousLength*0.48,nextLength*0.48);",
     "      if(distance<=0.05){",
-    "        expanded.push({x:current.x,y:current.y,handleIn:current.handleIn});",
-    "        expanded.push({x:current.x,y:current.y,handleOut:current.handleOut});",
+    "        expanded.push(current);",
     "        continue;",
     "      }",
     "      var entryX=current.x+(vx/previousLength)*distance,entryY=current.y+(vy/previousLength)*distance;",
@@ -1969,7 +1988,7 @@ export function buildLivePreviewMorphScript(
     "    }",
     "    return expanded;",
     "  }",
-    "  function appendContourD(rawParts,roundedParts,n,closed,a,b,t,radiiFrom,radiiTo,cornerRadii){",
+    "  function appendContourD(rawParts,roundedParts,n,closed,a,b,t,radiiFrom,radiiTo,typesFrom,typesTo,cornerRadii,pointTypes){",
     "    if(n<2)return;",
     "    var points=[];",
     "    for(var i=0;i<n;i++){",
@@ -1977,25 +1996,25 @@ export function buildLivePreviewMorphScript(
     "      var hiX=a[offset+2]+(b[offset+2]-a[offset+2])*t,hiY=a[offset+3]+(b[offset+3]-a[offset+3])*t;",
     "      var hoX=a[offset+4]+(b[offset+4]-a[offset+4])*t,hoY=a[offset+5]+(b[offset+5]-a[offset+5])*t;",
     "      var fromRadius=radiiFrom&&typeof radiiFrom[i]===\"number\"?radiiFrom[i]:0,toRadius=radiiTo&&typeof radiiTo[i]===\"number\"?radiiTo[i]:0;",
-    "      var radius=Math.max(0,fromRadius+(toRadius-fromRadius)*t),point={id:\"morph-\"+i,x:x,y:y,pointType:radius>0.01?\"corner\":\"smooth\"};",
+    "      var radius=Math.max(0,fromRadius+(toRadius-fromRadius)*t),typeCode=t>=0.5?(typesTo&&typesTo[i]||\"c\"):(typesFrom&&typesFrom[i]||\"c\"),point={id:\"morph-\"+i,x:x,y:y,pointType:typeCode===\"s\"?\"smooth\":typeCode===\"y\"?\"symmetric\":\"corner\"};",
     "      if(Math.hypot(hiX-x,hiY-y)>0.02)point.handleIn={x:hiX,y:hiY};",
     "      if(Math.hypot(hoX-x,hoY-y)>0.02)point.handleOut={x:hoX,y:hoY};",
     "      if(radius>0.01)point.cornerRadius=radius;",
-    "      points.push(point);cornerRadii.push(radius);",
+    "      points.push(point);cornerRadii.push(radius);pointTypes.push(typeCode);",
     "    }",
     "    morphSerializeContour(rawParts,points,closed);",
     "    morphSerializeContour(roundedParts,morphExpandCorners(points,closed),closed);",
     "  }",
     "  function buildPathD(seg,t){",
-    "    var rawParts=[],roundedParts=[],cornerRadii=[];",
-    "    appendContourD(rawParts,roundedParts,seg.n,seg.closed,seg.from,seg.to,t,seg.cornerRadiiFrom,seg.cornerRadiiTo,cornerRadii);",
+    "    var rawParts=[],roundedParts=[],cornerRadii=[],pointTypes=[];",
+    "    appendContourD(rawParts,roundedParts,seg.n,seg.closed,seg.from,seg.to,t,seg.cornerRadiiFrom,seg.cornerRadiiTo,seg.pointTypesFrom,seg.pointTypesTo,cornerRadii,pointTypes);",
     "    if(seg.subpaths&&seg.subpaths.length){",
     "      for(var s=0;s<seg.subpaths.length;s++){",
     "        var sp=seg.subpaths[s];",
-    "        appendContourD(rawParts,roundedParts,sp.n,sp.closed,sp.from,sp.to,t,sp.cornerRadiiFrom,sp.cornerRadiiTo,cornerRadii);",
+    "        appendContourD(rawParts,roundedParts,sp.n,sp.closed,sp.from,sp.to,t,sp.cornerRadiiFrom,sp.cornerRadiiTo,sp.pointTypesFrom,sp.pointTypesTo,cornerRadii,pointTypes);",
     "      }",
     "    }",
-    "    return {rawD:rawParts.join(\" \"),roundedD:roundedParts.join(\" \"),cornerRadii:cornerRadii};",
+    "    return {rawD:rawParts.join(\" \"),roundedD:roundedParts.join(\" \"),cornerRadii:cornerRadii,pointTypes:pointTypes};",
     "  }",
     "  function evalTrack(tr,timeMs){",
     "    var segs=tr.segments;if(!segs.length)return null;",
@@ -2064,7 +2083,7 @@ export function buildLivePreviewMorphScript(
     '      var geometry=evalTrack(tr,t);',
     '      var multi=trackHasSubpaths(tr),pathSkinBound=false;',
     '      for(var k=0;k<els.length;k++){if(els[k].getAttribute&&els[k].getAttribute("data-folio-path-skin-bound")==="true"){pathSkinBound=true;break;}}',
-    '      if(geometry){var d=pathSkinBound?geometry.rawD:geometry.roundedD;for(var k=0;k<els.length;k++){els[k].__folioPathSkinSourceD=geometry.rawD;els[k].__folioPathSkinCornerRadii=geometry.cornerRadii;els[k].setAttribute("d",d);if(multi&&!els[k].getAttribute("fill-rule"))els[k].setAttribute("fill-rule","evenodd");}}',
+    '      if(geometry){var d=pathSkinBound?geometry.rawD:geometry.roundedD;for(var k=0;k<els.length;k++){els[k].__folioPathSkinSourceD=geometry.rawD;els[k].__folioPathSkinCornerRadii=geometry.cornerRadii;els[k].__folioPathSkinPointTypes=geometry.pointTypes;els[k].setAttribute("d",d);if(multi&&!els[k].getAttribute("fill-rule"))els[k].setAttribute("fill-rule","evenodd");}}',
     '    }',
     '  }',
     '  document.addEventListener("folio-scroll-progress",function(event){',

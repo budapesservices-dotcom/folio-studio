@@ -41,7 +41,17 @@ function createCompoundMorphSnapshot(anchorCount, scale, phase, holePoints) {
   });
 }
 
-function buildMorphBrowserFixture(layerWeight, layerCount = 1, blendMode = "override") {
+function createCornerRadiusMorphSnapshot(radius) {
+  const points = [
+    { x: 0, y: 0, pt: "c" },
+    { x: 200, y: 0, pt: "c", ...(radius > 0 ? { cr: radius } : {}) },
+    { x: 200, y: 120, pt: "c" },
+    { x: 0, y: 120, pt: "c" },
+  ];
+  return JSON.stringify({ v: 1, closed: true, points, w: 200, h: 120, morph: { matchMode: "index" } });
+}
+
+function buildMorphBrowserFixture(layerWeight, layerCount = 1, blendMode = "override", cornerRadiusMorph = false) {
   const baseProject = createInitialProject("State Machine Morph Browser");
   const sourcePage = baseProject.pages[0];
   const page = {
@@ -68,7 +78,9 @@ function buildMorphBrowserFixture(layerWeight, layerCount = 1, blendMode = "over
     arrow: JSON.parse(createMorphPresetSnapshot("arrow", 200, 120)),
     star: JSON.parse(createMorphPresetSnapshot("star", 200, 120)),
   };
-  const shapePairs = [
+  const shapePairs = cornerRadiusMorph
+    ? [[createCornerRadiusMorphSnapshot(0), createCornerRadiusMorphSnapshot(8)]]
+    : [
     [
       createCompoundMorphSnapshot(3, 0.68, 0, snapshots.circle.points),
       createCompoundMorphSnapshot(3, 0.94, 0.06, snapshots.circle.points),
@@ -269,6 +281,50 @@ function buildMorph2DBrowserFixture() {
 }
 
 describe("State Machine Path Morph browser runtime", () => {
+  it.skipIf(!chromium)("interpolates State Machine corner radii and preserves raw Path Skinning topology", async () => {
+    const runtime = buildMorphBrowserFixture(undefined, 1, "override", true);
+    const markup = `
+<svg viewBox="0 0 200 120" width="200" height="120">
+  <path data-folio-morph-path="true" d="M 0 0 L 200 0 L 200 120 L 0 120 Z"></path>
+  <path data-folio-morph-path="true" data-folio-path-skin-bound="true" d="M 0 0 L 200 0 L 200 120 L 0 120 Z"></path>
+</svg>`;
+    const html = `<!doctype html>
+<html><head><meta charset="utf-8"></head><body>
+<div data-folio-id="sm-browser-morph-target">${markup}</div>
+<script>window.requestAnimationFrame = undefined; window.__folioSmErrors = []; window.addEventListener("error", (event) => window.__folioSmErrors.push(String(event.message || event.error || event)));</script>
+<script>${runtime}</script>
+</body></html>`;
+    const browser = await launchChromiumHtml(html, {
+      chromiumBin: chromium,
+      profilePrefix: "folio-sm-morph-corner-radius-",
+      commandTimeoutMs: 15000,
+    });
+    try {
+      await browser.evaluate("window.__FOLIO_SM__.step(500)");
+      const result = await browser.evaluate(`() => {
+        const paths = Array.from(document.querySelectorAll("[data-folio-morph-path]"));
+        const visible = paths[0], skinned = paths[1];
+        return {
+          visibleD: visible.getAttribute("d"),
+          rawD: skinned.getAttribute("d"),
+          sourceD: skinned.__folioPathSkinSourceD,
+          radii: skinned.__folioPathSkinCornerRadii,
+          types: skinned.__folioPathSkinPointTypes,
+          errors: window.__folioSmErrors,
+        };
+      }`);
+      expect(result.visibleD.match(/ C /g)).toHaveLength(5);
+      expect(result.rawD.match(/ C /g)).toHaveLength(4);
+      expect(result.sourceD).toBe(result.rawD);
+      expect(result.radii).toHaveLength(4);
+      expect(result.radii[1]).toBeCloseTo(4, 1);
+      expect(result.types).toEqual(["c", "c", "c", "c"]);
+      expect(result.errors).toEqual([]);
+    } finally {
+      await browser.close();
+    }
+  }, 45000);
+
   it("emits a dedicated Morph geometry carrier for stroke-only paths with Trim", () => {
     const line = {
       ...createLineNode(0, 0, 180, 36),

@@ -544,6 +544,8 @@ describe('FOLIO Native Shape Morph Engine', () => {
       expect(compiled).not.toBeNull();
       expect(compiled!.segments[0].cornerRadiiFrom).toBeUndefined();
       expect(compiled!.segments[0].cornerRadiiTo).toEqual([0, 8, 0, 0]);
+      expect(compiled!.segments[0].pointTypesFrom).toEqual(['c', 'c', 'c', 'c']);
+      expect(compiled!.segments[0].pointTypesTo).toEqual(['c', 'c', 'c', 'c']);
 
       const morphScript = buildLivePreviewMorphScript(project, page);
       const renderMorphAtHalf = (pathSkinBound: boolean) => {
@@ -575,7 +577,7 @@ describe('FOLIO Native Shape Morph Engine', () => {
 
       const unskinned = renderMorphAtHalf(false);
       expect(unskinned.targetPath.__folioPathSkinCornerRadii[1]).toBeCloseTo(4, 2);
-      expect(unskinned.attributes.get('d')?.match(/ C /g)).toHaveLength(8);
+      expect(unskinned.attributes.get('d')?.match(/ C /g)).toHaveLength(5);
       const skinned = renderMorphAtHalf(true);
       expect(skinned.targetPath.__folioPathSkinCornerRadii[1]).toBeCloseTo(4, 2);
       expect(skinned.attributes.get('d')?.match(/ C /g)).toHaveLength(4);
@@ -667,6 +669,7 @@ describe('FOLIO Native Shape Morph Engine', () => {
       expect(morphHookFile!.content).toContain('cornerRadiiFrom');
       expect(morphHookFile!.content).toContain('__folioPathSkinCornerRadii');
       expect(morphHookFile!.content).toContain('morphExpandCorners');
+      expect(morphHookFile!.content).toContain('pointTypesFrom');
       expect(morphHookFile!.content).toContain('prefers-reduced-motion');
       expect(morphHookFile!.content).not.toContain('eval(');
 
