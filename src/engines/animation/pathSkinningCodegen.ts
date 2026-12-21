@@ -351,7 +351,7 @@ export function emitPathSkinningRuntimeLines(indent: string, mode: 'js' | 'ts'):
     indent + '  return expanded;',
     indent + '}',
     indent + 'function skinSerializeContour(rawPoints' + anyT + ', closed' + boolT + ', hasRoundedCorners' + boolT + ')' + (isTs ? ': string' : '') + ' {',
-    indent + '  var points = skinRoundCorners(rawPoints, closed, hasRoundedCorners);'
+    indent + '  var points = skinRoundCorners(rawPoints, closed, hasRoundedCorners);',
     indent + '  if (!points.length) return "";',
     indent + '  var first = points[0], d = "M " + skinRound(first.x) + " " + skinRound(first.y);',
     indent + '  var segments = closed ? points.length : points.length - 1;',
