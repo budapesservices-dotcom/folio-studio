@@ -215,6 +215,7 @@ export function useWorkspaceMotionBridge(options: UseWorkspaceMotionBridgeOption
     toggleComponentAnimPlaying,
     effectiveMainAnimationTimeMs,
   } = useAnimatedComponentsClock({
+    document: activeDocument,
     nodes: activeDocument.nodes,
     components: mainProject.components,
     activeEditorId,
@@ -223,6 +224,7 @@ export function useWorkspaceMotionBridge(options: UseWorkspaceMotionBridgeOption
     motionPlaying: motion.isPlaying,
     motionPreviewActive: motion.previewActive,
     motionPlayheadMs: motion.playheadMs,
+    stateMachinePlaying: stateMachine.isLivePlaying,
   });
 
   const inactiveMainRigEvaluation = useMemo(() => {
