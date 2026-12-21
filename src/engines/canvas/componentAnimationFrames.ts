@@ -75,6 +75,7 @@ function isDirectStyleAnimationCompatible(node: DesignNode, property: string): b
   if (!('style' in node) || node.type === 'image') return false;
   const style = node.style as unknown as Record<string, unknown>;
   if (style.borderSides) return false;
+  if (style.strokeAlign !== undefined && style.strokeAlign !== 'center') return false;
   if (Array.isArray(style.fills) && style.fills.length > 0) return false;
   if (node.type === 'path') {
     const trimStart = typeof style.trimStart === 'number' ? style.trimStart : 0;
@@ -119,6 +120,11 @@ export function componentAnimationsNeedPreactFrameFallback(
       hasLogicControl: Boolean(component.nodeLogicEnabled),
     }).filter((entry) => entry.effectiveAutoplay);
     const nodeById = new Map(component.document.nodes.map((node) => [node.id, node]));
+    const clipMaskBaseIds = new Set(
+      component.document.nodes
+        .map((node) => node.clipMaskBaseId)
+        .filter((id): id is string => typeof id === 'string' && id.length > 0),
+    );
     const propertiesByTarget = new Map<string, Set<string>>();
 
     for (const entry of autoplayEntries) {
@@ -137,13 +143,20 @@ export function componentAnimationsNeedPreactFrameFallback(
       for (const track of entry.clip.tracks) {
         const target = nodeById.get(track.targetNodeId);
         if (!target) return true;
-        if (DIRECT_TRANSFORM_ANIMATION_PROPERTIES.has(track.property)) continue;
+        if (DIRECT_TRANSFORM_ANIMATION_PROPERTIES.has(track.property)) {
+          if (
+            clipMaskBaseIds.has(target.id) ||
+            ('clipContent' in target && Boolean(target.clipContent)) ||
+            (target.type === 'text' && (track.property === 'width' || track.property === 'height'))
+          ) return true;
+          continue;
+        }
         if (
           track.property === 'fill' ||
           track.property === 'stroke' ||
           track.property === 'strokeWidth'
         ) {
-          if (!isDirectStyleAnimationCompatible(target, track.property)) return true;
+          if (clipMaskBaseIds.has(target.id) || !isDirectStyleAnimationCompatible(target, track.property)) return true;
           continue;
         }
         if (track.property === 'pathMorph') {
