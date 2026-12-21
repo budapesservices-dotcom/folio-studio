@@ -56,6 +56,24 @@ describe('Node Logic numeric transform channels', () => {
     expect(numeric).toBe(compatibility);
   });
 
+  it('writes interpolated channels into an existing per-target scratch record', () => {
+    const from = parseTransformChannels('translate(0px, 0px) rotate(0deg) scale(1)')!;
+    const to = parseTransformChannels('translate(100px, 40px) rotate(80deg) scale(2)')!;
+    const scratch = {
+      translateX: 0,
+      translateY: 0,
+      rotate: 0,
+      scaleX: 1,
+      scaleY: 1,
+      uniformScale: true,
+    };
+    const first = interpolateTransformChannels(from, to, 0.25, 0.25, scratch);
+    const second = interpolateTransformChannels(from, to, 0.5, 0.5, scratch);
+    expect(first).toBe(scratch);
+    expect(second).toBe(scratch);
+    expect(second).toMatchObject({ translateX: 50, translateY: 20, rotate: 40, scaleX: 1.5 });
+  });
+
   it('keeps advanced CSS transforms on the lossless compatibility path', () => {
     expect(parseTransformChannels('matrix(1, 0.2, 0, 1, 4, 8)')).toBeUndefined();
   });

@@ -444,13 +444,20 @@ describe('FOLIO Set Layer — Transform, Easing, Spring Physics & Multi-Node Rel
     expect(snap.nodeOverrides[boxAId]?.transform).toBe('translateX(100px)');
     expect(snap.nodeOverrides[boxAId]?.opacity).toBe(0.2);
 
-    // At t=100ms: transform is 25% (25px), opacity is 50% (1 -> 0.2 = 0.6)
-    const at100 = rt.evaluateOverridesAtTime(100)[boxAId];
+    // The RAF path reuses one caller-owned map and per-target transition record.
+    const frameBuffer: Record<string, import('../src/engines/prototype').PrototypeNodeOverride> = {};
+    const frameAt100 = rt.evaluateOverridesAtTime(100, frameBuffer);
+    const at100 = frameAt100[boxAId];
+    expect(frameAt100).toBe(frameBuffer);
     expect(at100?.transform).toBe('translateX(25px)');
     expect(at100?.opacity).toBeCloseTo(0.6, 3);
 
     // At t=200ms: opacity has finished (0.2), while transform is still 50% (50px) — zero clobbering!
-    const at200 = rt.evaluateOverridesAtTime(200)[boxAId];
+    const frameRecordAt100 = at100;
+    const frameAt200 = rt.evaluateOverridesAtTime(200, frameBuffer);
+    const at200 = frameAt200[boxAId];
+    expect(frameAt200).toBe(frameBuffer);
+    expect(at200).toBe(frameRecordAt100);
     expect(at200?.transform).toBe('translateX(50px)');
     expect(at200?.opacity).toBeCloseTo(0.2, 3);
 

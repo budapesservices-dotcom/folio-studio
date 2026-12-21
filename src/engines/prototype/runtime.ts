@@ -1012,7 +1012,13 @@ export function createPrototypeRuntime(
         for (const id in baseOverrides) evaluated[id] = baseOverrides[id];
       }
       framePreparedTransitionTargets.clear();
-      if (activeTransitions.size === 0) return evaluated;
+      if (activeTransitions.size === 0) {
+        if (reusableFrameOverrides) {
+          frameTransitionOverridesByTarget.clear();
+          frameTransformChannelsByTarget.clear();
+        }
+        return evaluated;
+      }
       const safeElapsed = Number.isFinite(elapsedMs) ? Math.max(0, elapsedMs) : 0;
 
       for (const tr of activeTransitions.values()) {
@@ -1091,6 +1097,14 @@ export function createPrototypeRuntime(
           );
         }
         evaluated[tr.targetNodeId] = target;
+      }
+      if (reusableFrameOverrides) {
+        // Drop per-target scratch when its transition has completed or was replaced.
+        for (const targetId of frameTransitionOverridesByTarget.keys()) {
+          if (framePreparedTransitionTargets.has(targetId)) continue;
+          frameTransitionOverridesByTarget.delete(targetId);
+          frameTransformChannelsByTarget.delete(targetId);
+        }
       }
       return evaluated;
     },
