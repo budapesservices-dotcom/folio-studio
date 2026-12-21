@@ -84,7 +84,9 @@ describe('Path Skinning browser codegen contract', () => {
     expect(js).toContain('var skinDomTreeObserver = null;');
     expect(js).toContain('skinDomTreeObserver.observe(document.documentElement, { childList: true, subtree: true });');
     expect(js).toContain('function skinResolvePathSkinDomTargets(wrapper, scratch) {');
-    expect(js).toContain('Object.assign(point, source);');
+    expect(js).toContain('point.id = source.id; point.pointType = source.pointType;');
+    expect(js).toContain('if (Object.prototype.hasOwnProperty.call(source, "cornerRadius")) point.cornerRadius = source.cornerRadius; else delete point.cornerRadius;');
+    expect(js).not.toContain('Object.assign(point, source);');
     expect(js).toContain('var points = bindingScratch.points;');
     expect(js).toContain('var contourPoints = bindingScratch.contourPointBuffers[ci];');
     expect(js).toContain('skinOutput.path = targetPath; skinOutput.d = contourDs.join(" "); outputCount++;');

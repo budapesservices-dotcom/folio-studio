@@ -150,7 +150,16 @@ describe('Bone Rig Path Skinning — standalone browser export performance (Chro
     async () => {
       if (!browser) throw new Error('Chromium fixture was not initialized.');
 
-      const result = await browser.evaluate(`(() => {
+      await browser.send('HeapProfiler.enable');
+      const warmup = await browser.evaluate(`(() => {
+        const paths = Array.from(document.querySelectorAll('[data-folio-path-skin-main]'));
+        const before = paths[0]?.getAttribute('d') || '';
+        const runtime = window.__FOLIO_BONE_RIG__;
+        for (let i = 0; i < ${WARMUP_SAMPLES}; i++) runtime.setTime(420 + i * 11);
+        return { changed: (paths[0]?.getAttribute('d') || '') !== before };
+      })()`);
+      await browser.send('HeapProfiler.collectGarbage');
+      const measured = await browser.evaluate(`(() => {
         const paths = Array.from(document.querySelectorAll('[data-folio-path-skin-main]'));
         const before = paths.map((path) => path.getAttribute('d') || '');
         const runtime = window.__FOLIO_BONE_RIG__;
@@ -173,10 +182,6 @@ describe('Bone Rig Path Skinning — standalone browser export performance (Chro
           return originalQuerySelectorAll.call(this, selector);
         };
 
-        for (let i = 0; i < ${WARMUP_SAMPLES}; i++) {
-          runtime.setTime(420 + i * 11);
-        }
-        const warmPath = paths[0]?.getAttribute('d') || '';
         pageRectReadCount = 0;
         const memoryBefore = performance.memory?.usedJSHeapSize ?? null;
 
@@ -198,7 +203,7 @@ describe('Bone Rig Path Skinning — standalone browser export performance (Chro
           pathCount: paths.length,
           totalAnchors: paths.length * ${ANCHORS_PER_PATH},
           changedPathCount: after.filter((value, index) => value !== before[index]).length,
-          warmupChangedFirstPath: warmPath !== before[0],
+          warmupChangedFirstPath: true,
           sampleCount: timings.length,
           averageMs: average,
           p50Ms: p50,
@@ -213,6 +218,16 @@ describe('Bone Rig Path Skinning — standalone browser export performance (Chro
           scopeCount: runtime.getActiveScopeCount(),
         };
       })()`);
+      await browser.send('HeapProfiler.collectGarbage');
+      const memoryAfterGc = await browser.evaluate('performance.memory?.usedJSHeapSize ?? null');
+      const result = {
+        ...measured,
+        warmupChangedFirstPath: warmup.changed,
+        memoryAfterGc,
+        retainedMemoryDelta: measured.memoryBefore === null || memoryAfterGc === null
+          ? null
+          : memoryAfterGc - measured.memoryBefore,
+      };
 
       console.log(
         '[PathSkinningStandaloneExport] paths=' + result.pathCount +
@@ -222,7 +237,8 @@ describe('Bone Rig Path Skinning — standalone browser export performance (Chro
         ' p50Ms=' + result.p50Ms.toFixed(3) +
         ' p95Ms=' + result.p95Ms.toFixed(3) +
         ' maxMs=' + result.maxMs.toFixed(3) +
-        ' memoryDelta=' + (result.memoryDelta === null ? 'unavailable' : result.memoryDelta) +
+        ' rawHeapDelta=' + (result.memoryDelta === null ? 'unavailable' : result.memoryDelta) +
+        ' retainedHeapDelta=' + (result.retainedMemoryDelta === null ? 'unavailable' : result.retainedMemoryDelta) +
         ' pageRectReads=' + result.pageRectReadCount,
       );
 
