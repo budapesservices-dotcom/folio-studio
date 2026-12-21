@@ -11,7 +11,19 @@ export function getCanvasAnimationFrameScopeKey(scope: 'main' | 'component', doc
 function getActiveFrame(frames: Map<CanvasAnimationFrameSource, CanvasAnimationFrame> | undefined): CanvasAnimationFrame | null {
   if (!frames) return null;
   let winner: CanvasAnimationFrame | null = null, winnerPriority = -1;
-  for (const [source, frame] of frames) { const priority = SOURCE_PRIORITY[source]; if (priority > winnerPriority) { winner = frame; winnerPriority = priority; } }
+  for (const [source, frame] of frames) {
+    const priority = SOURCE_PRIORITY[source];
+    if (priority > winnerPriority) {
+      winner = frame;
+      winnerPriority = priority;
+    }
+  }
+  const componentTimeMs = frames.get('component')?.animationTimeMs;
+  if (winner && winner.animationTimeMs === undefined && componentTimeMs !== undefined) {
+    // Scene/rig ownership follows source priority, while embedded component time
+    // remains an independent channel and continues ticking underneath overlays.
+    return { ...winner, animationTimeMs: componentTimeMs };
+  }
   return winner;
 }
 function notifyScope(scopeKey: string): void {
