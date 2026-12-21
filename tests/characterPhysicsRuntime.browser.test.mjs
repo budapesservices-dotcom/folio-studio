@@ -2807,7 +2807,7 @@ it.skipIf(!hasOfficialReactDomTestRuntime())('runs the compiled React Component 
     }
   }, 60_000);
 
-  }, 60_000);\n\nit('profiles browser runtime scaling across 1, 2, 4, 8, and 16 Component actors', async () => {
+  it('profiles browser runtime scaling across 1, 2, 4, 8, and 16 Component actors', async () => {
     const actorCounts = [1, 2, 4, 8, 16];
     const scenarioMetrics = [];
 
