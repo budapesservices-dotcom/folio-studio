@@ -66,8 +66,8 @@ describe('Path Skinning browser codegen contract', () => {
     expect(generated.some((point) => point.id === 'open-middle-r1')).toBe(true);
   });
   it('filters generated path-skin bones by stable IDs when source order differs from evaluation order', () => {
-    const js = emitPathSkinningRuntimeLines('', 'js').join('\\n');
-    const createRuntimeFunction = Function(js + '\\nreturn skinPrepareBoneDeltas;') as () => (
+    const js = emitPathSkinningRuntimeLines('', 'js').join('\n');
+    const createRuntimeFunction = Function(js + '\nreturn skinPrepareBoneDeltas;') as () => (
       binding: {
         usedBoneIndices: number[];
         usedBoneIds: string[];
