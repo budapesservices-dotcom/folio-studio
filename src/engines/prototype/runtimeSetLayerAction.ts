@@ -133,7 +133,8 @@ function resolveSetLayerTransformValue(
   if (parsedIncoming) {
     const trimmed = incomingCss.trim();
     if (!trimmed || trimmed.toLowerCase() === 'none') {
-      return { value: incomingCss, channels: parsedIncoming };
+      // A reset is represented by the raw CSS value, not an active identity override.
+      return { value: incomingCss };
     }
     if (!compose) {
       // Keep the authored CSS value byte-for-byte for Preview/export while Canvas consumes channels.
@@ -357,7 +358,10 @@ export function executeSetLayerNodeAction(
               opValid = false;
             } else {
               appliedValue = snapshot.value;
-              appliedTransformChannels = parseTransformChannels(String(snapshot.value ?? ''));
+              const snapshotTransform = String(snapshot.value ?? '').trim();
+              appliedTransformChannels = snapshotTransform && snapshotTransform.toLowerCase() !== 'none'
+                ? parseTransformChannels(snapshotTransform)
+                : undefined;
               restoreTransformOrigin = snapshot.transformOrigin;
               consumeHoverSnapshot = true;
             }
