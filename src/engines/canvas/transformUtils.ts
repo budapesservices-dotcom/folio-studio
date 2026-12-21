@@ -21,6 +21,7 @@ import {
 } from '../../core/transform';
 import { computeCanvasTiltTransformProps } from '../effects3d';
 import type { PrototypeNodeOverride } from '../prototype/runtime';
+import { hasActiveNodeTransformOverrides } from '../prototype/overrideResolution';
 import type { TransformVisualValues } from '../prototype/transformValue';
 
 const TRANSFORM_FUNC_RE = /([a-zA-Z0-9_-]+)\s*\(([^)]*)\)/g;
@@ -467,10 +468,8 @@ export function getAncestorGroupSvgTransforms(
     .map((entry) => entry.transform);
 }
 
-export {
-  hasActiveNodeOverrides,
-  hasActiveNodeTransformOverrides,
-} from '../prototype/overrideResolution';
+export { hasActiveNodeOverrides } from '../prototype/overrideResolution';
+export { hasActiveNodeTransformOverrides };
 
 export function hasActiveTransformOverrides(
   nodeOverrides?: Readonly<Record<string, PrototypeNodeOverride>>,
