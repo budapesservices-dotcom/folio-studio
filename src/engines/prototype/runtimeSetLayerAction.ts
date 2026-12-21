@@ -131,14 +131,23 @@ function resolveSetLayerTransformValue(
 ): { readonly value: string; readonly channels?: TransformVisualValues } {
   const parsedIncoming = parseTransformChannels(incomingCss);
   if (parsedIncoming) {
-    const channels = compose
-      ? composeSamePassTransformChannels(
-          existingChannels ?? parseTransformChannels(existingCss),
-          incomingCss,
-        )
-      : parsedIncoming;
+    const trimmed = incomingCss.trim();
+    if (!trimmed || trimmed.toLowerCase() === 'none') {
+      return { value: incomingCss, channels: parsedIncoming };
+    }
+    if (!compose) {
+      // Keep the authored CSS value byte-for-byte for Preview/export while Canvas consumes channels.
+      return { value: incomingCss, channels: parsedIncoming };
+    }
+    const channels = composeSamePassTransformChannels(
+      existingChannels ?? parseTransformChannels(existingCss),
+      incomingCss,
+    );
     if (channels) {
-      return { value: serializeVisualTransformToCss(channels), channels };
+      return {
+        value: composeSamePassTransform(existingCss, incomingCss),
+        channels,
+      };
     }
   }
   return {

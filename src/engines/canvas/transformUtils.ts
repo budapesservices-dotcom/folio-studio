@@ -40,6 +40,44 @@ function hasActiveTransformChannels(channels: TransformVisualValues | undefined)
     Math.abs(channels.scaleY - 1) > 1e-6;
 }
 
+function transformChannelsToSvgTransform(
+  node: Pick<DesignNode, 'x' | 'y' | 'width' | 'height' | 'transformOrigin'> &
+    Partial<Pick<DesignNode, 'visualOffset' | 'customPivot'>>,
+  channels: TransformVisualValues,
+  overrideOrigin?: string | null,
+): string | undefined {
+  const pivot =
+    typeof overrideOrigin === 'string' && overrideOrigin.trim().length > 0
+      ? resolveCssOrReferenceOriginPoint(node, overrideOrigin, node.customPivot)
+      : resolveNodePivot(node);
+  const cx = pivot.x + (node.visualOffset?.x ?? 0);
+  const cy = pivot.y + (node.visualOffset?.y ?? 0);
+  const tx = roundSvgNum(channels.translateX);
+  const ty = roundSvgNum(channels.translateY);
+  const rotation = roundSvgNum(channels.rotate);
+  const sx = roundSvgNum(channels.scaleX);
+  const sy = roundSvgNum(channels.scaleY);
+  const ops: string[] = [];
+
+  if (Math.abs(tx) > 1e-6 && Math.abs(ty) > 1e-6) {
+    ops.push(`translate(${tx} ${ty})`);
+  } else if (Math.abs(tx) > 1e-6) {
+    ops.push(`translate(${tx} 0)`);
+  } else if (Math.abs(ty) > 1e-6) {
+    ops.push(`translate(0 ${ty})`);
+  }
+  if (Math.abs(rotation) > 1e-6) ops.push(`rotate(${rotation})`);
+  if (Math.abs(sx - 1) > 1e-6 || Math.abs(sy - 1) > 1e-6) {
+    ops.push(`scale(${sx} ${sy})`);
+  }
+  if (ops.length === 0) return undefined;
+
+  const onlyPureTranslates = Math.abs(rotation) <= 1e-6 &&
+    Math.abs(sx - 1) <= 1e-6 && Math.abs(sy - 1) <= 1e-6;
+  if (onlyPureTranslates) return ops.join(' ');
+  return `translate(${roundSvgNum(cx)} ${roundSvgNum(cy)}) ${ops.join(' ')} translate(${roundSvgNum(-cx)} ${roundSvgNum(-cy)})`;
+}
+
 function composeRuntimeTransformChannelsMatrix(
   node: Pick<DesignNode, 'x' | 'y' | 'width' | 'height' | 'transformOrigin'> &
     Partial<Pick<DesignNode, 'customPivot'>>,
@@ -263,8 +301,10 @@ export function resolveNodeRuntimeSvgTransform(
   const key = overrideIdPrefix ? `${overrideIdPrefix}${node.id}` : node.id;
   const override = nodeOverrides[key];
   if (hasActiveTransformChannels(override?.transformChannels)) {
-    return matrixToSvgAttribute(
-      composeRuntimeTransformChannelsMatrix(node, override!.transformChannels!, override?.transformOrigin),
+    return transformChannelsToSvgTransform(
+      node,
+      override!.transformChannels!,
+      override?.transformOrigin,
     );
   }
   const raw = override?.transform;

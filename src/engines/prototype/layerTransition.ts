@@ -420,7 +420,25 @@ function detectExplicitTransformAxes(raw: string): ExplicitTransformAxes {
 export function parseTransformChannels(
   raw: string | undefined | null,
 ): TransformVisualValues | undefined {
-  const parsed = parseCssTransformForVisual(raw ?? '');
+  const source = raw ?? '';
+  let lastRank = -1;
+  const tokenRe = /([a-zA-Z0-9_-]+)\\s*\\(([^()]*)\\)/g;
+  let match: RegExpExecArray | null;
+  while ((match = tokenRe.exec(source)) !== null) {
+    const fn = match[1].toLowerCase();
+    const rank = fn === 'translate' || fn === 'translatex' || fn === 'translatey'
+      ? 0
+      : fn === 'rotate' || fn === 'rotatez'
+        ? 1
+        : fn === 'scale' || fn === 'scalex' || fn === 'scaley'
+          ? 2
+          : -1;
+    // Transform order is significant in CSS. Only the canonical translate -> rotate -> scale
+    // order has a lossless representation in the independent numeric channels.
+    if (rank < 0 || rank < lastRank) return undefined;
+    lastRank = rank;
+  }
+  const parsed = parseCssTransformForVisual(source);
   return parsed.supported ? parsed.values : undefined;
 }
 
