@@ -10,6 +10,7 @@ import { findChromium, launchChromiumHtml } from "./helpers/chromiumHarness.mjs"
 
 const chromium = findChromium();
 const BASE_D = "M 0 0 L 200 0 L 200 120 L 0 120 Z";
+const MORPH_RAW_RECT_D = "M 0 0 C 0 0 200 0 200 0 C 200 0 200 120 200 120 C 200 120 0 120 0 120 C 0 120 0 0 0 0 Z";
 
 // Keep a different anchor count per clip. Shape Morph normalizes each keyframe
 // pair internally, so built-in presets can converge on identical SVG command
@@ -329,8 +330,8 @@ describe("State Machine Path Morph browser runtime", () => {
     const runtime = buildMorphBrowserFixture(undefined, 1, "override", true);
     const markup = `
 <svg viewBox="0 0 200 120" width="200" height="120">
-  <path data-folio-morph-path="true" d="M 0 0 L 200 0 L 200 120 L 0 120 Z"></path>
-  <path data-folio-morph-path="true" data-folio-path-skin-bound="true" d="M 0 0 L 200 0 L 200 120 L 0 120 Z"></path>
+  <path data-folio-morph-path="true" d="${MORPH_RAW_RECT_D}"></path>
+  <path data-folio-morph-path="true" data-folio-path-skin-bound="true" d="${MORPH_RAW_RECT_D}"></path>
 </svg>`;
     const html = `<!doctype html>
 <html><head><meta charset="utf-8"></head><body>
@@ -367,6 +368,9 @@ describe("State Machine Path Morph browser runtime", () => {
         const paths = Array.from(document.querySelectorAll("[data-folio-morph-path]"));
         return {
           visibleD: paths[0].getAttribute("d"),
+          visibleFadeD: paths[0].__folioSmMorphFade && paths[0].__folioSmMorphFade.clone.getAttribute("d"),
+          visibleOpacity: paths[0].style.opacity,
+          fadeOpacity: paths[0].__folioSmMorphFade && paths[0].__folioSmMorphFade.clone.style.opacity,
           rawD: paths[1].getAttribute("d"),
           sourceD: paths[1].__folioPathSkinSourceD,
           radii: paths[1].__folioPathSkinCornerRadii,
@@ -375,11 +379,28 @@ describe("State Machine Path Morph browser runtime", () => {
         };
       })()`);
       expect(transition.visibleD.match(/ C /g)).toHaveLength(5);
+      expect(transition.visibleFadeD.match(/ C /g)).toHaveLength(4);
+      expect(Number(transition.visibleOpacity)).toBeCloseTo(0.5, 1);
+      expect(Number(transition.fadeOpacity)).toBeCloseTo(0.5, 1);
       expect(transition.rawD.match(/ C /g)).toHaveLength(4);
       expect(transition.sourceD).toBe(transition.rawD);
       expect(transition.radii[1]).toBeCloseTo(2.8, 1);
       expect(transition.types).toEqual(["c", "c", "c", "c"]);
       expect(transition.errors).toEqual([]);
+
+      await browser.evaluate("window.__FOLIO_SM__.step(100); window.__FOLIO_SM__.step(100)");
+      const restored = await browser.evaluate(`() => {
+        const root = document.querySelector("[data-folio-id=sm-browser-morph-target]");
+        const paths = Array.from(root.querySelectorAll("[data-folio-morph-path]"));
+        return {
+          visibleD: paths[0].getAttribute("d"),
+          skinnedD: paths[1].getAttribute("d"),
+          cloneCount: root.querySelectorAll("[data-folio-morph-fade]").length,
+        };
+      }`);
+      expect(restored.visibleD).toBe(MORPH_RAW_RECT_D);
+      expect(restored.skinnedD).toBe(MORPH_RAW_RECT_D);
+      expect(restored.cloneCount).toBe(0);
     } finally {
       await browser.close();
     }
