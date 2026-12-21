@@ -372,7 +372,10 @@ export function executeSetLayerNodeAction(
             ...(hoverSnapshotKey ? { hoverSnapshotKey } : {}),
             ...(hoverSnapshotToCapture ? { hoverSnapshotToCapture } : {}),
             ...(prop.property === 'transform'
-              ? { transformChannels: appliedTransformChannels, transformFromChannels }
+              ? {
+                  transformChannels: appliedTransformChannels,
+                  transformFromChannels: fromTransformChannels,
+                }
               : {}),
             ...(consumeHoverSnapshot ? { consumeHoverSnapshot: true, restoreTransformOrigin } : {}),
           });
@@ -665,7 +668,10 @@ export function executeSetLayerNodeAction(
         ...transitionSpec,
         targetNodeId,
         ...(fromTransformChannels && appliedTransformChannels
-          ? { transformFromChannels, transformToChannels: appliedTransformChannels }
+          ? {
+              transformFromChannels: fromTransformChannels,
+              transformToChannels: appliedTransformChannels,
+            }
           : {}),
       });
     } else {

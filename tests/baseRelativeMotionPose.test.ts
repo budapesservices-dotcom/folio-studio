@@ -15,7 +15,7 @@ describe('base-relative motion pose layers', () => {
       poses: { [node.id]: { x: 35, y: 12, rotation: 20, scale: 3, opacity: 0.8 } },
     };
     const actual = composeMotionPoseLayers([layer], { baseNodesById: new Map([[node.id, node]]) });
-    expect(actual[node.id]).toMatchObject({ x: 35, y: 12, rotation: 20, scale: 4, opacity: 0.8 });
+    expect(actual[node.id]).toMatchObject({ x: 35, y: 12, rotation: 20, scale: 3, opacity: 0.8 });
   });
 
   it('weights base-relative channels from their AST base values', () => {

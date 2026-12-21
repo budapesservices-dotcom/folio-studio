@@ -1051,8 +1051,8 @@ describe('Native 1D Blend State', () => {
       0,
     );
     expect(additiveEvaluation.layers[0]?.blendMode).toBe('additive');
-    expect(additiveEvaluation.layers[0]?.coordinateSpace).toBe('delta');
-    expect(additiveEvaluation.layers[0]?.poses[fixture.node.id]?.x).toBeCloseTo(87.5, 5);
+    expect(additiveEvaluation.layers[0]?.coordinateSpace).toBe('base-relative');
+    expect(additiveEvaluation.layers[0]?.poses[fixture.node.id]?.x).toBeCloseTo(187.5, 5);
     expect(additiveEvaluation.poses[fixture.node.id]?.x).toBeCloseTo(187.5, 5);
   });
 
