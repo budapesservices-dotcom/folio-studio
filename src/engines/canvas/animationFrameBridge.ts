@@ -10,7 +10,12 @@ export interface CanvasAnimationFrame {
   readonly nodeLogicActive?: boolean;
 }
 type FrameListener = (frame: CanvasAnimationFrame | null) => void;
-const SOURCE_PRIORITY: Readonly<Record<CanvasAnimationFrameSource, number>> = { component: 0, motion: 1, 'state-machine': 2 };
+const SOURCE_PRIORITY: Readonly<Record<CanvasAnimationFrameSource, number>> = {
+  'node-logic': -1,
+  component: 0,
+  motion: 1,
+  'state-machine': 2,
+};
 const framesByScope = new Map<string, Map<CanvasAnimationFrameSource, CanvasAnimationFrame>>();
 const listenersByScope = new Map<string, Set<FrameListener>>();
 const lastNotifiedFrameByScope = new Map<string, CanvasAnimationFrame | null>();

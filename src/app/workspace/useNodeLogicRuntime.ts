@@ -96,6 +96,7 @@ export function useNodeLogicRuntime({
 
   const transitionFrameOverridesRef = useRef<Record<string, PrototypeNodeOverride>>({});
   const transitionRafRef = useRef<number | null>(null);
+  const nodeLogicClearRafRef = useRef<number | null>(null);
   const [runtimeSnapshot, setRuntimeSnapshot] = useState<PrototypeRuntimeSnapshot | null>(null);
 
   const cancelRuntimeTransitionPlayback = useCallback(() => {
@@ -103,6 +104,10 @@ export function useNodeLogicRuntime({
       cancelAnimationFrame(transitionRafRef.current);
     }
     transitionRafRef.current = null;
+    if (nodeLogicClearRafRef.current !== null && typeof cancelAnimationFrame === 'function') {
+      cancelAnimationFrame(nodeLogicClearRafRef.current);
+    }
+    nodeLogicClearRafRef.current = null;
   }, []);
 
   const commitRuntimeSnapshotWithTransitions = useCallback(
@@ -156,7 +161,10 @@ export function useNodeLogicRuntime({
           if (useImperativeFrames) {
             publishNodeLogicFrame(frameOverrides);
             // Clear after the final snapshot has had a frame to reach Canvas props.
-            requestAnimationFrame(() => publishNodeLogicFrame(null));
+            nodeLogicClearRafRef.current = requestAnimationFrame(() => {
+              nodeLogicClearRafRef.current = null;
+              publishNodeLogicFrame(null);
+            });
           }
           setRuntimeSnapshot(settledSnap);
           return;

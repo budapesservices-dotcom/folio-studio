@@ -817,25 +817,21 @@ export function stepStateMachine(
   for (const param of machine.parameters) {
     const current = nextParams[param.id];
     if (param.type === 'boolean' && typeof current !== 'boolean') {
-      if (current !== param.defaultValue) {
-        if (!writableNextParams) {
-          writableNextParams = { ...state.parameters };
-          nextParams = writableNextParams;
-        }
-        writableNextParams[param.id] = param.defaultValue;
+      if (!writableNextParams) {
+        writableNextParams = { ...state.parameters };
+        nextParams = writableNextParams;
       }
+      writableNextParams[param.id] = param.defaultValue;
     } else if (
       param.type === 'number' &&
       (typeof current !== 'number' || !Number.isFinite(current))
     ) {
       const defaultValue = clampNumberForParam(param, param.defaultValue);
-      if (current !== defaultValue) {
-        if (!writableNextParams) {
-          writableNextParams = { ...state.parameters };
-          nextParams = writableNextParams;
-        }
-        writableNextParams[param.id] = defaultValue;
+      if (!writableNextParams) {
+        writableNextParams = { ...state.parameters };
+        nextParams = writableNextParams;
       }
+      writableNextParams[param.id] = defaultValue;
     }
   }
   if (inputs?.parameters) {
