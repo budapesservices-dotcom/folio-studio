@@ -52,7 +52,6 @@ export function normalizeArchiveEntryPath(rawPath: string): string {
 }
 
 const textEncoder = new TextEncoder();
-const textDecoder = new TextDecoder();
 
 /**
  * Builds a standards-compliant Store-mode ZIP archive (PKZIP 2.0, UTF-8 flag 0x0800).

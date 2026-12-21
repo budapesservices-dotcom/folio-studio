@@ -2,7 +2,7 @@ import { migrateProjectToV2 } from '../document/migrations';
 import { sanitizeProjectNetworkSecrets } from '../document/networkSecrets';
 import { requireValidProject } from '../document/validation';
 import type { AssetReference, FolioProject } from '../document/types';
-import { buildZipArchive, parseZipArchive, type ZipArchiveEntry } from '../../engines/codegen/zipArchive';
+import { buildZipArchive, normalizeArchiveEntryPath, parseZipArchive, type ZipArchiveEntry } from '../../engines/codegen/zipArchive';
 import {
   MAX_PROJECT_FILE_BYTES,
   MissingExportAssetsError,

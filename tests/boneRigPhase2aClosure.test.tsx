@@ -730,7 +730,7 @@ describe('FOLIO Phase 2A Closure — Unified Motion Runtime Integration (Playbac
 });
 
 describe('FOLIO Phase 2A Closure — Security, Coalesced History & .flop v2 Persistence Audit', () => {
-  it('coalesces repeated rig.update commands into one atomic Undo/Redo step and survives .flop v2 JSON & ZIP round-trip without bumping formatVersion', () => {
+  it('coalesces repeated rig.update commands into one atomic Undo/Redo step and survives .flop v2 JSON & ZIP round-trip without bumping formatVersion', async () => {
     const project = createInitialProject('Rig Persistence & Coalesce');
     const page = getActivePage(project);
     const node = page.document.nodes[0];

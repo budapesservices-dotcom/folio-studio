@@ -96,7 +96,7 @@ describe('Facial phoneme timeline', () => {
     }))).toBe(false);
   });
 
-  it('round-trips authored phoneme intervals and rig references through a native .flop archive', () => {
+  it('round-trips authored phoneme intervals and rig references through a native .flop archive', async () => {
     const source = createInitialProject('Phoneme Archive Round Trip');
     const rig: RigDefinition = {
       id: 'face-rig',

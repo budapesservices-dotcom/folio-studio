@@ -867,7 +867,7 @@ describe('Phase 2D — Native IK Integration (Tool Rack, Scopes, Timeline, Persi
     expect(JSON.stringify(compArm)).toBe(compArmSnapshot);
   });
 
-  it('15. records IK chain pose into AnimationClip.boneTracks, supports Undo/Redo, persists .flop JSON/ZIP & IndexedDB-safe roundtrip, and keeps HTML/React export green', () => {
+  it('15. records IK chain pose into AnimationClip.boneTracks, supports Undo/Redo, persists .flop JSON/ZIP & IndexedDB-safe roundtrip, and keeps HTML/React export green', async () => {
     const baseProject = createInitialProject('IK Timeline Persistence');
     const store = createCanonicalEditorStore(createEditorState(baseProject));
     const client = createMainCanvasCommandClient(store);

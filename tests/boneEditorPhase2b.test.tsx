@@ -740,7 +740,7 @@ describe('Phase 2B — Pure Rig Authoring, Hierarchy, Joint Types & Capabilities
 });
 
 describe('Phase 2B — Native Commands, Delta History, Instance Isolation & .flop v2 Persistence', () => {
-  it('commits rig.create, coalesced rig.update, node deletion cleanup, Undo/Redo, and .flop v2 round-trip', () => {
+  it('commits rig.create, coalesced rig.update, node deletion cleanup, Undo/Redo, and .flop v2 round-trip', async () => {
     const project = createInitialProject();
     const store = createCanonicalEditorStore(createEditorState(project));
     const client = createMainCanvasCommandClient(store);
@@ -835,7 +835,7 @@ describe('Phase 2B — Native Commands, Delta History, Instance Isolation & .flo
     expect(comp.document.nodes[0].rotation).toBe(0);
   });
 
-  it('supports multiple rigs on one document without collisions and preserves legacy documents without rigs', () => {
+  it('supports multiple rigs on one document without collisions and preserves legacy documents without rigs', async () => {
     const project = createInitialProject();
     const store = createCanonicalEditorStore(createEditorState(project));
     const client = createMainCanvasCommandClient(store);
@@ -1090,7 +1090,7 @@ describe('Phase 2B.1 — Tool Architecture Contract, Full 6-Operation History & 
     expect(getAnimationToolDispatchSpec('bone-select').commandTargets).toEqual(['selection']);
   });
 
-  it('supports clean Undo/Redo through Native Commands for all 6 rig operations and preserves .flop v2 JSON + ZIP round-trip', () => {
+  it('supports clean Undo/Redo through Native Commands for all 6 rig operations and preserves .flop v2 JSON + ZIP round-trip', async () => {
     const project = createInitialProject();
     const store = createCanonicalEditorStore(createEditorState(project));
     const client = createMainCanvasCommandClient(store);

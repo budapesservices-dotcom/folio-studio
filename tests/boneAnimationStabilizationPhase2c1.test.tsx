@@ -745,7 +745,7 @@ describe('Phase 2C.1 — Stabilization & Integrity Program Regression Suite', ()
   });
 
   describe('Stage 5 & 6 — Persistence Formats (.flop JSON & ZIP) & Runtime/Export Parity', () => {
-    it('round-trips Page & Component boneTracks cleanly through .flop JSON and .flop ZIP archives', () => {
+    it('round-trips Page & Component boneTracks cleanly through .flop JSON and .flop ZIP archives', async () => {
       const fx = buildMultiScopeFixture();
       const json = serializeProjectToFlopJson(fx.project);
       const fromJson = migrateProjectToV2(parseProjectJsonSafe(json));

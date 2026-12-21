@@ -179,7 +179,7 @@ export function ProjectLibraryModal({
         return;
       }
       const portable = await materializeProjectAssetsForExport(source);
-      const bytes = serializeProjectToFlopZip(portable);
+      const bytes = await serializeProjectToFlopZip(portable);
       downloadBytesAsFile(
         bytes,
         `${slugifyFilename(source.metadata.name)}.flop`,
