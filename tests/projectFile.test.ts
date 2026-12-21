@@ -482,7 +482,6 @@ describe('Project JSON AST depth safety', () => {
     await expect(readProjectFile(fileFromProject(deeplyNestedProject)))
       .rejects.toThrow('maximum supported depth of ' + MAX_AST_DEPTH);
   });
-})
 
   it('rejects deeply nested project JSON inside a ZIP archive before migration', async () => {
     const project = createInitialProject('Deeply nested archived project');
