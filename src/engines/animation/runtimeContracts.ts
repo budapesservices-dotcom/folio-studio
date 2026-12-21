@@ -118,7 +118,7 @@ export type MotionBlendMode = 'override' | 'additive';
  * - `'delta'`: additive offsets relative to the prior composed pose or base node AST
  *   (e.g. `x: +20`, `rotation: +15`, `scale: 1.2` adding `+0.2`).
  */
-export type MotionPoseCoordinateSpace = 'absolute' | 'delta';
+export type MotionPoseCoordinateSpace = 'absolute' | 'delta' | 'base-relative';
 
 /**
  * Canonical default evaluation priority per motion source (lower applies first,

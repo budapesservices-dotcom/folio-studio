@@ -28,6 +28,7 @@ import {
   type UnifiedMotionRigEvaluationResult,
 } from './evaluator';
 import { composeMotionPoseLayers } from './preparedClip';
+import { getPreparedAnimationClipLookup } from './clipLookup';
 import {
   MOTION_SOURCE_DEFAULT_PRIORITY,
   type AnimatedNodePose,
@@ -89,23 +90,27 @@ export function blendDocumentRigPoses(
   }
 
   const blended: DocumentRigPoseInput = {};
-  const rigIds = new Set<string>([...Object.keys(fromPoses), ...Object.keys(toPoses)]);
-
-  for (const rigId of rigIds) {
-    const fromRig = fromPoses[rigId] ?? {};
-    const toRig = toPoses[rigId] ?? {};
-    const boneIds = new Set<string>([...Object.keys(fromRig), ...Object.keys(toRig)]);
-    if (boneIds.size === 0) continue;
-
+  const blendRig = (rigId: string, fromRig: Readonly<RigPoseMap>, toRig: Readonly<RigPoseMap>) => {
     const rigResult: RigPoseMap = {};
-    for (const boneId of boneIds) {
-      const fromPose = fromRig[boneId] ?? EMPTY_BONE_POSE;
-      const toPose = toRig[boneId] ?? EMPTY_BONE_POSE;
-      rigResult[boneId] = interpolateBonePose(fromPose, toPose, clampedAlpha);
+    for (const boneId in fromRig) {
+      rigResult[boneId] = interpolateBonePose(
+        fromRig[boneId] ?? EMPTY_BONE_POSE,
+        toRig[boneId] ?? EMPTY_BONE_POSE,
+        clampedAlpha,
+      );
     }
-    blended[rigId] = rigResult;
+    for (const boneId in toRig) {
+      if (Object.prototype.hasOwnProperty.call(fromRig, boneId)) continue;
+      rigResult[boneId] = interpolateBonePose(EMPTY_BONE_POSE, toRig[boneId] ?? EMPTY_BONE_POSE, clampedAlpha);
+    }
+    if (Object.keys(rigResult).length > 0) blended[rigId] = rigResult;
+  };
+  for (const rigId in fromPoses) blendRig(rigId, fromPoses[rigId] ?? {}, toPoses[rigId] ?? {});
+  for (const rigId in toPoses) {
+    if (!Object.prototype.hasOwnProperty.call(fromPoses, rigId)) {
+      blendRig(rigId, {}, toPoses[rigId] ?? {});
+    }
   }
-
   return blended;
 }
 
@@ -189,7 +194,7 @@ function resolveStateMachineOutputBlendMode(
   const targetStateId = runtimeState.activeTransition?.toStateId ??
     (runtimeState.exited ? runtimeState.exitHeldStateId : runtimeState.activeStateId);
   const targetState = targetStateId
-    ? machine.states.find((state) => state.id === targetStateId)
+    ? getPreparedStateMachine(machine).statesById.get(targetStateId)
     : undefined;
   if (machine.layer?.blendMode) return machine.layer.blendMode;
   return targetState?.blendMode === 'additive' ? 'additive' : 'override';
@@ -203,7 +208,7 @@ function resolveStateMachineLayerWeight(
   const parameterId = machine.layer?.weightParameterId;
   if (!parameterId) return baseWeight;
 
-  const parameter = machine.parameters.find((candidate) => candidate.id === parameterId);
+  const parameter = getPreparedStateMachine(machine).parametersById.get(parameterId);
   if (!parameter) return baseWeight;
   const rawValue = parameters[parameterId];
   if (parameter.type === 'boolean') {
@@ -850,15 +855,6 @@ function resolveCurrentRuntimePoses(
   };
 }
 
-function buildClipLookup(clips: readonly AnimationClip[] | undefined): Map<string, AnimationClip> {
-  const map = new Map<string, AnimationClip>();
-  if (!clips) return map;
-  for (let i = 0; i < clips.length; i += 1) {
-    map.set(clips[i].id, clips[i]);
-  }
-  return map;
-}
-
 function scopeDocumentRigsResult(
   baseRigs: DocumentRigsEvaluationResult,
   instancePath: string,
@@ -956,7 +952,7 @@ function sampleFacialInputsForState(
   clipsById: ReadonlyMap<string, AnimationClip>,
   loopOverride?: boolean,
 ): FacialAnimationInputsByRigId {
-  const state = machine.states.find((candidate) => candidate.id === stateId);
+  const state = getPreparedStateMachine(machine).statesById.get(stateId);
   const clip = state?.clipId ? clipsById.get(state.clipId) : undefined;
   if (!state || !clip) return {};
   const sampleTimeMs = resolveClipSampleTimeMs(
@@ -1065,7 +1061,7 @@ export function evaluateStateMachineOnDocument(
   inputs?: Omit<StateMachineStepInputs, 'captureCurrentPose'>,
   options: EvaluateStateMachineDocumentOptions = {},
 ): StateMachineDocumentEvaluationResult {
-  const clipsById = buildClipLookup(clips);
+  const clipsById = getPreparedAnimationClipLookup(clips);
   const hierarchy = getPreparedTransformHierarchy(document.nodes);
 
   const stepResult = stepStateMachine(machine, runtimeState, clips, dtMs, {
@@ -1156,16 +1152,14 @@ export function evaluateStateMachineOnDocument(
   const rigPriority = layerPriority ?? options.rigPriority ?? MOTION_SOURCE_DEFAULT_PRIORITY['rig-fk'];
 
   const layers: MotionPoseLayer[] = [];
-  const stateVisualPoses = outputBlendMode === 'additive'
-    ? convertAbsoluteVisualPosesToAdditive(sampled.visualPoses, hierarchy.nodeById)
-    : sampled.visualPoses;
+  const stateVisualPoses = sampled.visualPoses;
   if (Object.keys(stateVisualPoses).length > 0) {
     layers.push({
       id: `state-machine:${machine.id}`,
       source: 'keyframe-clip',
       blendMode: outputBlendMode,
       weight: layerWeight,
-      coordinateSpace: outputBlendMode === 'additive' ? 'delta' : 'absolute',
+      coordinateSpace: outputBlendMode === 'additive' ? 'base-relative' : 'absolute',
       priority: clipPriority,
       poses: stateVisualPoses,
     });
@@ -1246,7 +1240,7 @@ export function evaluateStateMachineOnComponentInstance(
   }
 
   const clips = component.animations;
-  const clipsById = buildClipLookup(clips);
+  const clipsById = getPreparedAnimationClipLookup(clips);
   const hierarchy = getPreparedTransformHierarchy(component.document.nodes);
 
   const stepResult = stepStateMachine(machine, runtimeState, clips, dtMs, {
@@ -1341,16 +1335,14 @@ export function evaluateStateMachineOnComponentInstance(
   const rigPriority = layerPriority ?? options.rigPriority ?? MOTION_SOURCE_DEFAULT_PRIORITY['rig-fk'];
 
   const layers: MotionPoseLayer[] = [];
-  const stateVisualPoses = outputBlendMode === 'additive'
-    ? convertAbsoluteVisualPosesToAdditive(sampled.visualPoses, hierarchy.nodeById)
-    : sampled.visualPoses;
+  const stateVisualPoses = sampled.visualPoses;
   if (Object.keys(stateVisualPoses).length > 0) {
     layers.push({
       id: `state-machine:${instancePath}:${machine.id}`,
       source: 'keyframe-clip',
       blendMode: outputBlendMode,
       weight: layerWeight,
-      coordinateSpace: outputBlendMode === 'additive' ? 'delta' : 'absolute',
+      coordinateSpace: outputBlendMode === 'additive' ? 'base-relative' : 'absolute',
       priority: clipPriority,
       poses: stateVisualPoses,
     });

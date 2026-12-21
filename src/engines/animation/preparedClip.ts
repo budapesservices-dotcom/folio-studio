@@ -518,7 +518,9 @@ export function composeMotionPoseLayers(
     const layer = orderedLayers[l];
     const weight = Math.max(0, Math.min(1, layer.weight));
     if (weight <= 0) continue;
+    const isBaseRelativeLayer = layer.coordinateSpace === 'base-relative';
     const isDeltaLayer =
+      isBaseRelativeLayer ||
       layer.coordinateSpace === 'delta' ||
       (layer.coordinateSpace === undefined && layer.blendMode === 'additive');
 
@@ -539,8 +541,13 @@ export function composeMotionPoseLayers(
             prevVal ??
             getBaseNumericPoseValue(baseNode, key) ??
             (key === 'scale' ? 1 : 0);
-          const delta = key === 'scale' ? (nextVal - 1) * weight : nextVal * weight;
-          target[key] = round3(base + delta);
+          let delta = key === 'scale' ? nextVal - 1 : nextVal;
+          if (isBaseRelativeLayer && key !== 'scale') {
+            const baseValue = getBaseNumericPoseValue(baseNode, key);
+            if (baseValue === undefined) continue;
+            delta = nextVal - baseValue;
+          }
+          target[key] = round3(base + delta * weight);
         } else if (weight >= 1) {
           target[key] = nextVal;
         } else {

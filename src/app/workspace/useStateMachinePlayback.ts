@@ -298,8 +298,6 @@ export function useStateMachinePlayback({
 
         const queuedParams = pendingParamUpdatesRef.current;
         const queuedTriggers = pendingTriggersRef.current;
-        pendingParamUpdatesRef.current = {};
-        pendingTriggersRef.current = [];
 
         const characterStep = stepCharacterRuntimePlayback({
           document: latestDocRef.current,
@@ -318,6 +316,8 @@ export function useStateMachinePlayback({
             ...(secondaryMotionStateRef.current ? { secondaryMotionState: secondaryMotionStateRef.current } : {}),
           },
         });
+        for (const key in queuedParams) delete queuedParams[key];
+        queuedTriggers.length = 0;
         characterRuntimeRef.current = characterStep.nextState;
 
         const evaluated = characterStep.evaluation;

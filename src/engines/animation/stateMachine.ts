@@ -18,6 +18,7 @@ import {
   STATE_MACHINE_NUMBER_EPSILON,
 } from '../../core/document/stateMachineModel';
 import { evaluateEasing } from './easing';
+import { getPreparedAnimationClipLookup } from './clipLookup';
 import type { MotionPoseMap } from './runtimeContracts';
 
 export const STATE_MACHINE_SNAPSHOT_SOURCE_ID = '__snapshot__' as const;
@@ -308,15 +309,6 @@ export function resolveStateEffectiveLoop(
     default:
       return Boolean(clip?.loop);
   }
-}
-
-function buildClipMap(clips: readonly AnimationClip[] | undefined): Map<string, AnimationClip> {
-  const map = new Map<string, AnimationClip>();
-  if (!clips) return map;
-  for (let i = 0; i < clips.length; i += 1) {
-    map.set(clips[i].id, clips[i]);
-  }
-  return map;
 }
 
 function resolveParameter(
@@ -785,7 +777,7 @@ export function stepStateMachine(
   inputs?: StateMachineStepInputs,
 ): StateMachineStepResult {
   const prepared = getPreparedStateMachine(machine);
-  const clipMap = buildClipMap(clips);
+  const clipMap = getPreparedAnimationClipLookup(clips);
   const events: StateMachineStepEvent[] = [];
   const warnings: StateMachineRecoveryWarning[] = [];
 
