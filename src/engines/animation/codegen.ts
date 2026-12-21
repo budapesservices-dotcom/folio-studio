@@ -25,6 +25,7 @@ import { sanitizeCssValue } from '../codegen/sanitize';
 import {
   prepareMorphPair,
 } from '../../core/document/pathMorph';
+import { FLAG_CR } from '../../core/document/pathMorph/types';
 import {
   computeContourTrimIntervals,
   evaluateMotionPathAtProgress,
@@ -1645,9 +1646,12 @@ export type CompiledMorphEasing =
 export interface CompiledMorphContour {
   n: number;
   closed: boolean;
-  /** Interleaved [x, y, hiX, hiY, hoX, hoY] * n (6 numbers per anchor) */
+  /** Interleaved [x, y, hiX, hiY, hoX, hoY] * n (6 numbers per anchor). */
   from: number[];
   to: number[];
+  /** Optional linearly interpolated per-anchor corner radii; kept out of the geometry stride. */
+  cornerRadiiFrom?: number[];
+  cornerRadiiTo?: number[];
 }
 
 export interface CompiledMorphSegment {
@@ -1656,9 +1660,12 @@ export interface CompiledMorphSegment {
   easing: CompiledMorphEasing;
   n: number;
   closed: boolean;
-  /** Interleaved [x, y, hiX, hiY, hoX, hoY] * n (6 numbers per anchor) */
+  /** Interleaved [x, y, hiX, hiY, hoX, hoY] * n (6 numbers per anchor). */
   from: number[];
   to: number[];
+  /** Optional linearly interpolated per-anchor corner radii; kept out of the geometry stride. */
+  cornerRadiiFrom?: number[];
+  cornerRadiiTo?: number[];
   /** Optional matched subpath / hole contours for multi-contour morphing. */
   subpaths?: CompiledMorphContour[];
 }
@@ -1712,6 +1719,18 @@ function packBuffer6(buf: Float64Array, flags: Uint8Array, count: number): numbe
   return out;
 }
 
+function packCornerRadii(buf: Float64Array, flags: Uint8Array, count: number): number[] | undefined {
+  const radii = new Array<number>(count);
+  let hasRadius = false;
+  for (let i = 0; i < count; i += 1) {
+    const value = flags[i] & FLAG_CR ? buf[i * 7 + 6] : 0;
+    const radius = typeof value === 'number' && Number.isFinite(value) ? Math.max(0, Math.round(value * 100) / 100) : 0;
+    radii[i] = radius;
+    if (radius > 0.01) hasRadius = true;
+  }
+  return hasRadius ? radii : undefined;
+}
+
 /**
  * Single canonical compiler for page + component-instance `pathMorph` animation clips.
  * Shared by Live Preview, standalone HTML5 export, AND React TSX runtime export so
@@ -1736,11 +1755,19 @@ export function compileMorphTrack(
     const pair = prepareMorphPair(snapStr, snapStr);
     if (pair && pair.compatible && pair.pointCount >= 2) {
       const packed = packBuffer6(pair.fromBuf, pair.flags, pair.pointCount);
+      const radii = packCornerRadii(pair.fromBuf, pair.flags, pair.pointCount);
       const subpaths: CompiledMorphContour[] | undefined =
         pair.subpathPairs && pair.subpathPairs.length > 0
           ? pair.subpathPairs.map((sp) => {
               const spPacked = packBuffer6(sp.fromBuf, sp.flags, sp.pointCount);
-              return { n: sp.pointCount, closed: sp.closed, from: spPacked, to: spPacked };
+              const spRadii = packCornerRadii(sp.fromBuf, sp.flags, sp.pointCount);
+              return {
+                n: sp.pointCount,
+                closed: sp.closed,
+                from: spPacked,
+                to: spPacked,
+                ...(spRadii ? { cornerRadiiFrom: spRadii, cornerRadiiTo: spRadii } : {}),
+              };
             })
           : undefined;
       segments.push({
@@ -1751,6 +1778,7 @@ export function compileMorphTrack(
         closed: pair.closed,
         from: packed,
         to: packed,
+        ...(radii ? { cornerRadiiFrom: radii, cornerRadiiTo: radii } : {}),
         ...(subpaths ? { subpaths } : {}),
       });
     }
@@ -1760,14 +1788,22 @@ export function compileMorphTrack(
       const b = sorted[i + 1];
       const pair = prepareMorphPair(String(a.value), String(b.value));
       if (!pair || !pair.compatible || pair.pointCount < 2) continue;
+      const radiiFrom = packCornerRadii(pair.fromBuf, pair.flags, pair.pointCount);
+      const radiiTo = packCornerRadii(pair.toBuf, pair.flags, pair.pointCount);
       const subpaths: CompiledMorphContour[] | undefined =
         pair.subpathPairs && pair.subpathPairs.length > 0
-          ? pair.subpathPairs.map((sp) => ({
-              n: sp.pointCount,
-              closed: sp.closed,
-              from: packBuffer6(sp.fromBuf, sp.flags, sp.pointCount),
-              to: packBuffer6(sp.toBuf, sp.flags, sp.pointCount),
-            }))
+          ? pair.subpathPairs.map((sp) => {
+              const spRadiiFrom = packCornerRadii(sp.fromBuf, sp.flags, sp.pointCount);
+              const spRadiiTo = packCornerRadii(sp.toBuf, sp.flags, sp.pointCount);
+              return {
+                n: sp.pointCount,
+                closed: sp.closed,
+                from: packBuffer6(sp.fromBuf, sp.flags, sp.pointCount),
+                to: packBuffer6(sp.toBuf, sp.flags, sp.pointCount),
+                ...(spRadiiFrom ? { cornerRadiiFrom: spRadiiFrom } : {}),
+                ...(spRadiiTo ? { cornerRadiiTo: spRadiiTo } : {}),
+              };
+            })
           : undefined;
       segments.push({
         t0: Math.round(a.timeMs),
@@ -1777,6 +1813,8 @@ export function compileMorphTrack(
         closed: pair.closed,
         from: packBuffer6(pair.fromBuf, pair.flags, pair.pointCount),
         to: packBuffer6(pair.toBuf, pair.flags, pair.pointCount),
+        ...(radiiFrom ? { cornerRadiiFrom: radiiFrom } : {}),
+        ...(radiiTo ? { cornerRadiiTo: radiiTo } : {}),
         ...(subpaths ? { subpaths } : {}),
       });
     }
@@ -1887,47 +1925,93 @@ export function buildLivePreviewMorphScript(
     '    }',
     '    return x;',
     '  }',
-    '  function appendContourD(parts,n,closed,a,b,t){',
-    '    if(n<2)return;',
-    '    var x0=a[0]+(b[0]-a[0])*t,y0=a[1]+(b[1]-a[1])*t;',
-    '    parts.push("M "+x0.toFixed(2)+" "+y0.toFixed(2));',
-    '    for(var i=0;i<n;i++){',
-    '      var j=(i+1)%n;if(!closed&&j===0)break;',
-    '      var bi=i*6,bj=j*6;',
-    '      var c1x=a[bi+4]+(b[bi+4]-a[bi+4])*t,c1y=a[bi+5]+(b[bi+5]-a[bi+5])*t;',
-    '      var c2x=a[bj+2]+(b[bj+2]-a[bj+2])*t,c2y=a[bj+3]+(b[bj+3]-a[bj+3])*t;',
-    '      var ex=a[bj]+(b[bj]-a[bj])*t,ey=a[bj+1]+(b[bj+1]-a[bj+1])*t;',
-    '      parts.push("C "+c1x.toFixed(2)+" "+c1y.toFixed(2)+" "+c2x.toFixed(2)+" "+c2y.toFixed(2)+" "+ex.toFixed(2)+" "+ey.toFixed(2));',
-    '    }',
-    '    if(closed)parts.push("Z");',
-    '  }',
-    '  function buildPathD(seg,t){',
-    '    var parts=[];',
-    '    appendContourD(parts,seg.n,seg.closed,seg.from,seg.to,t);',
-    '    if(seg.subpaths&&seg.subpaths.length){',
-    '      for(var s=0;s<seg.subpaths.length;s++){',
-    '        var sp=seg.subpaths[s];',
-    '        appendContourD(parts,sp.n,sp.closed,sp.from,sp.to,t);',
-    '      }',
-    '    }',
-    '    return parts.join(" ");',
-    '  }',
-    '  function evalTrack(tr,timeMs){',
-    '    var segs=tr.segments;if(!segs.length)return null;',
-    '    if(timeMs<=segs[0].t0)return buildPathD(segs[0],0);',
-    '    var last=segs[segs.length-1];',
-    '    if(timeMs>=last.t1)return buildPathD(last,1);',
-    '    for(var i=0;i<segs.length;i++){',
-    '      var s=segs[i];',
-    '      if(timeMs>=s.t0&&timeMs<=s.t1){',
-    '        var span=s.t1-s.t0;',
-    '        var raw=span>0?(timeMs-s.t0)/span:1;',
-    '        return buildPathD(s,evalEasing(s.easing,raw));',
-    '      }',
-    '    }',
-    '    return buildPathD(last,1);',
-    '  }',
-    '  function findWrapEl(nodeId){',
+    "  function morphSerializeContour(parts,points,closed){",
+    "    if(!points.length)return;",
+    "    var first=points[0],d=\"M \"+morphRound(first.x)+\" \"+morphRound(first.y);",
+    "    var segments=closed?points.length:points.length-1;",
+    "    for(var i=0;i<segments;i++){",
+    "      var a=points[i],b=points[(i+1)%points.length],c1=a.handleOut||a,c2=b.handleIn||b;",
+    "      d+=\" C \"+morphRound(c1.x)+\" \"+morphRound(c1.y)+\" \"+morphRound(c2.x)+\" \"+morphRound(c2.y)+\" \"+morphRound(b.x)+\" \"+morphRound(b.y);",
+    "    }",
+    "    if(closed)d+=\" Z\";",
+    "    parts.push(d);",
+    "  }",
+    "  function morphRound(value){return Math.round(value*100)/100;}",
+    "  function morphExpandCorners(points,closed){",
+    "    var count=points.length,expanded=[];",
+    "    for(var i=0;i<count;i++){",
+    "      var current=points[i],radius=typeof current.cornerRadius===\"number\"&&Number.isFinite(current.cornerRadius)?current.cornerRadius:0;",
+    "      var openEndpoint=!closed&&(i===0||i===count-1);",
+    "      var hasHandles=Boolean(current.handleIn||current.handleOut);",
+    "      if(radius<=0.01||openEndpoint||hasHandles||current.pointType!==\"corner\"){",
+    "        expanded.push({x:current.x,y:current.y,handleIn:current.handleIn});",
+    "        expanded.push({x:current.x,y:current.y,handleOut:current.handleOut});",
+    "        continue;",
+    "      }",
+    "      var previous=points[(i-1+count)%count],next=points[(i+1)%count];",
+    "      var vx=previous.x-current.x,vy=previous.y-current.y,nx=next.x-current.x,ny=next.y-current.y;",
+    "      var previousLength=Math.hypot(vx,vy),nextLength=Math.hypot(nx,ny);",
+    "      if(previousLength<0.1||nextLength<0.1){",
+    "        expanded.push({x:current.x,y:current.y,handleIn:current.handleIn});",
+    "        expanded.push({x:current.x,y:current.y,handleOut:current.handleOut});",
+    "        continue;",
+    "      }",
+    "      var distance=Math.min(radius,previousLength*0.48,nextLength*0.48);",
+    "      if(distance<=0.05){",
+    "        expanded.push({x:current.x,y:current.y,handleIn:current.handleIn});",
+    "        expanded.push({x:current.x,y:current.y,handleOut:current.handleOut});",
+    "        continue;",
+    "      }",
+    "      var entryX=current.x+(vx/previousLength)*distance,entryY=current.y+(vy/previousLength)*distance;",
+    "      var exitX=current.x+(nx/nextLength)*distance,exitY=current.y+(ny/nextLength)*distance,kappa=0.5522847498307936;",
+    "      expanded.push({x:morphRound(entryX),y:morphRound(entryY),handleOut:{x:morphRound(entryX+(current.x-entryX)*kappa),y:morphRound(entryY+(current.y-entryY)*kappa)}});",
+    "      expanded.push({x:morphRound(exitX),y:morphRound(exitY),handleIn:{x:morphRound(exitX+(current.x-exitX)*kappa),y:morphRound(exitY+(current.y-exitY)*kappa)}});",
+    "    }",
+    "    return expanded;",
+    "  }",
+    "  function appendContourD(rawParts,roundedParts,n,closed,a,b,t,radiiFrom,radiiTo,cornerRadii){",
+    "    if(n<2)return;",
+    "    var points=[];",
+    "    for(var i=0;i<n;i++){",
+    "      var offset=i*6,x=a[offset]+(b[offset]-a[offset])*t,y=a[offset+1]+(b[offset+1]-a[offset+1])*t;",
+    "      var hiX=a[offset+2]+(b[offset+2]-a[offset+2])*t,hiY=a[offset+3]+(b[offset+3]-a[offset+3])*t;",
+    "      var hoX=a[offset+4]+(b[offset+4]-a[offset+4])*t,hoY=a[offset+5]+(b[offset+5]-a[offset+5])*t;",
+    "      var fromRadius=radiiFrom&&typeof radiiFrom[i]===\"number\"?radiiFrom[i]:0,toRadius=radiiTo&&typeof radiiTo[i]===\"number\"?radiiTo[i]:0;",
+    "      var radius=Math.max(0,fromRadius+(toRadius-fromRadius)*t),point={id:\"morph-\"+i,x:x,y:y,pointType:radius>0.01?\"corner\":\"smooth\"};",
+    "      if(Math.hypot(hiX-x,hiY-y)>0.02)point.handleIn={x:hiX,y:hiY};",
+    "      if(Math.hypot(hoX-x,hoY-y)>0.02)point.handleOut={x:hoX,y:hoY};",
+    "      if(radius>0.01)point.cornerRadius=radius;",
+    "      points.push(point);cornerRadii.push(radius);",
+    "    }",
+    "    morphSerializeContour(rawParts,points,closed);",
+    "    morphSerializeContour(roundedParts,morphExpandCorners(points,closed),closed);",
+    "  }",
+    "  function buildPathD(seg,t){",
+    "    var rawParts=[],roundedParts=[],cornerRadii=[];",
+    "    appendContourD(rawParts,roundedParts,seg.n,seg.closed,seg.from,seg.to,t,seg.cornerRadiiFrom,seg.cornerRadiiTo,cornerRadii);",
+    "    if(seg.subpaths&&seg.subpaths.length){",
+    "      for(var s=0;s<seg.subpaths.length;s++){",
+    "        var sp=seg.subpaths[s];",
+    "        appendContourD(rawParts,roundedParts,sp.n,sp.closed,sp.from,sp.to,t,sp.cornerRadiiFrom,sp.cornerRadiiTo,cornerRadii);",
+    "      }",
+    "    }",
+    "    return {rawD:rawParts.join(\" \"),roundedD:roundedParts.join(\" \"),cornerRadii:cornerRadii};",
+    "  }",
+    "  function evalTrack(tr,timeMs){",
+    "    var segs=tr.segments;if(!segs.length)return null;",
+    "    if(timeMs<=segs[0].t0)return buildPathD(segs[0],0);",
+    "    var last=segs[segs.length-1];",
+    "    if(timeMs>=last.t1)return buildPathD(last,1);",
+    "    for(var i=0;i<segs.length;i++){",
+    "      var s=segs[i];",
+    "      if(timeMs>=s.t0&&timeMs<=s.t1){",
+    "        var span=s.t1-s.t0,raw=span>0?(timeMs-s.t0)/span:1;",
+    "        return buildPathD(s,evalEasing(s.easing,raw));",
+    "      }",
+    "    }",
+    "    return buildPathD(last,1);",
+    "  }",
+    '  function findWrapEl(nodeId){',    '  function findWrapEl(nodeId){',
     '    var esc=nodeId.replace(/"/g,"\\\\\\"");',
     '    return document.querySelector("[data-folio-id=\\""+esc+"\\"]");',
     '  }',
@@ -1977,9 +2061,10 @@ export function buildLivePreviewMorphScript(
     '      var tr=st.clip.tracks[i];',
     '      var els=findPathEls(tr.nodeId);',
     '      if(!els.length)continue;',
-    '      var d=evalTrack(tr,t);',
-    '      var multi=trackHasSubpaths(tr);',
-    '      if(d){for(var k=0;k<els.length;k++){els[k].__folioPathSkinSourceD=d;els[k].setAttribute("d",d);if(multi&&!els[k].getAttribute("fill-rule"))els[k].setAttribute("fill-rule","evenodd");}}',
+    '      var geometry=evalTrack(tr,t);',
+    '      var multi=trackHasSubpaths(tr),pathSkinBound=false;',
+    '      for(var k=0;k<els.length;k++){if(els[k].getAttribute&&els[k].getAttribute("data-folio-path-skin-bound")==="true"){pathSkinBound=true;break;}}',
+    '      if(geometry){var d=pathSkinBound?geometry.rawD:geometry.roundedD;for(var k=0;k<els.length;k++){els[k].__folioPathSkinSourceD=geometry.rawD;els[k].__folioPathSkinCornerRadii=geometry.cornerRadii;els[k].setAttribute("d",d);if(multi&&!els[k].getAttribute("fill-rule"))els[k].setAttribute("fill-rule","evenodd");}}',
     '    }',
     '  }',
     '  document.addEventListener("folio-scroll-progress",function(event){',

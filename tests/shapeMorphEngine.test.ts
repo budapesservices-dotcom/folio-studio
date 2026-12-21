@@ -35,6 +35,7 @@ import {
 import {
   applyAnimatedPosesToDocument,
   buildLivePreviewMorphScript,
+  compileMorphTrack,
   compilePageAnimationsCss,
   createAnimationClip,
   evaluateClipAtTime,
@@ -503,6 +504,84 @@ describe('FOLIO Native Shape Morph Engine', () => {
   });
 
   describe('4. Export & Runtime Parity (SVG/Video Frames, Live Preview HTML5, JSON, CSS, React, Parity Matrix)', () => {
+    it('interpolates corner-radius metadata and keeps raw Morph topology available to Path Skinning', () => {
+      const points = [
+        { x: 0, y: 0, pt: 'c' as const },
+        { x: 40, y: 0, pt: 'c' as const },
+        { x: 40, y: 40, pt: 'c' as const },
+        { x: 0, y: 40, pt: 'c' as const },
+      ];
+      const from = JSON.stringify({ v: 1, closed: true, points });
+      const to = JSON.stringify({
+        v: 1,
+        closed: true,
+        points: points.map((point, index) => ({ ...point, ...(index === 1 ? { cr: 8 } : {}) })),
+      });
+      const project = createInitialProject('Morph Corner Radius Export');
+      const page = getActivePage(project);
+      const shape = { ...createEllipseNode(0), id: 'morph-rounded-export', x: 0, y: 0, width: 40, height: 40 };
+      page.document.nodes = [shape];
+      const clip = createAnimationClip({
+        id: 'clip-morph-corner-radius',
+        pageId: page.id,
+        name: 'Morph Corner Radius',
+        durationMs: 1000,
+        autoplay: false,
+        loop: false,
+        tracks: [{
+          id: 'track-morph-corner-radius',
+          targetNodeId: shape.id,
+          property: 'pathMorph',
+          keyframes: [
+            { id: 'corner-from', timeMs: 0, value: from, easing: 'linear' },
+            { id: 'corner-to', timeMs: 1000, value: to, easing: 'linear' },
+          ],
+        }],
+      });
+      project.animations = [clip];
+
+      const compiled = compileMorphTrack(clip.id, clip.tracks[0], clip.durationMs);
+      expect(compiled).not.toBeNull();
+      expect(compiled!.segments[0].cornerRadiiFrom).toEqual([0, 0, 0, 0]);
+      expect(compiled!.segments[0].cornerRadiiTo).toEqual([0, 8, 0, 0]);
+
+      const morphScript = buildLivePreviewMorphScript(project, page);
+      const renderMorphAtHalf = (pathSkinBound: boolean) => {
+        const attributes = new Map<string, string>([['data-folio-morph-path', 'true']]);
+        if (pathSkinBound) attributes.set('data-folio-path-skin-bound', 'true');
+        const targetPath = {
+          __folioPathSkinSourceD: '',
+          __folioPathSkinCornerRadii: [] as number[],
+          setAttribute(name: string, value: string) { attributes.set(name, value); },
+          getAttribute(name: string) { return attributes.get(name) ?? null; },
+        };
+        const wrapper = {
+          querySelectorAll(selector: string) { return selector.includes('data-folio-morph-path') ? [targetPath] : []; },
+          querySelector() { return targetPath; },
+        };
+        const listeners = new Map<string, (event: { detail?: { clipId?: string; timeMs?: number } }) => void>();
+        const fakeDocument = {
+          readyState: 'complete',
+          documentElement: { classList: { contains: () => false } },
+          querySelector: () => wrapper,
+          addEventListener(type: string, listener: (event: { detail?: { clipId?: string; timeMs?: number } }) => void) { listeners.set(type, listener); },
+        };
+        const fakeWindow = { matchMedia: () => ({ matches: false }) };
+        const run = Function('document', 'window', morphScript) as (doc: unknown, win: unknown) => void;
+        run(fakeDocument, fakeWindow);
+        listeners.get('folio-scroll-progress')?.({ detail: { clipId: clip.id, timeMs: 500 } });
+        return { targetPath, attributes };
+      };
+
+      const unskinned = renderMorphAtHalf(false);
+      expect(unskinned.targetPath.__folioPathSkinCornerRadii[1]).toBeCloseTo(4, 2);
+      expect(unskinned.attributes.get('d')?.match(/ C /g)).toHaveLength(8);
+      const skinned = renderMorphAtHalf(true);
+      expect(skinned.targetPath.__folioPathSkinCornerRadii[1]).toBeCloseTo(4, 2);
+      expect(skinned.attributes.get('d')?.match(/ C /g)).toHaveLength(4);
+      expect(skinned.targetPath.__folioPathSkinSourceD.match(/ C /g)).toHaveLength(4);
+    });
+
     it('produces real interpolated frame SVGs, Live Preview/HTML5 morph runtime, JSON metadata, and honest CSS/React notes', () => {
       const project = createInitialProject('Morph Export Parity');
       const page = getActivePage(project);
@@ -585,6 +664,9 @@ describe('FOLIO Native Shape Morph Engine', () => {
       const morphHookFile = reactFiles.find((f) => f.path === 'src/motion/useFolioShapeMorph.ts');
       expect(morphHookFile).toBeDefined();
       expect(morphHookFile!.content).toContain('export function useFolioShapeMorph');
+      expect(morphHookFile!.content).toContain('cornerRadiiFrom');
+      expect(morphHookFile!.content).toContain('__folioPathSkinCornerRadii');
+      expect(morphHookFile!.content).toContain('morphExpandCorners');
       expect(morphHookFile!.content).toContain('prefers-reduced-motion');
       expect(morphHookFile!.content).not.toContain('eval(');
 

@@ -116,6 +116,29 @@ describe('Path Skinning browser codegen contract', () => {
     expect(Array.from(deltas.slice(6, 12))).toEqual([1, 0, 0, 1, 0, 0]);
   });
 
+  it('applies interpolated Morph corner radii to cached path points without changing anchor count', () => {
+    const js = emitPathSkinningRuntimeLines('', 'js').join('\\n');
+    const createRuntimeFunction = Function(js + '\\nreturn skinApplyMorphCornerRadii;') as () => (
+      points: Array<{ id: string; pointType: string; cornerRadius?: number }>,
+      radii: number[],
+    ) => typeof points;
+    const applyMorphCornerRadii = createRuntimeFunction();
+    const points = [
+      { id: 'radius-a', pointType: 'corner' },
+      { id: 'radius-b', pointType: 'corner', cornerRadius: 12 },
+      { id: 'radius-c', pointType: 'smooth' },
+    ];
+
+    const result = applyMorphCornerRadii(points, [0, 4.5, 0]);
+    expect(result).toHaveLength(3);
+    expect(result.map((point) => point.id)).toEqual(['radius-a', 'radius-b', 'radius-c']);
+    expect(result[0].cornerRadius).toBeUndefined();
+    expect(result[1].cornerRadius).toBe(4.5);
+    expect(result[2].cornerRadius).toBeUndefined();
+
+    expect(emitPathSkinningRuntimeLines('', 'js').join('\\n')).toContain('data-folio-path-skin-bound');
+  });
+
   it('compiles path-only rigs into JSON-safe export payloads using the prepared native influence tables', () => {
     const { path, rig } = createSkinnedPathFixture();
     const compiled = compileDocumentBoneRigs([rig], new Map([[path.id, path]]));
@@ -203,6 +226,9 @@ describe('Path Skinning browser codegen contract', () => {
     expect(js).toContain('skinTransformPoint(source.x, source.y, pi, binding, localBoneMatrices, point);');
     expect(js).toContain('var skinMorphPathParseCache = new WeakMap();');
     expect(js).toContain('function skinGetMorphPathPoints(targetPath, sourceD, binding) {');
+    expect(js).toContain('function skinApplyMorphCornerRadii(points, radii) {');
+    expect(js).toContain('targetPath.__folioPathSkinCornerRadii');
+    expect(js).toContain('data-folio-path-skin-bound');
     expect(js).toContain('if (cached && cached.sourceD === sourceD && cached.binding === binding && cached.sourcePoints === binding.points && cached.sourceContours === binding.contours) return cached.points;');
     expect(js).toContain('skinMorphPathParseCache.set(targetPath, { sourceD: sourceD, binding: binding, sourcePoints: binding.points, sourceContours: binding.contours, points: points });');
     expect(js).toContain('var sourcePoints = sourceD ? skinGetMorphPathPoints(targetPath, sourceD, binding) : binding.points;');
