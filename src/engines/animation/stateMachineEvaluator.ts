@@ -1205,15 +1205,15 @@ export function evaluateStateMachineOnDocument(
 
   const layerWeight = nextState.layerWeight ?? resolveStateMachineLayerWeight(machine, nextState.parameters);
   const layerPriority = machine.layer?.priority;
-  const clipPriority = layerPriority ?? options.clipPriority ?? MOTION_SOURCE_DEFAULT_PRIORITY['keyframe-clip'];
-  const rigPriority = layerPriority ?? options.rigPriority ?? MOTION_SOURCE_DEFAULT_PRIORITY['rig-fk'];
+  const clipPriority = layerPriority ?? options.clipPriority ?? MOTION_SOURCE_DEFAULT_PRIORITY['state-machine'];
+  const rigPriority = layerPriority ?? options.rigPriority ?? MOTION_SOURCE_DEFAULT_PRIORITY['state-machine'];
 
   const layers: MotionPoseLayer[] = [];
   const stateVisualPoses = sampled.visualPoses;
   if (hasOwnEntries(stateVisualPoses)) {
     layers.push({
       id: `state-machine:${machine.id}`,
-      source: 'keyframe-clip',
+      source: 'state-machine',
       blendMode: outputBlendMode,
       weight: layerWeight,
       coordinateSpace: outputBlendMode === 'additive' ? 'base-relative' : 'absolute',
@@ -1388,15 +1388,15 @@ export function evaluateStateMachineOnComponentInstance(
 
   const layerWeight = nextState.layerWeight ?? resolveStateMachineLayerWeight(machine, nextState.parameters);
   const layerPriority = machine.layer?.priority;
-  const clipPriority = layerPriority ?? options.clipPriority ?? MOTION_SOURCE_DEFAULT_PRIORITY['keyframe-clip'];
-  const rigPriority = layerPriority ?? options.rigPriority ?? MOTION_SOURCE_DEFAULT_PRIORITY['rig-fk'];
+  const clipPriority = layerPriority ?? options.clipPriority ?? MOTION_SOURCE_DEFAULT_PRIORITY['state-machine'];
+  const rigPriority = layerPriority ?? options.rigPriority ?? MOTION_SOURCE_DEFAULT_PRIORITY['state-machine'];
 
   const layers: MotionPoseLayer[] = [];
   const stateVisualPoses = sampled.visualPoses;
   if (hasOwnEntries(stateVisualPoses)) {
     layers.push({
       id: `state-machine:${instancePath}:${machine.id}`,
-      source: 'keyframe-clip',
+      source: 'state-machine',
       blendMode: outputBlendMode,
       weight: layerWeight,
       coordinateSpace: outputBlendMode === 'additive' ? 'base-relative' : 'absolute',

@@ -122,7 +122,8 @@ export type MotionPoseCoordinateSpace = 'absolute' | 'delta' | 'base-relative';
 
 /**
  * Canonical default evaluation priority per motion source (lower applies first,
- * higher layers on top when `priority` is explicitly used in composition).
+ * higher layers apply later and win conflicting override properties). Every layer
+ * uses its explicit priority when supplied, otherwise this source default.
  */
 export const MOTION_SOURCE_DEFAULT_PRIORITY: Readonly<Record<MotionSourceKind, number>> = Object.freeze({
   'keyframe-clip': 100,
@@ -131,6 +132,25 @@ export const MOTION_SOURCE_DEFAULT_PRIORITY: Readonly<Record<MotionSourceKind, n
   'rig-ik': 300,
   'spring-physics': 400,
   'state-machine': 500,
+});
+
+/**
+ * Deterministic property conflict contract across editor runtimes:
+ * 1. Responsive Layout resolves first and supplies base document geometry.
+ * 2. Motion Timeline pose layers use source priority 100 by default.
+ * 3. State Machine pose layers use source priority 500 by default and therefore
+ *    override Timeline values for colliding properties.
+ * 4. Node Logic Set Layer overrides are applied after the composed motion document
+ *    (priority 600); they are an imperative override stage, not a pose layer.
+ *
+ * Explicit per-layer priorities replace the relevant defaults. Equal priorities
+ * preserve source array order, so the later layer wins an override collision.
+ */
+export const PROPERTY_RESOLUTION_ORDER = Object.freeze({
+  responsiveLayout: 0,
+  motionTimeline: MOTION_SOURCE_DEFAULT_PRIORITY['keyframe-clip'],
+  stateMachine: MOTION_SOURCE_DEFAULT_PRIORITY['state-machine'],
+  nodeLogic: MOTION_SOURCE_DEFAULT_PRIORITY['state-machine'] + 100,
 });
 
 export interface MotionPoseLayer {
@@ -146,7 +166,7 @@ export interface MotionPoseLayer {
   readonly coordinateSpace?: MotionPoseCoordinateSpace;
   /**
    * Optional explicit composition priority (lower applies first, higher wins on override).
-   * When omitted on all layers, exact input array order is preserved (100% Phase 1 compatible).
+   * When omitted, the canonical source default priority is used. Equal priorities preserve input array order.
    */
   readonly priority?: number;
   readonly poses: Readonly<MotionPoseMap>;

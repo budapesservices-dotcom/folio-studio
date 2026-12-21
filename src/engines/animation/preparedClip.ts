@@ -465,12 +465,12 @@ function getBaseColorPoseValue(
 
 /**
  * Composes multiple ordered `MotionPoseLayer`s into a single `MotionPoseMap`
- * with explicit priority ordering and explicit coordinate-space handling:
+ * with deterministic source-default/explicit priority ordering and explicit coordinate-space handling:
  * - `'override'` (`coordinateSpace: 'absolute'`) replaces or blends absolute values.
  * - `'additive'` (`coordinateSpace: 'delta'`) accumulates relative deltas on top of
  *   the prior composed absolute pose or base node AST transform.
  *
- * When `priority` and `options.baseNodesById` are omitted, preserves 100% Phase 1 behavior.
+ * Every source is ordered by `priority ?? MOTION_SOURCE_DEFAULT_PRIORITY[source]`; stable input order breaks ties.
  */
 export function composeMotionPoseLayers(
   layers: readonly MotionPoseLayer[],
@@ -493,25 +493,18 @@ export function composeMotionPoseLayers(
     return out;
   }
 
-  // Only sort when at least one layer declares an explicit `priority`, keeping Phase 1 array order intact.
-  let orderedLayers: readonly MotionPoseLayer[] = layers;
-  let hasExplicitPriority = false;
-  for (let i = 0; i < layers.length; i += 1) {
-    if (layers[i].priority !== undefined) {
-      hasExplicitPriority = true;
-      break;
-    }
-  }
-  if (hasExplicitPriority && layers.length > 1) {
-    orderedLayers = layers
+  // Always sort: a missing explicit priority means the documented source default,
+  // never "inherit whichever order the calling renderer happened to provide".
+  const orderedLayers: readonly MotionPoseLayer[] = layers.length > 1
+    ? layers
       .map((layer, index) => ({
         layer,
         index,
-        prio: layer.priority ?? MOTION_SOURCE_DEFAULT_PRIORITY[layer.source] ?? 100,
+        prio: layer.priority ?? MOTION_SOURCE_DEFAULT_PRIORITY[layer.source],
       }))
       .sort((a, b) => (a.prio !== b.prio ? a.prio - b.prio : a.index - b.index))
-      .map((entry) => entry.layer);
-  }
+      .map((entry) => entry.layer)
+    : layers;
 
   const result: MotionPoseMap = {};
   for (let l = 0; l < orderedLayers.length; l += 1) {

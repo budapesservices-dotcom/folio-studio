@@ -467,19 +467,16 @@ export function getAncestorGroupSvgTransforms(
     .map((entry) => entry.transform);
 }
 
+export {
+  hasActiveNodeOverrides,
+  hasActiveNodeTransformOverrides,
+} from '../prototype/overrideResolution';
+
 export function hasActiveTransformOverrides(
   nodeOverrides?: Readonly<Record<string, PrototypeNodeOverride>>,
 ): boolean {
-  if (!nodeOverrides) return false;
-  for (const override of Object.values(nodeOverrides)) {
-    if (typeof override?.transform === 'string' && override.transform.trim().length > 0) {
-      return true;
-    }
-  }
-  return false;
+  return hasActiveNodeTransformOverrides(nodeOverrides);
 }
-
-export { hasActiveNodeOverrides } from '../prototype/overrideResolution';
 
 export function hasActiveVariantOverrides(
   nodeOverrides?: Readonly<Record<string, PrototypeNodeOverride>>,

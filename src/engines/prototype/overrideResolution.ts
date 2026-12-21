@@ -117,31 +117,60 @@ export function extractLayerOverrideEntries(
  * across ANY supported property (transform, fill, stroke, opacity, visible, text,
  * imageUrl, disabled, variantSelection, or any future property).
  */
+/**
+ * True only when a runtime transform changes the rendered result.
+ * Numeric channels are authoritative when present, including identity channels
+ * that intentionally clear an older serialized CSS compatibility value.
+ */
+export function hasActiveNodeTransformOverrides(
+  nodeOverrides?: Readonly<Record<string, PrototypeNodeOverride>>,
+): boolean {
+  if (!nodeOverrides) return false;
+  for (const override of Object.values(nodeOverrides)) {
+    if (!override) continue;
+    if (override.transformChannels !== undefined) {
+      const channels = override.transformChannels;
+      if (
+        Math.abs(channels.translateX) > 1e-6 ||
+        Math.abs(channels.translateY) > 1e-6 ||
+        Math.abs(channels.rotate) > 1e-6 ||
+        Math.abs(channels.scaleX - 1) > 1e-6 ||
+        Math.abs(channels.scaleY - 1) > 1e-6
+      ) return true;
+      continue;
+    }
+    const cssTransform = typeof override.transform === 'string'
+      ? override.transform.trim()
+      : '';
+    if (cssTransform.length > 0 && cssTransform.toLowerCase() !== 'none') return true;
+  }
+  return false;
+}
+
+/**
+ * Whether any effective runtime override can change the scene.
+ * Transform identity/reset values are excluded so they do not activate a
+ * dynamic renderer path unnecessarily.
+ */
 export function hasActiveNodeOverrides(
   nodeOverrides?: Readonly<Record<string, PrototypeNodeOverride>>,
 ): boolean {
   if (!nodeOverrides) return false;
+  if (hasActiveNodeTransformOverrides(nodeOverrides)) return true;
   for (const override of Object.values(nodeOverrides)) {
     if (!override) continue;
     if (override.variantSelection && Object.keys(override.variantSelection).length > 0) {
       return true;
     }
     for (const [key, value] of Object.entries(override)) {
-      if (key === 'variantSelection' || key === 'transitions' || value === undefined) continue;
-      if (key === 'transformChannels') {
-        const channels = value as TransformVisualValues;
-        if (
-          Math.abs(channels.translateX) <= 1e-6 &&
-          Math.abs(channels.translateY) <= 1e-6 &&
-          Math.abs(channels.rotate) <= 1e-6 &&
-          Math.abs(channels.scaleX - 1) <= 1e-6 &&
-          Math.abs(channels.scaleY - 1) <= 1e-6
-        ) continue;
-        return true;
-      }
-      if (key === 'transform' && typeof value === 'string' && value.trim().length === 0) {
-        continue;
-      }
+      if (
+        key === 'variantSelection' ||
+        key === 'transitions' ||
+        key === 'transform' ||
+        key === 'transformChannels' ||
+        key === 'transformOrigin' ||
+        value === undefined
+      ) continue;
       return true;
     }
   }

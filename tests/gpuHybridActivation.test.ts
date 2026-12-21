@@ -7,6 +7,7 @@ const base = {
   hasPasteboardNodes: false,
   hasAnimatedComponentInstance: false,
   hasRuntimeOverrides: false,
+  hasRuntimeTransformOverrides: false,
   hasMediaFillNodes: false,
 };
 
@@ -45,6 +46,29 @@ describe('hybrid GPU activation policy', () => {
       ...base,
       rendererMode: 'gpu-hybrid',
       nodeCount: 1,
+    })).toBe(true);
+  });
+
+  it('keeps Node Logic transform overrides on SVG DOM even when GPU mode is explicitly selected', () => {
+    expect(shouldActivateHybridGpu({
+      ...base,
+      rendererMode: 'auto',
+      nodeCount: 500,
+      hasRuntimeOverrides: true,
+      hasRuntimeTransformOverrides: true,
+    })).toBe(false);
+    expect(shouldActivateHybridGpu({
+      ...base,
+      rendererMode: 'gpu-hybrid',
+      nodeCount: 1,
+      hasRuntimeTransformOverrides: true,
+    })).toBe(false);
+    expect(shouldActivateHybridGpu({
+      ...base,
+      rendererMode: 'gpu-hybrid',
+      nodeCount: 1,
+      hasRuntimeOverrides: true,
+      hasRuntimeTransformOverrides: false,
     })).toBe(true);
   });
 

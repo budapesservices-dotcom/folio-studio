@@ -24,7 +24,7 @@ import { isMotionEvaluatedNodes } from '../animation/evaluator';
 import { decomposeNodesForShapeBuilder } from '../../core/document/vector';
 import { sanitizeMaskIdSegment } from './artwork';
 import { findVisualStyleOnlyChangedIndices } from './sceneDiff';
-import { hasActiveNodeOverrides } from './transformUtils';
+import { hasActiveNodeOverrides, hasActiveNodeTransformOverrides } from './transformUtils';
 import { applyPrototypeOverridesToNodes } from '../prototype/overrideResolution';
 import type { PrototypeNodeOverride } from '../prototype/runtime';
 import {
@@ -540,6 +540,14 @@ export function useCanvasSceneData({
     [nodeOverrides],
   );
 
+  // The current GPU scene packer does not project root-node Node Logic transforms.
+  // Keep active transform overrides on SVG DOM so Canvas uses the same transform
+  // resolver as Preview, including numeric channels and custom transform origins.
+  const hasRuntimeTransformOverrides = useMemo(
+    () => hasActiveNodeTransformOverrides(nodeOverrides),
+    [nodeOverrides],
+  );
+
   const hasMediaFillNodes = useMemo(
     () => componentTreeHasMediaFill(sceneCanvasNodes, componentByIdForGpuPolicy),
     [sceneCanvasNodes, componentByIdForGpuPolicy],
@@ -577,6 +585,7 @@ export function useCanvasSceneData({
     hasPasteboardNodes,
     hasAnimatedComponentInstance,
     hasRuntimeOverrides,
+    hasRuntimeTransformOverrides,
     hasMediaFillNodes,
   });
 

@@ -1,8 +1,17 @@
 /**
  * Multi-target atomic batch and legacy single-target execution for `action.set-layer`.
+ *
+ * Set Layer is the final node-property writer stage: Responsive Layout and all
+ * Timeline/State Machine motion composition finish before this runtime override
+ * is projected into Canvas/Preview/React. Its documented resolution priority is
+ * `PROPERTY_RESOLUTION_ORDER.nodeLogic`; multiple actions in one execution pass
+ * still use deterministic graph queue order, with later same-target transforms
+ * composed onto the result of earlier actions.
  */
+export const NODE_LOGIC_SET_LAYER_RESOLUTION_PRIORITY = PROPERTY_RESOLUTION_ORDER.nodeLogic;
 
 import { isSafeCssColorValue } from '../../core/document/tokens';
+import { PROPERTY_RESOLUTION_ORDER } from '../animation/runtimeContracts';
 import { toCssTransformOrigin } from '../../core/transform';
 import type {
   ComponentDefinition,
