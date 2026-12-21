@@ -22,6 +22,11 @@ interface CanvasNodeDomTargets {
   strokeTargets: SVGElement[];
 }
 
+interface ComponentNodeMapsCache {
+  readonly baseNodesById: Map<string, DesignNode>;
+  readonly evaluatedNodesById: Map<string, DesignNode>;
+}
+
 interface BoneDomTargets {
   polygon?: SVGPolygonElement;
   spine?: SVGLineElement;
@@ -38,6 +43,7 @@ interface CanvasAnimationDomCache {
   nodeWrappers: Map<string, SVGGElement>;
   componentNodeWrappers: Map<string, SVGGElement>;
   baseComponentNodesByPath: Map<string, readonly DesignNode[]>;
+  componentNodeMapsByPath: Map<string, ComponentNodeMapsCache>;
   componentBaseSignature: {
     document: FolioDocument;
     components: readonly ComponentDefinition[];
@@ -63,6 +69,7 @@ function createDomCache(svg: SVGSVGElement): CanvasAnimationDomCache {
     nodeWrappers: new Map(),
     componentNodeWrappers: new Map(),
     baseComponentNodesByPath: new Map(),
+    componentNodeMapsByPath: new Map(),
     componentBaseSignature: null,
     ancestorTransformGroups: [],
     boneTargets: new Map(),
@@ -315,7 +322,9 @@ function updateNodeFrame(
     evaluatedNodesById,
   ).svgTransform;
   const geometryAdjustment = getGeometryAdjustment(baseNode, nextNode);
-  const transform = [tilt, effective, geometryAdjustment].filter(Boolean).join(' ');
+  let transform = tilt ?? '';
+  if (effective) transform = transform ? `${transform} ${effective}` : effective;
+  if (geometryAdjustment) transform = transform ? `${transform} ${geometryAdjustment}` : geometryAdjustment;
   setAttributeIfChanged(visual, 'transform', transform || null);
   const effectiveOpacity = typeof runtimeOverride?.opacity === 'number'
     ? runtimeOverride.opacity
@@ -457,7 +466,11 @@ export function applyCanvasAnimationFrameToSvg(
   }
   const isGpuHybrid = svg.getAttribute('data-renderer') === 'gpu-hybrid';
   if (!isGpuHybrid) {
-    const evaluatedNodesById = new Map(frame.document.nodes.map((node) => [node.id, node]));
+    // Node Logic frames reuse the exact base document; avoid allocating a fresh
+    // node index Map on every RAF tick when only runtime overrides have changed.
+    const evaluatedNodesById = frame.document === baseDocument
+      ? cache.baseNodesById
+      : new Map(frame.document.nodes.map((node) => [node.id, node]));
     updateAncestorTransforms(cache, evaluatedNodesById, frameNodeOverrides);
 
     for (const [nodeId, nextNode] of evaluatedNodesById) {
@@ -478,6 +491,7 @@ export function applyCanvasAnimationFrameToSvg(
         signature.instanceRigPosesByPath !== instanceRigPosesByPath
       ) {
         cache.baseComponentNodesByPath.clear();
+        cache.componentNodeMapsByPath.clear();
         cache.componentBaseSignature = {
           document: baseDocument,
           components,
@@ -499,8 +513,20 @@ export function applyCanvasAnimationFrameToSvg(
       });
       for (const componentFrame of componentFrames) {
         const prefix = `${componentFrame.instancePath}__`;
-        const baseNodesById = new Map(componentFrame.baseNodes.map((node) => [node.id, node]));
-        const nextNodesById = new Map(componentFrame.nodes.map((node) => [node.id, node]));
+        let nodeMaps = cache.componentNodeMapsByPath.get(componentFrame.instancePath);
+        if (!nodeMaps) {
+          nodeMaps = {
+            baseNodesById: new Map(),
+            evaluatedNodesById: new Map(),
+          };
+          cache.componentNodeMapsByPath.set(componentFrame.instancePath, nodeMaps);
+        }
+        const baseNodesById = nodeMaps.baseNodesById;
+        const nextNodesById = nodeMaps.evaluatedNodesById;
+        baseNodesById.clear();
+        for (const node of componentFrame.baseNodes) baseNodesById.set(node.id, node);
+        nextNodesById.clear();
+        for (const node of componentFrame.nodes) nextNodesById.set(node.id, node);
         updateAncestorTransforms(
           cache,
           nextNodesById,

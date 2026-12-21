@@ -57,25 +57,30 @@ function transformChannelsToSvgTransform(
   const rotation = roundSvgNum(channels.rotate);
   const sx = roundSvgNum(channels.scaleX);
   const sy = roundSvgNum(channels.scaleY);
-  const ops: string[] = [];
-
+  // Numeric channel frames are serialized directly; avoid a per-frame
+  // operations array and join allocation in the hot Canvas DOM patch path.
+  let operations = '';
   if (Math.abs(tx) > 1e-6 && Math.abs(ty) > 1e-6) {
-    ops.push(`translate(${tx} ${ty})`);
+    operations = `translate(${tx} ${ty})`;
   } else if (Math.abs(tx) > 1e-6) {
-    ops.push(`translate(${tx} 0)`);
+    operations = `translate(${tx} 0)`;
   } else if (Math.abs(ty) > 1e-6) {
-    ops.push(`translate(0 ${ty})`);
+    operations = `translate(0 ${ty})`;
   }
-  if (Math.abs(rotation) > 1e-6) ops.push(`rotate(${rotation})`);
+  if (Math.abs(rotation) > 1e-6) {
+    const rotate = `rotate(${rotation})`;
+    operations = operations ? `${operations} ${rotate}` : rotate;
+  }
   if (Math.abs(sx - 1) > 1e-6 || Math.abs(sy - 1) > 1e-6) {
-    ops.push(`scale(${sx} ${sy})`);
+    const scale = `scale(${sx} ${sy})`;
+    operations = operations ? `${operations} ${scale}` : scale;
   }
-  if (ops.length === 0) return undefined;
+  if (!operations) return undefined;
 
   const onlyPureTranslates = Math.abs(rotation) <= 1e-6 &&
     Math.abs(sx - 1) <= 1e-6 && Math.abs(sy - 1) <= 1e-6;
-  if (onlyPureTranslates) return ops.join(' ');
-  return `translate(${roundSvgNum(cx)} ${roundSvgNum(cy)}) ${ops.join(' ')} translate(${roundSvgNum(-cx)} ${roundSvgNum(-cy)})`;
+  if (onlyPureTranslates) return operations;
+  return `translate(${roundSvgNum(cx)} ${roundSvgNum(cy)}) ${operations} translate(${roundSvgNum(-cx)} ${roundSvgNum(-cy)})`;
 }
 
 function composeRuntimeTransformChannelsMatrix(

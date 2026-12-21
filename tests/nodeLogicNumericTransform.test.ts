@@ -60,6 +60,13 @@ describe('Node Logic numeric transform channels', () => {
     expect(numeric).toBe(compatibility);
   });
 
+  it('serializes numeric runtime channels in stable SVG transform order around the node pivot', () => {
+    const channels = parseTransformChannels('translate(18px, 9px) rotate(30deg) scale(1.2, 0.8)')!;
+    expect(resolveNodeRuntimeSvgTransform(node, {
+      [node.id]: { transformChannels: channels },
+    })).toBe('translate(50 40) translate(18 9) rotate(30) scale(1.2 0.8) translate(-50 -40)');
+  });
+
   it('writes interpolated channels into an existing per-target scratch record', () => {
     const from = parseTransformChannels('translate(0px, 0px) rotate(0deg) scale(1)')!;
     const to = parseTransformChannels('translate(100px, 40px) rotate(80deg) scale(2)')!;
