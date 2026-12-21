@@ -87,7 +87,7 @@ export function resolveComputeKernelDiagnostic(status: ComputeKernelRuntimeStatu
   const diagnosticStatus: DiagnosticStatus =
     componentStatuses.every((item) => item === 'unavailable')
       ? 'unavailable'
-      : componentStatuses.some((item) => item === 'degraded' || item === 'warning')
+      : componentStatuses.some((item) => item === 'degraded')
         ? 'degraded'
         : componentStatuses.some((item) => item === 'unavailable')
           ? 'degraded'
