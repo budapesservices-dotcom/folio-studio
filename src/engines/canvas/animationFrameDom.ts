@@ -1,4 +1,4 @@
-import type { DesignNode, FolioDocument, PathNode } from '../../core/document/types';
+import type { ComponentDefinition, DesignNode, DesignTokenCollection, DocumentRigPoseInput, FolioDocument, PathNode } from '../../core/document/types';
 import type { DocumentRigsEvaluationResult } from '../rig';
 import { computeCanvasTiltTransformProps } from '../effects3d';
 import {
@@ -12,6 +12,7 @@ import {
 } from './transformUtils';
 import type { PrototypeNodeOverride } from '../prototype/runtime';
 import type { CanvasAnimationFrame } from './animationFrameBridge';
+import { evaluateCanvasComponentAnimationFrames } from './componentAnimationFrames';
 
 interface BoneDomTargets {
   polygon?: SVGPolygonElement;
@@ -27,6 +28,15 @@ interface BoneDomTargets {
 interface CanvasAnimationDomCache {
   dirty: boolean;
   nodeWrappers: Map<string, SVGGElement>;
+  componentNodeWrappers: Map<string, SVGGElement>;
+  baseComponentNodesByPath: Map<string, readonly DesignNode[]>;
+  componentBaseSignature: {
+    document: FolioDocument;
+    components: readonly ComponentDefinition[];
+    tokens?: DesignTokenCollection;
+    nodeOverrides?: Readonly<Record<string, PrototypeNodeOverride>>;
+    instanceRigPosesByPath?: Readonly<Record<string, Readonly<DocumentRigPoseInput>>>;
+  } | null;
   ancestorTransformGroups: SVGGElement[];
   boneTargets: Map<string, Map<string, BoneDomTargets>>;
   boneConnectors: Map<string, SVGLineElement>;
@@ -42,6 +52,9 @@ function createDomCache(svg: SVGSVGElement): CanvasAnimationDomCache {
   const cache: CanvasAnimationDomCache = {
     dirty: true,
     nodeWrappers: new Map(),
+    componentNodeWrappers: new Map(),
+    baseComponentNodesByPath: new Map(),
+    componentBaseSignature: null,
     ancestorTransformGroups: [],
     boneTargets: new Map(),
     boneConnectors: new Map(),
@@ -67,12 +80,20 @@ function refreshDomCache(svg: SVGSVGElement, cache: CanvasAnimationDomCache): vo
   if (!cache.dirty) return;
   cache.dirty = false;
   cache.nodeWrappers.clear();
+  cache.componentNodeWrappers.clear();
   cache.boneTargets.clear();
   cache.boneConnectors.clear();
 
   svg.querySelectorAll<SVGGElement>('[data-node-id]').forEach((element) => {
     const id = element.getAttribute('data-node-id');
     if (id) cache.nodeWrappers.set(id, element);
+  });
+  svg.querySelectorAll<SVGGElement>('[data-folio-instance-path][data-folio-instance-node-id]').forEach((element) => {
+    const instancePath = element.getAttribute('data-folio-instance-path');
+    const nodeId = element.getAttribute('data-folio-instance-node-id');
+    if (instancePath && nodeId) {
+      cache.componentNodeWrappers.set(`${instancePath}\\0${nodeId}`, element);
+    }
   });
   cache.ancestorTransformGroups = Array.from(
     svg.querySelectorAll<SVGGElement>('[data-folio-ancestor-transform-id]'),
@@ -180,16 +201,21 @@ function updateAncestorTransforms(
   cache: CanvasAnimationDomCache,
   evaluatedNodesById: ReadonlyMap<string, DesignNode>,
   nodeOverrides?: Readonly<Record<string, PrototypeNodeOverride>>,
+  overrideIdPrefix = '',
+  instancePath?: string,
 ): void {
   for (const group of cache.ancestorTransformGroups) {
-    const nodeId = group.getAttribute('data-folio-ancestor-transform-id');
+    const groupInstancePath = group.getAttribute('data-folio-instance-path') ?? undefined;
+    if (groupInstancePath !== instancePath) continue;
+    const nodeId = group.getAttribute('data-folio-ancestor-transform-local-id')
+      ?? group.getAttribute('data-folio-ancestor-transform-id');
     const part = group.getAttribute('data-folio-ancestor-transform-part');
     if (!nodeId || !part) continue;
     const node = evaluatedNodesById.get(nodeId);
     if (!node) continue;
     let transform: string | undefined;
     if (part === 'runtime') {
-      transform = resolveNodeRuntimeSvgTransform(node, nodeOverrides);
+      transform = resolveNodeRuntimeSvgTransform(node, nodeOverrides, overrideIdPrefix);
     } else if (part === 'tilt' && node.type === 'group' && node.surface3d) {
       transform = computeCanvasTiltTransformProps(
         node.surface3d,
@@ -198,6 +224,56 @@ function updateAncestorTransforms(
       )?.svgTransform;
     }
     setAttributeIfChanged(group, 'transform', transform ?? null);
+  }
+}
+
+function updateNodeFrame(
+  cache: CanvasAnimationDomCache,
+  wrapper: SVGGElement,
+  baseNode: DesignNode,
+  nextNode: DesignNode,
+  evaluatedNodesById: ReadonlyMap<string, DesignNode>,
+  nodeOverrides?: Readonly<Record<string, PrototypeNodeOverride>>,
+  overrideIdPrefix = '',
+): void {
+  if (baseNode.type !== nextNode.type) return;
+  const visual = wrapper.classList.contains('canvas-node')
+    ? wrapper
+    : wrapper.querySelector<SVGGElement>(':scope > .canvas-node')
+      ?? wrapper.querySelector<SVGGElement>('.canvas-node');
+  if (!visual) return;
+
+  const tilt = nextNode.surface3d
+    ? computeCanvasTiltTransformProps(
+        nextNode.surface3d,
+        nextNode.x + nextNode.width / 2,
+        nextNode.y + nextNode.height / 2,
+      )?.svgTransform
+    : undefined;
+  const effective = resolveNodeEffectiveSvgTransform(
+    nextNode,
+    nodeOverrides,
+    overrideIdPrefix,
+    evaluatedNodesById,
+  ).svgTransform;
+  const geometryAdjustment = getGeometryAdjustment(baseNode, nextNode);
+  const transform = [tilt, effective, geometryAdjustment].filter(Boolean).join(' ');
+  setAttributeIfChanged(visual, 'transform', transform || null);
+  setAttributeIfChanged(
+    visual,
+    'opacity',
+    Number.isFinite(nextNode.opacity) ? String(nextNode.opacity) : null,
+  );
+
+  if (
+    baseNode.type === 'path' &&
+    nextNode.type === 'path' &&
+    isSimplePathGeometryUpdate(baseNode, nextNode) &&
+    (baseNode.points !== nextNode.points ||
+      baseNode.subpaths !== nextNode.subpaths ||
+      baseNode.closed !== nextNode.closed)
+  ) {
+    updatePathTargets(cache, wrapper, nextNode);
   }
 }
 
@@ -303,6 +379,9 @@ export function applyCanvasAnimationFrameToSvg(
   baseDocument: FolioDocument,
   frame: CanvasAnimationFrame,
   nodeOverrides?: Readonly<Record<string, PrototypeNodeOverride>>,
+  components: readonly ComponentDefinition[] = [],
+  tokens?: DesignTokenCollection,
+  instanceRigPosesByPath?: Readonly<Record<string, Readonly<DocumentRigPoseInput>>>,
 ): void {
   if (!svg || frame.document.id !== baseDocument.id) return;
   const cache = getDomCache(svg);
@@ -310,6 +389,8 @@ export function applyCanvasAnimationFrameToSvg(
   if (cache.baseDocument !== baseDocument) {
     cache.baseDocument = baseDocument;
     cache.baseNodesById = new Map(baseDocument.nodes.map((node) => [node.id, node]));
+    cache.baseComponentNodesByPath.clear();
+    cache.componentBaseSignature = null;
   }
   const evaluatedNodesById = new Map(frame.document.nodes.map((node) => [node.id, node]));
   updateAncestorTransforms(cache, evaluatedNodesById, nodeOverrides);
@@ -317,46 +398,65 @@ export function applyCanvasAnimationFrameToSvg(
   for (const [nodeId, nextNode] of evaluatedNodesById) {
     const baseNode = cache.baseNodesById.get(nodeId);
     const wrapper = cache.nodeWrappers.get(nodeId);
-    if (!baseNode || !wrapper || baseNode.type !== nextNode.type) continue;
-    const visual = wrapper.classList.contains('canvas-node')
-      ? wrapper
-      : wrapper.querySelector<SVGGElement>(':scope > .canvas-node')
-        ?? wrapper.querySelector<SVGGElement>('.canvas-node');
-    if (!visual) continue;
+    if (!baseNode || !wrapper) continue;
+    updateNodeFrame(cache, wrapper, baseNode, nextNode, evaluatedNodesById, nodeOverrides);
+  }
 
-    const tilt = nextNode.surface3d
-      ? computeCanvasTiltTransformProps(
-          nextNode.surface3d,
-          nextNode.x + nextNode.width / 2,
-          nextNode.y + nextNode.height / 2,
-        )?.svgTransform
-      : undefined;
-    const effective = resolveNodeEffectiveSvgTransform(
-      nextNode,
-      nodeOverrides,
-      '',
-      evaluatedNodesById,
-    ).svgTransform;
-    const geometryAdjustment = getGeometryAdjustment(baseNode, nextNode);
-    const transform = [tilt, effective, geometryAdjustment].filter(Boolean).join(' ');
-    setAttributeIfChanged(visual, 'transform', transform || null);
-
-    if (nextNode.opacity !== baseNode.opacity) {
-      setAttributeIfChanged(
-        visual,
-        'opacity',
-        Number.isFinite(nextNode.opacity) ? String(nextNode.opacity) : null,
-      );
-    }
+  if (frame.animationTimeMs !== undefined && components.length > 0) {
+    const signature = cache.componentBaseSignature;
     if (
-      baseNode.type === 'path' &&
-      nextNode.type === 'path' &&
-      isSimplePathGeometryUpdate(baseNode, nextNode) &&
-      (baseNode.points !== nextNode.points ||
-        baseNode.subpaths !== nextNode.subpaths ||
-        baseNode.closed !== nextNode.closed)
+      !signature ||
+      signature.document !== baseDocument ||
+      signature.components !== components ||
+      signature.tokens !== tokens ||
+      signature.nodeOverrides !== nodeOverrides ||
+      signature.instanceRigPosesByPath !== instanceRigPosesByPath
     ) {
-      updatePathTargets(cache, wrapper, nextNode);
+      cache.baseComponentNodesByPath.clear();
+      cache.componentBaseSignature = {
+        document: baseDocument,
+        components,
+        tokens,
+        nodeOverrides,
+        instanceRigPosesByPath,
+      };
+    }
+
+    const componentFrames = evaluateCanvasComponentAnimationFrames({
+      document: baseDocument,
+      components,
+      timeMs: frame.animationTimeMs,
+      tokens,
+      nodeOverrides,
+      instanceRigPosesByPath,
+      baseNodesByPath: cache.baseComponentNodesByPath,
+      includeOffCanvasNodes: true,
+    });
+    for (const componentFrame of componentFrames) {
+      const prefix = `${componentFrame.instancePath}__`;
+      const baseNodesById = new Map(componentFrame.baseNodes.map((node) => [node.id, node]));
+      const nextNodesById = new Map(componentFrame.nodes.map((node) => [node.id, node]));
+      updateAncestorTransforms(
+        cache,
+        nextNodesById,
+        nodeOverrides,
+        prefix,
+        componentFrame.instancePath,
+      );
+      for (const [nodeId, nextNode] of nextNodesById) {
+        const baseNode = baseNodesById.get(nodeId);
+        const wrapper = cache.componentNodeWrappers.get(`${componentFrame.instancePath}\\0${nodeId}`);
+        if (!baseNode || !wrapper) continue;
+        updateNodeFrame(
+          cache,
+          wrapper,
+          baseNode,
+          nextNode,
+          nextNodesById,
+          nodeOverrides,
+          prefix,
+        );
+      }
     }
   }
 
