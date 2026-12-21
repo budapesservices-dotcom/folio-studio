@@ -50,8 +50,8 @@ describe('Path Skinning browser codegen contract', () => {
       { id: 'open-middle', x: 24, y: 0, pointType: 'corner' as const, cornerRadius: 6 },
       { id: 'open-end', x: 24, y: 24, pointType: 'corner' as const, cornerRadius: 8 },
     ];
-    const js = emitPathSkinningRuntimeLines('', 'js').join('\\n');
-    const context = runInNewContext(js + '\\nglobalThis.__testSkinRoundCorners = skinRoundCorners;') as {
+    const js = emitPathSkinningRuntimeLines('', 'js').join('\n');
+    const context = runInNewContext(js + '\nglobalThis.__testSkinRoundCorners = skinRoundCorners;') as {
       __testSkinRoundCorners: (anchors: typeof points, closed: boolean, hasRoundedCorners: boolean) => typeof points;
     };
     const generated = context.__testSkinRoundCorners(points, false, true);
