@@ -108,6 +108,7 @@ describe('Node Logic numeric transform channels', () => {
     expect(emitted).not.toContain('if (prop === "transform") frameVal = interpTrStr(fromVal, toVal, eased, rawT);');
     expect(emitted).toContain('var result = "";');
     expect(emitted).not.toContain('var parts = [];');
+    expect(emitted).not.toContain('function rd(n, d)');
   });
 
   it('keeps advanced CSS transforms on the lossless compatibility path', () => {
