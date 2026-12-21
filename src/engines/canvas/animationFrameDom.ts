@@ -23,6 +23,9 @@ interface CanvasNodeDomTargets {
   hitPaths: SVGPathElement[];
   fillTargets: SVGElement[];
   strokeTargets: SVGElement[];
+  hasPatchedTransform: boolean;
+  hasPatchedOpacity: boolean;
+  hasPatchedStyles: boolean;
 }
 
 interface ComponentNodeMapsCache {
@@ -238,6 +241,9 @@ function getNodeDomTargets(
     hitPaths: Array.from(wrapper.querySelectorAll<SVGPathElement>('[data-folio-path-hit-geometry="true"]')),
     fillTargets: Array.from(wrapper.querySelectorAll<SVGElement>('[data-folio-anim-fill-target="true"]')),
     strokeTargets: Array.from(wrapper.querySelectorAll<SVGElement>('[data-folio-anim-stroke-target="true"]')),
+    hasPatchedTransform: false,
+    hasPatchedOpacity: false,
+    hasPatchedStyles: false,
   };
   cache.nodeTargetsByWrapper.set(wrapper, targets);
   return targets;
@@ -352,33 +358,69 @@ function updateNodeFrame(
   const visual = targets.visual;
   if (!visual) return;
 
-  const tilt = nextNode.surface3d
-    ? computeCanvasTiltTransformProps(
-        nextNode.surface3d,
-        nextNode.x + nextNode.width / 2,
-        nextNode.y + nextNode.height / 2,
-      )?.svgTransform
-    : undefined;
-  const effective = resolveNodeEffectiveSvgTransform(
-    nextNode,
-    nodeOverrides,
-    overrideIdPrefix,
-    evaluatedNodesById,
-  ).svgTransform;
-  const geometryAdjustment = getGeometryAdjustment(baseNode, nextNode);
-  let transform = tilt ?? '';
-  if (effective) transform = transform ? `${transform} ${effective}` : effective;
-  if (geometryAdjustment) transform = transform ? `${transform} ${geometryAdjustment}` : geometryAdjustment;
-  setAttributeIfChanged(visual, 'transform', transform || null);
-  const effectiveOpacity = typeof runtimeOverride?.opacity === 'number'
-    ? runtimeOverride.opacity
-    : nextNode.opacity;
-  setAttributeIfChanged(
-    visual,
-    'opacity',
-    Number.isFinite(effectiveOpacity) ? String(effectiveOpacity) : null,
-  );
-  updateNodeStyleTargets(cache, wrapper, nextNode, runtimeOverride);
+  const nodeGeometryChanged = baseNode !== nextNode;
+  const transformOverrideChanged =
+    runtimeOverride?.transform !== undefined ||
+    runtimeOverride?.transformChannels !== undefined ||
+    runtimeOverride?.transformOrigin !== undefined;
+  const shouldUpdateTransform =
+    nodeGeometryChanged ||
+    transformOverrideChanged ||
+    targets.hasPatchedTransform;
+
+  // Most Node Logic actions touch only opacity or color. Preserve the already
+  // rendered SVG transform instead of rebuilding hierarchy matrices for them.
+  if (shouldUpdateTransform) {
+    const tilt = nextNode.surface3d
+      ? computeCanvasTiltTransformProps(
+          nextNode.surface3d,
+          nextNode.x + nextNode.width / 2,
+          nextNode.y + nextNode.height / 2,
+        )?.svgTransform
+      : undefined;
+    const effective = resolveNodeEffectiveSvgTransform(
+      nextNode,
+      nodeOverrides,
+      overrideIdPrefix,
+      evaluatedNodesById,
+    ).svgTransform;
+    const geometryAdjustment = getGeometryAdjustment(baseNode, nextNode);
+    let transform = tilt ?? '';
+    if (effective) transform = transform ? `${transform} ${effective}` : effective;
+    if (geometryAdjustment) transform = transform ? `${transform} ${geometryAdjustment}` : geometryAdjustment;
+    setAttributeIfChanged(visual, 'transform', transform || null);
+    targets.hasPatchedTransform = nodeGeometryChanged || transformOverrideChanged;
+  }
+
+  const opacityOverrideChanged = typeof runtimeOverride?.opacity === 'number';
+  if (
+    nodeGeometryChanged && nextNode.opacity !== baseNode.opacity ||
+    opacityOverrideChanged ||
+    targets.hasPatchedOpacity
+  ) {
+    const effectiveOpacity = opacityOverrideChanged
+      ? runtimeOverride.opacity
+      : nextNode.opacity;
+    setAttributeIfChanged(
+      visual,
+      'opacity',
+      Number.isFinite(effectiveOpacity) ? String(effectiveOpacity) : null,
+    );
+    targets.hasPatchedOpacity = nodeGeometryChanged && nextNode.opacity !== baseNode.opacity
+      ? true
+      : opacityOverrideChanged;
+  }
+
+  const baseStyle = 'style' in baseNode ? baseNode.style : undefined;
+  const nextStyle = 'style' in nextNode ? nextNode.style : undefined;
+  const styleObjectChanged = baseStyle !== nextStyle;
+  const styleOverrideChanged =
+    typeof runtimeOverride?.fill === 'string' ||
+    typeof runtimeOverride?.stroke === 'string';
+  if (styleObjectChanged || styleOverrideChanged || targets.hasPatchedStyles) {
+    updateNodeStyleTargets(cache, wrapper, nextNode, runtimeOverride);
+    targets.hasPatchedStyles = styleObjectChanged || styleOverrideChanged;
+  }
 
   if (
     baseNode.type === 'path' &&

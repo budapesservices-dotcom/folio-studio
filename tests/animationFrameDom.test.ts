@@ -87,6 +87,7 @@ describe('Canvas Node Logic sparse frame patching', () => {
     const untouched = createNode('untouched');
     const document = createDocument([target, untouched]);
     const targetWrapper = createMockElement(true, target.id);
+    targetWrapper.setAttribute('transform', 'translate(7 3) rotate(12)');
     const untouchedWrapper = createMockElement(true, untouched.id);
     const svg = createMockSvg(new Map([
       [target.id, targetWrapper],
@@ -109,6 +110,7 @@ describe('Canvas Node Logic sparse frame patching', () => {
     expect(reads).toContain(target.id);
     expect(reads).not.toContain(untouched.id);
     expect(targetWrapper.getAttribute('opacity')).toBe('0.45');
+    expect(targetWrapper.getAttribute('transform')).toBe('translate(7 3) rotate(12)');
     expect(untouchedWrapper.getAttribute('opacity')).toBeNull();
   });
 
