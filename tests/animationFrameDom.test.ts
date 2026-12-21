@@ -14,8 +14,9 @@ interface MockSvgElement {
   querySelectorAll(): MockSvgElement[];
 }
 
-function createMockElement(isCanvasNode = false): MockSvgElement {
+function createMockElement(isCanvasNode = false, nodeId?: string): MockSvgElement {
   const attributes = new Map<string, string>();
+  if (nodeId) attributes.set('data-node-id', nodeId);
   return {
     classList: { contains: (name) => isCanvasNode && name === 'canvas-node' },
     attributes,
@@ -85,8 +86,8 @@ describe('Canvas Node Logic sparse frame patching', () => {
     const target = createNode('target');
     const untouched = createNode('untouched');
     const document = createDocument([target, untouched]);
-    const targetWrapper = createMockElement(true);
-    const untouchedWrapper = createMockElement(true);
+    const targetWrapper = createMockElement(true, target.id);
+    const untouchedWrapper = createMockElement(true, target.id);
     const svg = createMockSvg(new Map([
       [target.id, targetWrapper],
       [untouched.id, untouchedWrapper],
@@ -115,8 +116,8 @@ describe('Canvas Node Logic sparse frame patching', () => {
     const target = createNode('target');
     const untouched = createNode('untouched');
     const document = createDocument([target, untouched]);
-    const targetWrapper = createMockElement(true);
-    const untouchedWrapper = createMockElement(true);
+    const targetWrapper = createMockElement(true, target.id);
+    const untouchedWrapper = createMockElement(true, target.id);
     const svg = createMockSvg(new Map([
       [target.id, targetWrapper],
       [untouched.id, untouchedWrapper],
