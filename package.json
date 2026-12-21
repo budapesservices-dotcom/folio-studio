@@ -27,6 +27,7 @@
     "benchmark:physics": "node scripts/run-character-physics-benchmark.mjs",
     "benchmark:character-rig": "node scripts/run-character-rig-benchmark.mjs",
     "benchmark:character-runtime-browser": "vitest run --fileParallelism=false tests/characterPhysicsRuntime.browser.test.mjs -t \"profiles browser runtime scaling across 1, 2, 4, 8, and 16 Component actors\"",
+    "benchmark:component-animation-browser": "vitest run --fileParallelism=false tests/componentAnimationFrameBenchmark.browser.test.mjs",
     "benchmark:snapping": "vitest run --fileParallelism=false tests/resizeSnappingPerformance.perf.test.ts tests/translationSnappingPerformance.perf.test.ts",
     "verify:production-bundle": "node scripts/verify-production-bundle.mjs"
   },
