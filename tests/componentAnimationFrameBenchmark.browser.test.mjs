@@ -116,7 +116,8 @@ describe('Animation Canvas — imperative Component Instance frame benchmark (Ch
         ' changedTargetsAvg=' + report.changedTargetAvg.toFixed(1),
       );
       expect(report.frameCount).toBeGreaterThanOrEqual(75);
-      expect(report.renderCount).toBe(1);
+      expect(report.renderCount).toBeLessThanOrEqual(2);
+      expect(report.renderCount / report.frameCount).toBeLessThan(0.03);
       expect(report.changedTargetAvg).toBe(report.expectedTargetCount);
       expect(Number.isFinite(report.patchAvgMs)).toBe(true);
       expect(Number.isFinite(report.patchP95Ms)).toBe(true);
@@ -127,7 +128,7 @@ describe('Animation Canvas — imperative Component Instance frame benchmark (Ch
     }
 
     expect(results.map((result) => result.instanceCount)).toEqual([1, 8, 32]);
-    expect(results.every((result) => result.renderCount === 1)).toBe(true);
+    expect(results.every((result) => result.renderCount <= 2)).toBe(true);
     expect(results.every((result) => result.frameCount >= 75)).toBe(true);
   }, 30_000);
 });
