@@ -229,7 +229,7 @@ export function buildFolioShapeMorphHookFile(): CompiledCodeFile {
     "    const radius = Math.max(0, fromRadius + (toRadius - fromRadius) * t);",
     "    const typeCode = t >= 0.5 ? (pointTypesTo?.[i] ?? 'c') : (pointTypesFrom?.[i] ?? 'c');",
     "    const pointType = typeCode === 's' ? 'smooth' : typeCode === 'y' ? 'symmetric' : 'corner';",
-    "    const point: MorphRuntimePoint = { x, y, pointType };
+    "    const point: MorphRuntimePoint = { x, y, pointType };",
     "    if (Math.hypot(hiX - x, hiY - y) > 0.02) point.handleIn = { x: hiX, y: hiY };",
     "    if (Math.hypot(hoX - x, hoY - y) > 0.02) point.handleOut = { x: hoX, y: hoY };",
     "    if (radius > 0.01) point.cornerRadius = radius;",

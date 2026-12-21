@@ -1953,7 +1953,7 @@ function emitStateMachineRuntimeCoreLines(indent: string, mode: 'js' | 'ts'): st
     `${indent}  }`,
     `${indent}  var fallback=buildSmMorphGeometry(last,1);fallback.evenOdd=Boolean(last.subpaths&&last.subpaths.length);return fallback;`,
     `${indent}}`,
-    `${indent}function collectSmMorphBlendLayers(value    `${indent}function collectSmMorphBlendLayers(value${anyT}, factor${numT}, fallbackEvenOdd${boolT}, out${anyT})${isTs ? ": void" : ""} {`,
+    `${indent}function collectSmMorphBlendLayers(value${anyT}, factor${numT}, fallbackEvenOdd${boolT}, out${anyT})${isTs ? ": void" : ""} {`,
     `${indent}  if (!value || factor <= 1e-8) return;`,
     `${indent}  if (typeof value === "string") { out.push({ d: value, weight: factor, evenOdd: fallbackEvenOdd }); return; }`,
     `${indent}  if (value.__folioMorphLayerStack && Array.isArray(value.layers)) {`,
