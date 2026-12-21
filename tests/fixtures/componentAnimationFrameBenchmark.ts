@@ -217,7 +217,7 @@ function renderScenario(instanceCount: number): void {
     instanceCount,
     lastTransformByInstance: new Map(),
   };
-  render(h(BenchmarkHarness, { instanceCount, scenario }), ROOT);
+  render(h(BenchmarkHarness, { instanceCount, scenario }), ROOT!);
 }
 
 function getReport() {
@@ -246,13 +246,13 @@ function getReport() {
 
 (window as Window & { __FOLIO_COMPONENT_ANIMATION_BENCH__?: unknown }).__FOLIO_COMPONENT_ANIMATION_BENCH__ = {
   startScenario(instanceCount: number) {
-    render(null, ROOT);
+    render(null, ROOT!);
     renderScenario(Math.max(1, Math.floor(instanceCount)));
     return { started: true, instanceCount };
   },
   getReport,
   stopScenario() {
-    render(null, ROOT);
+    render(null, ROOT!);
     return getReport();
   },
   isReady() {
