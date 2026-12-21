@@ -681,6 +681,8 @@ export function NodeShape({
                     ? resolveFillAttribute(fills[0], node.id, 0, maskPrefix).fill
                     : 'none',
                 'fill-opacity': !mask && fills.length === 1 ? resolveFillAttribute(fills[0], node.id, 0, maskPrefix).fillOpacity : undefined,
+                'data-folio-anim-fill-target': !mask ? 'true' : undefined,
+                'data-folio-anim-stroke-target': !mask && !node.style.borderSides ? 'true' : undefined,
                 stroke: node.style.borderSides && !mask ? 'none' : (mask ? (node.style.stroke === 'none' ? 'none' : maskFill) : node.style.stroke),
                 'stroke-width': node.style.borderSides && !mask ? 0 : sw,
                 'stroke-dasharray': dash,
@@ -696,6 +698,7 @@ export function NodeShape({
                   return renderBox(`${node.id}-fill-${index}`, node.x, node.y, node.width, node.height, rx, cornerRadii, {
                     fill: resolved.fill,
                     'fill-opacity': resolved.fillOpacity,
+                    'data-folio-anim-fill-target': !mask ? 'true' : undefined,
                     stroke: 'none',
                   });
                 })}
@@ -712,6 +715,7 @@ export function NodeShape({
                       fill: 'none',
                       stroke: node.style.stroke,
                       'stroke-width': sw,
+                      'data-folio-anim-stroke-target': !mask ? 'true' : undefined,
                       'stroke-dasharray': dash,
                       'stroke-dashoffset': dashOffset,
                       'stroke-linecap': trimStroke.active ? 'round' : undefined,
@@ -771,6 +775,8 @@ export function NodeShape({
                     ? resolveFillAttribute(fills[0], node.id, 0, maskPrefix).fill
                     : (node.isContainer ? 'transparent' : 'none'),
                 'fill-opacity': !mask && fills.length === 1 ? resolveFillAttribute(fills[0], node.id, 0, maskPrefix).fillOpacity : undefined,
+                'data-folio-anim-fill-target': !mask ? 'true' : undefined,
+                'data-folio-anim-stroke-target': !mask && !node.style.borderSides ? 'true' : undefined,
                 stroke: node.style.borderSides && !mask ? 'none' : (mask ? (node.style.stroke === 'none' ? 'none' : maskFill) : node.style.stroke),
                 'stroke-width': node.style.borderSides && !mask ? 0 : sw,
                 'stroke-dasharray': dash,
@@ -787,6 +793,7 @@ export function NodeShape({
                   return renderBox(`${node.id}-fill-${index}`, node.x, node.y, node.width, node.height, rx, cornerRadii, {
                     fill: resolved.fill,
                     'fill-opacity': resolved.fillOpacity,
+                    'data-folio-anim-fill-target': !mask ? 'true' : undefined,
                     stroke: 'none',
                   });
                 })}
@@ -803,6 +810,7 @@ export function NodeShape({
                       fill: 'none',
                       stroke: node.style.stroke,
                       'stroke-width': sw,
+                      'data-folio-anim-stroke-target': !mask ? 'true' : undefined,
                       'stroke-dasharray': dash,
                       'stroke-dashoffset': dashOffset,
                       'stroke-linecap': trimStroke.active ? 'round' : undefined,
@@ -845,6 +853,8 @@ export function NodeShape({
                       : (node.isContainer ? 'transparent' : 'none')
                 }
                 fill-opacity={!mask && fills.length === 1 ? resolveFillAttribute(fills[0], node.id, 0, maskPrefix).fillOpacity : undefined}
+                data-folio-anim-fill-target={!mask ? 'true' : undefined}
+                data-folio-anim-stroke-target={!mask ? 'true' : undefined}
                 stroke={mask ? (node.style.stroke === 'none' ? 'none' : maskFill) : node.style.stroke}
                 stroke-width={sw}
                 stroke-dasharray={dash}
@@ -867,6 +877,7 @@ export function NodeShape({
                       ry={node.height / 2}
                       fill={resolved.fill}
                       fill-opacity={resolved.fillOpacity}
+                      data-folio-anim-fill-target={!mask ? 'true' : undefined}
                       stroke="none"
                     />
                   );
@@ -880,6 +891,7 @@ export function NodeShape({
                     fill="none"
                     stroke={node.style.stroke}
                     stroke-width={sw}
+                    data-folio-anim-stroke-target={!mask ? 'true' : undefined}
                     stroke-dasharray={dash}
                     stroke-dashoffset={dashOffset}
                     stroke-linecap={trimStroke.active ? 'round' : undefined}
@@ -950,6 +962,7 @@ export function NodeShape({
                           d={contourD}
                           fill="none"
                           stroke={node.style.stroke}
+                          data-folio-anim-stroke-target={!mask ? 'true' : undefined}
                           stroke-width={strokeAlign === 'center' ? sw : sw * 2}
                           stroke-linecap={node.style.strokeLinecap ?? 'round'}
                           stroke-linejoin={node.style.strokeLinejoin ?? 'round'}
@@ -967,6 +980,7 @@ export function NodeShape({
                 d={pathD}
                 fill="none"
                 stroke={node.style.stroke}
+                data-folio-anim-stroke-target={!mask ? 'true' : undefined}
                 stroke-width={strokeAlign === 'center' ? sw : sw * 2}
                 stroke-linecap={node.style.strokeLinecap ?? 'round'}
                 stroke-linejoin={node.style.strokeLinejoin ?? 'round'}
@@ -1003,6 +1017,8 @@ export function NodeShape({
                       : (node.isContainer ? 'transparent' : 'none')
                 }
                 fill-opacity={!mask && fills.length === 1 ? resolveFillAttribute(fills[0], node.id, 0, maskPrefix).fillOpacity : undefined}
+                data-folio-anim-fill-target={!mask ? 'true' : undefined}
+                data-folio-anim-stroke-target={!mask ? 'true' : undefined}
                 fill-rule={node.style.fillRule ?? 'nonzero'}
                 stroke={mask ? (node.style.stroke === 'none' ? 'none' : maskFill) : node.style.stroke}
                 stroke-width={sw}
@@ -1033,6 +1049,7 @@ export function NodeShape({
                       d={pathD}
                       fill={resolved.fill}
                       fill-opacity={resolved.fillOpacity}
+                      data-folio-anim-fill-target={!mask ? 'true' : undefined}
                       fill-rule={node.style.fillRule ?? 'nonzero'}
                       stroke="none"
                     />
@@ -1072,6 +1089,7 @@ export function NodeShape({
             x={xPos}
             y={node.y + verticalOffset}
             fill={mask ? maskFill : node.style.fill}
+            data-folio-anim-fill-target={!mask ? 'true' : undefined}
             font-size={node.style.fontSize}
             font-family={node.style.fontFamily}
             font-weight={node.style.fontWeight}
