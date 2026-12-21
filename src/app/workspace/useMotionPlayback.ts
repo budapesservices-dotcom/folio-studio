@@ -322,6 +322,7 @@ export function useMotionPlayback({
       publishCanvasAnimationFrame(canvasFrameScopeKey, 'motion', {
         document: evaluated.document,
         rigs: evaluated.rigs,
+        animationTimeMs: timeMs,
       });
       return evaluated;
     };
