@@ -631,7 +631,10 @@ ${markup}
 
       const injected = `(() => { const script = document.createElement("script"); script.textContent = ${JSON.stringify(overrideRuntime)}; document.body.appendChild(script); })()`;
       await browser.evaluate(injected);
-      await browser.evaluate("window.__FOLIO_SM__.step(400)");
+      // Match the four 100ms ticks used by the additive runtime above.
+      for (let tick = 0; tick < 4; tick += 1) {
+        await browser.evaluate("window.__FOLIO_SM__.step(100)");
+      }
       const expected = await browser.evaluate(`(() => {
         const baseD = window.__folioSmMorphBaseD;
         const targetD = document.querySelector("[data-folio-morph-path]").getAttribute("d");
@@ -766,7 +769,10 @@ ${markup}
       commandTimeoutMs: 15000,
     });
     try {
-      await browser.evaluate("window.__FOLIO_SM__.step(400)");
+      // The browser runtime caps a single step at 100ms; advance to the intended 400ms sample.
+      for (let tick = 0; tick < 4; tick += 1) {
+        await browser.evaluate("window.__FOLIO_SM__.step(100)");
+      }
       const state = await browser.evaluate(`(() => {
         const root = document.querySelector("[data-folio-id=sm-browser-morph-target]");
         const targets = Array.from(root.querySelectorAll("[data-folio-morph-path]"));
@@ -792,9 +798,9 @@ ${markup}
       expect(state.skinnedSegmentCounts).toEqual([3, 4, 5]);
       expect(state.skinnedSourceSegmentCounts).toEqual([3, 4, 5]);
       expect(state.skinnedRadii.map((radii) => radii?.length).sort((a, b) => a - b)).toEqual([3, 4, 5]);
-      expect(state.skinnedRadii.every((radii) => Array.isArray(radii) && Math.abs(radii[1] - 3.2) < 0.15)).toBe(true);
+      expect(state.skinnedRadii.every((radii) => Array.isArray(radii) && Math.abs(radii[1] - 3.2) < 0.15), JSON.stringify(state.skinnedRadii)).toBe(true);
       expect(state.skinnedPointTypes.map((types) => types?.length).sort((a, b) => a - b)).toEqual([3, 4, 5]);
-      expect(state.skinnedPointTypes.every((types) => Array.isArray(types) && types.every((type) => type === "c"))).toBe(true);
+      expect(state.skinnedPointTypes.every((types) => Array.isArray(types) && types.every((type) => type === "c")), JSON.stringify(state.skinnedPointTypes)).toBe(true);
       expect(state.skinnedOpacityTotal).toBeCloseTo(1, 2);
       expect(state.runtimeErrors).toEqual([]);
     } finally {
