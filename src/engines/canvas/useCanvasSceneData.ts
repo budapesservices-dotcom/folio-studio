@@ -35,11 +35,69 @@ import {
   cullVisibleRenderNodes,
 } from './canvasHelpers';
 import {
-  GPU_HYBRID_AUTO_THRESHOLD,
   type GpuSceneMetrics,
   type ViewportRendererMode,
 } from './gpu/types';
+import { shouldActivateHybridGpu } from './gpu/activationPolicy';
+
 import { getVisualSelectionBounds } from './geometry';
+function countComponentWorkloadNodes(
+  nodes: readonly DesignNode[],
+  componentById: ReadonlyMap<string, ComponentDefinition>,
+  visitedComponentIds: ReadonlySet<string> = new Set(),
+): number {
+  let count = nodes.length;
+  for (const node of nodes) {
+    if (node.type !== 'component-instance' || visitedComponentIds.has(node.componentId)) continue;
+    const component = componentById.get(node.componentId);
+    if (!component) continue;
+    const nextVisited = new Set(visitedComponentIds);
+    nextVisited.add(node.componentId);
+    count += countComponentWorkloadNodes(component.document.nodes, componentById, nextVisited);
+  }
+  return count;
+}
+
+function componentTreeHasAnimatedWorkload(
+  nodes: readonly DesignNode[],
+  componentById: ReadonlyMap<string, ComponentDefinition>,
+  visitedComponentIds: ReadonlySet<string> = new Set(),
+): boolean {
+  for (const node of nodes) {
+    if (node.type !== 'component-instance' || visitedComponentIds.has(node.componentId)) continue;
+    const component = componentById.get(node.componentId);
+    if (!component) continue;
+    if (
+      Boolean(component.document.rigs && component.document.rigs.length > 0) ||
+      Boolean(component.animations?.some((clip) =>
+        clip.tracks.length > 0 || (clip.boneTracks?.length ?? 0) > 0,
+      ))
+    ) return true;
+    const nextVisited = new Set(visitedComponentIds);
+    nextVisited.add(node.componentId);
+    if (componentTreeHasAnimatedWorkload(component.document.nodes, componentById, nextVisited)) return true;
+  }
+  return false;
+}
+
+function componentTreeHasMediaFill(
+  nodes: readonly DesignNode[],
+  componentById: ReadonlyMap<string, ComponentDefinition>,
+  visitedComponentIds: ReadonlySet<string> = new Set(),
+): boolean {
+  for (const node of nodes) {
+    if (nodeHasMediaFill(node)) return true;
+    if (node.type !== 'component-instance' || visitedComponentIds.has(node.componentId)) continue;
+    const component = componentById.get(node.componentId);
+    if (!component) continue;
+    const nextVisited = new Set(visitedComponentIds);
+    nextVisited.add(node.componentId);
+    if (componentTreeHasMediaFill(component.document.nodes, componentById, nextVisited)) return true;
+  }
+  return false;
+}
+
+
 import {
   computeAutoPageHeightDetails,
   type AutoPageHeightResult,
@@ -469,18 +527,14 @@ export function useCanvasSceneData({
     ],
   );
 
+  const componentByIdForGpuPolicy = useMemo(
+    () => new Map(components.map((component) => [component.id, component])),
+    [components],
+  );
+
   const hasAnimatedComponentInstance = useMemo(
-    () =>
-      sceneCanvasNodes.some((node) => {
-        if (node.type !== 'component-instance') return false;
-        const master = components.find((component) => component.id === node.componentId);
-        const hasPlayingAnim =
-          animationTimeMs !== undefined &&
-          Boolean(master?.animations?.some((clip) => clip.tracks.length > 0));
-        const hasRigs = Boolean(master?.document.rigs && master.document.rigs.length > 0);
-        return hasPlayingAnim || hasRigs;
-      }),
-    [animationTimeMs, sceneCanvasNodes, components],
+    () => componentTreeHasAnimatedWorkload(sceneCanvasNodes, componentByIdForGpuPolicy),
+    [sceneCanvasNodes, componentByIdForGpuPolicy],
   );
 
   const hasRuntimeOverrides = useMemo(
@@ -489,8 +543,13 @@ export function useCanvasSceneData({
   );
 
   const hasMediaFillNodes = useMemo(
-    () => sceneCanvasNodes.some((node) => nodeHasMediaFill(node)),
-    [sceneCanvasNodes],
+    () => componentTreeHasMediaFill(sceneCanvasNodes, componentByIdForGpuPolicy),
+    [sceneCanvasNodes, componentByIdForGpuPolicy],
+  );
+
+  const gpuWorkloadNodeCount = useMemo(
+    () => countComponentWorkloadNodes(sceneCanvasNodes, componentByIdForGpuPolicy),
+    [sceneCanvasNodes, componentByIdForGpuPolicy],
   );
 
   const hasPasteboardNodes = useMemo(
@@ -514,13 +573,14 @@ export function useCanvasSceneData({
     [sceneCanvasNodes, effectiveDocWidth, effectiveDocHeight],
   );
 
-  const gpuHybridActive =
-    !hasPasteboardNodes &&
-    !hasAnimatedComponentInstance &&
-    !hasRuntimeOverrides &&
-    !hasMediaFillNodes &&
-    (rendererMode === 'gpu-hybrid' ||
-      (rendererMode === 'auto' && sceneCanvasNodes.length >= GPU_HYBRID_AUTO_THRESHOLD));
+  const gpuHybridActive = shouldActivateHybridGpu({
+    rendererMode,
+    nodeCount: gpuWorkloadNodeCount,
+    hasPasteboardNodes,
+    hasAnimatedComponentInstance,
+    hasRuntimeOverrides,
+    hasMediaFillNodes,
+  });
 
   useEffect(() => {
     if (!gpuHybridActive) {

@@ -8,13 +8,17 @@
  */
 
 import { memo } from 'preact/compat';
-import { useEffect, useRef, useState } from 'preact/hooks';
+import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
 import type {
   AssetReference,
   ComponentDefinition,
   DesignNode,
   DesignTokenCollection,
+  DocumentRigPoseInput,
 } from '../../../core/document/types';
+import { isVideoFillPaint } from '../../../core/document/mediaFill';
+import type { PrototypeNodeOverride } from '../../prototype/overrideResolution';
+import { subscribeCanvasAnimationFrame, type CanvasAnimationFrame } from '../animationFrameBridge';
 import { subscribeAssetCacheUpdates } from '../../../core/persistence/assetStore';
 import { HybridGpuViewportEngine } from './gpuRenderer';
 import type { GpuSceneMetrics, ViewportRect } from './types';
@@ -38,7 +42,34 @@ export interface GpuViewportLayerProps {
   readonly tokens?: DesignTokenCollection;
   readonly hiddenNodeIds?: ReadonlySet<string> | null;
   readonly inlineEditNodeId: string | null;
+  readonly animationFrameScopeKey?: string | null;
+  readonly animationTimeMs?: number;
+  readonly nodeOverrides?: Readonly<Record<string, PrototypeNodeOverride>>;
+  readonly instanceRigPosesByPath?: Readonly<Record<string, Readonly<DocumentRigPoseInput>>>;
   readonly onMetrics?: (metrics: GpuSceneMetrics) => void;
+}
+
+function sceneHasAutoplayVideoFill(
+  nodes: readonly DesignNode[],
+  componentById: ReadonlyMap<string, ComponentDefinition>,
+  visitedComponentIds: ReadonlySet<string> = new Set(),
+): boolean {
+  for (const node of nodes) {
+    if (
+      'style' in node &&
+      Array.isArray(node.style.fills) &&
+      node.style.fills.some((paint) =>
+        isVideoFillPaint(paint) && paint.visible !== false && paint.autoplay !== false,
+      )
+    ) return true;
+    if (node.type !== 'component-instance' || visitedComponentIds.has(node.componentId)) continue;
+    const component = componentById.get(node.componentId);
+    if (!component) continue;
+    const nextVisited = new Set(visitedComponentIds);
+    nextVisited.add(node.componentId);
+    if (sceneHasAutoplayVideoFill(component.document.nodes, componentById, nextVisited)) return true;
+  }
+  return false;
 }
 
 export const GpuViewportLayer = memo(function GpuViewportLayer({
@@ -60,6 +91,10 @@ export const GpuViewportLayer = memo(function GpuViewportLayer({
   tokens,
   hiddenNodeIds,
   inlineEditNodeId,
+  animationFrameScopeKey,
+  animationTimeMs,
+  nodeOverrides,
+  instanceRigPosesByPath,
   onMetrics,
 }: GpuViewportLayerProps) {
   const containerRef = useRef<HTMLDivElement>(null);
@@ -67,7 +102,16 @@ export const GpuViewportLayer = memo(function GpuViewportLayer({
   const webgpuCanvasRef = useRef<HTMLCanvasElement>(null);
   const tileCanvasRef = useRef<HTMLCanvasElement>(null);
   const engineRef = useRef<HybridGpuViewportEngine | null>(null);
+  const animationFrameRef = useRef<CanvasAnimationFrame | null>(null);
+  const renderFrameRef = useRef<() => void>(() => undefined);
+  const frameSequenceRef = useRef(0);
+  const lastMetricsPublishedAtRef = useRef<number | null>(null);
   const [assetVersion, setAssetVersion] = useState(0);
+
+  const hasAutoplayVideo = useMemo(
+    () => sceneHasAutoplayVideoFill(canvasNodes, componentById),
+    [canvasNodes, componentById],
+  );
 
   // Invalidate cached tiles immediately when IndexedDB asset hydration finishes
   useEffect(() => {
@@ -114,8 +158,9 @@ export const GpuViewportLayer = memo(function GpuViewportLayer({
     };
   }, [active]);
 
-  // Render GPU + Tile frame whenever scene, viewport, zoom, or async images update
-  useEffect(() => {
+  // The renderer is called imperatively by both prop changes and the animation bridge.
+  // Animation/video frames therefore do not create a Preact state update per frame.
+  renderFrameRef.current = () => {
     if (!active || !engineRef.current) return;
     const container = containerRef.current;
     if (!container) return;
@@ -124,13 +169,13 @@ export const GpuViewportLayer = memo(function GpuViewportLayer({
     const displayW = rect.width > 8 ? rect.width : docWidth * Math.max(0.25, zoom);
     const displayH = rect.height > 8 ? rect.height : docHeight * Math.max(0.25, zoom);
     const dpr = typeof window !== 'undefined' ? window.devicePixelRatio || 1 : 1;
-
     const effectiveViewport: ViewportRect = viewportRect ?? {
       x: 0,
       y: 0,
       width: docWidth,
       height: docHeight,
     };
+    const frameTimeMs = animationFrameRef.current?.animationTimeMs ?? animationTimeMs;
 
     const metrics = engineRef.current.renderFrame({
       docWidth,
@@ -143,6 +188,10 @@ export const GpuViewportLayer = memo(function GpuViewportLayer({
       displayHeightPx: displayH,
       hiddenNodeIds,
       inlineEditNodeId,
+      animationTimeMs: frameTimeMs,
+      nodeOverrides,
+      instanceRigPosesByPath,
+      dynamicFrameKey: frameSequenceRef.current,
       richContext: {
         allNodes: canvasNodes,
         components,
@@ -160,7 +209,19 @@ export const GpuViewportLayer = memo(function GpuViewportLayer({
       },
     });
 
-    onMetrics?.(metrics);
+    const now = performance.now();
+    if (
+      lastMetricsPublishedAtRef.current === null ||
+      now - lastMetricsPublishedAtRef.current >= 250
+    ) {
+      lastMetricsPublishedAtRef.current = now;
+      onMetrics?.(metrics);
+    }
+  };
+
+  // Re-render when scene inputs change, while frame updates arrive directly from the bridge.
+  useEffect(() => {
+    renderFrameRef.current();
   }, [
     active,
     docWidth,
@@ -180,9 +241,41 @@ export const GpuViewportLayer = memo(function GpuViewportLayer({
     tokens,
     hiddenNodeIds,
     inlineEditNodeId,
+    animationTimeMs,
+    nodeOverrides,
+    instanceRigPosesByPath,
     assetVersion,
     onMetrics,
   ]);
+
+  useEffect(() => {
+    if (!active || !animationFrameScopeKey) {
+      animationFrameRef.current = null;
+      return;
+    }
+    return subscribeCanvasAnimationFrame(animationFrameScopeKey, (frame) => {
+      animationFrameRef.current = frame;
+      frameSequenceRef.current += 1;
+      renderFrameRef.current();
+    });
+  }, [active, animationFrameScopeKey]);
+
+  useEffect(() => {
+    if (!active || !hasAutoplayVideo || typeof window === 'undefined') return;
+    let cancelled = false;
+    let rafId = 0;
+    const tick = () => {
+      if (cancelled) return;
+      frameSequenceRef.current += 1;
+      renderFrameRef.current();
+      rafId = window.requestAnimationFrame(tick);
+    };
+    rafId = window.requestAnimationFrame(tick);
+    return () => {
+      cancelled = true;
+      window.cancelAnimationFrame(rafId);
+    };
+  }, [active, hasAutoplayVideo]);
 
   if (!active) return null;
 

@@ -10,7 +10,10 @@
  * 3. Real WebGPU (WGSL) pipeline with instant WebGL2 -> Canvas2D seamless fallback.
  */
 
-import type { DesignNode } from '../../../core/document/types';
+import type { DesignNode, DocumentRigPoseInput } from '../../../core/document/types';
+import { nodeHasVideoFill } from '../../../core/document/mediaFill';
+import type { PrototypeNodeOverride } from '../../prototype/overrideResolution';
+import { evaluateCanvasComponentAnimationFrames } from '../componentAnimationFrames';
 import {
   DEFAULT_TILE_SIZE,
   GPU_INSTANCE_STRIDE_FLOATS,
@@ -27,7 +30,7 @@ import {
   packSceneToGpuBatches,
   parseCssColorToRgba,
 } from './scenePacker';
-import { renderRichNodeToContext2D, TileCacheManager } from './tileCache';
+import { pauseCachedMediaVideos, renderRichNodeToContext2D, TileCacheManager } from './tileCache';
 
 /* ─── Viewport-Space Camera Projection (Pure, Unit-Testable) ─── */
 
@@ -801,6 +804,43 @@ export async function probeWebGpuAvailability(): Promise<boolean> {
   }
 }
 
+function componentTreeHasAnimatedContent(
+  node: DesignNode,
+  componentById: ReadonlyMap<string, import('../../../core/document/types').ComponentDefinition>,
+  visitedComponentIds: ReadonlySet<string> = new Set(),
+): boolean {
+  if (node.type !== 'component-instance' || visitedComponentIds.has(node.componentId)) return false;
+  const component = componentById.get(node.componentId);
+  if (!component) return false;
+  if (
+    Boolean(component.document.rigs && component.document.rigs.length > 0) ||
+    Boolean(component.animations?.some((clip) =>
+      clip.tracks.length > 0 || (clip.boneTracks?.length ?? 0) > 0,
+    ))
+  ) return true;
+  const nextVisited = new Set(visitedComponentIds);
+  nextVisited.add(node.componentId);
+  return component.document.nodes.some((child) =>
+    componentTreeHasAnimatedContent(child, componentById, nextVisited),
+  );
+}
+
+function componentTreeHasVideoFill(
+  node: DesignNode,
+  componentById: ReadonlyMap<string, import('../../../core/document/types').ComponentDefinition>,
+  visitedComponentIds: ReadonlySet<string> = new Set(),
+): boolean {
+  if (nodeHasVideoFill(node)) return true;
+  if (node.type !== 'component-instance' || visitedComponentIds.has(node.componentId)) return false;
+  const component = componentById.get(node.componentId);
+  if (!component) return false;
+  const nextVisited = new Set(visitedComponentIds);
+  nextVisited.add(node.componentId);
+  return component.document.nodes.some((child) =>
+    componentTreeHasVideoFill(child, componentById, nextVisited),
+  );
+}
+
 /* ─── Unified Hybrid GPU Viewport Engine ─── */
 
 export interface RenderHybridFrameParams {
@@ -814,6 +854,10 @@ export interface RenderHybridFrameParams {
   readonly displayHeightPx: number;
   readonly hiddenNodeIds?: ReadonlySet<string> | null;
   readonly inlineEditNodeId?: string | null;
+  readonly animationTimeMs?: number;
+  readonly nodeOverrides?: Readonly<Record<string, PrototypeNodeOverride>>;
+  readonly instanceRigPosesByPath?: Readonly<Record<string, Readonly<DocumentRigPoseInput>>>;
+  readonly dynamicFrameKey?: number;
   readonly richContext: RichNodeRenderContext;
 }
 
@@ -836,6 +880,16 @@ export class HybridGpuViewportEngine {
   private readonly tileCtx: CanvasRenderingContext2D | null;
   private readonly tileCache: TileCacheManager;
   private scratchBuffer = new Float32Array(256 * GPU_INSTANCE_STRIDE_FLOATS);
+  private readonly baseComponentNodesByPath = new Map<string, readonly DesignNode[]>();
+  private componentFrameInputs: {
+    allNodes: readonly DesignNode[];
+    components: RichNodeRenderContext['components'];
+    tokens: RichNodeRenderContext['tokens'];
+    nodeOverrides?: Readonly<Record<string, PrototypeNodeOverride>>;
+    instanceRigPosesByPath?: Readonly<Record<string, Readonly<DocumentRigPoseInput>>>;
+  } | null = null;
+  private componentNodesByPath = new Map<string, readonly DesignNode[]>();
+  private lastComponentFrameTimeMs = Number.NaN;
   private backend: GpuBackendKind;
   private disposed = false;
 
@@ -894,8 +948,62 @@ export class HybridGpuViewportEngine {
       displayHeightPx,
       hiddenNodeIds,
       inlineEditNodeId,
+      animationTimeMs,
+      nodeOverrides,
+      instanceRigPosesByPath,
+      dynamicFrameKey,
       richContext,
     } = params;
+
+    const componentInputsChanged =
+      !this.componentFrameInputs ||
+      this.componentFrameInputs.allNodes !== richContext.allNodes ||
+      this.componentFrameInputs.components !== richContext.components ||
+      this.componentFrameInputs.tokens !== richContext.tokens ||
+      this.componentFrameInputs.nodeOverrides !== nodeOverrides ||
+      this.componentFrameInputs.instanceRigPosesByPath !== instanceRigPosesByPath;
+    if (componentInputsChanged) {
+      this.baseComponentNodesByPath.clear();
+      this.componentNodesByPath.clear();
+      this.lastComponentFrameTimeMs = Number.NaN;
+      this.componentFrameInputs = {
+        allNodes: richContext.allNodes,
+        components: richContext.components,
+        tokens: richContext.tokens,
+        nodeOverrides,
+        instanceRigPosesByPath,
+      };
+    }
+
+    const componentTimeMs = animationTimeMs ?? 0;
+    if (componentInputsChanged || !Object.is(this.lastComponentFrameTimeMs, componentTimeMs)) {
+      const componentFrames = evaluateCanvasComponentAnimationFrames({
+        document: { nodes: richContext.allNodes },
+        components: richContext.components,
+        timeMs: componentTimeMs,
+        tokens: richContext.tokens,
+        nodeOverrides,
+        instanceRigPosesByPath,
+        includeOffCanvasNodes: true,
+        baseNodesByPath: this.baseComponentNodesByPath,
+      });
+      this.componentNodesByPath = new Map(
+        componentFrames.map((frame) => [frame.instancePath, frame.nodes]),
+      );
+      this.lastComponentFrameTimeMs = componentTimeMs;
+    }
+    const frameRichContext: RichNodeRenderContext = {
+      ...richContext,
+      componentNodesByPath: this.componentNodesByPath,
+    };
+    let overrideSignature = '';
+    let rigPoseSignature = '';
+    try {
+      overrideSignature = nodeOverrides ? JSON.stringify(nodeOverrides) : '';
+      rigPoseSignature = instanceRigPosesByPath ? JSON.stringify(instanceRigPosesByPath) : '';
+    } catch {
+      // Non-serializable runtime metadata must not prevent a valid GPU frame.
+    }
 
     const proj = computeGpuViewportProjection(
       viewportRect,
@@ -982,7 +1090,19 @@ export class HybridGpuViewportEngine {
           const bleedWorld = computeTileBleedMargin(tileNodes);
           const bleedPix = bleedWorld > 0 ? Math.min(384, Math.ceil(bleedWorld * tileScale)) : 0;
           const bleedWorldEff = bleedPix > 0 ? bleedPix / tileScale : 0;
-          const signature = `${computeTileSignature(tileNodes, tile, tileScale, richContext.componentById)}:b${bleedPix}`;
+          const hasAnimatedComponent = animationTimeMs !== undefined &&
+            tileNodes.some((node) => componentTreeHasAnimatedContent(node, richContext.componentById));
+          const hasVideoFill = tileNodes.some((node) =>
+            componentTreeHasVideoFill(node, richContext.componentById),
+          );
+          const hasComponentInstance = tileNodes.some((node) => node.type === 'component-instance');
+          const dynamicSignatureParts = [
+            hasAnimatedComponent ? `animation:${animationTimeMs}` : '',
+            hasComponentInstance && overrideSignature ? `overrides:${overrideSignature}` : '',
+            hasComponentInstance && rigPoseSignature ? `rigs:${rigPoseSignature}` : '',
+            hasVideoFill && dynamicFrameKey !== undefined ? `video:${dynamicFrameKey}` : '',
+          ].filter(Boolean).join('|');
+          const signature = `${computeTileSignature(tileNodes, tile, tileScale, richContext.componentById)}:b${bleedPix}${dynamicSignatureParts ? `:${dynamicSignatureParts}` : ''}`;
           const tilePixW = Math.max(1, Math.ceil(tile.width * tileScale));
           const tilePixH = Math.max(1, Math.ceil(tile.height * tileScale));
           const surfPixW = tilePixW + bleedPix * 2;
@@ -1002,7 +1122,15 @@ export class HybridGpuViewportEngine {
               sCtx.scale(tileScale, tileScale);
               sCtx.translate(-(tile.x - bleedWorldEff), -(tile.y - bleedWorldEff));
               for (let n = 0; n < tileNodes.length; n += 1) {
-                renderRichNodeToContext2D(sCtx, tileNodes[n], richContext);
+                const tileNode = tileNodes[n];
+                renderRichNodeToContext2D(
+                  sCtx,
+                  tileNode,
+                  frameRichContext,
+                  0,
+                  new Set(),
+                  tileNode.type === 'component-instance' ? tileNode.id : undefined,
+                );
               }
               sCtx.restore();
             },
@@ -1055,5 +1183,8 @@ export class HybridGpuViewportEngine {
     this.webgl2?.dispose();
     this.webgl2 = null;
     this.tileCache.clear();
+    this.baseComponentNodesByPath.clear();
+    this.componentNodesByPath.clear();
+    pauseCachedMediaVideos();
   }
 }

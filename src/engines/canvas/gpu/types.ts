@@ -106,5 +106,7 @@ export interface RichNodeRenderContext {
   readonly clipMaskMap: ReadonlyMap<string, string[]>;
   readonly frameClipMap: ReadonlyMap<string, string[]>;
   readonly nodeById: ReadonlyMap<string, DesignNode>;
+  /** Current evaluated child-node snapshots indexed by full component instance path. */
+  readonly componentNodesByPath?: ReadonlyMap<string, readonly DesignNode[]>;
   readonly onAsyncAssetLoaded?: () => void;
 }

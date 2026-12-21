@@ -1,4 +1,8 @@
 import { resolveArrowPathGeometry } from '../../../core/document/vector';
+import {
+  computeMediaFillImageRect,
+  resolveMediaFillSourceUrl,
+} from '../../../core/document/mediaFill';
 /**
  * 512x512 LRU Tile Cache & Faithful Canvas2D Rich-Artwork Rasterizer.
  *
@@ -14,6 +18,7 @@ import type {
   EllipseNode,
   FillPaint,
   FrameNode,
+  MediaFillPaint,
   ImageNode,
   PathNode,
   RectNode,
@@ -202,6 +207,155 @@ function getOrLoadImage(url: string, onLoaded?: () => void): HTMLImageElement | 
     }
   }
   return entry.loaded && !entry.failed ? entry.img : null;
+}
+
+interface CachedVideoEntry {
+  readonly video: HTMLVideoElement;
+  loaded: boolean;
+  failed: boolean;
+}
+
+const MAX_CACHED_VIDEOS = 32;
+const videoElementCache = new Map<string, CachedVideoEntry>();
+
+function getOrLoadVideo(
+  url: string,
+  options: { autoplay: boolean; loop: boolean; muted: boolean },
+  onLoaded?: () => void,
+): HTMLVideoElement | null {
+  if (!url || typeof document === 'undefined') return null;
+  const key = `${url}|a${options.autoplay ? 1 : 0}|l${options.loop ? 1 : 0}|m${options.muted ? 1 : 0}`;
+  let entry = videoElementCache.get(key);
+  if (entry) {
+    videoElementCache.delete(key);
+    videoElementCache.set(key, entry);
+    if (options.autoplay && entry.video.paused) {
+      const playback = entry.video.play();
+      if (playback && typeof playback.catch === 'function') void playback.catch(() => undefined);
+    }
+    return entry.failed ? null : entry.video;
+  }
+
+  while (videoElementCache.size >= MAX_CACHED_VIDEOS) {
+    const oldestKey = videoElementCache.keys().next().value;
+    if (oldestKey === undefined) break;
+    videoElementCache.get(oldestKey)?.video.pause();
+    videoElementCache.delete(oldestKey);
+  }
+
+  const video = document.createElement('video');
+  video.preload = 'auto';
+  video.playsInline = true;
+  video.autoplay = options.autoplay;
+  video.loop = options.loop;
+  video.muted = options.muted;
+  entry = { video, loaded: false, failed: false };
+  videoElementCache.set(key, entry);
+  video.onloadeddata = () => {
+    if (entry) entry.loaded = true;
+    onLoaded?.();
+  };
+  video.onerror = () => {
+    if (entry) entry.failed = true;
+  };
+  video.src = url;
+  video.load();
+  if (options.autoplay) {
+    const playback = video.play();
+    if (playback && typeof playback.catch === 'function') void playback.catch(() => undefined);
+  }
+  return video;
+}
+
+/** Pause background video decoders when the hybrid viewport is unmounted. */
+export function pauseCachedMediaVideos(): void {
+  for (const entry of videoElementCache.values()) {
+    entry.video.pause();
+  }
+}
+
+type MediaFillNode = Extract<DesignNode, { type: 'frame' | 'rect' | 'ellipse' | 'path' }>;
+
+function renderMediaFillPlaceholder(
+  ctx: CanvasRenderingContext2D,
+  node: MediaFillNode,
+): void {
+  ctx.fillStyle = '#1e2433';
+  ctx.fillRect(node.x, node.y, node.width, node.height);
+  ctx.strokeStyle = '#2e364d';
+  ctx.lineWidth = 1;
+  ctx.beginPath();
+  ctx.moveTo(node.x, node.y);
+  ctx.lineTo(node.x + node.width, node.y + node.height);
+  ctx.moveTo(node.x + node.width, node.y);
+  ctx.lineTo(node.x, node.y + node.height);
+  ctx.stroke();
+}
+
+function renderMediaFillPaint(
+  ctx: CanvasRenderingContext2D,
+  node: MediaFillNode,
+  paint: MediaFillPaint,
+  context: RichNodeRenderContext,
+): void {
+  const sourceUrl = resolveMediaFillSourceUrl(paint, {
+    assetById: context.assetById,
+    resolveAssetUrl: (asset) => resolveAssetDisplayUrl(asset) ?? '',
+  });
+  const posterAsset = paint.type === 'video' && paint.posterAssetId
+    ? context.assetById?.get(paint.posterAssetId)
+    : undefined;
+  const posterUrl = posterAsset ? resolveAssetDisplayUrl(posterAsset) ?? '' : '';
+  const img = paint.type === 'image' && sourceUrl
+    ? getOrLoadImage(sourceUrl, context.onAsyncAssetLoaded)
+    : null;
+  const video = paint.type === 'video' && sourceUrl
+    ? getOrLoadVideo(
+        sourceUrl,
+        {
+          autoplay: paint.autoplay !== false,
+          loop: paint.loop !== false,
+          muted: paint.muted !== false,
+        },
+        context.onAsyncAssetLoaded,
+      )
+    : null;
+  const poster = paint.type === 'video' && posterUrl
+    ? getOrLoadImage(posterUrl, context.onAsyncAssetLoaded)
+    : null;
+  const loadedVideo = video && video.readyState >= 2 && video.videoWidth > 0 ? video : null;
+  const source: HTMLImageElement | HTMLVideoElement | null =
+    img && img.naturalWidth > 0 && img.naturalHeight > 0
+      ? img
+      : loadedVideo ?? (poster && poster.naturalWidth > 0 && poster.naturalHeight > 0 ? poster : null);
+
+  ctx.save();
+  if (!traceNodeGeometryPath(ctx, node)) {
+    ctx.restore();
+    return;
+  }
+  ctx.clip(node.type === 'path' && node.style.fillRule === 'evenodd' ? 'evenodd' : 'nonzero');
+  ctx.globalAlpha *= paint.opacity ?? 1;
+
+  if (source) {
+    const naturalWidth = source instanceof HTMLVideoElement ? source.videoWidth : source.naturalWidth;
+    const naturalHeight = source instanceof HTMLVideoElement ? source.videoHeight : source.naturalHeight;
+    const rect = computeMediaFillImageRect(
+      node.x,
+      node.y,
+      node.width,
+      node.height,
+      naturalWidth,
+      naturalHeight,
+      paint.fit ?? 'cover',
+      paint.positionX ?? 50,
+      paint.positionY ?? 50,
+    );
+    ctx.drawImage(source, rect.x, rect.y, rect.width, rect.height);
+  } else {
+    renderMediaFillPlaceholder(ctx, node);
+  }
+  ctx.restore();
 }
 
 /* ─── Canvas2D Rich Node Rasterizer ─── */
@@ -447,12 +601,20 @@ function traceSubpath(
   if (closed) ctx.closePath();
 }
 
-function renderRectOrFrameNode(ctx: CanvasRenderingContext2D, node: RectNode | FrameNode): void {
+function renderRectOrFrameNode(
+  ctx: CanvasRenderingContext2D,
+  node: RectNode | FrameNode,
+  context: RichNodeRenderContext,
+): void {
   const radius = node.style.radius ?? 0;
   const fills = getVisibleFillPaints(node);
   const baseAlpha = ctx.globalAlpha;
 
   for (const paint of fills) {
+    if (paint.type === 'image' || paint.type === 'video') {
+      renderMediaFillPaint(ctx, node, paint, context);
+      continue;
+    }
     const fillStyle = buildCanvasFillStyle(ctx, paint, node.x, node.y, node.width, node.height);
     if (!fillStyle) continue;
     ctx.globalAlpha = baseAlpha * (paint.opacity ?? 1);
@@ -489,7 +651,11 @@ function renderRectOrFrameNode(ctx: CanvasRenderingContext2D, node: RectNode | F
   }
 }
 
-function renderEllipseNode(ctx: CanvasRenderingContext2D, node: EllipseNode): void {
+function renderEllipseNode(
+  ctx: CanvasRenderingContext2D,
+  node: EllipseNode,
+  context: RichNodeRenderContext,
+): void {
   const cx = node.x + node.width * 0.5;
   const cy = node.y + node.height * 0.5;
   const rx = Math.max(0.5, node.width * 0.5);
@@ -498,6 +664,10 @@ function renderEllipseNode(ctx: CanvasRenderingContext2D, node: EllipseNode): vo
   const baseAlpha = ctx.globalAlpha;
 
   for (const paint of fills) {
+    if (paint.type === 'image' || paint.type === 'video') {
+      renderMediaFillPaint(ctx, node, paint, context);
+      continue;
+    }
     const fillStyle = buildCanvasFillStyle(ctx, paint, node.x, node.y, node.width, node.height);
     if (!fillStyle) continue;
     ctx.globalAlpha = baseAlpha * (paint.opacity ?? 1);
@@ -519,7 +689,11 @@ function renderEllipseNode(ctx: CanvasRenderingContext2D, node: EllipseNode): vo
   }
 }
 
-function renderPathNode(ctx: CanvasRenderingContext2D, node: PathNode): void {
+function renderPathNode(
+  ctx: CanvasRenderingContext2D,
+  node: PathNode,
+  context: RichNodeRenderContext,
+): void {
   if (node.points.length === 0 && (!node.subpaths || node.subpaths.length === 0)) return;
 
   const buildPath = () => {
@@ -539,6 +713,10 @@ function renderPathNode(ctx: CanvasRenderingContext2D, node: PathNode): void {
   const baseAlpha = ctx.globalAlpha;
 
   for (const paint of fills) {
+    if (paint.type === 'image' || paint.type === 'video') {
+      renderMediaFillPaint(ctx, node, paint, context);
+      continue;
+    }
     const fillStyle = buildCanvasFillStyle(ctx, paint, node.x, node.y, node.width, node.height);
     if (!fillStyle) continue;
     ctx.globalAlpha = baseAlpha * (paint.opacity ?? 1);
@@ -785,6 +963,7 @@ function renderComponentInstanceNode(
   context: RichNodeRenderContext,
   depth: number,
   visitedIds: ReadonlySet<string>,
+  instancePath: string,
 ): void {
   if (depth >= MAX_COMPONENT_DEPTH || visitedIds.has(node.componentId)) return;
   const component = context.componentById.get(node.componentId);
@@ -801,8 +980,9 @@ function renderComponentInstanceNode(
   const nextVisited = new Set(visitedIds);
   nextVisited.add(component.id);
 
+  const evaluatedNodes = context.componentNodesByPath?.get(instancePath);
   const resolvedRaw = resolveComponentInstanceNodes(node, component, context.tokens);
-  const resolved = computeAutoLayoutNodes(resolvedRaw);
+  const resolved = evaluatedNodes ?? computeAutoLayoutNodes(resolvedRaw);
   const resolvedById = new Map(resolved.map((child) => [child.id, child]));
   const childContext: RichNodeRenderContext = {
     ...context,
@@ -820,7 +1000,10 @@ function renderComponentInstanceNode(
   try {
     for (const child of resolved) {
       if (!child.visible || child.type === 'group') continue;
-      renderRichNodeToContext2D(ctx, child, childContext, depth + 1, nextVisited);
+      const childInstancePath = child.type === 'component-instance'
+        ? `${instancePath}__${child.id}`
+        : undefined;
+      renderRichNodeToContext2D(ctx, child, childContext, depth + 1, nextVisited, childInstancePath);
     }
   } finally {
     ctx.restore();
@@ -837,6 +1020,7 @@ export function renderRichNodeToContext2D(
   context: RichNodeRenderContext,
   depth = 0,
   visitedComponentIds: ReadonlySet<string> = new Set(),
+  instancePath?: string,
 ): void {
   if (!node.visible || node.type === 'group') return;
 
@@ -892,15 +1076,15 @@ export function renderRichNodeToContext2D(
   switch (node.type) {
     case 'rect':
     case 'frame':
-      renderRectOrFrameNode(ctx, node);
+      renderRectOrFrameNode(ctx, node, context);
       renderInnerShadowsForNode(ctx, node);
       break;
     case 'ellipse':
-      renderEllipseNode(ctx, node);
+      renderEllipseNode(ctx, node, context);
       renderInnerShadowsForNode(ctx, node);
       break;
     case 'path':
-      renderPathNode(ctx, node);
+      renderPathNode(ctx, node, context);
       renderInnerShadowsForNode(ctx, node);
       break;
     case 'text':
@@ -911,7 +1095,7 @@ export function renderRichNodeToContext2D(
       renderInnerShadowsForNode(ctx, node);
       break;
     case 'component-instance':
-      renderComponentInstanceNode(ctx, node, context, depth, visitedComponentIds);
+      renderComponentInstanceNode(ctx, node, context, depth, visitedComponentIds, instancePath ?? node.id);
       break;
     default:
       break;

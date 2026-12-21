@@ -1218,6 +1218,10 @@ export function Canvas({
                 tokens={designTokens}
                 hiddenNodeIds={isolatedPreviewIdSet}
                 inlineEditNodeId={inlineEditNode?.id ?? null}
+                animationFrameScopeKey={animationFrameScopeKey}
+                animationTimeMs={animationTimeMs}
+                nodeOverrides={nodeOverrides}
+                instanceRigPosesByPath={instanceRigPosesByPath}
                 onMetrics={onGpuMetrics}
               />
             </Suspense>

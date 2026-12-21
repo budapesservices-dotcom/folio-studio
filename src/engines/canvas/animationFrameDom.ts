@@ -452,73 +452,77 @@ export function applyCanvasAnimationFrameToSvg(
     cache.baseComponentNodesByPath.clear();
     cache.componentBaseSignature = null;
   }
-  const evaluatedNodesById = new Map(frame.document.nodes.map((node) => [node.id, node]));
-  updateAncestorTransforms(cache, evaluatedNodesById, nodeOverrides);
+  const isGpuHybrid = svg.getAttribute('data-renderer') === 'gpu-hybrid';
+  if (!isGpuHybrid) {
+    const evaluatedNodesById = new Map(frame.document.nodes.map((node) => [node.id, node]));
+    updateAncestorTransforms(cache, evaluatedNodesById, nodeOverrides);
 
-  for (const [nodeId, nextNode] of evaluatedNodesById) {
-    const baseNode = cache.baseNodesById.get(nodeId);
-    const wrapper = cache.nodeWrappers.get(nodeId);
-    if (!baseNode || !wrapper) continue;
-    updateNodeFrame(cache, wrapper, baseNode, nextNode, evaluatedNodesById, nodeOverrides);
-  }
+    for (const [nodeId, nextNode] of evaluatedNodesById) {
+      const baseNode = cache.baseNodesById.get(nodeId);
+      const wrapper = cache.nodeWrappers.get(nodeId);
+      if (!baseNode || !wrapper) continue;
+      updateNodeFrame(cache, wrapper, baseNode, nextNode, evaluatedNodesById, nodeOverrides);
+    }
 
-  if (frame.animationTimeMs !== undefined && components.length > 0) {
-    const signature = cache.componentBaseSignature;
-    if (
-      !signature ||
-      signature.document !== baseDocument ||
-      signature.components !== components ||
-      signature.tokens !== tokens ||
-      signature.nodeOverrides !== nodeOverrides ||
-      signature.instanceRigPosesByPath !== instanceRigPosesByPath
-    ) {
-      cache.baseComponentNodesByPath.clear();
-      cache.componentBaseSignature = {
+    if (frame.animationTimeMs !== undefined && components.length > 0) {
+      const signature = cache.componentBaseSignature;
+      if (
+        !signature ||
+        signature.document !== baseDocument ||
+        signature.components !== components ||
+        signature.tokens !== tokens ||
+        signature.nodeOverrides !== nodeOverrides ||
+        signature.instanceRigPosesByPath !== instanceRigPosesByPath
+      ) {
+        cache.baseComponentNodesByPath.clear();
+        cache.componentBaseSignature = {
+          document: baseDocument,
+          components,
+          tokens,
+          nodeOverrides,
+          instanceRigPosesByPath,
+        };
+      }
+
+      const componentFrames = evaluateCanvasComponentAnimationFrames({
         document: baseDocument,
         components,
+        timeMs: frame.animationTimeMs,
         tokens,
         nodeOverrides,
         instanceRigPosesByPath,
-      };
-    }
-
-    const componentFrames = evaluateCanvasComponentAnimationFrames({
-      document: baseDocument,
-      components,
-      timeMs: frame.animationTimeMs,
-      tokens,
-      nodeOverrides,
-      instanceRigPosesByPath,
-      baseNodesByPath: cache.baseComponentNodesByPath,
-      includeOffCanvasNodes: true,
-    });
-    for (const componentFrame of componentFrames) {
-      const prefix = `${componentFrame.instancePath}__`;
-      const baseNodesById = new Map(componentFrame.baseNodes.map((node) => [node.id, node]));
-      const nextNodesById = new Map(componentFrame.nodes.map((node) => [node.id, node]));
-      updateAncestorTransforms(
-        cache,
-        nextNodesById,
-        nodeOverrides,
-        prefix,
-        componentFrame.instancePath,
-      );
-      for (const [nodeId, nextNode] of nextNodesById) {
-        const baseNode = baseNodesById.get(nodeId);
-        const wrapper = cache.componentNodeWrappers.get(`${componentFrame.instancePath}\\0${nodeId}`);
-        if (!baseNode || !wrapper) continue;
-        updateNodeFrame(
+        baseNodesByPath: cache.baseComponentNodesByPath,
+        includeOffCanvasNodes: true,
+      });
+      for (const componentFrame of componentFrames) {
+        const prefix = `${componentFrame.instancePath}__`;
+        const baseNodesById = new Map(componentFrame.baseNodes.map((node) => [node.id, node]));
+        const nextNodesById = new Map(componentFrame.nodes.map((node) => [node.id, node]));
+        updateAncestorTransforms(
           cache,
-          wrapper,
-          baseNode,
-          nextNode,
           nextNodesById,
           nodeOverrides,
           prefix,
+          componentFrame.instancePath,
         );
+        for (const [nodeId, nextNode] of nextNodesById) {
+          const baseNode = baseNodesById.get(nodeId);
+          const wrapper = cache.componentNodeWrappers.get(`${componentFrame.instancePath}\\0${nodeId}`);
+          if (!baseNode || !wrapper) continue;
+          updateNodeFrame(
+            cache,
+            wrapper,
+            baseNode,
+            nextNode,
+            nextNodesById,
+            nodeOverrides,
+            prefix,
+          );
+        }
       }
     }
   }
 
+  // Rig handles/labels are editor overlays in both rendering modes.
   updateRigFrame(cache, frame.document, frame.rigs);
 }
