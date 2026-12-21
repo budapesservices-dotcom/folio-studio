@@ -28,7 +28,7 @@ import type {
 import { hasPersistentVisualTransform } from '../../core/transform';
 import { COMPONENT_INSTANCE_NODE_SEP } from './componentScope';
 import type { LayerPropertyTransitionSpec } from './layerTransition';
-import { serializeVisualTransformToCss } from './transformValue';
+import { serializeVisualTransformToCss, type TransformVisualValues } from './transformValue';
 
 export interface PrototypeNodeOverride {
   visible?: boolean;
@@ -37,6 +37,8 @@ export interface PrototypeNodeOverride {
   stroke?: string;
   opacity?: number;
   transform?: string;
+  /** Canonical numeric TRS channels; transform is their serialized Preview/export compatibility value. */
+  transformChannels?: TransformVisualValues;
   /** Optional 9-point CSS transform-origin (e.g. "0% 0%", "50% 50%", or ReferenceOrigin). */
   transformOrigin?: string;
   imageUrl?: string;
@@ -102,7 +104,7 @@ export function extractLayerOverrideEntries(
   if (!override) return [];
   const entries: Array<[string, unknown]> = [];
   for (const [key, value] of Object.entries(override)) {
-    if (key === 'variantSelection' || key === 'transitions') continue;
+    if (key === 'variantSelection' || key === 'transitions' || key === 'transformChannels') continue;
     if (value !== undefined) {
       entries.push([key, value]);
     }
@@ -126,6 +128,17 @@ export function hasActiveNodeOverrides(
     }
     for (const [key, value] of Object.entries(override)) {
       if (key === 'variantSelection' || key === 'transitions' || value === undefined) continue;
+      if (key === 'transformChannels') {
+        const channels = value as TransformVisualValues;
+        if (
+          Math.abs(channels.translateX) <= 1e-6 &&
+          Math.abs(channels.translateY) <= 1e-6 &&
+          Math.abs(channels.rotate) <= 1e-6 &&
+          Math.abs(channels.scaleX - 1) <= 1e-6 &&
+          Math.abs(channels.scaleY - 1) <= 1e-6
+        ) continue;
+        return true;
+      }
       if (key === 'transform' && typeof value === 'string' && value.trim().length === 0) {
         continue;
       }

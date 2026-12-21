@@ -1,0 +1,62 @@
+import { describe, expect, it } from 'vitest';
+import { resolveNodeEffectiveSvgTransform } from '../src/engines/canvas/transformUtils';
+import {
+  composeSamePassTransformChannels,
+  interpolateTransformChannels,
+  parseTransformChannels,
+} from '../src/engines/prototype/layerTransition';
+import { serializeVisualTransformToCss } from '../src/engines/prototype/transformValue';
+
+const node = {
+  id: 'node-1',
+  type: 'rect' as const,
+  x: 10,
+  y: 20,
+  width: 80,
+  height: 40,
+  rotation: 0,
+  transformOrigin: 'center' as const,
+};
+
+describe('Node Logic numeric transform channels', () => {
+  it('composes same-pass Set Layer actions as numeric channels', () => {
+    const translated = composeSamePassTransformChannels(undefined, 'translateX(24px)');
+    const rotated = composeSamePassTransformChannels(translated, 'rotate(30deg)');
+    expect(rotated).toMatchObject({
+      translateX: 24,
+      translateY: 0,
+      rotate: 30,
+      scaleX: 1,
+      scaleY: 1,
+    });
+    expect(serializeVisualTransformToCss(rotated!)).toBe('translateX(24px) rotate(30deg)');
+  });
+
+  it('interpolates supported channels without parsing a CSS string per frame', () => {
+    const from = parseTransformChannels('translate(0px, 0px) rotate(0deg) scale(1)')!;
+    const to = parseTransformChannels('translate(100px, 20px) rotate(90deg) scale(2)')!;
+    const frame = interpolateTransformChannels(from, to, 1.15, 0.5)!;
+    expect(frame.translateX).toBeCloseTo(115);
+    expect(frame.translateY).toBeCloseTo(23);
+    expect(frame.rotate).toBeCloseTo(103.5);
+    expect(frame.scaleX).toBeCloseTo(2.15);
+  });
+
+  it('produces the same SVG affine result as the serialized Preview compatibility value', () => {
+    const channels = parseTransformChannels('translate(18px, 9px) rotate(30deg) scale(1.2, 0.8)')!;
+    const numeric = resolveNodeEffectiveSvgTransform(node, {
+      [node.id]: {
+        transformChannels: channels,
+        transform: serializeVisualTransformToCss(channels),
+      },
+    }).svgTransform;
+    const compatibility = resolveNodeEffectiveSvgTransform(node, {
+      [node.id]: { transform: serializeVisualTransformToCss(channels) },
+    }).svgTransform;
+    expect(numeric).toBe(compatibility);
+  });
+
+  it('keeps advanced CSS transforms on the lossless compatibility path', () => {
+    expect(parseTransformChannels('matrix(1, 0.2, 0, 1, 4, 8)')).toBeUndefined();
+  });
+});

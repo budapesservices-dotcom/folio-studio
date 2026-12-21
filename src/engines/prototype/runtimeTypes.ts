@@ -12,10 +12,15 @@ import type {
 } from '../../core/document/types';
 import type { LayerPropertyTransitionSpec } from './layerTransition';
 import type { PrototypeNodeOverride } from './overrideResolution';
+import type { TransformVisualValues } from './transformValue';
 import type { PipelineContext, PipelineStepOutput } from './pipeline';
 
 export type { PrototypeNodeOverride };
-export type ActiveLayerTransition = LayerPropertyTransitionSpec & { readonly targetNodeId: string };
+export type ActiveLayerTransition = LayerPropertyTransitionSpec & {
+  readonly targetNodeId: string;
+  readonly transformFromChannels?: TransformVisualValues;
+  readonly transformToChannels?: TransformVisualValues;
+};
 
 export const MAX_LOGIC_EXECUTION_STEPS = 256;
 export const HARD_MAX_EXECUTION_STEPS = 1024;

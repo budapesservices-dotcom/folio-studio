@@ -14,6 +14,8 @@ import { sanitizeCssTransformValue, sanitizeImageUrl } from '../codegen/sanitize
 import {
   buildLayerPropertyTransitionSpec,
   composeSamePassTransform,
+  composeSamePassTransformChannels,
+  parseTransformChannels,
   validateAndSanitizeTransform,
   type LayerPropertyTransitionSpec,
 } from './layerTransition';
@@ -21,6 +23,7 @@ import {
   getNodeBasePropertyValue,
   type PrototypeNodeOverride,
 } from './overrideResolution';
+import { serializeVisualTransformToCss, type TransformVisualValues } from './transformValue';
 import {
   clonePipelineContextWithStep,
   resolveAstNodeById,
@@ -114,6 +117,35 @@ function readTransformOrigin(
   return override?.transformOrigin ?? astNode.transformOrigin ?? effectiveAst?.transformOrigin ?? null;
 }
 
+function readTransformCss(override: PrototypeNodeOverride | undefined): string {
+  return override?.transformChannels
+    ? serializeVisualTransformToCss(override.transformChannels)
+    : override?.transform ?? '';
+}
+
+function resolveSetLayerTransformValue(
+  existingCss: string,
+  existingChannels: TransformVisualValues | undefined,
+  incomingCss: string,
+  compose: boolean,
+): { readonly value: string; readonly channels?: TransformVisualValues } {
+  const parsedIncoming = parseTransformChannels(incomingCss);
+  if (parsedIncoming) {
+    const channels = compose
+      ? composeSamePassTransformChannels(
+          existingChannels ?? parseTransformChannels(existingCss),
+          incomingCss,
+        )
+      : parsedIncoming;
+    if (channels) {
+      return { value: serializeVisualTransformToCss(channels), channels };
+    }
+  }
+  return {
+    value: compose ? composeSamePassTransform(existingCss, incomingCss) : incomingCss,
+  };
+}
+
 export interface SetLayerActionEnv {
   readonly tokens: DesignTokenCollection;
   readonly astNodesById: ReadonlyMap<string, DesignNode>;
@@ -161,6 +193,8 @@ export function executeSetLayerNodeAction(
       readonly fromValue: unknown;
       readonly appliedValue: unknown;
       readonly transitionSpec: LayerPropertyTransitionSpec | undefined;
+      readonly transformChannels?: TransformVisualValues;
+      readonly transformFromChannels?: TransformVisualValues;
       readonly hoverSnapshotKey?: string;
       readonly hoverSnapshotToCapture?: HoverRevertSnapshot;
       readonly consumeHoverSnapshot?: boolean;
@@ -218,6 +252,8 @@ export function executeSetLayerNodeAction(
 
         let fromValue: unknown = undefined;
         let appliedValue: unknown = null;
+        let appliedTransformChannels: TransformVisualValues | undefined;
+        let fromTransformChannels: TransformVisualValues | undefined;
         let opValid = true;
 
         if (prop.property === 'visible') {
@@ -244,9 +280,11 @@ export function executeSetLayerNodeAction(
           const rawOp = Number(hasDynVal ? connectedVal : prop.opacity ?? 1);
           appliedValue = Number.isFinite(rawOp) ? Math.max(0, Math.min(1, rawOp)) : 1;
         } else if (prop.property === 'transform') {
+          const currentTransform = readTransformCss(prevEffectiveOv);
           fromValue = dispatch.initialTransformByTarget.has(targetNodeId)
             ? (dispatch.initialTransformByTarget.get(targetNodeId) ?? '')
-            : (prevEffectiveOv?.transform ?? '');
+            : currentTransform;
+          fromTransformChannels = parseTransformChannels(String(fromValue ?? ''));
           const rawTransform = String(hasDynVal ? connectedVal ?? '' : prop.transform ?? '').trim();
           const safeRaw = sanitizeCssTransformValue(rawTransform);
           if (rawTransform && !safeRaw) {
@@ -258,9 +296,15 @@ export function executeSetLayerNodeAction(
               batchErrors.push(`Set Layer "${node.id}" (${group.id}.transform) ignored invalid CSS transform value "${rawTransform}".`);
               opValid = false;
             } else {
-              appliedValue = dispatch.transformedTargets.has(targetNodeId)
-                ? composeSamePassTransform(env.nodeOverrides[targetNodeId]?.transform, validation.value)
-                : validation.value;
+              const currentOverride = env.nodeOverrides[targetNodeId] ?? prevEffectiveOv;
+              const resolved = resolveSetLayerTransformValue(
+                currentTransform,
+                currentOverride?.transformChannels,
+                validation.value,
+                dispatch.transformedTargets.has(targetNodeId),
+              );
+              appliedValue = resolved.value;
+              appliedTransformChannels = resolved.channels;
             }
           }
         } else if (prop.property === 'text') {
@@ -304,6 +348,7 @@ export function executeSetLayerNodeAction(
               opValid = false;
             } else {
               appliedValue = snapshot.value;
+              appliedTransformChannels = parseTransformChannels(String(snapshot.value ?? ''));
               restoreTransformOrigin = snapshot.transformOrigin;
               consumeHoverSnapshot = true;
             }
@@ -326,6 +371,9 @@ export function executeSetLayerNodeAction(
             transitionSpec,
             ...(hoverSnapshotKey ? { hoverSnapshotKey } : {}),
             ...(hoverSnapshotToCapture ? { hoverSnapshotToCapture } : {}),
+            ...(prop.property === 'transform'
+              ? { transformChannels: appliedTransformChannels, transformFromChannels }
+              : {}),
             ...(consumeHoverSnapshot ? { consumeHoverSnapshot: true, restoreTransformOrigin } : {}),
           });
         }
@@ -371,6 +419,8 @@ export function executeSetLayerNodeAction(
           dispatch.transformedTargets.add(op.targetNodeId);
           const appliedTr = String(op.appliedValue ?? '');
           ov.transform = appliedTr;
+          if (op.transformChannels) ov.transformChannels = op.transformChannels;
+          else delete ov.transformChannels;
           if (typeof op.prop.transformOrigin === 'string' && op.prop.transformOrigin.trim()) {
             ov.transformOrigin = normalizeRuntimeTransformOriginCss(op.prop.transformOrigin);
           } else if (!appliedTr.trim() || appliedTr.trim().toLowerCase() === 'none') {
@@ -397,7 +447,13 @@ export function executeSetLayerNodeAction(
       if (op.transitionSpec) {
         if (!ov.transitions) ov.transitions = {};
         ov.transitions[op.prop.property] = op.transitionSpec;
-        env.activeTransitions.set(transitionKey, { ...op.transitionSpec, targetNodeId: op.targetNodeId });
+        env.activeTransitions.set(transitionKey, {
+          ...op.transitionSpec,
+          targetNodeId: op.targetNodeId,
+          ...(op.transformFromChannels && op.transformChannels
+            ? { transformFromChannels: op.transformFromChannels, transformToChannels: op.transformChannels }
+            : {}),
+        });
       } else {
         if (ov.transitions && Object.prototype.hasOwnProperty.call(ov.transitions, op.prop.property)) {
           delete ov.transitions[op.prop.property];
@@ -470,6 +526,8 @@ export function executeSetLayerNodeAction(
   const ov = env.ensureNodeOverride(targetNodeId);
   let appliedValue: unknown = null;
   let fromValue: unknown = undefined;
+  let appliedTransformChannels: TransformVisualValues | undefined;
+  let fromTransformChannels: TransformVisualValues | undefined;
   let didApply = true;
 
   if (property === 'visible') {
@@ -499,10 +557,12 @@ export function executeSetLayerNodeAction(
     ov.opacity = Number.isFinite(rawOp) ? Math.max(0, Math.min(1, rawOp)) : 1;
     appliedValue = ov.opacity;
   } else if (property === 'transform') {
+    const currentTransform = readTransformCss(prevEffectiveOv);
     if (!dispatch.initialTransformByTarget.has(targetNodeId)) {
-      dispatch.initialTransformByTarget.set(targetNodeId, prevEffectiveOv?.transform ?? '');
+      dispatch.initialTransformByTarget.set(targetNodeId, currentTransform);
     }
     fromValue = dispatch.initialTransformByTarget.get(targetNodeId) ?? '';
+    fromTransformChannels = prevEffectiveOv?.transformChannels ?? parseTransformChannels(String(fromValue));
     const rawTransform = String(hasDynVal ? connectedVal ?? '' : node.data.transform ?? '').trim();
     const safeRaw = sanitizeCssTransformValue(rawTransform);
     if (rawTransform && !safeRaw) {
@@ -514,11 +574,18 @@ export function executeSetLayerNodeAction(
         env.warnings.push(`Set Layer "${node.id}" ignored invalid CSS transform value "${rawTransform}".`);
         didApply = false;
       } else {
-        const nextTransform = dispatch.transformedTargets.has(targetNodeId)
-          ? composeSamePassTransform(ov.transform, validation.value)
-          : validation.value;
+        const resolved = resolveSetLayerTransformValue(
+          currentTransform,
+          prevEffectiveOv?.transformChannels,
+          validation.value,
+          dispatch.transformedTargets.has(targetNodeId),
+        );
+        const nextTransform = resolved.value;
+        appliedTransformChannels = resolved.channels;
         dispatch.transformedTargets.add(targetNodeId);
         ov.transform = nextTransform;
+        if (appliedTransformChannels) ov.transformChannels = appliedTransformChannels;
+        else delete ov.transformChannels;
         if (typeof node.data.transformOrigin === 'string' && node.data.transformOrigin.trim()) {
           ov.transformOrigin = normalizeRuntimeTransformOriginCss(node.data.transformOrigin);
         } else if (!nextTransform.trim() || nextTransform.trim().toLowerCase() === 'none') {
@@ -573,6 +640,9 @@ export function executeSetLayerNodeAction(
           case 'opacity': ov.opacity = Number(appliedValue); break;
           case 'transform':
             ov.transform = String(appliedValue ?? '');
+            appliedTransformChannels = parseTransformChannels(ov.transform);
+            if (appliedTransformChannels) ov.transformChannels = appliedTransformChannels;
+            else delete ov.transformChannels;
             if (restoreHoverTransformOrigin) ov.transformOrigin = restoreHoverTransformOrigin;
             else delete ov.transformOrigin;
             break;
@@ -591,7 +661,13 @@ export function executeSetLayerNodeAction(
     if (transitionSpec) {
       if (!ov.transitions) ov.transitions = {};
       ov.transitions[property] = transitionSpec;
-      env.activeTransitions.set(transitionKey, { ...transitionSpec, targetNodeId });
+      env.activeTransitions.set(transitionKey, {
+        ...transitionSpec,
+        targetNodeId,
+        ...(fromTransformChannels && appliedTransformChannels
+          ? { transformFromChannels, transformToChannels: appliedTransformChannels }
+          : {}),
+      });
     } else {
       if (ov.transitions && Object.prototype.hasOwnProperty.call(ov.transitions, property)) {
         delete ov.transitions[property];

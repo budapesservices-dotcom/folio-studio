@@ -35,8 +35,10 @@ import {
   evaluateLayerTransitionProgress,
   interpolateFillColor,
   interpolateOpacityValue,
+  interpolateTransformChannels,
   interpolateTransformString,
 } from './layerTransition';
+import { serializeVisualTransformToCss } from './transformValue';
 import {
   applyPrototypeOverrideToNode,
   clonePrototypeNodeOverride,
@@ -981,12 +983,24 @@ export function createPrototypeRuntime(
           ? clonePrototypeNodeOverride(evaluated[tr.targetNodeId])
           : {};
         if (tr.property === 'transform') {
-          target.transform = interpolateTransformString(
-            typeof tr.fromValue === 'string' ? tr.fromValue : '',
-            typeof tr.toValue === 'string' ? tr.toValue : '',
+          const channels = interpolateTransformChannels(
+            tr.transformFromChannels,
+            tr.transformToChannels,
             eased,
             rawT,
           );
+          if (channels) {
+            target.transformChannels = channels;
+            target.transform = serializeVisualTransformToCss(channels);
+          } else {
+            delete target.transformChannels;
+            target.transform = interpolateTransformString(
+              typeof tr.fromValue === 'string' ? tr.fromValue : '',
+              typeof tr.toValue === 'string' ? tr.toValue : '',
+              eased,
+              rawT,
+            );
+          }
         } else if (tr.property === 'opacity') {
           target.opacity = interpolateOpacityValue(
             typeof tr.fromValue === 'number' ? tr.fromValue : 1,

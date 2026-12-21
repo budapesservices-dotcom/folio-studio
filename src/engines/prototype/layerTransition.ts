@@ -416,6 +416,77 @@ function detectExplicitTransformAxes(raw: string): ExplicitTransformAxes {
   return { translateX, translateY, rotate, scaleX, scaleY };
 }
 
+/** Parses supported Node Logic transforms once into numeric Visual Mode channels. */
+export function parseTransformChannels(
+  raw: string | undefined | null,
+): TransformVisualValues | undefined {
+  const parsed = parseCssTransformForVisual(raw ?? '');
+  return parsed.supported ? parsed.values : undefined;
+}
+
+/** Composes a Set Layer transform by numeric axis; unsupported CSS returns undefined. */
+export function composeSamePassTransformChannels(
+  existing: TransformVisualValues | undefined,
+  incoming: string,
+): TransformVisualValues | undefined {
+  const nextText = incoming.trim();
+  if (!nextText || nextText.toLowerCase() === 'none') {
+    return {
+      translateX: 0,
+      translateY: 0,
+      rotate: 0,
+      scaleX: 1,
+      scaleY: 1,
+      uniformScale: true,
+    };
+  }
+  const parsedNext = parseCssTransformForVisual(nextText);
+  if (!parsedNext.supported) return undefined;
+  const previous = existing ?? {
+    translateX: 0,
+    translateY: 0,
+    rotate: 0,
+    scaleX: 1,
+    scaleY: 1,
+    uniformScale: true,
+  };
+  const next = parsedNext.values;
+  const axes = detectExplicitTransformAxes(nextText);
+  const scaleX = axes.scaleX ? next.scaleX : previous.scaleX;
+  const scaleY = axes.scaleY ? next.scaleY : previous.scaleY;
+  return {
+    translateX: axes.translateX ? next.translateX : previous.translateX,
+    translateY: axes.translateY ? next.translateY : previous.translateY,
+    rotate: axes.rotate ? next.rotate : previous.rotate,
+    scaleX,
+    scaleY,
+    uniformScale: Math.abs(scaleX - scaleY) < 0.0005,
+  };
+}
+
+/** Interpolates already-parsed numeric channels; no CSS token parsing occurs per frame. */
+export function interpolateTransformChannels(
+  from: TransformVisualValues | undefined,
+  to: TransformVisualValues | undefined,
+  easedProgress: number,
+  rawProgress = easedProgress,
+): TransformVisualValues | undefined {
+  if (!from || !to) return undefined;
+  if (rawProgress <= 0) return from;
+  if (rawProgress >= 1) return to;
+  const lerp = (start: number, end: number) => start + (end - start) * easedProgress;
+  const scaleX = lerp(from.scaleX, to.scaleX);
+  const scaleY = lerp(from.scaleY, to.scaleY);
+  return {
+    translateX: lerp(from.translateX, to.translateX),
+    translateY: lerp(from.translateY, to.translateY),
+    rotate: lerp(from.rotate, to.rotate),
+    scaleX,
+    scaleY,
+    uniformScale: Math.abs(scaleX - scaleY) < 0.0005,
+  };
+}
+
 /**
  * Composes two CSS transform strings targeting the same layer within the SAME
  * execution pass (e.g. `Set Layer 1: translateX(60px)` followed by

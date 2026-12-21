@@ -3,6 +3,8 @@ import { isContainerNode } from '../../core/document/layers';
 import {
   IDENTITY_MATRIX,
   composeNodePersistentAndRuntimeMatrix,
+  composeTransformAroundPivot,
+  createTranslationMatrix,
   computeAncestorChainMatrix,
   computeNodeStaticMatrix,
   computeNodeWorldMatrix,
@@ -13,11 +15,13 @@ import {
   matrixToSvgAttribute,
   multiplyMatrices,
   resolveCssOrReferenceOriginPoint,
+  type Matrix2D,
   resolveNodePivot,
   resolveNodeStaticTransformPivot,
 } from '../../core/transform';
 import { computeCanvasTiltTransformProps } from '../effects3d';
 import type { PrototypeNodeOverride } from '../prototype/runtime';
+import type { TransformVisualValues } from '../prototype/transformValue';
 
 const TRANSFORM_FUNC_RE = /([a-zA-Z0-9_-]+)\s*\(([^)]*)\)/g;
 
@@ -25,6 +29,61 @@ function roundSvgNum(value: number): number {
   if (!Number.isFinite(value)) return 0;
   const rounded = Math.round(value * 10000) / 10000;
   return Object.is(rounded, -0) ? 0 : rounded;
+}
+
+function hasActiveTransformChannels(channels: TransformVisualValues | undefined): boolean {
+  if (!channels) return false;
+  return Math.abs(channels.translateX) > 1e-6 ||
+    Math.abs(channels.translateY) > 1e-6 ||
+    Math.abs(channels.rotate) > 1e-6 ||
+    Math.abs(channels.scaleX - 1) > 1e-6 ||
+    Math.abs(channels.scaleY - 1) > 1e-6;
+}
+
+function composeRuntimeTransformChannelsMatrix(
+  node: Pick<DesignNode, 'x' | 'y' | 'width' | 'height' | 'transformOrigin'> &
+    Partial<Pick<DesignNode, 'customPivot'>>,
+  channels: TransformVisualValues,
+  overrideOrigin?: string | null,
+): Matrix2D {
+  const pivot =
+    typeof overrideOrigin === 'string' && overrideOrigin.trim().length > 0
+      ? resolveCssOrReferenceOriginPoint(node, overrideOrigin, node.customPivot)
+      : resolveNodePivot(node);
+  return composeTransformAroundPivot({
+    pivotX: pivot.x,
+    pivotY: pivot.y,
+    translateX: channels.translateX,
+    translateY: channels.translateY,
+    rotationDeg: channels.rotate,
+    scaleX: channels.scaleX,
+    scaleY: channels.scaleY,
+  });
+}
+
+function composeNodePersistentAndRuntimeChannelsMatrix(
+  node: Pick<DesignNode, 'type' | 'x' | 'y' | 'width' | 'height' | 'rotation' | 'transformOrigin'> &
+    Partial<Pick<DesignNode, 'scaleX' | 'scaleY' | 'visualOffset' | 'customPivot'>>,
+  channels: TransformVisualValues,
+  overrideOrigin?: string | null,
+): Matrix2D {
+  const runtimeMatrix = composeRuntimeTransformChannelsMatrix(node, channels, overrideOrigin);
+  if (!hasPersistentVisualTransform(node)) return runtimeMatrix;
+  const basePivot = resolveNodePivot(node);
+  const persistentNoOffset = composeTransformAroundPivot({
+    pivotX: basePivot.x,
+    pivotY: basePivot.y,
+    rotationDeg: node.type === 'group' ? 0 : (node.rotation ?? 0),
+    scaleX: node.scaleX ?? 1,
+    scaleY: node.scaleY ?? 1,
+  });
+  const vx = node.visualOffset?.x ?? 0;
+  const vy = node.visualOffset?.y ?? 0;
+  const offsetMatrix =
+    Math.abs(vx) > 1e-9 || Math.abs(vy) > 1e-9
+      ? createTranslationMatrix(vx, vy)
+      : IDENTITY_MATRIX;
+  return multiplyMatrices(offsetMatrix, multiplyMatrices(runtimeMatrix, persistentNoOffset));
 }
 
 function parseLengthPx(raw: string, referenceSize: number): number | null {
@@ -203,6 +262,11 @@ export function resolveNodeRuntimeSvgTransform(
   if (!nodeOverrides) return undefined;
   const key = overrideIdPrefix ? `${overrideIdPrefix}${node.id}` : node.id;
   const override = nodeOverrides[key];
+  if (hasActiveTransformChannels(override?.transformChannels)) {
+    return matrixToSvgAttribute(
+      composeRuntimeTransformChannelsMatrix(node, override!.transformChannels!, override?.transformOrigin),
+    );
+  }
   const raw = override?.transform;
   if (!raw) return undefined;
   const basePivot =
@@ -238,19 +302,23 @@ export function resolveNodeEffectiveSvgTransform(
   const key = overrideIdPrefix ? `${overrideIdPrefix}${node.id}` : node.id;
   const override = nodeOverrides?.[key];
   const rawOverrideTransform = typeof override?.transform === 'string' ? override.transform.trim() : '';
+  const hasNumericRuntimeOverride = hasActiveTransformChannels(override?.transformChannels);
   const hasActiveRuntimeOverride =
-    rawOverrideTransform.length > 0 && rawOverrideTransform.toLowerCase() !== 'none';
+    hasNumericRuntimeOverride ||
+    (rawOverrideTransform.length > 0 && rawOverrideTransform.toLowerCase() !== 'none');
 
   if (hasActiveRuntimeOverride) {
     const hasChainPersistent = Boolean(
       nodeById && hasPersistentTransformInChain(node as DesignNode, nodeById),
     );
     if (hasPersistentVisualTransform(node) || hasChainPersistent || node.customPivot) {
-      const ownMatrix = composeNodePersistentAndRuntimeMatrix(
-        node,
-        rawOverrideTransform,
-        override?.transformOrigin,
-      );
+      const ownMatrix = hasNumericRuntimeOverride
+        ? composeNodePersistentAndRuntimeChannelsMatrix(node, override!.transformChannels!, override?.transformOrigin)
+        : composeNodePersistentAndRuntimeMatrix(
+            node,
+            rawOverrideTransform,
+            override?.transformOrigin,
+          );
       const ancMatrix = nodeById
         ? computeAncestorChainMatrix(node as DesignNode, nodeById)
         : IDENTITY_MATRIX;
