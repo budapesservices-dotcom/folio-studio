@@ -175,7 +175,7 @@ describe('Facial phoneme timeline', () => {
       animations: [clip],
     };
 
-    const restored = parseFlopZipArchive(serializeProjectToFlopZip(project));
+    const restored = await parseFlopZipArchive(await serializeProjectToFlopZip(project));
 
     expect(restored.formatVersion).toBe(2);
     expect(restored.pages.find((entry) => entry.id === page.id)?.document.rigs?.[0]?.id).toBe(rig.id);

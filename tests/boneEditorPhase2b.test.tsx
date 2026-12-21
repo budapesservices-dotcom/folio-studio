@@ -785,8 +785,8 @@ describe('Phase 2B — Native Commands, Delta History, Instance Isolation & .flo
     // Validate & round-trip through .flop v2 zip container
     const finalProject = store.getSnapshot().editorState.project;
     expect(validateProject(finalProject).ok).toBe(true);
-    const bytes = serializeProjectToFlopZip(finalProject);
-    const unzipped = parseFlopZipArchive(bytes);
+    const bytes = await serializeProjectToFlopZip(finalProject);
+    const unzipped = await parseFlopZipArchive(bytes);
     expect(unzipped.formatVersion).toBe(2);
     const restoredRigs = getActivePage(unzipped).document.rigs ?? [];
     expect(restoredRigs).toHaveLength(1);
@@ -841,8 +841,8 @@ describe('Phase 2B — Native Commands, Delta History, Instance Isolation & .flo
     const client = createMainCanvasCommandClient(store);
 
     // Legacy no-rig project validates and round-trips through .flop cleanly
-    const legacyBytes = serializeProjectToFlopZip(store.getSnapshot().editorState.project);
-    const legacyRestored = parseFlopZipArchive(legacyBytes);
+    const legacyBytes = await serializeProjectToFlopZip(store.getSnapshot().editorState.project);
+    const legacyRestored = await parseFlopZipArchive(legacyBytes);
     expect(validateProject(legacyRestored).ok).toBe(true);
     expect(getActivePage(legacyRestored).document.rigs ?? []).toHaveLength(0);
 
@@ -1275,8 +1275,8 @@ describe('Phase 2B.1 — Tool Architecture Contract, Full 6-Operation History & 
     expect(parsedFromJson.components[0].document.rigs?.[0].id).toBe('comp-rig-1');
     expect(parsedFromJson.components[0].document.rigs?.[0].bindings).toHaveLength(1);
 
-    const zipBytes = serializeProjectToFlopZip(projectToSave);
-    const parsedFromZip = parseFlopZipArchive(zipBytes);
+    const zipBytes = await serializeProjectToFlopZip(projectToSave);
+    const parsedFromZip = await parseFlopZipArchive(zipBytes);
     expect(getActivePage(parsedFromZip).document.rigs?.[0].id).toBe('rig-full');
     expect(parsedFromZip.components[0].document.rigs?.[0].id).toBe('comp-rig-1');
   });

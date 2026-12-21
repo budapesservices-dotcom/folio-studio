@@ -753,8 +753,8 @@ describe('Phase 2C.1 — Stabilization & Integrity Program Regression Suite', ()
       expect(fromJson.animations?.[0].boneTracks).toEqual(fx.page1Clip.boneTracks);
       expect(fromJson.components[0].animations?.[0].boneTracks).toEqual(fx.comp1Clip.boneTracks);
 
-      const zipBytes = serializeProjectToFlopZip(fx.project);
-      const fromZip = parseFlopZipArchive(zipBytes);
+      const zipBytes = await serializeProjectToFlopZip(fx.project);
+      const fromZip = await parseFlopZipArchive(zipBytes);
       expect(validateProject(fromZip).ok).toBe(true);
       expect(fromZip.animations?.[0].boneTracks).toEqual(fx.page1Clip.boneTracks);
       expect(fromZip.components[0].animations?.[0].boneTracks).toEqual(fx.comp1Clip.boneTracks);

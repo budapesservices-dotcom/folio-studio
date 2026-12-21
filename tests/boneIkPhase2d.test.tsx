@@ -1001,8 +1001,8 @@ describe('Phase 2D — Native IK Integration (Tool Rack, Scopes, Timeline, Persi
     expect(validateProject(parsedJson).ok).toBe(true);
     expect((parsedJson as typeof savedProject).animations?.[0].boneTracks).toEqual(clip.boneTracks);
 
-    const zipBytes = serializeProjectToFlopZip(savedProject);
-    const parsedZip = parseFlopZipArchive(zipBytes);
+    const zipBytes = await serializeProjectToFlopZip(savedProject);
+    const parsedZip = await parseFlopZipArchive(zipBytes);
     expect(parsedZip.animations?.[0].boneTracks).toEqual(clip.boneTracks);
 
     // Export non-regression (HTML/CSS + React compiler remain clean on projects with IK-recorded boneTracks)

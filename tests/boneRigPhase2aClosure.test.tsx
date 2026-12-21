@@ -784,8 +784,8 @@ describe('FOLIO Phase 2A Closure — Security, Coalesced History & .flop v2 Pers
     }
 
     // 2. .flop v2 ZIP archive round-trip
-    const zipBytes = serializeProjectToFlopZip(finalProject);
-    const unzipped = parseFlopZipArchive(zipBytes);
+    const zipBytes = await serializeProjectToFlopZip(finalProject);
+    const unzipped = await parseFlopZipArchive(zipBytes);
     expect(unzipped.formatVersion).toBe(2);
     expect(getActivePage(unzipped).document.rigs![0].rootAnchor.x).toBe(160);
     expect(unzipped.components[0].document.rigs).toHaveLength(2);

@@ -423,8 +423,8 @@ describe('Phase 2C — Bone Animation Timeline Core Engine, Commands, Persistenc
     expect(parsedProject.components[0].animations?.[0].boneTracks).toEqual(compClip.boneTracks);
 
     // .flop v2 ZIP archive round-trip
-    const zipBytes = serializeProjectToFlopZip(fullProject);
-    const parsedZip = parseFlopZipArchive(zipBytes);
+    const zipBytes = await serializeProjectToFlopZip(fullProject);
+    const parsedZip = await parseFlopZipArchive(zipBytes);
     expect(parsedZip.animations?.[0].boneTracks).toEqual(pageClip.boneTracks);
     expect(parsedZip.components[0].animations?.[0].boneTracks).toEqual(compClip.boneTracks);
   });

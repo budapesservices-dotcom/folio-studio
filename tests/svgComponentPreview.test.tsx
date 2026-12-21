@@ -450,8 +450,8 @@ describe('Part B — SVG Asset Resolution & Rendering in Component Preview, Canv
     }
 
     // .flop ZIP round-trip
-    const zipBytes = serializeProjectToFlopZip(exportReady);
-    const reloadedZip = parseFlopZipArchive(zipBytes);
+    const zipBytes = await serializeProjectToFlopZip(exportReady);
+    const reloadedZip = await parseFlopZipArchive(zipBytes);
     await hydrateProjectAssetsToStore(reloadedZip);
     expect(reloadedZip.assets).toHaveLength(1);
     const zipThumbTree = expandVNode(

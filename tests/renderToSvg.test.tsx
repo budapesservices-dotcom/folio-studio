@@ -660,8 +660,8 @@ describe('Render to SVG (replacing Combine into 1 Object)', () => {
     const jsonMaster = parsedFromJson.components.find((c) => c.id === masterId)!;
     expect((jsonMaster.document.nodes[0] as ImageNode).assetId).toBe(outcome.asset.id);
 
-    const flopZipBytes = serializeProjectToFlopZip(finalMainProject);
-    const parsedFromZip = parseFlopZipArchive(flopZipBytes);
+    const flopZipBytes = await serializeProjectToFlopZip(finalMainProject);
+    const parsedFromZip = await parseFlopZipArchive(flopZipBytes);
     const zipAsset = parsedFromZip.assets.find((a) => a.id === outcome.asset.id);
     expect(zipAsset).toBeDefined();
     expect(zipAsset!.mimeType).toBe('image/svg+xml');

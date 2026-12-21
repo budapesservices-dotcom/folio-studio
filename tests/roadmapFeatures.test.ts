@@ -251,10 +251,10 @@ describe('Feature 4 — Archive-based .flop ZIP container with binary asset extr
       createdAt: new Date().toISOString(),
     });
 
-    const zipBytes = serializeProjectToFlopZip(project);
+    const zipBytes = await serializeProjectToFlopZip(project);
     expect(isZipArchiveBytes(zipBytes)).toBe(true);
 
-    const restored = parseFlopZipArchive(zipBytes);
+    const restored = await parseFlopZipArchive(zipBytes);
     expect(restored.metadata.name).toBe('Archive Test');
     expect(restored.assets).toHaveLength(1);
     expect(restored.assets[0].source).toBe(tinyPngDataUrl);
