@@ -73,7 +73,11 @@ export function useNodeLogicRuntime({
           setRuntimeSnapshot(settledSnap);
           return;
         }
-        const frameOverrides = runtime.evaluateOverridesAtTime(elapsed, transitionFrameOverridesRef.current);
+        const frameOverrides = runtime.evaluateOverridesAtTime(
+          elapsed,
+          transitionFrameOverridesRef.current,
+          { serializeTransformChannels: false },
+        );
         setRuntimeSnapshot({
           ...settledSnap,
           nodeOverrides: frameOverrides,
@@ -83,7 +87,11 @@ export function useNodeLogicRuntime({
       // Emit initial frame immediately so transitions start cleanly from fromValue
       setRuntimeSnapshot({
         ...settledSnap,
-        nodeOverrides: runtime.evaluateOverridesAtTime(0, transitionFrameOverridesRef.current),
+        nodeOverrides: runtime.evaluateOverridesAtTime(
+          0,
+          transitionFrameOverridesRef.current,
+          { serializeTransformChannels: false },
+        ),
       });
       transitionRafRef.current = requestAnimationFrame(tick);
     },

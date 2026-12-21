@@ -16,6 +16,16 @@ import type { TransformVisualValues } from './transformValue';
 import type { PipelineContext, PipelineStepOutput } from './pipeline';
 
 export type { PrototypeNodeOverride };
+
+/** Controls compatibility serialization performed by the per-frame Node Logic evaluator. */
+export interface PrototypeRuntimeFrameOptions {
+  /**
+   * When false, supported TRS transforms are published through transformChannels only.
+   * Defaults to true for existing callers that consume the CSS transform string directly.
+   */
+  readonly serializeTransformChannels?: boolean;
+}
+
 export type ActiveLayerTransition = LayerPropertyTransitionSpec & {
   readonly targetNodeId: string;
   readonly transformFromChannels?: TransformVisualValues;
@@ -175,6 +185,7 @@ export interface PrototypeRuntime {
   evaluateOverridesAtTime(
     elapsedMs: number,
     reusableFrameOverrides?: Record<string, PrototypeNodeOverride>,
+    options?: PrototypeRuntimeFrameOptions,
   ): Record<string, PrototypeNodeOverride>;
 }
 

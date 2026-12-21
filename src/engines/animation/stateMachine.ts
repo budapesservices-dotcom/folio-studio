@@ -175,12 +175,17 @@ export interface PreparedStateMachine {
   readonly transitionIndexById: ReadonlyMap<string, number>;
   readonly anyTransitions: readonly PreparedTransitionEntry[];
   readonly outgoingByStateId: ReadonlyMap<string, readonly PreparedTransitionEntry[]>;
+  /** Pre-concatenated state-specific + Any State candidates; stable across playback ticks. */
+  readonly transitionCandidatesByStateId: ReadonlyMap<string, readonly PreparedTransitionEntry[]>;
   readonly validDefaultStateId: string | null;
   readonly defaultStateWasRepaired: boolean;
   readonly exitBehavior: StateExitBehavior;
 }
 
 const preparedStateMachineCache = new WeakMap<AnimationStateMachine, PreparedStateMachine>();
+const EMPTY_PREPARED_TRANSITIONS: readonly PreparedTransitionEntry[] = Object.freeze([]);
+const EMPTY_PENDING_TRIGGERS: Set<string> = new Set<string>();
+const EMPTY_PENDING_TRIGGER_IDS: readonly string[] = Object.freeze([]);
 
 function comparePreparedTransitions(a: PreparedTransitionEntry, b: PreparedTransitionEntry): number {
   if (a.transition.priority !== b.transition.priority) {
@@ -257,6 +262,17 @@ export function getPreparedStateMachine(machine: AnimationStateMachine): Prepare
     outgoingByStateId.set(stateId, bucket);
   }
 
+  const transitionCandidatesByStateId = new Map<string, readonly PreparedTransitionEntry[]>();
+  for (const stateId of statesById.keys()) {
+    const specific = outgoingByStateId.get(stateId) ?? EMPTY_PREPARED_TRANSITIONS;
+    const candidates = anyTransitions.length === 0
+      ? specific
+      : specific.length === 0
+        ? anyTransitions
+        : [...specific, ...anyTransitions];
+    transitionCandidatesByStateId.set(stateId, candidates);
+  }
+
   const hasExactDefault = statesById.has(machine.defaultStateId);
   const validDefaultStateId = hasExactDefault
     ? machine.defaultStateId
@@ -273,6 +289,7 @@ export function getPreparedStateMachine(machine: AnimationStateMachine): Prepare
     transitionIndexById,
     anyTransitions,
     outgoingByStateId,
+    transitionCandidatesByStateId,
     validDefaultStateId,
     defaultStateWasRepaired: !hasExactDefault && validDefaultStateId !== null,
     exitBehavior: machine.exitBehavior ?? 'hold-last-pose',
@@ -358,7 +375,7 @@ function resolveLayerWeightTarget(
   const parameterId = machine.layer?.weightParameterId;
   if (!parameterId) return baseWeight;
 
-  const parameter = machine.parameters.find((candidate) => candidate.id === parameterId);
+  const parameter = getPreparedStateMachine(machine).parametersById.get(parameterId);
   if (!parameter) return baseWeight;
   const rawValue = parameters[parameterId];
   if (parameter.type === 'boolean') {
@@ -451,7 +468,7 @@ export function createStateMachineRuntimeState(
     parameters,
     layerWeight,
     activeLayerWeightTransition: null,
-    pendingTriggers: [],
+    pendingTriggers: EMPTY_PENDING_TRIGGER_IDS,
     tickCount: 0,
     recoveryWarnings: warnings,
   };
@@ -792,26 +809,40 @@ export function stepStateMachine(
   }
 
   // Merge parameter overrides & trigger fires
-  const nextParams: Record<string, boolean | number> = { ...state.parameters };
-  // Ensure any newly-added machine parameters have default values
+  // Retain the prior parameter object on ordinary ticks. Clone lazily only when
+  // a parameter default or explicit input actually changes a value.
+  let nextParams: Readonly<Record<string, boolean | number>> = state.parameters;
+  let writableNextParams: Record<string, boolean | number> | null = null;
+  const writeNextParam = (id: string, value: boolean | number): void => {
+    if (nextParams[id] === value) return;
+    if (!writableNextParams) {
+      writableNextParams = { ...state.parameters };
+      nextParams = writableNextParams;
+    }
+    writableNextParams[id] = value;
+  };
+
   for (const param of machine.parameters) {
-    if (param.type === 'boolean' && typeof nextParams[param.id] !== 'boolean') {
-      nextParams[param.id] = param.defaultValue;
+    const current = nextParams[param.id];
+    if (param.type === 'boolean' && typeof current !== 'boolean') {
+      writeNextParam(param.id, param.defaultValue);
     } else if (
       param.type === 'number' &&
-      (typeof nextParams[param.id] !== 'number' || !Number.isFinite(nextParams[param.id] as number))
+      (typeof current !== 'number' || !Number.isFinite(current))
     ) {
-      nextParams[param.id] = clampNumberForParam(param, param.defaultValue);
+      writeNextParam(param.id, clampNumberForParam(param, param.defaultValue));
     }
   }
   if (inputs?.parameters) {
-    for (const [key, rawVal] of Object.entries(inputs.parameters)) {
+    for (const key in inputs.parameters) {
+      if (!Object.prototype.hasOwnProperty.call(inputs.parameters, key)) continue;
+      const rawVal = inputs.parameters[key];
       const param = resolveParameter(prepared, key);
       if (!param || param.type === 'trigger') continue;
       if (param.type === 'boolean' && typeof rawVal === 'boolean') {
-        nextParams[param.id] = rawVal;
+        writeNextParam(param.id, rawVal);
       } else if (param.type === 'number' && typeof rawVal === 'number' && Number.isFinite(rawVal)) {
-        nextParams[param.id] = clampNumberForParam(param, rawVal);
+        writeNextParam(param.id, clampNumberForParam(param, rawVal));
       } else {
         warnings.push({
           code: 'invalid-parameter-value',
@@ -823,11 +854,16 @@ export function stepStateMachine(
 
   const layerWeightState = advanceLayerWeight(machine, state, nextParams, safeDtMs);
 
-  const pendingTriggers = new Set<string>(state.pendingTriggers);
+  // Reuse one immutable empty-trigger Set on normal playback ticks. A new Set is
+  // allocated only when valid trigger input arrives or prior state carries triggers.
+  let pendingTriggers = state.pendingTriggers.length > 0
+    ? new Set<string>(state.pendingTriggers)
+    : EMPTY_PENDING_TRIGGERS;
   if (inputs?.triggers) {
     for (let i = 0; i < inputs.triggers.length; i += 1) {
       const param = resolveParameter(prepared, inputs.triggers[i]);
       if (param && param.type === 'trigger') {
+        if (pendingTriggers === EMPTY_PENDING_TRIGGERS) pendingTriggers = new Set<string>();
         pendingTriggers.add(param.id);
       }
     }
@@ -854,7 +890,7 @@ export function stepStateMachine(
         activeTransition: null,
         parameters: nextParams,
         ...layerWeightState,
-        pendingTriggers: [],
+        pendingTriggers: EMPTY_PENDING_TRIGGER_IDS,
         tickCount: state.tickCount + 1,
         recoveryWarnings: warnings,
       },
@@ -871,7 +907,7 @@ export function stepStateMachine(
         machineId: machine.id,
         parameters: nextParams,
         ...layerWeightState,
-        pendingTriggers: [],
+        pendingTriggers: EMPTY_PENDING_TRIGGER_IDS,
         tickCount: state.tickCount + 1,
         recoveryWarnings: warnings,
       },
@@ -1210,14 +1246,11 @@ export function stepStateMachine(
     }
 
     while (!exited && !activeTransition && activeStateId) {
-      const specificCandidates = prepared.outgoingByStateId.get(activeStateId) ?? [];
-      const combinedCandidates: PreparedTransitionEntry[] =
-        prepared.anyTransitions.length > 0
-          ? [...specificCandidates, ...prepared.anyTransitions]
-          : [...specificCandidates];
+      const candidates = prepared.transitionCandidatesByStateId.get(activeStateId)
+        ?? EMPTY_PREPARED_TRANSITIONS;
 
       const winning = selectWinningTransition(
-        combinedCandidates,
+        candidates,
         activeStateId,
         clock,
         prepared,
@@ -1311,7 +1344,7 @@ export function stepStateMachine(
       activeTransition,
       parameters: nextParams,
       ...layerWeightState,
-      pendingTriggers: [],
+      pendingTriggers: EMPTY_PENDING_TRIGGER_IDS,
       tickCount: state.tickCount + 1,
       recoveryWarnings: warnings,
     },

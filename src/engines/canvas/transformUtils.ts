@@ -300,11 +300,13 @@ export function resolveNodeRuntimeSvgTransform(
   if (!nodeOverrides) return undefined;
   const key = overrideIdPrefix ? `${overrideIdPrefix}${node.id}` : node.id;
   const override = nodeOverrides[key];
-  if (hasActiveTransformChannels(override?.transformChannels)) {
+  // Presence of canonical channels is authoritative, including identity channels
+  // that intentionally clear a previous transform string.
+  if (override?.transformChannels !== undefined) {
     return transformChannelsToSvgTransform(
       node,
-      override!.transformChannels!,
-      override?.transformOrigin,
+      override.transformChannels,
+      override.transformOrigin,
     );
   }
   const raw = override?.transform;
@@ -341,7 +343,10 @@ export function resolveNodeEffectiveSvgTransform(
 ): { readonly svgTransform: string | undefined; readonly hasOverrideTransform: boolean } {
   const key = overrideIdPrefix ? `${overrideIdPrefix}${node.id}` : node.id;
   const override = nodeOverrides?.[key];
-  const rawOverrideTransform = typeof override?.transform === 'string' ? override.transform.trim() : '';
+  const hasNumericTransformChannels = override?.transformChannels !== undefined;
+  const rawOverrideTransform = !hasNumericTransformChannels && typeof override?.transform === 'string'
+    ? override.transform.trim()
+    : '';
   const hasNumericRuntimeOverride = hasActiveTransformChannels(override?.transformChannels);
   const hasActiveRuntimeOverride =
     hasNumericRuntimeOverride ||

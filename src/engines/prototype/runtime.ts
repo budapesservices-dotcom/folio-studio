@@ -82,6 +82,7 @@ import {
   type PrototypeHttpProxyRequest,
   type PrototypeHttpProxyResponse,
   type PrototypeRuntime,
+  type PrototypeRuntimeFrameOptions,
   type PrototypeRuntimeOptions,
   type PrototypeRuntimeSnapshot,
   type PrototypeStateMachineCommand,
@@ -117,6 +118,7 @@ export type {
   PrototypeHttpProxyResponse,
   PrototypeNodeOverride,
   PrototypeRuntime,
+  PrototypeRuntimeFrameOptions,
   PrototypeRuntimeOptions,
   PrototypeRuntimeSnapshot,
   PrototypeStateMachineCommand,
@@ -1004,7 +1006,11 @@ export function createPrototypeRuntime(
       return maxMs;
     },
 
-    evaluateOverridesAtTime(elapsedMs: number, reusableFrameOverrides?: Record<string, PrototypeNodeOverride>) {
+    evaluateOverridesAtTime(
+      elapsedMs: number,
+      reusableFrameOverrides?: Record<string, PrototypeNodeOverride>,
+      frameOptions: PrototypeRuntimeFrameOptions = {},
+    ) {
       const baseOverrides = reusableFrameOverrides ? getFrameBaseOverrides() : null;
       const evaluated = reusableFrameOverrides ?? getEffectiveOverridesMap();
       if (reusableFrameOverrides && baseOverrides) {
@@ -1069,9 +1075,15 @@ export function createPrototypeRuntime(
           );
           if (channels) {
             target.transformChannels = channels;
-            target.transform = rawT <= 0
-              ? (typeof tr.fromValue === 'string' ? tr.fromValue : '')
-              : serializeVisualTransformToCss(channels);
+            if (frameOptions.serializeTransformChannels === false) {
+              // Native Canvas consumes TRS channels directly. Avoid a compatibility
+              // CSS string allocation on every RAF tick.
+              delete target.transform;
+            } else {
+              target.transform = rawT <= 0
+                ? (typeof tr.fromValue === 'string' ? tr.fromValue : '')
+                : serializeVisualTransformToCss(channels);
+            }
           } else {
             delete target.transformChannels;
             target.transform = interpolateTransformString(
