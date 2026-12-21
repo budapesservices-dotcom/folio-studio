@@ -55,6 +55,7 @@ const EXPECTED_SUBMODULES = [
   'logic.ts',
   'assetsAndCode.ts',
   'nodesAndDocument.ts',
+  'componentCollections.ts',
   'animation.ts',
   'phonemeTimeline.ts',
   'stateMachine.ts',
