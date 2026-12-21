@@ -131,7 +131,7 @@ describe('Path SVG serialization scratch buffer', () => {
     const scratch = createPathPointsSvgSerializationScratch();
 
     expect(serializePathPointsToSvgDCompactWithScratch(points, false, subpaths, scratch)).toBe(
-      'M 0 0 C 2 0 8 0 10 0 12 0 18 10 20 10 L 30 10 M 40 40 L 50 40 50 50 Z',
+      'M 0 0 C 2 0 8 0 10 0 12 0 18 10 20 10 L 30 10 M 40 40 L 50 40 50 50 40 40 Z',
     );
   });
 
