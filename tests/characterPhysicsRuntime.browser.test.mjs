@@ -128,7 +128,16 @@ async function startReactDomExportServer(files) {
         ],
         dedupe: ['react', 'react-dom'],
       },
-      server: { host: '127.0.0.1', port: 0, strictPort: false, open: false },
+      optimizeDeps: {
+        include: ['react', 'react-dom/client', 'react/jsx-runtime', 'react/jsx-dev-runtime'],
+      },
+      server: {
+        fs: { allow: [root, modulesRoot] },
+        host: '127.0.0.1',
+        port: 0,
+        strictPort: false,
+        open: false,
+      },
     });
     await server.listen();
     const address = server.httpServer?.address();
