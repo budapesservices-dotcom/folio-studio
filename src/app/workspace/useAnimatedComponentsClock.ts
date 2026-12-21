@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
-import type { ComponentDefinition, DesignNode, DesignTokenCollection, FolioDocument } from '../../core/document/types';
+import type { ComponentDefinition, DesignNode, FolioDocument } from '../../core/document/types';
 import { getCanvasAnimationFrameScopeKey, publishCanvasAnimationFrame } from '../../engines/canvas/animationFrameBridge';
 import {
   createMotionRuntimeClock,
@@ -13,7 +13,6 @@ export interface UseAnimatedComponentsClockOptions {
   document: FolioDocument;
   nodes: readonly DesignNode[];
   components: readonly ComponentDefinition[];
-  designTokens?: DesignTokenCollection;
   activeEditorId: EditorTarget;
   /** True when the dedicated Animation Workspace overlay is open (suspends main-canvas background rAF loop). */
   animationWorkspaceOpen?: boolean;
@@ -29,7 +28,6 @@ export function useAnimatedComponentsClock(options: UseAnimatedComponentsClockOp
     document,
     nodes,
     components,
-    designTokens,
     activeEditorId,
     animationWorkspaceOpen = false,
     motionOpen,
