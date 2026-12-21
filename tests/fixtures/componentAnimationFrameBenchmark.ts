@@ -97,7 +97,7 @@ function buildScenario(instanceCount: number) {
 }
 
 function BenchmarkHarness(props: { instanceCount: number; scenario: ReturnType<typeof buildScenario> }) {
-  const { component, components, child, instances, mainDocument } = props.scenario;
+  const { components, child, instances, mainDocument } = props.scenario;
   const svgRef = useRef<SVGSVGElement | null>(null);
   if (activeState) activeState.renderCount += 1;
 
