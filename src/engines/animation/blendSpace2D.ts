@@ -11,6 +11,21 @@ export interface WeightedBlend2DEntry {
 
 const EXACT_POINT_EPSILON_SQ = 1e-12;
 
+function writeWeightedBlend2DEntry(
+  output: WeightedBlend2DEntry[],
+  index: number,
+  entry: AnimationBlend2DEntry,
+  weight: number,
+): void {
+  const record = output[index];
+  if (record) {
+    record.entry = entry;
+    record.weight = weight;
+  } else {
+    output[index] = { entry, weight };
+  }
+}
+
 /**
  * Resolves normalized inverse-distance weights for a 2D Blend Space.
  * An exact point match selects one clip exclusively. The weights are
@@ -81,22 +96,8 @@ export function resolveBlend2DWeights(
     totalWeight += 1 / Math.max(EXACT_POINT_EPSILON_SQ, distance);
   }
 
-  const writeWeightedEntry = (
-    index: number,
-    entry: AnimationBlend2DEntry,
-    weight: number,
-  ): void => {
-    const record = output[index];
-    if (record) {
-      record.entry = entry;
-      record.weight = weight;
-    } else {
-      output[index] = { entry, weight };
-    }
-  };
-
   if (exactIndex >= 0) {
-    writeWeightedEntry(0, entries[exactIndex], 1);
+    writeWeightedBlend2DEntry(output, 0, entries[exactIndex], 1);
     output.length = 1;
     return output;
   }
@@ -104,7 +105,7 @@ export function resolveBlend2DWeights(
   if (!Number.isFinite(totalWeight) || totalWeight <= 0) {
     const equalWeight = 1 / entries.length;
     for (let i = 0; i < entries.length; i += 1) {
-      writeWeightedEntry(i, entries[i], equalWeight);
+      writeWeightedBlend2DEntry(output, i, entries[i], equalWeight);
     }
     output.length = entries.length;
     return output;
@@ -115,7 +116,7 @@ export function resolveBlend2DWeights(
     const dx = (queryX - entry.x) / rangeX;
     const dy = (queryY - entry.y) / rangeY;
     const distance = dx * dx + dy * dy;
-    writeWeightedEntry(i, entry, (1 / Math.max(EXACT_POINT_EPSILON_SQ, distance)) / totalWeight);
+    writeWeightedBlend2DEntry(output, i, entry, (1 / Math.max(EXACT_POINT_EPSILON_SQ, distance)) / totalWeight);
   }
   output.length = entries.length;
   return output;
