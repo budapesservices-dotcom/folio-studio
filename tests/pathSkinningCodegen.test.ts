@@ -108,7 +108,7 @@ describe('Path Skinning browser codegen contract', () => {
     expect(js).toContain('var nty = nodeMatrix[5] + nb * binding.nodeX + nd * binding.nodeY;');
     expect(js).toContain('out[outOffset + 4] = ia * ptx + ic * pty + itx - binding.nodeX;');
     expect(js).toContain('var compactBone = binding.influenceBoneIndices[influence], matrixOffset = compactBone * 6;');
-    expect(js).toContain('var matrixOffset = boneIndex * 6;');
+    expect(js).toContain('var deltaOffset = boneIndex * 6, outOffset = compactBone * 6;');
     expect(js).toContain('skinTransformPoint(source.x, source.y, pi, binding, localBoneMatrices, point);');
     expect(js).toContain('var skinMorphPathParseCache = new WeakMap();');
     expect(js).toContain('function skinGetMorphPathPoints(targetPath, sourceD, binding) {');
