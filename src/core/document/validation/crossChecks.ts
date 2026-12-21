@@ -26,11 +26,11 @@ export function validatePageAnimationTrackReferences(
 
   for (const clip of clips) {
     const page = pageById.get(clip.pageId);
-    if (!page) return \`Animation clip "\${clip.name}" references missing page "\${clip.pageId}".\`;
+    if (!page) return 'Animation clip "' + clip.name + '" references missing page "' + clip.pageId + '".';
     const validNodeIds = nodeIdsByPageId.get(page.id)!;
     for (const track of clip.tracks) {
       if (!validNodeIds.has(track.targetNodeId)) {
-        return \`Animation clip "\${clip.name}" track "\${track.id}" references missing target node "\${track.targetNodeId}" on page "\${page.name}".\`;
+        return 'Animation clip "' + clip.name + '" track "' + track.id + '" references missing target node "' + track.targetNodeId + '" on page "' + page.name + '".';
       }
     }
   }
@@ -44,13 +44,12 @@ export function validateComponentAnimationTrackReferences(component: ComponentDe
   for (const clip of component.animations) {
     for (const track of clip.tracks) {
       if (!validNodeIds.has(track.targetNodeId)) {
-        return \`Animation clip "\${clip.name}" track "\${track.id}" references missing target node "\${track.targetNodeId}" in component "\${component.name}".\`;
+        return 'Animation clip "' + clip.name + '" track "' + track.id + '" references missing target node "' + track.targetNodeId + '" in component "' + component.name + '".';
       }
     }
   }
   return null;
 }
-
 const MAX_COMPONENT_NESTING_DEPTH = 16;
 
 export function validateComponentInstanceReference(
