@@ -330,7 +330,7 @@ export function emitPathSkinningRuntimeLines(indent: string, mode: 'js' | 'ts'):
     indent + '}',
     indent + 'function skinRoundCorners(points' + anyT + ', closed' + boolT + ', hasRoundedCorners' + boolT + ')' + anyT + ' {',
     indent + '  var count = points.length;',
-    indent + '  if (!closed || count < 3 || !hasRoundedCorners) return points;',
+    indent + '  if (count < 3 || !hasRoundedCorners) return points;',
     indent + '  var expanded = [];',
     indent + '  for (var i = 0; i < count; i++) {',
     indent + '    var current = points[i];',
