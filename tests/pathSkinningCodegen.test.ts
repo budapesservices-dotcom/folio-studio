@@ -1,8 +1,10 @@
+import { runInNewContext } from 'node:vm';
 import { describe, expect, it } from 'vitest';
 import type { PathNode } from '../src/core/document/types';
 import { compileDocumentBoneRigs } from '../src/engines/animation/boneRigCodegen';
 import { emitPathSkinningRuntimeLines } from '../src/engines/animation/pathSkinningCodegen';
 import { bindPathPointsToRig, createRigFromDrag } from '../src/engines/rig';
+import { applyCornerRoundingToAnchors } from '../src/core/document/vector';
 
 function createSkinnedPathFixture() {
   const path: PathNode = {
@@ -42,6 +44,26 @@ function createSkinnedPathFixture() {
 }
 
 describe('Path Skinning browser codegen contract', () => {
+  it('matches native corner rounding for interior anchors on open contours', () => {
+    const points = [
+      { id: 'open-start', x: 0, y: 0, pointType: 'corner' as const, cornerRadius: 8 },
+      { id: 'open-middle', x: 24, y: 0, pointType: 'corner' as const, cornerRadius: 6 },
+      { id: 'open-end', x: 24, y: 24, pointType: 'corner' as const, cornerRadius: 8 },
+    ];
+    const js = emitPathSkinningRuntimeLines('', 'js').join('\\n');
+    const context = runInNewContext(js + '\\nglobalThis.__testSkinRoundCorners = skinRoundCorners;') as {
+      __testSkinRoundCorners: (anchors: typeof points, closed: boolean, hasRoundedCorners: boolean) => typeof points;
+    };
+    const generated = context.__testSkinRoundCorners(points, false, true);
+    const native = applyCornerRoundingToAnchors(points, false);
+
+    expect(generated).toEqual(native);
+    expect(generated).toHaveLength(4);
+    expect(generated[0]).toEqual(points[0]);
+    expect(generated[generated.length - 1]).toEqual(points[2]);
+    expect(generated.some((point) => point.id === 'open-middle-r0')).toBe(true);
+    expect(generated.some((point) => point.id === 'open-middle-r1')).toBe(true);
+  });
   it('compiles path-only rigs into JSON-safe export payloads using the prepared native influence tables', () => {
     const { path, rig } = createSkinnedPathFixture();
     const compiled = compileDocumentBoneRigs([rig], new Map([[path.id, path]]));
@@ -104,7 +126,8 @@ describe('Path Skinning browser codegen contract', () => {
     expect(js).not.toContain('rig.bones[boneIndex]');
     expect(js).toContain('function skinParsePathD');
     expect(js).toContain('function skinRoundCorners(points, closed, hasRoundedCorners) {');
-    expect(js).toContain('if (!closed || count < 3 || !hasRoundedCorners) return points;');
+    expect(js).toContain('if (count < 3 || !hasRoundedCorners) return points;');
+    expect(js).toContain('(!closed && (i === 0 || i === count - 1))');
     expect(js).not.toContain('for (var ri = 0; ri < count; ri++)');
     expect(js).toContain('function skinSerializeContour(rawPoints, closed, hasRoundedCorners) {');
     expect(js).toContain('skinRoundCorners(rawPoints, closed, hasRoundedCorners)');
