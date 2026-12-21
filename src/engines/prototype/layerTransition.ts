@@ -422,7 +422,7 @@ export function parseTransformChannels(
 ): TransformVisualValues | undefined {
   const source = raw ?? '';
   let lastRank = -1;
-  const tokenRe = /([a-zA-Z0-9_-]+)\\s*\\(([^()]*)\\)/g;
+  const tokenRe = /([a-zA-Z0-9_-]+)\s*\(([^()]*)\)/g;
   let match: RegExpExecArray | null;
   while ((match = tokenRe.exec(source)) !== null) {
     const fn = match[1].toLowerCase();
