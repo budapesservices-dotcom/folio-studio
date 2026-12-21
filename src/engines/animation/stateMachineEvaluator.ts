@@ -92,7 +92,9 @@ export function blendDocumentRigPoses(
   const blended: DocumentRigPoseInput = {};
   const blendRig = (rigId: string, fromRig: Readonly<RigPoseMap>, toRig: Readonly<RigPoseMap>) => {
     const rigResult: RigPoseMap = {};
+    let hasBones = false;
     for (const boneId in fromRig) {
+      hasBones = true;
       rigResult[boneId] = interpolateBonePose(
         fromRig[boneId] ?? EMPTY_BONE_POSE,
         toRig[boneId] ?? EMPTY_BONE_POSE,
@@ -101,9 +103,10 @@ export function blendDocumentRigPoses(
     }
     for (const boneId in toRig) {
       if (Object.prototype.hasOwnProperty.call(fromRig, boneId)) continue;
+      hasBones = true;
       rigResult[boneId] = interpolateBonePose(EMPTY_BONE_POSE, toRig[boneId] ?? EMPTY_BONE_POSE, clampedAlpha);
     }
-    if (Object.keys(rigResult).length > 0) blended[rigId] = rigResult;
+    if (hasBones) blended[rigId] = rigResult;
   };
   for (const rigId in fromPoses) blendRig(rigId, fromPoses[rigId] ?? {}, toPoses[rigId] ?? {});
   for (const rigId in toPoses) {

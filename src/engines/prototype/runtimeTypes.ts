@@ -168,8 +168,14 @@ export interface PrototypeRuntime {
   getActiveTransitions(): readonly ActiveLayerTransition[];
   /** Returns the longest active Set Layer transition duration (ms), or 0 if all are instant. */
   getMaxTransitionDurationMs(): number;
-  /** Evaluates interpolated node overrides at `elapsedMs` using the exact easing/spring curves. */
-  evaluateOverridesAtTime(elapsedMs: number): Record<string, PrototypeNodeOverride>;
+  /**
+   * Evaluates interpolated node overrides at `elapsedMs`. A caller-owned output map may be
+   * supplied for synchronous RAF playback; transition records are reused until the next call.
+   */
+  evaluateOverridesAtTime(
+    elapsedMs: number,
+    reusableFrameOverrides?: Record<string, PrototypeNodeOverride>,
+  ): Record<string, PrototypeNodeOverride>;
 }
 
 export type ListRemoveMode = 'value' | 'index';

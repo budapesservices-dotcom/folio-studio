@@ -8,6 +8,7 @@ import type { FolioProject } from '../../core/document/types';
 import {
   createPrototypeRuntime,
   type LogicNodeEventKind,
+  type PrototypeNodeOverride,
   type PrototypeRuntime,
   type PrototypeRuntimeSnapshot,
 } from '../../engines/prototype';
@@ -39,6 +40,7 @@ export function useNodeLogicRuntime({
   onRuntimeSnapshotChange,
 }: UseNodeLogicRuntimeArgs): UseNodeLogicRuntimeResult {
   const runtimeRef = useRef<PrototypeRuntime | null>(null);
+  const transitionFrameOverridesRef = useRef<Record<string, PrototypeNodeOverride>>({});
   const transitionRafRef = useRef<number | null>(null);
   const [runtimeSnapshot, setRuntimeSnapshot] = useState<PrototypeRuntimeSnapshot | null>(null);
 
@@ -71,7 +73,7 @@ export function useNodeLogicRuntime({
           setRuntimeSnapshot(settledSnap);
           return;
         }
-        const frameOverrides = runtime.evaluateOverridesAtTime(elapsed);
+        const frameOverrides = runtime.evaluateOverridesAtTime(elapsed, transitionFrameOverridesRef.current);
         setRuntimeSnapshot({
           ...settledSnap,
           nodeOverrides: frameOverrides,
@@ -81,7 +83,7 @@ export function useNodeLogicRuntime({
       // Emit initial frame immediately so transitions start cleanly from fromValue
       setRuntimeSnapshot({
         ...settledSnap,
-        nodeOverrides: runtime.evaluateOverridesAtTime(0),
+        nodeOverrides: runtime.evaluateOverridesAtTime(0, transitionFrameOverridesRef.current),
       });
       transitionRafRef.current = requestAnimationFrame(tick);
     },

@@ -488,6 +488,7 @@ export function interpolateTransformChannels(
   to: TransformVisualValues | undefined,
   easedProgress: number,
   rawProgress = easedProgress,
+  reusableOutput?: TransformVisualValues,
 ): TransformVisualValues | undefined {
   if (!from || !to) return undefined;
   if (rawProgress <= 0) return from;
@@ -495,14 +496,21 @@ export function interpolateTransformChannels(
   const lerp = (start: number, end: number) => start + (end - start) * easedProgress;
   const scaleX = lerp(from.scaleX, to.scaleX);
   const scaleY = lerp(from.scaleY, to.scaleY);
-  return {
-    translateX: lerp(from.translateX, to.translateX),
-    translateY: lerp(from.translateY, to.translateY),
-    rotate: lerp(from.rotate, to.rotate),
-    scaleX,
-    scaleY,
-    uniformScale: Math.abs(scaleX - scaleY) < 0.0005,
+  const output = (reusableOutput ?? {}) as {
+    translateX: number;
+    translateY: number;
+    rotate: number;
+    scaleX: number;
+    scaleY: number;
+    uniformScale: boolean;
   };
+  output.translateX = lerp(from.translateX, to.translateX);
+  output.translateY = lerp(from.translateY, to.translateY);
+  output.rotate = lerp(from.rotate, to.rotate);
+  output.scaleX = scaleX;
+  output.scaleY = scaleY;
+  output.uniformScale = Math.abs(scaleX - scaleY) < 0.0005;
+  return output;
 }
 
 /**

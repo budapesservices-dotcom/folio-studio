@@ -38,7 +38,7 @@ import {
   interpolateTransformChannels,
   interpolateTransformString,
 } from './layerTransition';
-import { serializeVisualTransformToCss } from './transformValue';
+import { serializeVisualTransformToCss, type TransformVisualValues } from './transformValue';
 import {
   applyPrototypeOverrideToNode,
   clonePrototypeNodeOverride,
@@ -168,6 +168,12 @@ export function createPrototypeRuntime(
     session: new Map(),
   };
   let nodeOverrides: Record<string, PrototypeNodeOverride> = {};
+  let effectiveOverrideRevision = 0;
+  let cachedFrameBaseOverrides: Record<string, PrototypeNodeOverride> | null = null;
+  let cachedFrameBaseOverrideRevision = -1;
+  const frameTransitionOverridesByTarget = new Map<string, PrototypeNodeOverride>();
+  const frameTransformChannelsByTarget = new Map<string, TransformVisualValues>();
+  const framePreparedTransitionTargets = new Set<string>();
   let playedAnimations: string[] = [];
   let stateMachineCommands: PrototypeStateMachineCommand[] = [];
   let toasts: PrototypeToastNotice[] = [];
@@ -373,6 +379,12 @@ export function createPrototypeRuntime(
     privateMemory = {};
     memoryStorage = { local: new Map(), session: new Map() };
     nodeOverrides = {};
+    effectiveOverrideRevision += 1;
+    cachedFrameBaseOverrides = null;
+    cachedFrameBaseOverrideRevision = -1;
+    frameTransitionOverridesByTarget.clear();
+    frameTransformChannelsByTarget.clear();
+    framePreparedTransitionTargets.clear();
     activeTransitions = new Map();
     hoverRevertSnapshots = new Map();
     playedAnimations = [];
@@ -393,10 +405,32 @@ export function createPrototypeRuntime(
   resetState();
 
   const ensureNodeOverride = (nodeId: string): PrototypeNodeOverride => {
+    // Any action that writes an override passes through this boundary.
+    // Invalidate the immutable frame-base cache once before the next RAF sample.
+    effectiveOverrideRevision += 1;
+    cachedFrameBaseOverrides = null;
+    cachedFrameBaseOverrideRevision = -1;
     if (!nodeOverrides[nodeId]) {
       nodeOverrides[nodeId] = {};
     }
     return nodeOverrides[nodeId];
+  };
+
+  const getFrameBaseOverrides = (): Record<string, PrototypeNodeOverride> => {
+    if (!targetComponent) return nodeOverrides;
+    if (
+      cachedFrameBaseOverrides &&
+      cachedFrameBaseOverrideRevision === effectiveOverrideRevision
+    ) {
+      return cachedFrameBaseOverrides;
+    }
+    cachedFrameBaseOverrides = computeMasterEffectiveNodeOverrides(
+      targetComponent,
+      astNodesById,
+      nodeOverrides,
+    );
+    cachedFrameBaseOverrideRevision = effectiveOverrideRevision;
+    return cachedFrameBaseOverrides;
   };
 
   const getEffectiveOverridesMap = (): Record<string, PrototypeNodeOverride> => {
@@ -970,8 +1004,14 @@ export function createPrototypeRuntime(
       return maxMs;
     },
 
-    evaluateOverridesAtTime(elapsedMs: number) {
-      const evaluated = getEffectiveOverridesMap();
+    evaluateOverridesAtTime(elapsedMs: number, reusableFrameOverrides?: Record<string, PrototypeNodeOverride>) {
+      const baseOverrides = reusableFrameOverrides ? getFrameBaseOverrides() : null;
+      const evaluated = reusableFrameOverrides ?? getEffectiveOverridesMap();
+      if (reusableFrameOverrides && baseOverrides) {
+        for (const id in evaluated) delete evaluated[id];
+        for (const id in baseOverrides) evaluated[id] = baseOverrides[id];
+      }
+      framePreparedTransitionTargets.clear();
       if (activeTransitions.size === 0) return evaluated;
       const safeElapsed = Number.isFinite(elapsedMs) ? Math.max(0, elapsedMs) : 0;
 
@@ -979,15 +1019,47 @@ export function createPrototypeRuntime(
         const rawT = tr.durationMs <= 0 ? 1 : Math.max(0, Math.min(1, safeElapsed / tr.durationMs));
         if (rawT >= 1) continue;
         const eased = evaluateLayerTransitionProgress(rawT, tr.easing, tr.spring, tr.durationMs);
-        const target = evaluated[tr.targetNodeId]
-          ? clonePrototypeNodeOverride(evaluated[tr.targetNodeId])
-          : {};
+        let target: PrototypeNodeOverride;
+        if (reusableFrameOverrides) {
+          const targetId = tr.targetNodeId;
+          let scratch = frameTransitionOverridesByTarget.get(targetId);
+          if (!scratch) {
+            scratch = {};
+            frameTransitionOverridesByTarget.set(targetId, scratch);
+          }
+          if (!framePreparedTransitionTargets.has(targetId)) {
+            for (const key in scratch) delete (scratch as Record<string, unknown>)[key];
+            const baseOverride = baseOverrides?.[targetId];
+            if (baseOverride) Object.assign(scratch, baseOverride);
+            evaluated[targetId] = scratch;
+            framePreparedTransitionTargets.add(targetId);
+          }
+          target = scratch;
+        } else {
+          target = evaluated[tr.targetNodeId]
+            ? clonePrototypeNodeOverride(evaluated[tr.targetNodeId])
+            : {};
+          evaluated[tr.targetNodeId] = target;
+        }
         if (tr.property === 'transform') {
+          let reusableChannels = frameTransformChannelsByTarget.get(tr.targetNodeId);
+          if (!reusableChannels) {
+            reusableChannels = {
+              translateX: 0,
+              translateY: 0,
+              rotate: 0,
+              scaleX: 1,
+              scaleY: 1,
+              uniformScale: true,
+            };
+            frameTransformChannelsByTarget.set(tr.targetNodeId, reusableChannels);
+          }
           const channels = interpolateTransformChannels(
             tr.transformFromChannels,
             tr.transformToChannels,
             eased,
             rawT,
+            reusableFrameOverrides ? reusableChannels : undefined,
           );
           if (channels) {
             target.transformChannels = channels;
