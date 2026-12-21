@@ -389,7 +389,7 @@ describe("State Machine Path Morph browser runtime", () => {
       expect(transition.errors).toEqual([]);
 
       await browser.evaluate("window.__FOLIO_SM__.step(100); window.__FOLIO_SM__.step(100)");
-      const restored = await browser.evaluate(`() => {
+      const restored = await browser.evaluate(`(() => {
         const root = document.querySelector("[data-folio-id=sm-browser-morph-target]");
         const paths = Array.from(root.querySelectorAll("[data-folio-morph-path]"));
         return {
@@ -397,7 +397,7 @@ describe("State Machine Path Morph browser runtime", () => {
           skinnedD: paths[1].getAttribute("d"),
           cloneCount: root.querySelectorAll("[data-folio-morph-fade]").length,
         };
-      }`);
+      })()`);
       expect(restored.visibleD).toBe(MORPH_RAW_RECT_D);
       expect(restored.skinnedD).toBe(MORPH_RAW_RECT_D);
       expect(restored.cloneCount).toBe(0);
