@@ -2011,7 +2011,7 @@ export function buildLivePreviewMorphScript(
     "    }",
     "    return buildPathD(last,1);",
     "  }",
-    '  function findWrapEl(nodeId){',    '  function findWrapEl(nodeId){',
+    '  function findWrapEl(nodeId){',
     '    var esc=nodeId.replace(/"/g,"\\\\\\"");',
     '    return document.querySelector("[data-folio-id=\\""+esc+"\\"]");',
     '  }',

@@ -35,12 +35,12 @@ import {
 import {
   applyAnimatedPosesToDocument,
   buildLivePreviewMorphScript,
-  compileMorphTrack,
   compilePageAnimationsCss,
   createAnimationClip,
   evaluateClipAtTime,
   evaluateComponentDocumentAtTime,
 } from '../src/engines/animation';
+import { compileMorphTrack } from '../src/engines/animation/codegen';
 import { buildMotionClipJson } from '../src/engines/animation/videoExport';
 import { buildLivePreviewHtml } from '../src/engines/codegen';
 import { compileReactProjectFiles } from '../src/engines/codegen/reactCompiler';

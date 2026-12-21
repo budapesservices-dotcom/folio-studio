@@ -117,8 +117,8 @@ describe('Path Skinning browser codegen contract', () => {
   });
 
   it('applies interpolated Morph corner radii to cached path points without changing anchor count', () => {
-    const js = emitPathSkinningRuntimeLines('', 'js').join('\\n');
-    const createRuntimeFunction = Function(js + '\\nreturn skinApplyMorphCornerRadii;') as () => (
+    const js = emitPathSkinningRuntimeLines('', 'js').join('\n');
+    const createRuntimeFunction = Function(js + '\nreturn skinApplyMorphCornerRadii;') as () => (
       points: Array<{ id: string; pointType: string; cornerRadius?: number }>,
       radii: number[],
     ) => typeof points;
@@ -136,7 +136,7 @@ describe('Path Skinning browser codegen contract', () => {
     expect(result[1].cornerRadius).toBe(4.5);
     expect(result[2].cornerRadius).toBeUndefined();
 
-    expect(emitPathSkinningRuntimeLines('', 'js').join('\\n')).toContain('data-folio-path-skin-bound');
+    expect(emitPathSkinningRuntimeLines('', 'js').join('\n')).toContain('data-folio-path-skin-bound');
   });
 
   it('compiles path-only rigs into JSON-safe export payloads using the prepared native influence tables', () => {

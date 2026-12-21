@@ -271,7 +271,7 @@ export function buildFolioShapeMorphHookFile(): CompiledCodeFile {
     "  return evaluateFolioMorphTrackGeometry(track, timeMs)?.roundedD ?? null;",
     "}",
     "",
-    'interface MorphClipState {',    'interface MorphClipState {',
+    'interface MorphClipState {',
     '  clip: FolioMorphClip;',
     '  playing: boolean;',
     '  startAt: number;',
