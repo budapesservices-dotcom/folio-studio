@@ -14,6 +14,14 @@ import type { PrototypeNodeOverride } from '../prototype/runtime';
 import type { CanvasAnimationFrame } from './animationFrameBridge';
 import { evaluateCanvasComponentAnimationFrames } from './componentAnimationFrames';
 
+interface CanvasNodeDomTargets {
+  visual: SVGGElement | null;
+  mainPaths: SVGPathElement[];
+  hitPaths: SVGPathElement[];
+  fillTargets: SVGElement[];
+  strokeTargets: SVGElement[];
+}
+
 interface BoneDomTargets {
   polygon?: SVGPolygonElement;
   spine?: SVGLineElement;
@@ -43,6 +51,7 @@ interface CanvasAnimationDomCache {
   baseDocument: FolioDocument | null;
   baseNodesById: Map<string, DesignNode>;
   pathScratchByElement: WeakMap<SVGPathElement, PathPointsSvgSerializationScratch>;
+  nodeTargetsByWrapper: WeakMap<SVGGElement, CanvasNodeDomTargets>;
   boneOverlay: SVGGElement | null;
 }
 
@@ -61,6 +70,7 @@ function createDomCache(svg: SVGSVGElement): CanvasAnimationDomCache {
     baseDocument: null,
     baseNodesById: new Map(),
     pathScratchByElement: new WeakMap(),
+    nodeTargetsByWrapper: new WeakMap(),
     boneOverlay: null,
   };
   if (typeof MutationObserver !== 'undefined') {
@@ -79,6 +89,7 @@ function getDomCache(svg: SVGSVGElement): CanvasAnimationDomCache {
 function refreshDomCache(svg: SVGSVGElement, cache: CanvasAnimationDomCache): void {
   if (!cache.dirty) return;
   cache.dirty = false;
+  cache.nodeTargetsByWrapper = new WeakMap();
   cache.nodeWrappers.clear();
   cache.componentNodeWrappers.clear();
   cache.boneTargets.clear();
@@ -176,25 +187,49 @@ function isSimplePathGeometryUpdate(base: DesignNode, next: DesignNode): base is
   return true;
 }
 
+function getNodeDomTargets(
+  cache: CanvasAnimationDomCache,
+  wrapper: SVGGElement,
+): CanvasNodeDomTargets {
+  const cached = cache.nodeTargetsByWrapper.get(wrapper);
+  if (cached) return cached;
+  const visual = wrapper.classList.contains('canvas-node')
+    ? wrapper
+    : wrapper.querySelector<SVGGElement>(':scope > .canvas-node')
+      ?? wrapper.querySelector<SVGGElement>('.canvas-node');
+  const targets: CanvasNodeDomTargets = {
+    visual,
+    mainPaths: Array.from(wrapper.querySelectorAll<SVGPathElement>('[data-folio-path-main-geometry="true"]')),
+    hitPaths: Array.from(wrapper.querySelectorAll<SVGPathElement>('[data-folio-path-hit-geometry="true"]')),
+    fillTargets: Array.from(wrapper.querySelectorAll<SVGElement>('[data-folio-anim-fill-target="true"]')),
+    strokeTargets: Array.from(wrapper.querySelectorAll<SVGElement>('[data-folio-anim-stroke-target="true"]')),
+  };
+  cache.nodeTargetsByWrapper.set(wrapper, targets);
+  return targets;
+}
+
 function updatePathTargets(
   cache: CanvasAnimationDomCache,
   wrapper: SVGGElement,
   node: PathNode,
 ): void {
-  const pathD = (element: SVGPathElement): string => {
+  const targets = getNodeDomTargets(cache, wrapper);
+  const updatePath = (element: SVGPathElement) => {
     let scratch = cache.pathScratchByElement.get(element);
     if (!scratch) {
       scratch = createPathPointsSvgSerializationScratch();
       cache.pathScratchByElement.set(element, scratch);
     }
-    return serializePathPointsToSvgDCompactWithScratch(node.points, node.closed, node.subpaths, scratch);
+    const pathD = serializePathPointsToSvgDCompactWithScratch(
+      node.points,
+      node.closed,
+      node.subpaths,
+      scratch,
+    );
+    setAttributeIfChanged(element, 'd', pathD);
   };
-  wrapper.querySelectorAll<SVGPathElement>('[data-folio-path-main-geometry="true"]').forEach((path) => {
-    setAttributeIfChanged(path, 'd', pathD(path));
-  });
-  wrapper.querySelectorAll<SVGPathElement>('[data-folio-path-hit-geometry="true"]').forEach((path) => {
-    setAttributeIfChanged(path, 'd', pathD(path));
-  });
+  for (const path of targets.mainPaths) updatePath(path);
+  for (const path of targets.hitPaths) updatePath(path);
 }
 
 function updateAncestorTransforms(
@@ -228,25 +263,28 @@ function updateAncestorTransforms(
 }
 
 function updateNodeStyleTargets(
+  cache: CanvasAnimationDomCache,
   wrapper: SVGGElement,
   node: DesignNode,
 ): void {
   if (!('style' in node)) return;
-  const style = node.style as Record<string, unknown>;
+  const style = node.style as unknown as Record<string, unknown>;
+  const targets = getNodeDomTargets(cache, wrapper);
   if (typeof style.fill === 'string') {
-    wrapper.querySelectorAll<SVGElement>('[data-folio-anim-fill-target="true"]').forEach((target) => {
-      setAttributeIfChanged(target, 'fill', style.fill as string);
-    });
+    for (const target of targets.fillTargets) {
+      setAttributeIfChanged(target, 'fill', style.fill);
+    }
   }
   if (typeof style.stroke === 'string') {
-    wrapper.querySelectorAll<SVGElement>('[data-folio-anim-stroke-target="true"]').forEach((target) => {
-      setAttributeIfChanged(target, 'stroke', style.stroke as string);
-    });
+    for (const target of targets.strokeTargets) {
+      setAttributeIfChanged(target, 'stroke', style.stroke);
+    }
   }
   if (typeof style.strokeWidth === 'number' && Number.isFinite(style.strokeWidth)) {
-    wrapper.querySelectorAll<SVGElement>('[data-folio-anim-stroke-target="true"]').forEach((target) => {
-      setAttributeIfChanged(target, 'stroke-width', formatNumber(style.strokeWidth as number));
-    });
+    const width = formatNumber(style.strokeWidth);
+    for (const target of targets.strokeTargets) {
+      setAttributeIfChanged(target, 'stroke-width', width);
+    }
   }
 }
 
@@ -259,11 +297,9 @@ function updateNodeFrame(
   nodeOverrides?: Readonly<Record<string, PrototypeNodeOverride>>,
   overrideIdPrefix = '',
 ): void {
-  if (baseNode.type !== nextNode.type) return;
-  const visual = wrapper.classList.contains('canvas-node')
-    ? wrapper
-    : wrapper.querySelector<SVGGElement>(':scope > .canvas-node')
-      ?? wrapper.querySelector<SVGGElement>('.canvas-node');
+  if (baseNode === nextNode || baseNode.type !== nextNode.type) return;
+  const targets = getNodeDomTargets(cache, wrapper);
+  const visual = targets.visual;
   if (!visual) return;
 
   const tilt = nextNode.surface3d
@@ -287,7 +323,7 @@ function updateNodeFrame(
     'opacity',
     Number.isFinite(nextNode.opacity) ? String(nextNode.opacity) : null,
   );
-  updateNodeStyleTargets(wrapper, nextNode);
+  updateNodeStyleTargets(cache, wrapper, nextNode);
 
   if (
     baseNode.type === 'path' &&
