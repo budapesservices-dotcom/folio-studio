@@ -107,6 +107,12 @@ export function Canvas({
   animationDocumentRef.current = document;
   const animationNodeOverridesRef = useRef(nodeOverrides);
   animationNodeOverridesRef.current = nodeOverrides;
+  const animationComponentsRef = useRef(components);
+  animationComponentsRef.current = components;
+  const animationTokensRef = useRef(designTokens);
+  animationTokensRef.current = designTokens;
+  const animationInstanceRigPosesRef = useRef(instanceRigPosesByPath);
+  animationInstanceRigPosesRef.current = instanceRigPosesByPath;
   const animationFrameScopeKey = workspace === 'main' || workspace === 'component'
     ? getCanvasAnimationFrameScopeKey(workspace, document.id)
     : null;
@@ -120,6 +126,9 @@ export function Canvas({
         animationDocumentRef.current,
         frame,
         animationNodeOverridesRef.current,
+        animationComponentsRef.current,
+        animationTokensRef.current,
+        animationInstanceRigPosesRef.current,
       );
     });
   }, [animationFrameScopeKey]);
