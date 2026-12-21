@@ -166,32 +166,79 @@ describe('Bone Rig Path Skinning — production Canvas scale (Chromium)', () => 
       const evaluation = summarize(evaluationSamples);
       const render = summarize(renderSamples);
       const total = summarize(totalSamples);
-      const domQueryCounts = await browser.evaluate(`(() => {
-        const counts = { wrappers: 0, mainPaths: 0, hitPaths: 0 };
-        const original = Element.prototype.querySelectorAll;
+      const domProfile = await browser.evaluate(`(() => {
+        const queryCounts = { wrappers: 0, mainPaths: 0, hitPaths: 0 };
+        const originalQuerySelectorAll = Element.prototype.querySelectorAll;
+        const originalSetAttribute = Element.prototype.setAttribute;
+        const pathDWriteSamples = [];
+        const pathDWriteCalls = [];
+        let currentPathDWriteMs = 0;
+        let currentPathDWriteCalls = 0;
+
         Element.prototype.querySelectorAll = function(selector) {
-          if (selector === '[data-node-id]') counts.wrappers++;
-          else if (selector === '[data-folio-path-main-geometry="true"]') counts.mainPaths++;
-          else if (selector === '[data-folio-path-hit-geometry="true"]') counts.hitPaths++;
-          return original.call(this, selector);
+          if (selector === '[data-node-id]') queryCounts.wrappers++;
+          else if (selector === '[data-folio-path-main-geometry="true"]') queryCounts.mainPaths++;
+          else if (selector === '[data-folio-path-hit-geometry="true"]') queryCounts.hitPaths++;
+          return originalQuerySelectorAll.call(this, selector);
         };
+        Element.prototype.setAttribute = function(name, value) {
+          if (name === 'd' && this instanceof SVGPathElement) {
+            const started = performance.now();
+            try {
+              return originalSetAttribute.call(this, name, value);
+            } finally {
+              currentPathDWriteMs += performance.now() - started;
+              currentPathDWriteCalls++;
+            }
+          }
+          return originalSetAttribute.call(this, name, value);
+        };
+
         try {
-          for (let frame = 44; frame < 50; frame++) {
+          for (let frame = 44; frame < 56; frame++) {
+            currentPathDWriteMs = 0;
+            currentPathDWriteCalls = 0;
             window.__FOLIO_PATH_SKINNING_CANVAS_SCALE__.setPose(frame);
+            pathDWriteSamples.push(currentPathDWriteMs);
+            pathDWriteCalls.push(currentPathDWriteCalls);
           }
         } finally {
-          Element.prototype.querySelectorAll = original;
+          Element.prototype.querySelectorAll = originalQuerySelectorAll;
+          Element.prototype.setAttribute = originalSetAttribute;
         }
-        return counts;
+
+        const summarize = (values) => {
+          const sorted = [...values].sort((a, b) => a - b);
+          return {
+            average: values.reduce((sum, value) => sum + value, 0) / values.length,
+            p95: sorted[Math.ceil(sorted.length * 0.95) - 1],
+          };
+        };
+        const writes = summarize(pathDWriteSamples);
+        return {
+          queryCounts,
+          pathDWriteAvgMs: writes.average,
+          pathDWriteP95Ms: writes.p95,
+          pathDWriteAvgCalls: pathDWriteCalls.reduce((sum, value) => sum + value, 0) / pathDWriteCalls.length,
+        };
       })()`);
+      const domQueryCounts = domProfile.queryCounts;
       console.log(
-        '[PathSkinningCanvasDomQueries] frames=6 wrappers=' + domQueryCounts.wrappers +
+        '[PathSkinningCanvasDomQueries] frames=12 wrappers=' + domQueryCounts.wrappers +
         ' mainPaths=' + domQueryCounts.mainPaths +
-        ' hitPaths=' + domQueryCounts.hitPaths,
+        ' hitPaths=' + domQueryCounts.hitPaths +
+        ' pathDWriteAvgMs=' + domProfile.pathDWriteAvgMs.toFixed(3) +
+        ' pathDWriteP95Ms=' + domProfile.pathDWriteP95Ms.toFixed(3) +
+        ' pathDWriteAvgCalls=' + domProfile.pathDWriteAvgCalls.toFixed(1),
       );
       expect(domQueryCounts.wrappers).toBe(0);
       expect(domQueryCounts.mainPaths).toBe(0);
       expect(domQueryCounts.hitPaths).toBe(0);
+      expect([
+        domProfile.pathDWriteAvgMs,
+        domProfile.pathDWriteP95Ms,
+        domProfile.pathDWriteAvgCalls,
+      ].every((value) => Number.isFinite(value) && value > 0)).toBe(true);
       console.log(
         '[PathSkinningCanvasScale] paths=48 anchors=24576 samples=' +
         totalSamples.length +
