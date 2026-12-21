@@ -266,25 +266,22 @@ function updateNodeStyleTargets(
   cache: CanvasAnimationDomCache,
   wrapper: SVGGElement,
   node: DesignNode,
+  override?: PrototypeNodeOverride,
 ): void {
   if (!('style' in node)) return;
   const style = node.style as unknown as Record<string, unknown>;
   const targets = getNodeDomTargets(cache, wrapper);
-  if (typeof style.fill === 'string') {
-    for (const target of targets.fillTargets) {
-      setAttributeIfChanged(target, 'fill', style.fill);
-    }
+  const fill = typeof override?.fill === 'string' ? override.fill : style.fill;
+  const stroke = typeof override?.stroke === 'string' ? override.stroke : style.stroke;
+  if (typeof fill === 'string') {
+    for (const target of targets.fillTargets) setAttributeIfChanged(target, 'fill', fill);
   }
-  if (typeof style.stroke === 'string') {
-    for (const target of targets.strokeTargets) {
-      setAttributeIfChanged(target, 'stroke', style.stroke);
-    }
+  if (typeof stroke === 'string') {
+    for (const target of targets.strokeTargets) setAttributeIfChanged(target, 'stroke', stroke);
   }
   if (typeof style.strokeWidth === 'number' && Number.isFinite(style.strokeWidth)) {
     const width = formatNumber(style.strokeWidth);
-    for (const target of targets.strokeTargets) {
-      setAttributeIfChanged(target, 'stroke-width', width);
-    }
+    for (const target of targets.strokeTargets) setAttributeIfChanged(target, 'stroke-width', width);
   }
 }
 
@@ -297,7 +294,9 @@ function updateNodeFrame(
   nodeOverrides?: Readonly<Record<string, PrototypeNodeOverride>>,
   overrideIdPrefix = '',
 ): void {
-  if (baseNode === nextNode || baseNode.type !== nextNode.type) return;
+  if (baseNode.type !== nextNode.type) return;
+  const runtimeOverride = nodeOverrides?.[`${overrideIdPrefix}${baseNode.id}`];
+  if (baseNode === nextNode && !runtimeOverride) return;
   const targets = getNodeDomTargets(cache, wrapper);
   const visual = targets.visual;
   if (!visual) return;
@@ -318,12 +317,15 @@ function updateNodeFrame(
   const geometryAdjustment = getGeometryAdjustment(baseNode, nextNode);
   const transform = [tilt, effective, geometryAdjustment].filter(Boolean).join(' ');
   setAttributeIfChanged(visual, 'transform', transform || null);
+  const effectiveOpacity = typeof runtimeOverride?.opacity === 'number'
+    ? runtimeOverride.opacity
+    : nextNode.opacity;
   setAttributeIfChanged(
     visual,
     'opacity',
-    Number.isFinite(nextNode.opacity) ? String(nextNode.opacity) : null,
+    Number.isFinite(effectiveOpacity) ? String(effectiveOpacity) : null,
   );
-  updateNodeStyleTargets(cache, wrapper, nextNode);
+  updateNodeStyleTargets(cache, wrapper, nextNode, runtimeOverride);
 
   if (
     baseNode.type === 'path' &&
@@ -444,6 +446,7 @@ export function applyCanvasAnimationFrameToSvg(
   instanceRigPosesByPath?: Readonly<Record<string, Readonly<DocumentRigPoseInput>>>,
 ): void {
   if (!svg || frame.document.id !== baseDocument.id) return;
+  const frameNodeOverrides = frame.nodeOverrides ?? nodeOverrides;
   const cache = getDomCache(svg);
   refreshDomCache(svg, cache);
   if (cache.baseDocument !== baseDocument) {
@@ -455,13 +458,13 @@ export function applyCanvasAnimationFrameToSvg(
   const isGpuHybrid = svg.getAttribute('data-renderer') === 'gpu-hybrid';
   if (!isGpuHybrid) {
     const evaluatedNodesById = new Map(frame.document.nodes.map((node) => [node.id, node]));
-    updateAncestorTransforms(cache, evaluatedNodesById, nodeOverrides);
+    updateAncestorTransforms(cache, evaluatedNodesById, frameNodeOverrides);
 
     for (const [nodeId, nextNode] of evaluatedNodesById) {
       const baseNode = cache.baseNodesById.get(nodeId);
       const wrapper = cache.nodeWrappers.get(nodeId);
       if (!baseNode || !wrapper) continue;
-      updateNodeFrame(cache, wrapper, baseNode, nextNode, evaluatedNodesById, nodeOverrides);
+      updateNodeFrame(cache, wrapper, baseNode, nextNode, evaluatedNodesById, frameNodeOverrides);
     }
 
     if (frame.animationTimeMs !== undefined && components.length > 0) {
@@ -471,7 +474,7 @@ export function applyCanvasAnimationFrameToSvg(
         signature.document !== baseDocument ||
         signature.components !== components ||
         signature.tokens !== tokens ||
-        signature.nodeOverrides !== nodeOverrides ||
+        signature.nodeOverrides !== frameNodeOverrides ||
         signature.instanceRigPosesByPath !== instanceRigPosesByPath
       ) {
         cache.baseComponentNodesByPath.clear();
@@ -479,7 +482,7 @@ export function applyCanvasAnimationFrameToSvg(
           document: baseDocument,
           components,
           tokens,
-          nodeOverrides,
+          nodeOverrides: frameNodeOverrides,
           instanceRigPosesByPath,
         };
       }
@@ -489,7 +492,7 @@ export function applyCanvasAnimationFrameToSvg(
         components,
         timeMs: frame.animationTimeMs,
         tokens,
-        nodeOverrides,
+        nodeOverrides: frameNodeOverrides,
         instanceRigPosesByPath,
         baseNodesByPath: cache.baseComponentNodesByPath,
         includeOffCanvasNodes: true,
@@ -501,7 +504,7 @@ export function applyCanvasAnimationFrameToSvg(
         updateAncestorTransforms(
           cache,
           nextNodesById,
-          nodeOverrides,
+          frameNodeOverrides,
           prefix,
           componentFrame.instancePath,
         );
@@ -515,7 +518,7 @@ export function applyCanvasAnimationFrameToSvg(
             baseNode,
             nextNode,
             nextNodesById,
-            nodeOverrides,
+            frameNodeOverrides,
             prefix,
           );
         }

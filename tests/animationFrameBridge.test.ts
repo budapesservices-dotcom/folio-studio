@@ -13,6 +13,63 @@ describe('Canvas animation frame bridge',()=>{
     const stop=subscribeCanvasAnimationFrame(scope,value=>received.push(value));publishCanvasAnimationFrame(scope,'motion',motion);publishCanvasAnimationFrame(scope,'state-machine',stateMachine);publishCanvasAnimationFrame(scope,'state-machine',null);stop();
     expect(received).toEqual([null,motion,stateMachine,motion]);
   });
+  it('composes Node Logic overrides over the active scene frame without replacing its document or rigs', () => {
+    const scope = getCanvasAnimationFrameScopeKey('main', 'doc-node-logic');
+    const motion = { document: { id: 'doc-node-logic' } as FolioDocument, rigs: null };
+    const stateMachine = { document: { id: 'doc-node-logic' } as FolioDocument, rigs: null };
+    const nodeOverrides = {
+      'node-a': {
+        transformChannels: {
+          translateX: 18,
+          translateY: 0,
+          rotate: 0,
+          scaleX: 1,
+          scaleY: 1,
+          uniformScale: true,
+        },
+      },
+    };
+    const nodeLogic = {
+      document: { id: 'doc-node-logic' } as FolioDocument,
+      rigs: null,
+      animationTimeMs: 0,
+      nodeOverrides,
+      nodeLogicActive: true,
+    };
+    const received: Array<CanvasAnimationFrame | null> = [];
+    const stop = subscribeCanvasAnimationFrame(scope, (value) => received.push(value));
+    publishCanvasAnimationFrame(scope, 'motion', motion);
+    publishCanvasAnimationFrame(scope, 'state-machine', stateMachine);
+    publishCanvasAnimationFrame(scope, 'node-logic', nodeLogic);
+    publishCanvasAnimationFrame(scope, 'node-logic', null);
+    stop();
+
+    expect(received[2]).toMatchObject({
+      document: stateMachine.document,
+      rigs: stateMachine.rigs,
+      nodeOverrides,
+      nodeLogicActive: true,
+    });
+    expect(received[3]).toBe(stateMachine);
+  });
+
+  it('delivers Node Logic override frames when no scene animation owns the scope', () => {
+    const scope = getCanvasAnimationFrameScopeKey('component', 'doc-node-logic-only');
+    const frame = {
+      document: { id: 'doc-node-logic-only' } as FolioDocument,
+      rigs: null,
+      animationTimeMs: 0,
+      nodeOverrides: { 'node-a': { opacity: 0.4 } },
+      nodeLogicActive: true,
+    };
+    const received: Array<CanvasAnimationFrame | null> = [];
+    const stop = subscribeCanvasAnimationFrame(scope, (value) => received.push(value));
+    publishCanvasAnimationFrame(scope, 'node-logic', frame);
+    publishCanvasAnimationFrame(scope, 'node-logic', null);
+    stop();
+    expect(received).toEqual([null, frame, null]);
+  });
+
   it('keeps embedded component frames below Motion and State Machine frames',()=> {
     const scope=getCanvasAnimationFrameScopeKey('main','doc-c'),component={document:{id:'doc-c'} as FolioDocument,rigs:null,animationTimeMs:32},motion={document:{id:'doc-c'} as FolioDocument,rigs:null},stateMachine={document:{id:'doc-c'} as FolioDocument,rigs:null},received:Array<CanvasAnimationFrame|null>=[];
     const stop=subscribeCanvasAnimationFrame(scope,value=>received.push(value));

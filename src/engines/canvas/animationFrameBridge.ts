@@ -1,7 +1,14 @@
 import type { FolioDocument } from '../../core/document/types';
 import type { DocumentRigsEvaluationResult } from '../rig';
-export type CanvasAnimationFrameSource = 'component' | 'motion' | 'state-machine';
-export interface CanvasAnimationFrame { readonly document: FolioDocument; readonly rigs: DocumentRigsEvaluationResult | null; /** Clock time for direct embedded Component Instance DOM updates. */ readonly animationTimeMs?: number; }
+import type { PrototypeNodeOverride } from '../prototype/overrideResolution';
+export type CanvasAnimationFrameSource = 'component' | 'motion' | 'state-machine' | 'node-logic';
+export interface CanvasAnimationFrame {
+  readonly document: FolioDocument;
+  readonly rigs: DocumentRigsEvaluationResult | null;
+  readonly animationTimeMs?: number;
+  readonly nodeOverrides?: Readonly<Record<string, PrototypeNodeOverride>>;
+  readonly nodeLogicActive?: boolean;
+}
 type FrameListener = (frame: CanvasAnimationFrame | null) => void;
 const SOURCE_PRIORITY: Readonly<Record<CanvasAnimationFrameSource, number>> = { component: 0, motion: 1, 'state-machine': 2 };
 const framesByScope = new Map<string, Map<CanvasAnimationFrameSource, CanvasAnimationFrame>>();
@@ -12,16 +19,29 @@ function getActiveFrame(frames: Map<CanvasAnimationFrameSource, CanvasAnimationF
   if (!frames) return null;
   let winner: CanvasAnimationFrame | null = null, winnerPriority = -1;
   for (const [source, frame] of frames) {
+    if (source === 'node-logic') continue;
     const priority = SOURCE_PRIORITY[source];
     if (priority > winnerPriority) {
       winner = frame;
       winnerPriority = priority;
     }
   }
+
+  const nodeLogicFrame = frames.get('node-logic');
+  if (!winner) winner = nodeLogicFrame ?? null;
   const componentTimeMs = frames.get('component')?.animationTimeMs;
+  if (winner && winner !== nodeLogicFrame && nodeLogicFrame?.nodeOverrides !== undefined) {
+    // Keep the active scene/rig frame but apply Node Logic overrides at the same
+    // precedence the Canvas previously received through its Preact props.
+    const animationTimeMs = winner.animationTimeMs ?? componentTimeMs ?? nodeLogicFrame.animationTimeMs;
+    winner = {
+      ...winner,
+      nodeOverrides: nodeLogicFrame.nodeOverrides,
+      nodeLogicActive: nodeLogicFrame.nodeLogicActive,
+      ...(animationTimeMs !== undefined ? { animationTimeMs } : {}),
+    };
+  }
   if (winner && winner.animationTimeMs === undefined && componentTimeMs !== undefined) {
-    // Scene/rig ownership follows source priority, while embedded component time
-    // remains an independent channel and continues ticking underneath overlays.
     return { ...winner, animationTimeMs: componentTimeMs };
   }
   return winner;

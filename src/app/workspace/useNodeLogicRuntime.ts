@@ -4,7 +4,11 @@
  */
 
 import { useCallback, useEffect, useRef, useState } from 'preact/hooks';
-import type { FolioProject } from '../../core/document/types';
+import type { FolioDocument, FolioProject } from '../../core/document/types';
+import {
+  getCanvasAnimationFrameScopeKey,
+  publishCanvasAnimationFrame,
+} from '../../engines/canvas/animationFrameBridge';
 import {
   createPrototypeRuntime,
   type LogicNodeEventKind,
@@ -32,6 +36,31 @@ export interface UseNodeLogicRuntimeResult {
   readonly handleResetRuntime: () => void;
 }
 
+const DIRECT_NODE_LOGIC_FRAME_PROPERTIES = new Set([
+  'transformChannels',
+  'transformOrigin',
+  'fill',
+  'stroke',
+  'opacity',
+  'transitions',
+]);
+
+function canPublishNodeLogicFrame(
+  overrides: Readonly<Record<string, PrototypeNodeOverride>>,
+): boolean {
+  for (const targetId in overrides) {
+    if (!Object.prototype.hasOwnProperty.call(overrides, targetId)) continue;
+    const override = overrides[targetId];
+    // Raw/advanced CSS transforms and other unsupported channels retain the Preact fallback.
+    if (override.transform !== undefined && override.transformChannels === undefined) return false;
+    for (const property in override) {
+      if (!Object.prototype.hasOwnProperty.call(override, property)) continue;
+      if (!DIRECT_NODE_LOGIC_FRAME_PROPERTIES.has(property)) return false;
+    }
+  }
+  return true;
+}
+
 export function useNodeLogicRuntime({
   project,
   runtimeScope,
@@ -40,6 +69,31 @@ export function useNodeLogicRuntime({
   onRuntimeSnapshotChange,
 }: UseNodeLogicRuntimeArgs): UseNodeLogicRuntimeResult {
   const runtimeRef = useRef<PrototypeRuntime | null>(null);
+  const runtimeCanvasDocument: FolioDocument | undefined = runtimeScope === 'component'
+    ? project.components.find((component) => component.id === targetComponentIdForRuntime)?.document
+    : project.pages.find((page) => page.id === targetPageIdForRuntime)?.document;
+  const runtimeCanvasFrameScopeKey = runtimeCanvasDocument
+    ? getCanvasAnimationFrameScopeKey(runtimeScope === 'component' ? 'component' : 'main', runtimeCanvasDocument.id)
+    : null;
+  const publishNodeLogicFrame = useCallback((
+    nodeOverrides: Readonly<Record<string, PrototypeNodeOverride>> | null,
+  ) => {
+    if (!runtimeCanvasFrameScopeKey || !runtimeCanvasDocument) return;
+    publishCanvasAnimationFrame(
+      runtimeCanvasFrameScopeKey,
+      'node-logic',
+      nodeOverrides === null
+        ? null
+        : {
+            document: runtimeCanvasDocument,
+            rigs: null,
+            animationTimeMs: 0,
+            nodeOverrides,
+            nodeLogicActive: true,
+          },
+    );
+  }, [runtimeCanvasFrameScopeKey, runtimeCanvasDocument]);
+
   const transitionFrameOverridesRef = useRef<Record<string, PrototypeNodeOverride>>({});
   const transitionRafRef = useRef<number | null>(null);
   const [runtimeSnapshot, setRuntimeSnapshot] = useState<PrototypeRuntimeSnapshot | null>(null);
@@ -56,9 +110,24 @@ export function useNodeLogicRuntime({
       cancelRuntimeTransitionPlayback();
       const maxDurationMs = runtime.getMaxTransitionDurationMs();
       if (maxDurationMs <= 0 || typeof requestAnimationFrame !== 'function') {
+        publishNodeLogicFrame(null);
         setRuntimeSnapshot(settledSnap);
         return;
       }
+
+      const initialOverrides = runtime.evaluateOverridesAtTime(
+        0,
+        transitionFrameOverridesRef.current,
+        { serializeTransformChannels: false },
+      );
+      let useImperativeFrames = canPublishNodeLogicFrame(initialOverrides);
+      if (useImperativeFrames) publishNodeLogicFrame(initialOverrides);
+      else publishNodeLogicFrame(null);
+
+      // Preact updates once at transition start; supported frames are then patched
+      // through the Canvas bridge until the settled snapshot is committed.
+      setRuntimeSnapshot({ ...settledSnap, nodeOverrides: initialOverrides });
+
       let startTime: number | null = null;
       const tick = (ts: number) => {
         if (runtimeRef.current !== runtime) {
@@ -68,34 +137,35 @@ export function useNodeLogicRuntime({
         const now = typeof ts === 'number' ? ts : Date.now();
         if (startTime === null) startTime = now;
         const elapsed = Math.max(0, now - startTime);
-        if (elapsed >= maxDurationMs) {
-          transitionRafRef.current = null;
-          setRuntimeSnapshot(settledSnap);
-          return;
-        }
         const frameOverrides = runtime.evaluateOverridesAtTime(
-          elapsed,
+          Math.min(elapsed, maxDurationMs),
           transitionFrameOverridesRef.current,
           { serializeTransformChannels: false },
         );
-        setRuntimeSnapshot({
-          ...settledSnap,
-          nodeOverrides: frameOverrides,
-        });
+
+        if (useImperativeFrames && canPublishNodeLogicFrame(frameOverrides)) {
+          publishNodeLogicFrame(frameOverrides);
+        } else {
+          if (useImperativeFrames) publishNodeLogicFrame(null);
+          useImperativeFrames = false;
+          setRuntimeSnapshot({ ...settledSnap, nodeOverrides: frameOverrides });
+        }
+
+        if (elapsed >= maxDurationMs) {
+          transitionRafRef.current = null;
+          if (useImperativeFrames) {
+            publishNodeLogicFrame(frameOverrides);
+            // Clear after the final snapshot has had a frame to reach Canvas props.
+            requestAnimationFrame(() => publishNodeLogicFrame(null));
+          }
+          setRuntimeSnapshot(settledSnap);
+          return;
+        }
         transitionRafRef.current = requestAnimationFrame(tick);
       };
-      // Emit initial frame immediately so transitions start cleanly from fromValue
-      setRuntimeSnapshot({
-        ...settledSnap,
-        nodeOverrides: runtime.evaluateOverridesAtTime(
-          0,
-          transitionFrameOverridesRef.current,
-          { serializeTransformChannels: false },
-        ),
-      });
       transitionRafRef.current = requestAnimationFrame(tick);
     },
-    [cancelRuntimeTransitionPlayback],
+    [cancelRuntimeTransitionPlayback, publishNodeLogicFrame],
   );
 
   useEffect(() => {
@@ -118,6 +188,7 @@ export function useNodeLogicRuntime({
       nextRuntime.dispose();
       if (runtimeRef.current === nextRuntime) runtimeRef.current = null;
       cancelRuntimeTransitionPlayback();
+      publishNodeLogicFrame(null);
     };
   }, [
     project,
@@ -125,6 +196,7 @@ export function useNodeLogicRuntime({
     targetComponentIdForRuntime,
     cancelRuntimeTransitionPlayback,
     commitRuntimeSnapshotWithTransitions,
+    publishNodeLogicFrame,
   ]);
 
   useEffect(() => {
@@ -139,8 +211,9 @@ export function useNodeLogicRuntime({
 
   useEffect(() => () => {
     cancelRuntimeTransitionPlayback();
+    publishNodeLogicFrame(null);
     onRuntimeSnapshotChange?.(null, 'page', undefined);
-  }, [cancelRuntimeTransitionPlayback, onRuntimeSnapshotChange]);
+  }, [cancelRuntimeTransitionPlayback, publishNodeLogicFrame, onRuntimeSnapshotChange]);
 
   const handleRunMount = useCallback(() => {
     if (!runtimeRef.current) return;
@@ -182,8 +255,9 @@ export function useNodeLogicRuntime({
   const handleResetRuntime = useCallback(() => {
     if (!runtimeRef.current) return;
     cancelRuntimeTransitionPlayback();
+    publishNodeLogicFrame(null);
     setRuntimeSnapshot(runtimeRef.current.reset());
-  }, [cancelRuntimeTransitionPlayback]);
+  }, [cancelRuntimeTransitionPlayback, publishNodeLogicFrame]);
 
   return {
     runtimeSnapshot,

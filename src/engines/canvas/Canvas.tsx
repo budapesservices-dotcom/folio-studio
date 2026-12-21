@@ -103,6 +103,8 @@ export function Canvas({
   rigEditor,
 }: CanvasProps) {
   const svgRef = useRef<SVGSVGElement | null>(null);
+  const [nodeLogicFrameActive, setNodeLogicFrameActive] = useState(false);
+  const nodeLogicFrameActiveRef = useRef(false);
   const animationDocumentRef = useRef(document);
   animationDocumentRef.current = document;
   const animationNodeOverridesRef = useRef(nodeOverrides);
@@ -120,6 +122,11 @@ export function Canvas({
   useLayoutEffect(() => {
     if (!animationFrameScopeKey) return;
     return subscribeCanvasAnimationFrame(animationFrameScopeKey, (frame) => {
+      const nextNodeLogicFrameActive = Boolean(frame?.nodeLogicActive);
+      if (nodeLogicFrameActiveRef.current !== nextNodeLogicFrameActive) {
+        nodeLogicFrameActiveRef.current = nextNodeLogicFrameActive;
+        setNodeLogicFrameActive(nextNodeLogicFrameActive);
+      }
       if (!frame) return;
       applyCanvasAnimationFrameToSvg(
         svgRef.current,
@@ -473,7 +480,7 @@ export function Canvas({
     renderedSvgWidth,
     scrollAreaRef,
     svgRef,
-    rendererMode,
+    rendererMode: nodeLogicFrameActive ? 'svg-dom' : rendererMode,
     onGpuMetrics,
     nodeOverrides,
   });
