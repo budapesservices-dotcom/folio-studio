@@ -44,13 +44,13 @@ describe('Canvas animation frame bridge',()=>{
     publishCanvasAnimationFrame(scope, 'node-logic', null);
     stop();
 
-    expect(received[2]).toMatchObject({
+    expect(received[3]).toMatchObject({
       document: stateMachine.document,
       rigs: stateMachine.rigs,
       nodeOverrides,
       nodeLogicActive: true,
     });
-    expect(received[3]).toBe(stateMachine);
+    expect(received[4]).toBe(stateMachine);
   });
 
   it('delivers Node Logic override frames when no scene animation owns the scope', () => {
