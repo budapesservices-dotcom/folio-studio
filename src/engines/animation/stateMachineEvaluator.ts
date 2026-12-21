@@ -72,6 +72,13 @@ import {
 
 const EMPTY_BONE_POSE: Readonly<BonePose> = Object.freeze({});
 
+function hasOwnEntries<T extends object>(value: T): boolean {
+  for (const key in value) {
+    if (Object.prototype.hasOwnProperty.call(value, key)) return true;
+  }
+  return false;
+}
+
 type Blend1DEntry = NonNullable<AnimationStateNode['blend1D']>['entries'][number];
 type Blend2DEntry = NonNullable<AnimationStateNode['blend2D']>['entries'][number];
 interface CachedStateBlendEntries {
@@ -222,7 +229,7 @@ function convertAbsoluteVisualPosesToAdditive(
         (target as Record<string, unknown>)[key] = value - baseValue;
       }
     }
-    if (Object.keys(target).length > 0) additive[nodeId] = target;
+    if (hasOwnEntries(target)) additive[nodeId] = target;
   }
   return additive;
 }
@@ -301,15 +308,16 @@ function filterRigPoseLayersByBoneMask(
       if (allowedBoneIds.has(binding.boneId)) allowedNodeIds.add(binding.targetNodeId);
     }
   }
-  return poseLayers
-    .map((layer) => {
-      const poses: MotionPoseMap = {};
-      for (const nodeId in layer.poses) {
-        if (allowedNodeIds.has(nodeId)) poses[nodeId] = layer.poses[nodeId];
-      }
-      return { ...layer, poses };
-    })
-    .filter((layer) => Object.keys(layer.poses).length > 0);
+  const filtered: MotionPoseLayer[] = [];
+  for (let i = 0; i < poseLayers.length; i += 1) {
+    const layer = poseLayers[i];
+    const poses: MotionPoseMap = {};
+    for (const nodeId in layer.poses) {
+      if (allowedNodeIds.has(nodeId)) poses[nodeId] = layer.poses[nodeId];
+    }
+    if (hasOwnEntries(poses)) filtered.push({ ...layer, poses });
+  }
+  return filtered;
 }
 
 /**
@@ -536,17 +544,12 @@ export function blendVisualMotionPoses(
   alpha: number,
 ): MotionPoseMap {
   const clampedAlpha = Math.min(1, Math.max(0, Number.isFinite(alpha) ? alpha : 0));
-  const hasEntries = (poses: Readonly<MotionPoseMap>): boolean => {
-    for (const nodeId in poses) {
-      if (Object.prototype.hasOwnProperty.call(poses, nodeId)) return true;
-    }
-    return false;
-  };
-  const hasFrom = hasEntries(fromPoses);
-  const hasTo = hasEntries(toPoses);
+  const hasFrom = hasOwnEntries(fromPoses);
+  const hasTo = hasOwnEntries(toPoses);
   if (!hasFrom && !hasTo) return {};
-  if (clampedAlpha <= 0) return fromPoses as MotionPoseMap;
-  if (clampedAlpha >= 1) return toPoses as MotionPoseMap;
+  // Keep the prior value semantics: output maps are independent of caller-owned inputs.
+  if (clampedAlpha <= 0) return hasFrom ? { ...fromPoses } : {};
+  if (clampedAlpha >= 1) return hasTo ? { ...toPoses } : {};
 
   // Build destination pose map supplemented with canonical AST base values for any
   // numeric channel animated in `fromPoses` but absent in `toPoses`, ensuring exact
@@ -587,7 +590,7 @@ export function blendVisualMotionPoses(
       poses: fromPoses as MotionPoseMap,
     });
   }
-  if (Object.keys(augmentedToPoses).length > 0) {
+  if (hasOwnEntries(augmentedToPoses)) {
     layers.push({
       id: 'sm-transition-to',
       source: 'keyframe-clip',
@@ -1207,7 +1210,7 @@ export function evaluateStateMachineOnDocument(
 
   const layers: MotionPoseLayer[] = [];
   const stateVisualPoses = sampled.visualPoses;
-  if (Object.keys(stateVisualPoses).length > 0) {
+  if (hasOwnEntries(stateVisualPoses)) {
     layers.push({
       id: `state-machine:${machine.id}`,
       source: 'keyframe-clip',
@@ -1390,7 +1393,7 @@ export function evaluateStateMachineOnComponentInstance(
 
   const layers: MotionPoseLayer[] = [];
   const stateVisualPoses = sampled.visualPoses;
-  if (Object.keys(stateVisualPoses).length > 0) {
+  if (hasOwnEntries(stateVisualPoses)) {
     layers.push({
       id: `state-machine:${instancePath}:${machine.id}`,
       source: 'keyframe-clip',
