@@ -15,13 +15,14 @@ const MORPH_RAW_RECT_D = "M 0 0 C 0 0 200 0 200 0 C 200 0 200 120 200 120 C 200 
 // Keep a different anchor count per clip. Shape Morph normalizes each keyframe
 // pair internally, so built-in presets can converge on identical SVG command
 // signatures and accidentally fail to exercise incompatible N-way stacks.
-function createDistinctMorphSnapshot(anchorCount, scale = 1, phase = 0) {
+function createDistinctMorphSnapshot(anchorCount, scale = 1, phase = 0, cornerRadius = 0) {
   const points = Array.from({ length: anchorCount }, (_, index) => {
     const angle = -Math.PI / 2 + (index * Math.PI * 2) / anchorCount + phase;
     return {
       x: Number((100 + Math.cos(angle) * 84 * scale).toFixed(2)),
       y: Number((60 + Math.sin(angle) * 48 * scale).toFixed(2)),
       pt: "c",
+      ...(index === 1 && cornerRadius > 0 ? { cr: cornerRadius } : {}),
     };
   });
   return JSON.stringify({
@@ -185,7 +186,7 @@ function buildMorphBrowserFixture(layerWeight, layerCount = 1, blendMode = "over
   if (!runtime) throw new Error("State Machine browser runtime was not generated.");
   return runtime;
 }
-function buildMorph2DBrowserFixture() {
+function buildMorph2DBrowserFixture(cornerRadiusMorph = false) {
   const project = createInitialProject("State Machine Morph 2D Blend Browser");
   const sourcePage = project.pages[0];
   const page = {
@@ -204,19 +205,12 @@ function buildMorph2DBrowserFixture() {
       }],
     },
   };
+  const morphSnapshot = (count, scale, phase, radius) =>
+    createDistinctMorphSnapshot(count, scale, phase, cornerRadiusMorph ? radius : 0);
   const pairs = [
-    [
-      createDistinctMorphSnapshot(3, 0.58, 0),
-      createDistinctMorphSnapshot(3, 0.96, 0.06),
-    ],
-    [
-      createDistinctMorphSnapshot(4, 0.58, 0),
-      createDistinctMorphSnapshot(4, 0.96, 0.06),
-    ],
-    [
-      createDistinctMorphSnapshot(5, 0.58, 0),
-      createDistinctMorphSnapshot(5, 0.96, 0.06),
-    ],
+    [morphSnapshot(3, 0.58, 0, 0), morphSnapshot(3, 0.96, 0.06, 8)],
+    [morphSnapshot(4, 0.58, 0, 0), morphSnapshot(4, 0.96, 0.06, 8)],
+    [morphSnapshot(5, 0.58, 0, 0), morphSnapshot(5, 0.96, 0.06, 8)],
   ];
   const createdAt = "2026-12-14T00:00:00.000Z";
   const animations = pairs.map(([from, to], index) => ({
@@ -747,6 +741,60 @@ ${markup}
     }
   }, 45000);
 
+  it.skipIf(!chromium)("preserves per-layer corner radii and point types in an N-way 2D Morph Blend while retaining raw Path Skinning geometry", async () => {
+    const runtime = buildMorph2DBrowserFixture(true);
+    const html = `<!doctype html>
+<html><head><meta charset="utf-8"></head><body>
+<div data-folio-id="sm-browser-morph-target">
+  <svg width="200" height="120" viewBox="0 0 200 120">
+    <path data-folio-morph-path="true" d="${BASE_D}" fill="#2563EB"></path>
+    <path data-folio-morph-path="true" data-folio-path-skin-bound="true" d="${BASE_D}" fill="#1D4ED8"></path>
+  </svg>
+</div>
+<script>window.requestAnimationFrame = undefined; window.__folioSmErrors = []; window.addEventListener("error", (event) => window.__folioSmErrors.push(String(event.message || event.error || event)));</script>
+<script>${runtime}</script>
+</body></html>`;
+    const browser = await launchChromiumHtml(html, {
+      chromiumBin: chromium,
+      profilePrefix: "folio-sm-morph-blend2d-rounded-sidecars-",
+      commandTimeoutMs: 15000,
+    });
+    try {
+      await browser.evaluate("window.__FOLIO_SM__.step(400)");
+      const state = await browser.evaluate(`(() => {
+        const root = document.querySelector("[data-folio-id=sm-browser-morph-target]");
+        const targets = Array.from(root.querySelectorAll("[data-folio-morph-path]"));
+        const visibleBase = targets.find((path) => path.getAttribute("data-folio-path-skin-bound") !== "true");
+        const skinnedBase = targets.find((path) => path.getAttribute("data-folio-path-skin-bound") === "true");
+        const collect = (base) => base ? [base, ...(base.__folioSmMorphStackState?.clones || [])] : [];
+        const visibleLayers = collect(visibleBase);
+        const skinnedLayers = collect(skinnedBase);
+        const countSegments = (d) => (typeof d === "string" ? (d.match(/ C /g) || []).length : -1);
+        return {
+          visibleSegmentCounts: visibleLayers.map((path) => countSegments(path.getAttribute("d"))).sort((a, b) => a - b),
+          visibleOpacityTotal: visibleLayers.reduce((sum, path) => sum + Number(path.style.opacity || 1), 0),
+          skinnedSegmentCounts: skinnedLayers.map((path) => countSegments(path.getAttribute("d"))).sort((a, b) => a - b),
+          skinnedSourceSegmentCounts: skinnedLayers.map((path) => countSegments(path.__folioPathSkinSourceD)).sort((a, b) => a - b),
+          skinnedRadii: skinnedLayers.map((path) => path.__folioPathSkinCornerRadii),
+          skinnedPointTypes: skinnedLayers.map((path) => path.__folioPathSkinPointTypes),
+          skinnedOpacityTotal: skinnedLayers.reduce((sum, path) => sum + Number(path.style.opacity || 1), 0),
+          runtimeErrors: window.__folioSmErrors,
+        };
+      })()`);
+      expect(state.visibleSegmentCounts).toEqual([4, 5, 6]);
+      expect(state.visibleOpacityTotal).toBeCloseTo(1, 2);
+      expect(state.skinnedSegmentCounts).toEqual([3, 4, 5]);
+      expect(state.skinnedSourceSegmentCounts).toEqual([3, 4, 5]);
+      expect(state.skinnedRadii.map((radii) => radii?.length).sort((a, b) => a - b)).toEqual([3, 4, 5]);
+      expect(state.skinnedRadii.every((radii) => Array.isArray(radii) && Math.abs(radii[1] - 3.2) < 0.15)).toBe(true);
+      expect(state.skinnedPointTypes.map((types) => types?.length).sort((a, b) => a - b)).toEqual([3, 4, 5]);
+      expect(state.skinnedPointTypes.every((types) => Array.isArray(types) && types.every((type) => type === "c"))).toBe(true);
+      expect(state.skinnedOpacityTotal).toBeCloseTo(1, 2);
+      expect(state.runtimeErrors).toEqual([]);
+    } finally {
+      await browser.close();
+    }
+  }, 45000);
   it.skipIf(!chromium)("preserves three incompatible weighted Morph layers and cleans every generated path, clip, Trim, and media clone", async () => {
     const runtime = buildMorphBrowserFixture(0.35, 3);
     const mediaProbeRuntime = runtime
