@@ -308,6 +308,17 @@ const DISALLOWED_SVG_TAGS = new Set([
   'listener',
 ]);
 
+const SVG_PRESENTATION_REFERENCE_ATTRIBUTES = new Set([
+  'fill',
+  'stroke',
+  'filter',
+  'mask',
+  'clip-path',
+  'marker-start',
+  'marker-mid',
+  'marker-end',
+]);
+
 function decodeBasicHtmlEntities(value: string): string {
   return value
     .replace(/&#x([0-9a-f]+);?/gi, (_m, hex: string) => {
@@ -332,9 +343,38 @@ function isSafeSvgHref(rawValue: string): boolean {
   return false;
 }
 
+function normalizeSvgCssValue(rawValue: string): string {
+  return decodeBasicHtmlEntities(rawValue)
+    .replace(/\/\*[\s\S]*?\*\//g, '')
+    .replace(/\\([0-9a-f]{1,6})\s?/gi, (_match, hex: string) => {
+      const codePoint = parseInt(hex, 16);
+      return Number.isInteger(codePoint) && codePoint >= 0 && codePoint <= 0x10ffff
+        ? String.fromCodePoint(codePoint)
+        : '';
+    })
+    .replace(/\\([^\r\n])/g, '$1')
+    .replace(/[\u0000-\u0020\u007f-\u009f]+/g, '')
+    .toLowerCase();
+}
+
 function isSafeSvgStyleValue(rawStyle: string): boolean {
-  const normalized = decodeBasicHtmlEntities(rawStyle).replace(/[\u0000-\u0020\u007f-\u009f]+/g, '');
-  return !/(?:javascript|vbscript|expression\s*\(|@import|behavior\s*:|url\s*\(\s*['"]?(?!#))/i.test(normalized);
+  const normalized = normalizeSvgCssValue(rawStyle);
+  if (/(?:javascript|vbscript|https?|data|blob|file|ftp):|expression\s*\(|@import|behavior\s*:/i.test(normalized)) {
+    return false;
+  }
+  if (/(?:^|[,(])\/\//i.test(normalized)) return false;
+
+  const urlTokens = normalized.match(/url\(/gi) ?? [];
+  const urlReferences = Array.from(normalized.matchAll(/url\(([^)]*)\)/gi));
+  if (urlTokens.length !== urlReferences.length) return false;
+  for (const match of urlReferences) {
+    const rawReference = match[1].trim();
+    const reference = /^(['"])(.*)\1$/.test(rawReference)
+      ? rawReference.slice(1, -1)
+      : rawReference;
+    if (!reference.startsWith('#')) return false;
+  }
+  return true;
 }
 
 /**
@@ -373,7 +413,7 @@ export function sanitizeSvgMarkup(rawSvg: string): string {
               }
               continue;
             }
-            if (localName === 'style') {
+            if (localName === 'style' || SVG_PRESENTATION_REFERENCE_ATTRIBUTES.has(localName)) {
               if (!isSafeSvgStyleValue(attr.value)) {
                 el.removeAttribute(attr.name);
               }
@@ -518,14 +558,24 @@ export function sanitizeSvgMarkup(rawSvg: string): string {
         return ` ${attr}="${val.replace(/"/g, '&quot;')}"`;
       },
     )
-    // Strip dangerous CSS expressions / external url() inside inline style attributes
+    // Strip dangerous URI / url() references from SVG presentation attributes.
     .replace(
-      /(?:[\s/]+)style\s*=\s*(?:"([^"]*)"|'([^']*)')/gi,
-      (full, dq?: string, sq?: string) => {
-        if (!isSafeSvgStyleValue(dq ?? sq ?? '')) {
-          return '';
-        }
-        return full;
+      /(?:[\s/]+)((?:[a-z_][a-z0-9_.-]*:)?(?:fill|stroke|filter|mask|clip-path|marker-start|marker-mid|marker-end))\s*=\s*("[^"]*"|'[^']*'|[^\s/>]+)/gi,
+      (full, _attribute: string, rawValue: string) => {
+        const value = rawValue.startsWith('"') || rawValue.startsWith("'")
+          ? rawValue.slice(1, -1)
+          : rawValue;
+        return isSafeSvgStyleValue(value) ? full : '';
+      },
+    )
+    // Strip dangerous CSS expressions / external url() inside inline style attributes.
+    .replace(
+      /(?:[\s/]+)style\s*=\s*("[^"]*"|'[^']*'|[^\s/>]+)/gi,
+      (full, rawValue: string) => {
+        const value = rawValue.startsWith('"') || rawValue.startsWith("'")
+          ? rawValue.slice(1, -1)
+          : rawValue;
+        return isSafeSvgStyleValue(value) ? full : '';
       },
     );
   clean = clean.trim();

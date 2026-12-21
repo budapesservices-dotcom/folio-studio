@@ -5,6 +5,7 @@ import { createInitialProject, createRectNode } from '../src/core/document/facto
 import type { ComponentInstanceNode, FolioProject, GroupNode } from '../src/core/document/types';
 import { downloadProject, readProjectFile } from '../src/core/persistence/projectFile';
 import { validateProject } from '../src/core/document/validation';
+import { MAX_AST_DEPTH } from '../src/core/document/validation/nodesAndDocument';
 
 function fileFromContent(content: string, name = 'project.flop'): File {
   return { name, text: async () => content } as File;
@@ -452,5 +453,23 @@ describe('Group node .flop export and import', () => {
     expect(imported.components[0].document.nodes).toEqual(source.components[0].document.nodes);
     expect(imported.components[0].document.nodes[1].parentId).toBe('component-group-stable');
     expect(imported).toEqual(source);
+  });
+});
+
+describe('Project JSON AST depth safety', () => {
+  it('rejects deeply nested project JSON before migration', async () => {
+    const project = createInitialProject('Deeply nested project');
+    let nestedPayload: unknown = { leaf: true };
+    for (let index = 0; index < MAX_AST_DEPTH + 8; index += 1) {
+      nestedPayload = { child: nestedPayload };
+    }
+
+    const deeplyNestedProject = {
+      ...project,
+      extensionPayload: nestedPayload,
+    };
+
+    await expect(readProjectFile(fileFromProject(deeplyNestedProject)))
+      .rejects.toThrow('maximum supported depth of ' + MAX_AST_DEPTH);
   });
 });

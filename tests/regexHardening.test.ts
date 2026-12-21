@@ -270,4 +270,30 @@ describe('Regex Engine Hardening & 3-Way Parity', () => {
     expect(cleanedPathological).not.toMatch(/<script/i);
     expect(cleanedPathological).toContain('<rect');
   });
+
+  it('removes unsafe URI and url() references from SVG presentation attributes', () => {
+    const markup = [
+      '<svg xmlns="http://www.w3.org/2000/svg">',
+      '<rect fill="url(https://evil.example/fill.svg#paint)"',
+      ' stroke="url(javascript:alert(1))"',
+      ' filter="url(data:image/svg+xml;base64,PHN2Zz4=)"',
+      ' mask="url(//evil.example/mask.svg#mask)"',
+      ' clip-path=\'url("file:///tmp/evil.svg#clip")\'',
+      ' marker-start="url(blob:https://evil.example/marker)"',
+      ' marker-mid="javascript:alert(1)"',
+      ' marker-end="url(&#x68;ttps://evil.example/marker.svg#end)" />',
+      '<rect fill="url(#safe-paint)" filter="url(#safe-filter)" />',
+      '</svg>',
+    ].join('');
+    const cleaned = sanitizeSvgMarkup(markup);
+
+    expect(cleaned).not.toContain('evil.example');
+    expect(cleaned).not.toContain('javascript:');
+    expect(cleaned).not.toContain('data:image/svg+xml');
+    expect(cleaned).not.toContain('file:///');
+    expect(cleaned).not.toContain('blob:');
+    expect(cleaned).toContain('url(#safe-paint)');
+    expect(cleaned).toContain('url(#safe-filter)');
+  });
+
 });

@@ -3,6 +3,7 @@ import { createInitialProject, createRectNode } from '../src/core/document/facto
 import type { DesignNode, FolioProject, FolioProjectV1, GroupNode } from '../src/core/document/types';
 import { migrateProjectToV2, migrateProjectV1ToV2 } from '../src/core/document/migrations';
 import { validateProject } from '../src/core/document/validation';
+import { MAX_AST_DEPTH } from '../src/core/document/validation/nodesAndDocument';
 import { getActiveDocument } from '../src/core/document/project';
 import { createEditorState, editorReducer } from '../src/app/editorReducer';
 
@@ -515,6 +516,15 @@ describe('Group node project validation', () => {
     expect(validateProject(cyclic).ok).toBe(false);
   });
 
+  it('rejects node hierarchies deeper than the global AST depth limit', () => {
+    const deepNodes: DesignNode[] = [];
+    for (let index = 0; index < MAX_AST_DEPTH + 1; index += 1) {
+      deepNodes.push(createGroup('deep-group-' + index, index === 0 ? undefined : 'deep-group-' + (index - 1)));
+    }
+
+    expect(validateProject(withPageNodes(deepNodes)).ok).toBe(false);
+  });
+
   it('continues rejecting duplicate node IDs and duplicate page routes', () => {
     const duplicateNodeIds = withPageNodes([
       createGroup('duplicate-group'),
@@ -534,5 +544,49 @@ describe('Group node project validation', () => {
 
     expect(validateProject(duplicateNodeIds).ok).toBe(false);
     expect(validateProject(duplicateRoutes).ok).toBe(false);
+  });
+});
+
+describe('Project visual animation track references', () => {
+  it('rejects tracks that target a node removed from their owning page', () => {
+    const project = createInitialProject('Dangling animation track');
+    const page = project.pages[0];
+    const removedNode = page.document.nodes[0];
+    const timestamp = project.metadata.createdAt;
+    const clip: NonNullable<FolioProject['animations']>[number] = {
+      id: 'clip-dangling-node',
+      name: 'Dangling node clip',
+      pageId: page.id,
+      durationMs: 1000,
+      loop: false,
+      autoplay: false,
+      tracks: [{
+        id: 'track-dangling-node',
+        targetNodeId: removedNode.id,
+        property: 'x',
+        keyframes: [],
+      }],
+      createdAt: timestamp,
+      updatedAt: timestamp,
+    };
+
+    expect(validateProject({ ...project, animations: [clip] }).ok).toBe(true);
+
+    const projectAfterDelete: FolioProject = {
+      ...project,
+      pages: project.pages.map((candidatePage) => ({
+        ...candidatePage,
+        document: {
+          ...candidatePage.document,
+          nodes: candidatePage.document.nodes.filter((node) => node.id !== removedNode.id),
+        },
+      })),
+      animations: [clip],
+    };
+    const result = validateProject(projectAfterDelete);
+
+    expect(result.ok).toBe(false);
+    expect(result.error).toContain('references missing target node');
+    expect(result.error).toContain(removedNode.id);
   });
 });

@@ -47,6 +47,40 @@ const LETTER_SPACING_UNITS = new Set(['px', 'em']);
 const LINE_HEIGHT_UNITS = new Set(['', 'px', '%']);
 const DOCUMENT_HEIGHT_MODES = new Set(['fixed', 'auto']);
 
+/** Maximum permitted nesting depth for imported project AST data and node hierarchies. */
+export const MAX_AST_DEPTH = 128;
+
+/**
+ * Iteratively checks JSON-like project data so hostile nesting is rejected without
+ * relying on the JavaScript call stack. Re-visiting an object at a deeper path also
+ * detects cycles and deeply nested shared references.
+ */
+export function isAstDepthWithinLimit(value: unknown): boolean {
+  const pending: Array<{ value: unknown; depth: number }> = [{ value, depth: 0 }];
+  const deepestDepthByObject = new WeakMap<object, number>();
+
+  while (pending.length > 0) {
+    const current = pending.pop()!;
+    if (current.depth > MAX_AST_DEPTH) return false;
+    if (current.value === null || typeof current.value !== 'object') continue;
+
+    const currentObject = current.value as object;
+    const previouslyVisitedDepth = deepestDepthByObject.get(currentObject);
+    if (previouslyVisitedDepth !== undefined && previouslyVisitedDepth >= current.depth) continue;
+    deepestDepthByObject.set(currentObject, current.depth);
+
+    try {
+      for (const child of Object.values(currentObject)) {
+        pending.push({ value: child, depth: current.depth + 1 });
+      }
+    } catch {
+      return false;
+    }
+  }
+
+  return true;
+}
+
 function isComponentVariantOverride(value: unknown): boolean {
   if (!isRecord(value)) return false;
   return (
@@ -409,9 +443,12 @@ function isValidLayerHierarchy(nodes: readonly DesignNode[]): boolean {
   const nodeById = new Map(nodes.map((node) => [node.id, node]));
   for (const node of nodes) {
     let parentId = node.parentId ?? undefined;
+    let depth = 1;
     const visited = new Set<string>([node.id]);
     while (parentId) {
       if (visited.has(parentId) || !nodeById.has(parentId)) return false;
+      depth += 1;
+      if (depth > MAX_AST_DEPTH) return false;
       visited.add(parentId);
       parentId = nodeById.get(parentId)?.parentId ?? undefined;
     }

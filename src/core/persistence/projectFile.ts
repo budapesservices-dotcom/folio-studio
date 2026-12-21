@@ -1,6 +1,7 @@
 import { migrateProjectToV2 } from '../document/migrations';
 import { sanitizeProjectNetworkSecrets } from '../document/networkSecrets';
 import { requireValidProject } from '../document/validation';
+import { isAstDepthWithinLimit, MAX_AST_DEPTH } from '../document/validation/nodesAndDocument';
 import type { FolioProject } from '../document/types';
 import {
   MAX_PROJECT_FILE_BYTES,
@@ -156,6 +157,10 @@ export async function readProjectFile(file: File): Promise<FolioProject> {
     parsed = parseProjectJsonSafe(content);
   } catch {
     throw new Error('The selected file is not valid JSON.');
+  }
+
+  if (!isAstDepthWithinLimit(parsed)) {
+    throw new Error('The project AST exceeds the maximum supported depth of ' + MAX_AST_DEPTH + '.');
   }
 
   return migrateProjectToV2(parsed);
