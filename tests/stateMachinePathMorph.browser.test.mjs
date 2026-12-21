@@ -325,6 +325,66 @@ describe("State Machine Path Morph browser runtime", () => {
     }
   }, 45000);
 
+  it.skipIf(!chromium)("blends Morph corner-radius metadata through State Machine transitions while preserving Path Skinning topology", async () => {
+    const runtime = buildMorphBrowserFixture(undefined, 1, "override", true);
+    const markup = `
+<svg viewBox="0 0 200 120" width="200" height="120">
+  <path data-folio-morph-path="true" d="M 0 0 L 200 0 L 200 120 L 0 120 Z"></path>
+  <path data-folio-morph-path="true" data-folio-path-skin-bound="true" d="M 0 0 L 200 0 L 200 120 L 0 120 Z"></path>
+</svg>`;
+    const html = `<!doctype html>
+<html><head><meta charset="utf-8"></head><body>
+<div data-folio-id="sm-browser-morph-target">${markup}</div>
+<script>window.requestAnimationFrame = undefined; window.__folioSmErrors = []; window.addEventListener("error", (event) => window.__folioSmErrors.push(String(event.message || event.error || event)));</script>
+<script>${runtime}</script>
+</body></html>`;
+    const browser = await launchChromiumHtml(html, {
+      chromiumBin: chromium,
+      profilePrefix: "folio-sm-morph-radius-transition-",
+      commandTimeoutMs: 15000,
+    });
+    try {
+      await browser.evaluate("(() => { for (let i = 0; i < 5; i += 1) window.__FOLIO_SM__.step(100); })()");
+      const initial = await browser.evaluate(`(() => {
+        const paths = Array.from(document.querySelectorAll("[data-folio-morph-path]"));
+        return {
+          visibleD: paths[0].getAttribute("d"),
+          rawD: paths[1].getAttribute("d"),
+          sourceD: paths[1].__folioPathSkinSourceD,
+          radii: paths[1].__folioPathSkinCornerRadii,
+          types: paths[1].__folioPathSkinPointTypes,
+        };
+      })()`);
+      expect(initial.visibleD.match(/ C /g)).toHaveLength(5);
+      expect(initial.rawD.match(/ C /g)).toHaveLength(4);
+      expect(initial.sourceD).toBe(initial.rawD);
+      expect(initial.radii[1]).toBeCloseTo(4, 1);
+
+      await browser.evaluate("window.__FOLIO_SM__.setParameter(\"sm-browser-morph-machine\", \"open\", true)");
+      await browser.evaluate("window.__FOLIO_SM__.step(100)");
+      await browser.evaluate("window.__FOLIO_SM__.step(100)");
+      const transition = await browser.evaluate(`(() => {
+        const paths = Array.from(document.querySelectorAll("[data-folio-morph-path]"));
+        return {
+          visibleD: paths[0].getAttribute("d"),
+          rawD: paths[1].getAttribute("d"),
+          sourceD: paths[1].__folioPathSkinSourceD,
+          radii: paths[1].__folioPathSkinCornerRadii,
+          types: paths[1].__folioPathSkinPointTypes,
+          errors: window.__folioSmErrors,
+        };
+      })()`);
+      expect(transition.visibleD.match(/ C /g)).toHaveLength(5);
+      expect(transition.rawD.match(/ C /g)).toHaveLength(4);
+      expect(transition.sourceD).toBe(transition.rawD);
+      expect(transition.radii[1]).toBeCloseTo(2.8, 1);
+      expect(transition.types).toEqual(["c", "c", "c", "c"]);
+      expect(transition.errors).toEqual([]);
+    } finally {
+      await browser.close();
+    }
+  }, 45000);
+
   it("emits a dedicated Morph geometry carrier for stroke-only paths with Trim", () => {
     const line = {
       ...createLineNode(0, 0, 180, 36),
