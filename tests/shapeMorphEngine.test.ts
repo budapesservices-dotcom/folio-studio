@@ -542,7 +542,7 @@ describe('FOLIO Native Shape Morph Engine', () => {
 
       const compiled = compileMorphTrack(clip.id, clip.tracks[0], clip.durationMs);
       expect(compiled).not.toBeNull();
-      expect(compiled!.segments[0].cornerRadiiFrom).toEqual([0, 0, 0, 0]);
+      expect(compiled!.segments[0].cornerRadiiFrom).toBeUndefined();
       expect(compiled!.segments[0].cornerRadiiTo).toEqual([0, 8, 0, 0]);
 
       const morphScript = buildLivePreviewMorphScript(project, page);

@@ -229,7 +229,8 @@ describe('Path Skinning browser codegen contract', () => {
     expect(js).toContain('function skinApplyMorphCornerRadii(points, radii) {');
     expect(js).toContain('targetPath.__folioPathSkinCornerRadii');
     expect(js).toContain('data-folio-path-skin-bound');
-    expect(js).toContain('if (cached && cached.sourceD === sourceD && cached.binding === binding && cached.sourcePoints === binding.points && cached.sourceContours === binding.contours) return cached.points;');
+    expect(js).toContain('var points = cached && cached.sourceD === sourceD && cached.binding === binding && cached.sourcePoints === binding.points && cached.sourceContours === binding.contours');
+    expect(js).toContain('return skinApplyMorphCornerRadii(points, targetPath.__folioPathSkinCornerRadii);');
     expect(js).toContain('skinMorphPathParseCache.set(targetPath, { sourceD: sourceD, binding: binding, sourcePoints: binding.points, sourceContours: binding.contours, points: points });');
     expect(js).toContain('var sourcePoints = sourceD ? skinGetMorphPathPoints(targetPath, sourceD, binding) : binding.points;');
     expect(ts).toContain('function skinRoundCorners(points: any, closed: boolean, hasRoundedCorners: boolean): any');
