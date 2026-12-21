@@ -29,6 +29,7 @@ interface BenchmarkState {
   scopeKey: string;
   documentId: string;
   instanceCount: number;
+  lastTransformByInstance: Map<string, string | null>;
 }
 
 let activeState: BenchmarkState | null = null;
@@ -112,6 +113,14 @@ function BenchmarkHarness(props: { instanceCount: number; scenario: ReturnType<t
 
   useLayoutEffect(() => {
     const scopeKey = getCanvasAnimationFrameScopeKey('main', mainDocument.id);
+    const initialSvg = svgRef.current;
+    initialSvg?.querySelectorAll<SVGGElement>('[data-folio-instance-path][data-folio-instance-node-id]').forEach((wrapper) => {
+      const instancePath = wrapper.getAttribute('data-folio-instance-path');
+      const visual = wrapper.querySelector<SVGGElement>('.canvas-node');
+      if (instancePath && visual) {
+        activeState?.lastTransformByInstance.set(instancePath, visual.getAttribute('transform'));
+      }
+    });
     return subscribeCanvasAnimationFrame(scopeKey, (frame) => {
       if (!frame || frame.animationTimeMs === undefined || !svgRef.current || !activeState) return;
       const startedAt = performance.now();
@@ -134,8 +143,15 @@ function BenchmarkHarness(props: { instanceCount: number; scenario: ReturnType<t
 
       let changedTargets = 0;
       for (const wrapper of svgRef.current.querySelectorAll<SVGGElement>('[data-folio-instance-path][data-folio-instance-node-id]')) {
+        const instancePath = wrapper.getAttribute('data-folio-instance-path');
         const visual = wrapper.querySelector<SVGGElement>('.canvas-node');
-        if (visual?.hasAttribute('transform')) changedTargets += 1;
+        if (!instancePath || !visual) continue;
+        const nextTransform = visual.getAttribute('transform');
+        const previousTransform = state.lastTransformByInstance.get(instancePath);
+        if (previousTransform !== undefined && previousTransform !== nextTransform) {
+          changedTargets += 1;
+        }
+        state.lastTransformByInstance.set(instancePath, nextTransform);
       }
       state.changedTargetSamples.push(changedTargets);
     });
@@ -199,6 +215,7 @@ function renderScenario(instanceCount: number): void {
     scopeKey,
     documentId: scenario.mainDocument.id,
     instanceCount,
+    lastTransformByInstance: new Map(),
   };
   render(h(BenchmarkHarness, { instanceCount, scenario }), ROOT);
 }
