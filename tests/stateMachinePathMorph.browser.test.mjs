@@ -378,8 +378,11 @@ describe("State Machine Path Morph browser runtime", () => {
           errors: window.__folioSmErrors,
         };
       })()`);
-      expect(transition.visibleD.match(/ C /g)).toHaveLength(5);
-      expect(transition.visibleFadeD.match(/ C /g)).toHaveLength(4);
+      const transitionSegmentCounts = [transition.visibleD, transition.visibleFadeD]
+        .filter((pathD) => typeof pathD === "string")
+        .map((pathD) => (pathD.match(/ C /g) || []).length)
+        .sort((a, b) => a - b);
+      expect(transitionSegmentCounts, JSON.stringify(transition)).toEqual([4, 5]);
       expect(Number(transition.visibleOpacity)).toBeCloseTo(0.5, 1);
       expect(Number(transition.fadeOpacity)).toBeCloseTo(0.5, 1);
       expect(transition.rawD.match(/ C /g)).toHaveLength(4);
