@@ -153,7 +153,7 @@ function BenchmarkHarness(props: { instanceCount: number; scenario: ReturnType<t
         }
         state.lastTransformByInstance.set(instancePath, nextTransform);
       }
-      state.changedTargetSamples.push(changedTargets);
+      if (frame.animationTimeMs > 0) state.changedTargetSamples.push(changedTargets);
     });
   }, []);
 
