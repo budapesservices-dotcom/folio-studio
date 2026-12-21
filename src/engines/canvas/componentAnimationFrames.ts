@@ -56,32 +56,38 @@ const DIRECT_TRANSFORM_ANIMATION_PROPERTIES = new Set([
 
 function isPathGeometryDomCompatible(node: DesignNode): boolean {
   if (node.type !== 'path') return false;
-  const style = node.style;
+  const style = node.style as unknown as Record<string, unknown>;
+  const trimStart = typeof style.trimStart === 'number' ? style.trimStart : 0;
+  const trimEnd = typeof style.trimEnd === 'number' ? style.trimEnd : 100;
+  const trimOffset = typeof style.trimOffset === 'number' ? style.trimOffset : 0;
   if (style.arrowStart || style.arrowEnd) return false;
   if (style.strokeAlign !== undefined && style.strokeAlign !== 'center') return false;
   if (
-    Math.abs(style.trimStart ?? 0) > 0.001 ||
-    Math.abs((style.trimEnd ?? 100) - 100) > 0.001 ||
-    Math.abs(style.trimOffset ?? 0) > 0.001
+    Math.abs(trimStart) > 0.001 ||
+    Math.abs(trimEnd - 100) > 0.001 ||
+    Math.abs(trimOffset) > 0.001
   ) return false;
-  if ((style.fills?.length ?? 0) > 0) return false;
-  if (style.fills?.some((paint) => paint.type === 'image' || paint.type === 'video')) return false;
+  if (Array.isArray(style.fills) && style.fills.length > 0) return false;
   return true;
 }
 
 function isDirectStyleAnimationCompatible(node: DesignNode, property: string): boolean {
   if (!('style' in node) || node.type === 'image') return false;
-  const style = node.style;
+  const style = node.style as unknown as Record<string, unknown>;
   if (style.borderSides) return false;
-  if ((style.fills?.length ?? 0) > 0) return false;
-  if (node.type === 'path' && (style.arrowStart || style.arrowEnd)) return false;
-  if (node.type === 'path' && style.strokeAlign !== undefined && style.strokeAlign !== 'center') return false;
-  if (
-    node.type === 'path' &&
-    (Math.abs(style.trimStart ?? 0) > 0.001 ||
-      Math.abs((style.trimEnd ?? 100) - 100) > 0.001 ||
-      Math.abs(style.trimOffset ?? 0) > 0.001)
-  ) return false;
+  if (Array.isArray(style.fills) && style.fills.length > 0) return false;
+  if (node.type === 'path') {
+    const trimStart = typeof style.trimStart === 'number' ? style.trimStart : 0;
+    const trimEnd = typeof style.trimEnd === 'number' ? style.trimEnd : 100;
+    const trimOffset = typeof style.trimOffset === 'number' ? style.trimOffset : 0;
+    if (style.arrowStart || style.arrowEnd) return false;
+    if (style.strokeAlign !== undefined && style.strokeAlign !== 'center') return false;
+    if (
+      Math.abs(trimStart) > 0.001 ||
+      Math.abs(trimEnd - 100) > 0.001 ||
+      Math.abs(trimOffset) > 0.001
+    ) return false;
+  }
   if (property === 'fill') return typeof style.fill === 'string';
   if (property === 'stroke') return typeof style.stroke === 'string';
   if (property === 'strokeWidth') return typeof style.strokeWidth === 'number';
