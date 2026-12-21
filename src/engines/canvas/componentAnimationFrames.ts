@@ -275,7 +275,8 @@ export function evaluateCanvasComponentAnimationFrames(
       baseNodes = evaluateInstanceNodesAtTime(instance, instancePath, 0, options, componentById) ?? [];
       options.baseNodesByPath.set(instancePath, baseNodes);
     }
-    const nodes = options.timeMs === 0
+    const hasTimeBasedAnimations = Boolean(component.animations && component.animations.length > 0);
+    const nodes = options.timeMs === 0 || !hasTimeBasedAnimations
       ? baseNodes
       : (evaluateInstanceNodesAtTime(instance, instancePath, options.timeMs, options, componentById) ?? baseNodes);
 
