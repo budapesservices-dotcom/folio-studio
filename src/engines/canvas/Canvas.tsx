@@ -475,7 +475,6 @@ export function Canvas({
     svgRef,
     rendererMode,
     onGpuMetrics,
-    animationTimeMs,
     nodeOverrides,
   });
 

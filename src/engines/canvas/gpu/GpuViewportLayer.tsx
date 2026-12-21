@@ -55,10 +55,12 @@ function sceneHasAutoplayVideoFill(
   visitedComponentIds: ReadonlySet<string> = new Set(),
 ): boolean {
   for (const node of nodes) {
+    const fills = 'style' in node && 'fills' in node.style
+      ? (node.style as { fills?: readonly unknown[] }).fills
+      : undefined;
     if (
-      'style' in node &&
-      Array.isArray(node.style.fills) &&
-      node.style.fills.some((paint) =>
+      Array.isArray(fills) &&
+      fills.some((paint: unknown) =>
         isVideoFillPaint(paint) && paint.visible !== false && paint.autoplay !== false,
       )
     ) return true;

@@ -122,7 +122,6 @@ export interface UseCanvasSceneDataParams {
   svgRef: RefObject<SVGSVGElement>;
   rendererMode: ViewportRendererMode;
   onGpuMetrics?: (metrics: GpuSceneMetrics | null) => void;
-  animationTimeMs?: number;
   nodeOverrides?: Readonly<Record<string, PrototypeNodeOverride>>;
 }
 
@@ -144,7 +143,6 @@ export function useCanvasSceneData({
   svgRef,
   rendererMode,
   onGpuMetrics,
-  animationTimeMs,
   nodeOverrides,
 }: UseCanvasSceneDataParams) {
   const assetById = useMemo(() => new Map(assets.map((asset) => [asset.id, asset])), [assets]);

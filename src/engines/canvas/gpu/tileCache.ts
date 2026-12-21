@@ -338,8 +338,13 @@ function renderMediaFillPaint(
   ctx.globalAlpha *= paint.opacity ?? 1;
 
   if (source) {
-    const naturalWidth = source instanceof HTMLVideoElement ? source.videoWidth : source.naturalWidth;
-    const naturalHeight = source instanceof HTMLVideoElement ? source.videoHeight : source.naturalHeight;
+    const isLoadedVideo = paint.type === 'video' && source === loadedVideo;
+    const naturalWidth = isLoadedVideo
+      ? (source as HTMLVideoElement).videoWidth
+      : (source as HTMLImageElement).naturalWidth;
+    const naturalHeight = isLoadedVideo
+      ? (source as HTMLVideoElement).videoHeight
+      : (source as HTMLImageElement).naturalHeight;
     const rect = computeMediaFillImageRect(
       node.x,
       node.y,

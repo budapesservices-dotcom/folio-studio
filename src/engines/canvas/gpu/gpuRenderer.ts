@@ -978,7 +978,7 @@ export class HybridGpuViewportEngine {
     const componentTimeMs = animationTimeMs ?? 0;
     if (componentInputsChanged || !Object.is(this.lastComponentFrameTimeMs, componentTimeMs)) {
       const componentFrames = evaluateCanvasComponentAnimationFrames({
-        document: { nodes: richContext.allNodes },
+        document: { nodes: [...richContext.allNodes] },
         components: richContext.components,
         timeMs: componentTimeMs,
         tokens: richContext.tokens,
