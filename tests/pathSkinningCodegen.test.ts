@@ -65,6 +65,57 @@ describe('Path Skinning browser codegen contract', () => {
     expect(generated.some((point) => point.id === 'open-middle-r0')).toBe(true);
     expect(generated.some((point) => point.id === 'open-middle-r1')).toBe(true);
   });
+  it('filters generated path-skin bones by stable IDs when source order differs from evaluation order', () => {
+    const js = emitPathSkinningRuntimeLines('', 'js').join('\\n');
+    const createRuntimeFunction = Function(js + '\\nreturn skinPrepareBoneDeltas;') as () => (
+      binding: {
+        usedBoneIndices: number[];
+        usedBoneIds: string[];
+        inverseBindMatrices: number[];
+      },
+      frame: {
+        worldA: number[];
+        worldB: number[];
+        worldC: number[];
+        worldD: number[];
+        worldTx: number[];
+        worldTy: number[];
+      },
+      poseWeight: number,
+      allowedBoneIds: string[],
+      scratch: { deltas: Float64Array; ready: Uint8Array },
+    ) => Float64Array;
+    const prepareBoneDeltas = createRuntimeFunction();
+    const deltas = prepareBoneDeltas(
+      {
+        // Compact binding order follows stable IDs; native evaluation order is root first.
+        // The source rig array is deliberately child-first to catch positional ID lookups.
+        usedBoneIndices: [1, 0],
+        usedBoneIds: ['child', 'root'],
+        inverseBindMatrices: [
+          1, 0, 0, 1, 0, 0,
+          1, 0, 0, 1, 0, 0,
+        ],
+      },
+      {
+        worldA: [1, 1],
+        worldB: [0, 0],
+        worldC: [0, 0],
+        worldD: [1, 1],
+        worldTx: [11, 29],
+        worldTy: [13, 31],
+      },
+      1,
+      ['root'],
+      { deltas: new Float64Array(12), ready: new Uint8Array(2) },
+    );
+
+    // Evaluation index 0 is root and receives its world translation.
+    expect(Array.from(deltas.slice(0, 6))).toEqual([1, 0, 0, 1, 11, 13]);
+    // Evaluation index 1 is child and stays at identity because only root is allowed.
+    expect(Array.from(deltas.slice(6, 12))).toEqual([1, 0, 0, 1, 0, 0]);
+  });
+
   it('compiles path-only rigs into JSON-safe export payloads using the prepared native influence tables', () => {
     const { path, rig } = createSkinnedPathFixture();
     const compiled = compileDocumentBoneRigs([rig], new Map([[path.id, path]]));
