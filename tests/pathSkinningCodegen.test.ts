@@ -102,6 +102,10 @@ describe('Path Skinning browser codegen contract', () => {
     expect(js).toContain('if (closed) d += " Z";');
     expect(js).not.toContain('parts.join(" ")');
     expect(js).toContain('if (start === end) { out.x = x; out.y = y; return out; }');
+    expect(js).toContain('if (end === start + 1) {');
+    expect(js).toContain('var singleBone = binding.influenceBoneIndices[start], singleOffset = singleBone * 6;');
+    expect(js).toContain('out.x = skinRound((singleA * x + singleC * y + singleTx) * singleWeight);');
+    expect(js).toContain('out.y = skinRound((singleB * x + singleD * y + singleTy) * singleWeight);');
     expect(js).toContain('out.x = skinRound(outX); out.y = skinRound(outY); return out;');
     expect(js).toContain('function skinPrepareLocalBoneMatrices(binding, nodeMatrix, inverseNodeMatrix, boneDeltas, out) {');
     expect(js).toContain('var ntx = nodeMatrix[4] + na * binding.nodeX + nc * binding.nodeY;');
