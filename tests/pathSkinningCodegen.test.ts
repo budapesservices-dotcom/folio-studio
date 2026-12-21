@@ -96,10 +96,12 @@ describe('Path Skinning browser codegen contract', () => {
     expect(js).toContain('function skinGetRigBoneDeltaScratch(rig) {');
     expect(js).toContain('scratch.ready.fill(0, 0, boneCount);');
     expect(js).toContain('var boneDeltaScratch = skinGetRigBoneDeltaScratch(rig);');
-    expect(js).toContain('var boneDeltas = skinPrepareBoneDeltas(binding, rig, frame, poseWeight, allowedBoneIds, boneDeltaScratch);');
+    expect(js).toContain('var boneDeltas = skinPrepareBoneDeltas(binding, frame, poseWeight, allowedBoneIds, boneDeltaScratch);');
     expect(js).toContain('var localBoneMatrices = bindingScratch.localBoneMatrices;');
     expect(js).toContain('skinPrepareLocalBoneMatrices(binding, nodeMatrix, inverseNodeMatrix, boneDeltas, localBoneMatrices);');
     expect(js).toContain('if (scratch.ready[boneIndex]) continue;');
+    expect(js).toContain('var boneId = binding.usedBoneIds[compactBone];');
+    expect(js).not.toContain('rig.bones[boneIndex]');
     expect(js).toContain('function skinParsePathD');
     expect(js).toContain('function skinRoundCorners(points, closed, hasRoundedCorners) {');
     expect(js).toContain('if (!closed || count < 3 || !hasRoundedCorners) return points;');
