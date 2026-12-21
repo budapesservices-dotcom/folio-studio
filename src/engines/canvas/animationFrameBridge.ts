@@ -6,6 +6,7 @@ type FrameListener = (frame: CanvasAnimationFrame | null) => void;
 const SOURCE_PRIORITY: Readonly<Record<CanvasAnimationFrameSource, number>> = { component: 0, motion: 1, 'state-machine': 2 };
 const framesByScope = new Map<string, Map<CanvasAnimationFrameSource, CanvasAnimationFrame>>();
 const listenersByScope = new Map<string, Set<FrameListener>>();
+const lastNotifiedFrameByScope = new Map<string, CanvasAnimationFrame | null>();
 export function getCanvasAnimationFrameScopeKey(scope: 'main' | 'component', documentId: string): string { return `${scope}:${documentId}`; }
 function getActiveFrame(frames: Map<CanvasAnimationFrameSource, CanvasAnimationFrame> | undefined): CanvasAnimationFrame | null {
   if (!frames) return null;
@@ -14,8 +15,17 @@ function getActiveFrame(frames: Map<CanvasAnimationFrameSource, CanvasAnimationF
   return winner;
 }
 function notifyScope(scopeKey: string): void {
-  const frame = getActiveFrame(framesByScope.get(scopeKey)), listeners = listenersByScope.get(scopeKey);
-  if (listeners) for (const listener of listeners) listener(frame);
+  const frame = getActiveFrame(framesByScope.get(scopeKey));
+  const listeners = listenersByScope.get(scopeKey);
+  if (!listeners || listeners.size === 0) {
+    if (!framesByScope.has(scopeKey)) lastNotifiedFrameByScope.delete(scopeKey);
+    return;
+  }
+  if (lastNotifiedFrameByScope.has(scopeKey) && lastNotifiedFrameByScope.get(scopeKey) === frame) {
+    return;
+  }
+  lastNotifiedFrameByScope.set(scopeKey, frame);
+  for (const listener of listeners) listener(frame);
 }
 /** Publish a high-frequency frame without scheduling a Preact render. */
 export function publishCanvasAnimationFrame(scopeKey: string, source: CanvasAnimationFrameSource, frame: CanvasAnimationFrame | null): void {
@@ -29,5 +39,5 @@ export function subscribeCanvasAnimationFrame(scopeKey: string, listener: FrameL
   let listeners = listenersByScope.get(scopeKey);
   if (!listeners) { listeners = new Set(); listenersByScope.set(scopeKey, listeners); }
   listeners.add(listener); listener(getActiveFrame(framesByScope.get(scopeKey)));
-  return () => { const current = listenersByScope.get(scopeKey); if (!current) return; current.delete(listener); if (current.size === 0) listenersByScope.delete(scopeKey); };
+  return () => { const current = listenersByScope.get(scopeKey); if (!current) return; current.delete(listener); if (current.size === 0) { listenersByScope.delete(scopeKey); if (!framesByScope.has(scopeKey)) lastNotifiedFrameByScope.delete(scopeKey); } };
 }
