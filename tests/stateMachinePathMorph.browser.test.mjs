@@ -513,7 +513,10 @@ ${markup}
     });
     try {
       const originalD = await browser.evaluate('document.querySelector("[data-folio-morph-geometry]").getAttribute("d")');
-      await browser.evaluate("window.__FOLIO_SM__.step(400)");
+      // The State Machine runtime clamps each call to 100ms; advance four bounded ticks for 400ms.
+      for (let tick = 0; tick < 4; tick += 1) {
+        await browser.evaluate("window.__FOLIO_SM__.step(100)");
+      }
       const animated = await browser.evaluate(`(() => {
         const root = document.querySelector("[data-folio-id=sm-browser-morph-target]");
         const geometry = root.querySelector("[data-folio-morph-geometry]");
