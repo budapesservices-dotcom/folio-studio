@@ -300,7 +300,7 @@ describe("State Machine Path Morph browser runtime", () => {
       commandTimeoutMs: 15000,
     });
     try {
-      await browser.evaluate("window.__FOLIO_SM__.step(500)");
+      await browser.evaluate("(() => { for (let i = 0; i < 5; i += 1) window.__FOLIO_SM__.step(100); })()");
       const result = await browser.evaluate(`(() => {
         const paths = Array.from(document.querySelectorAll("[data-folio-morph-path]"));
         const visible = paths[0], skinned = paths[1];
