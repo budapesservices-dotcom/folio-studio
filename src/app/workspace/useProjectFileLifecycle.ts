@@ -838,7 +838,7 @@ export function useProjectFileLifecycle({
         componentProject,
       );
       const portableSnapshot = await materializeProjectAssetsForExport(exportSnapshot);
-      downloadProjectArchive(portableSnapshot);
+      await downloadProjectArchive(portableSnapshot);
       setNotice('Project exported successfully as a .flop ZIP archive.');
       return { ok: true };
     } catch (error) {

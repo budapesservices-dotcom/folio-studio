@@ -34,6 +34,8 @@ export const ALLOWED_IMAGE_MIME_TYPES = new Set([
   'image/jpeg',
   'image/webp',
   'image/svg+xml',
+  'image/gif',
+  'image/avif',
 ]);
 
 export const ALLOWED_VIDEO_MIME_TYPES = new Set([
@@ -53,6 +55,8 @@ const EXTENSION_BY_MIME: Record<string, string> = {
   'image/jpeg': 'jpg',
   'image/webp': 'webp',
   'image/svg+xml': 'svg',
+  'image/gif': 'gif',
+  'image/avif': 'avif',
   'video/mp4': 'mp4',
   'video/webm': 'webm',
   'font/woff2': 'woff2',
@@ -628,7 +632,116 @@ export function inferImageMimeType(fileName: string, providedMime?: string): str
   if (lower.endsWith('.jpg') || lower.endsWith('.jpeg')) return 'image/jpeg';
   if (lower.endsWith('.webp')) return 'image/webp';
   if (lower.endsWith('.svg')) return 'image/svg+xml';
+  if (lower.endsWith('.gif')) return 'image/gif';
+  if (lower.endsWith('.avif')) return 'image/avif';
   return null;
+}
+
+const IMAGE_FILE_EXTENSIONS: Readonly<Record<string, readonly string[]>> = {
+  'image/png': ['png'],
+  'image/jpeg': ['jpg', 'jpeg'],
+  'image/webp': ['webp'],
+  'image/svg+xml': ['svg'],
+  'image/gif': ['gif'],
+  'image/avif': ['avif'],
+};
+
+const FONT_FILE_EXTENSIONS: Readonly<Record<string, readonly string[]>> = {
+  'font/woff2': ['woff2'],
+  'font/woff': ['woff'],
+  'font/ttf': ['ttf'],
+  'font/otf': ['otf'],
+};
+
+function canonicalAssetMimeType(rawMimeType: string): string {
+  const mime = rawMimeType.trim().toLowerCase().split(';')[0].trim();
+  if (mime === 'image/jpg') return 'image/jpeg';
+  if (mime === 'application/font-woff2') return 'font/woff2';
+  if (mime === 'application/font-woff') return 'font/woff';
+  if (mime === 'font/sfnt' || mime === 'application/x-font-ttf' || mime === 'application/x-font-truetype' || mime === 'application/font-sfnt') return 'font/ttf';
+  if (mime === 'application/x-font-opentype' || mime === 'application/vnd.ms-opentype') return 'font/otf';
+  return mime;
+}
+
+function hasBytePrefix(bytes: Uint8Array, prefix: readonly number[]): boolean {
+  if (bytes.byteLength < prefix.length) return false;
+  return prefix.every((value, index) => bytes[index] === value);
+}
+
+/**
+ * Rejects spoofed image/font imports by matching the declared MIME, filename
+ * extension, and payload signature before sanitization or persistence.
+ */
+export function assertAssetMagicBytes(bytes: Uint8Array, rawMimeType: string, fileName: string): void {
+  const mimeType = canonicalAssetMimeType(rawMimeType);
+  const extension = /\.([a-z0-9]+)$/i.exec(fileName.trim())?.[1]?.toLowerCase();
+  const supportedExtensions = IMAGE_FILE_EXTENSIONS[mimeType] ?? FONT_FILE_EXTENSIONS[mimeType];
+  if (!supportedExtensions) {
+    throw new Error('Unsupported image/font MIME type: ' + rawMimeType + '.');
+  }
+  if (extension && !supportedExtensions.includes(extension)) {
+    throw new Error('Asset extension does not match declared MIME type: ' + fileName + ' (' + rawMimeType + ').');
+  }
+
+  let valid = false;
+  switch (mimeType) {
+    case 'image/png':
+      valid = hasBytePrefix(bytes, [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
+      break;
+    case 'image/jpeg':
+      valid = hasBytePrefix(bytes, [0xff, 0xd8, 0xff]);
+      break;
+    case 'image/webp':
+      valid = bytes.byteLength >= 12 &&
+        hasBytePrefix(bytes, [0x52, 0x49, 0x46, 0x46]) &&
+        bytes[8] === 0x57 && bytes[9] === 0x45 && bytes[10] === 0x42 && bytes[11] === 0x50;
+      break;
+    case 'image/gif':
+      valid = hasBytePrefix(bytes, [0x47, 0x49, 0x46, 0x38]) &&
+        (bytes[4] === 0x37 || bytes[4] === 0x39) && bytes[5] === 0x61;
+      break;
+    case 'image/avif':
+      valid = bytes.byteLength >= 12 &&
+        bytes[4] === 0x66 && bytes[5] === 0x74 && bytes[6] === 0x79 && bytes[7] === 0x70 &&
+        (new TextDecoder().decode(bytes.subarray(8, 12)) === 'avif' ||
+          new TextDecoder().decode(bytes.subarray(8, 12)) === 'avis');
+      break;
+    case 'image/svg+xml': {
+      try {
+        let source = new TextDecoder('utf-8', { fatal: true }).decode(bytes).replace(/^\uFEFF/, '').trimStart();
+        if (source.startsWith('<?xml')) {
+          const declarationEnd = source.indexOf('?>');
+          if (declarationEnd < 0) break;
+          source = source.slice(declarationEnd + 2).trimStart();
+        }
+        while (source.startsWith('<!--')) {
+          const commentEnd = source.indexOf('-->');
+          if (commentEnd < 0) break;
+          source = source.slice(commentEnd + 3).trimStart();
+        }
+        valid = /^<svg(?:\s|>)/i.test(source);
+      } catch {
+        valid = false;
+      }
+      break;
+    }
+    case 'font/woff':
+      valid = hasBytePrefix(bytes, [0x77, 0x4f, 0x46, 0x46]);
+      break;
+    case 'font/woff2':
+      valid = hasBytePrefix(bytes, [0x77, 0x4f, 0x46, 0x32]);
+      break;
+    case 'font/ttf':
+      valid = hasBytePrefix(bytes, [0x00, 0x01, 0x00, 0x00]) ||
+        hasBytePrefix(bytes, [0x74, 0x72, 0x75, 0x65]);
+      break;
+    case 'font/otf':
+      valid = hasBytePrefix(bytes, [0x4f, 0x54, 0x54, 0x4f]);
+      break;
+  }
+  if (!valid) {
+    throw new Error('Asset magic bytes do not match declared MIME type: ' + rawMimeType + '.');
+  }
 }
 
 function openAssetDatabase(): Promise<IDBDatabase | null> {
@@ -912,6 +1025,7 @@ export async function ingestImageBytes(
   if (input.bytes.byteLength > MAX_BINARY_ASSET_BYTES) {
     throw new Error(`Image exceeds the ${Math.round(MAX_BINARY_ASSET_BYTES / (1024 * 1024))} MB per-asset safety limit.`);
   }
+  assertAssetMagicBytes(input.bytes, mimeType, input.name);
 
   let finalBytes = input.bytes;
   let detectedSize: { width: number; height: number } | null =
@@ -1264,6 +1378,7 @@ export async function ingestFontBytes(
       `Font exceeds the ${Math.round(MAX_BINARY_ASSET_BYTES / (1024 * 1024))} MB per-asset safety limit.`,
     );
   }
+  assertAssetMagicBytes(input.bytes, mimeType, input.name);
   if (containsDisallowedMarkupPrefix(input.bytes)) {
     throw new Error('Invalid font binary payload.');
   }

@@ -36,17 +36,16 @@ export function computeCrc32(bytes: Uint8Array): number {
 }
 
 export function normalizeArchiveEntryPath(rawPath: string): string {
-  const trimmed = rawPath.trim();
-  if (!trimmed) {
-    throw new Error('Archive entry path cannot be empty.');
+  if (!rawPath || rawPath !== rawPath.trim()) {
+    throw new Error('Unsafe archive entry path: empty path or leading/trailing whitespace.');
   }
-  if (trimmed.includes('\\') || trimmed.startsWith('/') || trimmed.includes('\0')) {
-    throw new Error(`Unsafe archive entry path: "${rawPath}".`);
+  if (rawPath.includes('\\') || rawPath.startsWith('/') || rawPath.includes('\0')) {
+    throw new Error('Unsafe archive entry path: "' + rawPath + '".');
   }
-  const segments = trimmed.split('/');
+  const segments = rawPath.split('/');
   for (const segment of segments) {
     if (!segment || segment === '.' || segment === '..') {
-      throw new Error(`Unsafe archive entry path segment in "${rawPath}".`);
+      throw new Error('Unsafe archive entry path segment in "' + rawPath + '".');
     }
   }
   return segments.join('/');
@@ -181,21 +180,31 @@ export function parseZipArchive(bytes: Uint8Array): ParsedZipEntry[] {
   const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
   const eocdOffset = bytes.length - 22;
   if (view.getUint32(eocdOffset, true) !== 0x06054b50) {
-    throw new Error('Invalid ZIP archive: missing EOCD signature.');
+    throw new Error('Invalid ZIP archive: missing EOCD signature or unsupported ZIP comment.');
   }
 
+  const diskNumber = view.getUint16(eocdOffset + 4, true);
+  const centralDiskNumber = view.getUint16(eocdOffset + 6, true);
+  const entriesOnDisk = view.getUint16(eocdOffset + 8, true);
   const totalEntries = view.getUint16(eocdOffset + 10, true);
-  if (totalEntries > MAX_ZIP_ENTRIES) {
-    throw new Error(`Invalid ZIP archive: entry count (${totalEntries}) exceeds safety limit (${MAX_ZIP_ENTRIES}).`);
+  if (diskNumber !== 0 || centralDiskNumber !== 0 || entriesOnDisk !== totalEntries) {
+    throw new Error('Unsupported multi-disk ZIP archive.');
   }
+  if (totalEntries === 0xffff) {
+    throw new Error('Unsupported ZIP64 archive.');
+  }
+  if (totalEntries > MAX_ZIP_ENTRIES) {
+    throw new Error('Invalid ZIP archive: entry count exceeds the configured safety limit.');
+  }
+
   const centralSize = view.getUint32(eocdOffset + 12, true);
   const centralOffset = view.getUint32(eocdOffset + 16, true);
   const centralEnd = centralOffset + centralSize;
-
   if (
+    centralSize === 0xffffffff ||
+    centralOffset === 0xffffffff ||
     centralOffset > eocdOffset ||
-    centralSize > eocdOffset ||
-    centralEnd > eocdOffset ||
+    centralEnd !== eocdOffset ||
     centralSize < totalEntries * 46
   ) {
     throw new Error('Invalid ZIP archive: central directory bounds exceed archive size.');
@@ -211,81 +220,141 @@ export function parseZipArchive(bytes: Uint8Array): ParsedZipEntry[] {
     expectedCrc: number;
   }> = [];
   let totalExtractedBytes = 0;
-
   let cursor = centralOffset;
+
   for (let i = 0; i < totalEntries; i += 1) {
-    if (cursor + 46 > centralEnd) {
-      throw new Error('Invalid ZIP archive: central directory entry out of bounds.');
+    if (cursor + 46 > centralEnd || view.getUint32(cursor, true) !== 0x02014b50) {
+      throw new Error('Invalid ZIP archive: malformed or out-of-bounds central directory entry.');
     }
-    if (view.getUint32(cursor, true) !== 0x02014b50) {
-      throw new Error('Invalid ZIP archive: malformed central directory entry.');
+
+    const flags = view.getUint16(cursor + 8, true);
+    if (flags !== 0x0800) {
+      throw new Error('Unsupported ZIP general-purpose flags: only UTF-8 filename flag 0x0800 is allowed.');
     }
     const method = view.getUint16(cursor + 10, true);
     if (method !== 0) {
-      throw new Error(`Unsupported ZIP compression method: ${method}.`);
+      throw new Error('Unsupported ZIP compression method: ' + method + '.');
     }
     const expectedCrc = view.getUint32(cursor + 16, true);
     const compressedSize = view.getUint32(cursor + 20, true);
     const uncompressedSize = view.getUint32(cursor + 24, true);
-    if (compressedSize !== uncompressedSize) {
-      throw new Error('Invalid ZIP archive: Store-mode entry size mismatch.');
+    if (
+      compressedSize === 0xffffffff ||
+      uncompressedSize === 0xffffffff ||
+      compressedSize !== uncompressedSize
+    ) {
+      throw new Error('Invalid ZIP archive: unsupported or mismatched Store-mode entry sizes.');
     }
+
     totalExtractedBytes += uncompressedSize;
     if (totalExtractedBytes > MAX_ZIP_TOTAL_UNCOMPRESSED_BYTES) {
-      throw new Error(
-        `Invalid ZIP archive: total extracted size exceeds safety limit (${MAX_ZIP_TOTAL_UNCOMPRESSED_BYTES} bytes).`,
-      );
+      throw new Error('Invalid ZIP archive: total extracted size exceeds the configured safety limit.');
     }
+
     const nameLen = view.getUint16(cursor + 28, true);
     const extraLen = view.getUint16(cursor + 30, true);
     const commentLen = view.getUint16(cursor + 32, true);
+    const diskStart = view.getUint16(cursor + 34, true);
     const localOffset = view.getUint32(cursor + 42, true);
+    if (diskStart !== 0 || localOffset === 0xffffffff) {
+      throw new Error('Unsupported ZIP entry disk or ZIP64 offset.');
+    }
 
     const entryRecordEnd = cursor + 46 + nameLen + extraLen + commentLen;
     if (entryRecordEnd > centralEnd) {
       throw new Error('Invalid ZIP archive: central directory entry fields out of bounds.');
     }
 
-    const rawPath = textDecoder.decode(bytes.subarray(cursor + 46, cursor + 46 + nameLen));
+    const centralNameBytes = bytes.subarray(cursor + 46, cursor + 46 + nameLen);
+    let rawPath: string;
+    try {
+      rawPath = new TextDecoder('utf-8', { fatal: true }).decode(centralNameBytes);
+    } catch {
+      throw new Error('Invalid ZIP archive: entry filename is not valid UTF-8.');
+    }
     const path = normalizeArchiveEntryPath(rawPath);
     if (seenPaths.has(path)) {
-      throw new Error(`Invalid ZIP archive: duplicate entry path "${path}".`);
+      throw new Error('Invalid ZIP archive: duplicate entry path "' + path + '".');
     }
     seenPaths.add(path);
     cursor = entryRecordEnd;
 
-    if (localOffset + 30 > centralOffset) {
-      throw new Error(`Invalid ZIP archive: local header out of bounds for "${path}".`);
+    if (localOffset + 30 > centralOffset || view.getUint32(localOffset, true) !== 0x04034b50) {
+      throw new Error('Invalid ZIP archive: missing or out-of-bounds local header for "' + path + '".');
     }
-    if (view.getUint32(localOffset, true) !== 0x04034b50) {
-      throw new Error(`Invalid ZIP archive: missing local header for "${path}".`);
-    }
+
+    const localFlags = view.getUint16(localOffset + 6, true);
+    const localMethod = view.getUint16(localOffset + 8, true);
+    const localCrc = view.getUint32(localOffset + 14, true);
+    const localCompressedSize = view.getUint32(localOffset + 18, true);
+    const localUncompressedSize = view.getUint32(localOffset + 22, true);
     const localNameLen = view.getUint16(localOffset + 26, true);
     const localExtraLen = view.getUint16(localOffset + 28, true);
-    const dataStart = localOffset + 30 + localNameLen + localExtraLen;
-    const dataEnd = dataStart + uncompressedSize;
+    if (localFlags !== 0x0800 || localFlags !== flags) {
+      throw new Error('Unsupported or mismatched ZIP general-purpose flags for "' + path + '".');
+    }
+    if (localMethod !== method) {
+      throw new Error('ZIP compression method mismatch between local header and central directory for "' + path + '".');
+    }
+    if (
+      localCrc !== expectedCrc ||
+      localCompressedSize !== compressedSize ||
+      localUncompressedSize !== uncompressedSize
+    ) {
+      throw new Error('ZIP CRC-32 or size mismatch between local header and central directory for "' + path + '".');
+    }
+    if (localNameLen !== nameLen) {
+      throw new Error('ZIP filename length mismatch between local header and central directory for "' + path + '".');
+    }
+    const localNameStart = localOffset + 30;
+    const localNameEnd = localNameStart + localNameLen;
+    if (localNameEnd + localExtraLen > centralOffset) {
+      throw new Error('Invalid ZIP archive: local header fields out of bounds for "' + path + '".');
+    }
+    for (let nameIndex = 0; nameIndex < nameLen; nameIndex += 1) {
+      if (bytes[localNameStart + nameIndex] !== centralNameBytes[nameIndex]) {
+        throw new Error('ZIP filename mismatch between local header and central directory.');
+      }
+    }
+
+    const dataStart = localNameEnd + localExtraLen;
+    const dataEnd = dataStart + compressedSize;
     if (dataStart > centralOffset || dataEnd > centralOffset || dataEnd < dataStart) {
-      throw new Error(`Invalid ZIP archive: payload out of bounds for "${path}".`);
+      throw new Error('Invalid ZIP archive: payload out of bounds for "' + path + '".');
     }
     validatedEntries.push({ path, localOffset, dataStart, dataEnd, expectedCrc });
+  }
+
+  if (cursor !== centralEnd) {
+    throw new Error('Invalid ZIP archive: central directory size does not match its entries.');
   }
 
   const sortedRanges = validatedEntries
     .map((entry) => ({ start: entry.localOffset, end: entry.dataEnd, path: entry.path }))
     .sort((a, b) => a.start - b.start);
+  if (sortedRanges.length > 0 && sortedRanges[0].start !== 0) {
+    throw new Error('Invalid ZIP archive: unindexed data exists before the first local file header.');
+  }
   for (let i = 1; i < sortedRanges.length; i += 1) {
-    if (sortedRanges[i].start < sortedRanges[i - 1].end) {
-      throw new Error(
-        `Invalid ZIP archive: overlapping entry payload ranges between "${sortedRanges[i - 1].path}" and "${sortedRanges[i].path}".`,
-      );
+    if (sortedRanges[i].start !== sortedRanges[i - 1].end) {
+      throw new Error('Invalid ZIP archive: local file records overlap or contain unindexed gaps.');
     }
+  }
+  if (
+    sortedRanges.length > 0 &&
+    sortedRanges[sortedRanges.length - 1].end !== centralOffset
+  ) {
+    throw new Error('Invalid ZIP archive: unindexed local file data exists before the central directory.');
+  }
+  if (sortedRanges.length === 0 && centralOffset !== 0) {
+    throw new Error('Invalid ZIP archive: unexpected unindexed local data.');
   }
 
   for (const entry of validatedEntries) {
     const data = bytes.slice(entry.dataStart, entry.dataEnd);
     const actualCrc = computeCrc32(data);
     if (actualCrc !== entry.expectedCrc) {
-      throw new Error(`CRC-32 mismatch for archive entry "${entry.path}".`);
+      throw new Error('CRC-32 mismatch for archive entry "' + entry.path + '".');
     }
     results.push({ path: entry.path, data, crc32: actualCrc });
   }

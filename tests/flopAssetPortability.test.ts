@@ -30,11 +30,8 @@ import {
 function makeDeterministicBytes(length: number, seed: number): Uint8Array {
   const bytes = new Uint8Array(length);
   // Minimal valid PNG header prefix followed by deterministic pattern
-  bytes[0] = 0x89;
-  bytes[1] = 0x50;
-  bytes[2] = 0x4e;
-  bytes[3] = 0x47;
-  for (let i = 4; i < length; i += 1) {
+  bytes.set([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a], 0);
+  for (let i = 8; i < length; i += 1) {
     bytes[i] = (i * 31 + seed) & 0xff;
   }
   return bytes;

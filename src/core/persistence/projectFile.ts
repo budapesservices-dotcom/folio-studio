@@ -135,7 +135,7 @@ export async function readProjectFile(file: File): Promise<FolioProject> {
       });
     }
     if (isZipArchiveBytes(bytes)) {
-      return parseFlopZipArchive(bytes);
+      return await parseFlopZipArchive(bytes);
     }
     content = utf8Decoder.decode(bytes);
   } else {

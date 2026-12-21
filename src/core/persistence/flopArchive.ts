@@ -12,12 +12,22 @@ import {
 } from './projectPortability';
 import { parseProjectJsonSafe } from './projectFile';
 import { isAstDepthWithinLimit, MAX_AST_DEPTH } from '../document/validation/nodesAndDocument';
+import { assertAssetMagicBytes, computeBytesSha256 } from './assetStore';
 
 export const FLOP_ARCHIVE_MANIFEST_PATH = 'manifest.json';
 export const FLOP_ARCHIVE_PROJECT_PATH = 'project.json';
 export const FLOP_ARCHIVE_ASSET_SCHEME = 'folio-archive://';
 export const FLOP_ARCHIVE_CONTAINER_FORMAT = 'flop-archive' as const;
-export const FLOP_ARCHIVE_CONTAINER_VERSION = 1 as const;
+export const FLOP_ARCHIVE_CONTAINER_VERSION = 2 as const;
+
+export interface FlopArchiveManifestEntry {
+  readonly path: string;
+  readonly role: 'project' | 'asset';
+  readonly sha256: string;
+  readonly byteLength: number;
+  readonly assetId?: string;
+  readonly mimeType?: string;
+}
 
 export interface FlopArchiveManifest {
   readonly containerFormat: typeof FLOP_ARCHIVE_CONTAINER_FORMAT;
@@ -27,6 +37,8 @@ export interface FlopArchiveManifest {
   readonly projectName: string;
   readonly assetCount: number;
   readonly extractedAssetCount: number;
+  /** Hashes every payload entry; manifest.json is CRC-protected but cannot hash itself. */
+  readonly entries: readonly FlopArchiveManifestEntry[];
   readonly exportedAt: string;
 }
 
@@ -46,6 +58,9 @@ const MIME_EXTENSIONS: Readonly<Record<string, string>> = {
   'font/otf': 'otf',
   'application/font-woff': 'woff',
   'application/font-woff2': 'woff2',
+  'video/mp4': 'mp4',
+  'video/webm': 'webm',
+  'application/octet-stream': 'bin',
   'application/json': 'json',
 };
 
@@ -161,16 +176,14 @@ export function isZipArchiveBytes(bytes: Uint8Array): boolean {
  * Serializes a validated, secret-sanitized Folio project into a `.flop` ZIP container
  * (`manifest.json`, `project.json`, and binary `assets/<id>.<ext>` entries).
  */
-export function serializeProjectToFlopZip(project: FolioProject): Uint8Array {
+export async function serializeProjectToFlopZip(project: FolioProject): Promise<Uint8Array> {
   const sanitizedProject = sanitizeProjectNetworkSecrets(project);
   const validatedProject = requireValidProject(sanitizedProject);
-
   const unmaterialized = findUnmaterializedInternalAssets(validatedProject.assets);
-  if (unmaterialized.length > 0) {
-    throw new MissingExportAssetsError(unmaterialized);
-  }
+  if (unmaterialized.length > 0) throw new MissingExportAssetsError(unmaterialized);
 
   const assetEntries: ZipArchiveEntry[] = [];
+  const manifestEntries: FlopArchiveManifestEntry[] = [];
   const usedPaths = new Set<string>();
   const rewrittenAssets: AssetReference[] = [];
   let extractedAssetCount = 0;
@@ -179,38 +192,70 @@ export function serializeProjectToFlopZip(project: FolioProject): Uint8Array {
     const asset = validatedProject.assets[i];
     const parsedDataUri = parseBase64DataUri(asset.source);
     if (!parsedDataUri) {
+      if (/^data:/i.test(asset.source.trim())) {
+        throw new Error('Invalid .flop asset data URL for "' + asset.name + '".');
+      }
       rewrittenAssets.push(asset);
       continue;
     }
 
-    const mime = (asset.mimeType || parsedDataUri.mimeType || 'application/octet-stream').toLowerCase();
-    const ext = MIME_EXTENSIONS[mime] ?? 'bin';
+    const declaredMime = (asset.mimeType || parsedDataUri.mimeType || 'application/octet-stream')
+      .toLowerCase().split(';')[0].trim();
+    const payloadMime = parsedDataUri.mimeType.toLowerCase().split(';')[0].trim();
+    if (declaredMime && payloadMime && declaredMime !== payloadMime &&
+      !(declaredMime === 'image/jpeg' && payloadMime === 'image/jpg')) {
+      throw new Error('Asset MIME type does not match its data URL for "' + asset.name + '".');
+    }
+    const mime = declaredMime || payloadMime;
+    const ext = MIME_EXTENSIONS[mime] ?? (asset.kind === 'file' ? 'bin' : undefined);
+    if (!ext) throw new Error('Unsupported embedded asset MIME type "' + mime + '" for "' + asset.name + '".');
+
     const baseSlug = safeArchiveAssetSlug(asset.id, i);
-    let entryPath = `assets/${baseSlug}.${ext}`;
+    let entryPath = 'assets/' + baseSlug + '.' + ext;
     let suffix = 1;
     while (usedPaths.has(entryPath)) {
-      entryPath = `assets/${baseSlug}-${suffix}.${ext}`;
+      entryPath = 'assets/' + baseSlug + '-' + suffix + '.' + ext;
       suffix += 1;
     }
     usedPaths.add(entryPath);
 
-    assetEntries.push({
+    if (asset.kind === 'image' || asset.kind === 'font') {
+      assertAssetMagicBytes(parsedDataUri.bytes, mime, entryPath);
+      if (asset.name) assertAssetMagicBytes(parsedDataUri.bytes, mime, asset.name);
+    }
+    const sha256 = await computeBytesSha256(parsedDataUri.bytes);
+    if (asset.sha256 && asset.sha256.toLowerCase() !== sha256) {
+      throw new Error('Asset SHA-256 does not match its embedded bytes for "' + asset.name + '".');
+    }
+
+    assetEntries.push({ path: entryPath, content: parsedDataUri.bytes });
+    manifestEntries.push({
       path: entryPath,
-      content: parsedDataUri.bytes,
+      role: 'asset',
+      sha256,
+      byteLength: parsedDataUri.bytes.byteLength,
+      assetId: asset.id,
+      mimeType: mime,
     });
     extractedAssetCount += 1;
-
     rewrittenAssets.push({
       ...asset,
-      source: `${FLOP_ARCHIVE_ASSET_SCHEME}${entryPath}`,
+      source: FLOP_ARCHIVE_ASSET_SCHEME + entryPath,
+      sha256,
+      mimeType: mime,
       byteLength: parsedDataUri.bytes.byteLength,
     });
   }
 
-  const archivedProject: FolioProject = {
-    ...validatedProject,
-    assets: rewrittenAssets,
-  };
+  const archivedProject: FolioProject = { ...validatedProject, assets: rewrittenAssets };
+  const projectJson = JSON.stringify(archivedProject, null, 2);
+  const projectBytes = new TextEncoder().encode(projectJson);
+  manifestEntries.unshift({
+    path: FLOP_ARCHIVE_PROJECT_PATH,
+    role: 'project',
+    sha256: await computeBytesSha256(projectBytes),
+    byteLength: projectBytes.byteLength,
+  });
 
   const manifest: FlopArchiveManifest = {
     containerFormat: FLOP_ARCHIVE_CONTAINER_FORMAT,
@@ -220,21 +265,14 @@ export function serializeProjectToFlopZip(project: FolioProject): Uint8Array {
     projectName: validatedProject.metadata.name,
     assetCount: validatedProject.assets.length,
     extractedAssetCount,
+    entries: manifestEntries,
     exportedAt: new Date().toISOString(),
   };
-
   const entries: ZipArchiveEntry[] = [
-    {
-      path: FLOP_ARCHIVE_MANIFEST_PATH,
-      content: JSON.stringify(manifest, null, 2),
-    },
-    {
-      path: FLOP_ARCHIVE_PROJECT_PATH,
-      content: JSON.stringify(archivedProject, null, 2),
-    },
+    { path: FLOP_ARCHIVE_MANIFEST_PATH, content: JSON.stringify(manifest, null, 2) },
+    { path: FLOP_ARCHIVE_PROJECT_PATH, content: projectJson },
     ...assetEntries,
   ];
-
   const zipBytes = buildZipArchive(entries);
   if (zipBytes.byteLength > MAX_PROJECT_FILE_BYTES) {
     throw new ProjectFileSizeLimitError({
@@ -244,16 +282,15 @@ export function serializeProjectToFlopZip(project: FolioProject): Uint8Array {
       largestAsset: findLargestProjectAsset(validatedProject.assets),
     });
   }
-
   return zipBytes;
 }
 
 /**
- * Parses and validates a `.flop` ZIP container, verifying CRC-32 integrity,
- * rehydrating extracted binary assets into portable data URIs, and migrating
- * to the canonical `.flop` v2 schema.
+ * Parses a .flop ZIP container entirely in temporary memory. ZIP headers,
+ * manifest allowlist, payload hashes, MIME signatures, project references, and
+ * project schema are all validated before the caller can persist or activate it.
  */
-export function parseFlopZipArchive(bytes: Uint8Array): FolioProject {
+export async function parseFlopZipArchive(bytes: Uint8Array): Promise<FolioProject> {
   if (bytes.byteLength > MAX_PROJECT_FILE_BYTES) {
     throw new ProjectFileSizeLimitError({
       direction: 'import',
@@ -261,91 +298,203 @@ export function parseFlopZipArchive(bytes: Uint8Array): FolioProject {
       maxBytes: MAX_PROJECT_FILE_BYTES,
     });
   }
-  if (!isZipArchiveBytes(bytes)) {
-    throw new Error('The selected file is not a valid .flop ZIP archive.');
-  }
+  if (!isZipArchiveBytes(bytes)) throw new Error('The selected file is not a valid .flop ZIP archive.');
 
   const entries = parseZipArchive(bytes);
   const byPath = new Map<string, Uint8Array>();
-  for (const entry of entries) {
-    byPath.set(entry.path, entry.data);
-  }
+  for (const entry of entries) byPath.set(entry.path, entry.data);
 
   const manifestBytes = byPath.get(FLOP_ARCHIVE_MANIFEST_PATH);
-  if (!manifestBytes) {
-    throw new Error('Invalid .flop archive: missing manifest.json.');
-  }
-  let manifest: unknown;
+  if (!manifestBytes) throw new Error('Invalid .flop archive: missing manifest.json.');
+  let manifestValue: unknown;
   try {
-    manifest = parseProjectJsonSafe(textDecoder.decode(manifestBytes));
+    manifestValue = parseProjectJsonSafe(textDecoder.decode(manifestBytes));
   } catch {
     throw new Error('Invalid .flop archive: manifest.json is not valid JSON.');
   }
+  if (typeof manifestValue !== 'object' || manifestValue === null || Array.isArray(manifestValue)) {
+    throw new Error('Invalid .flop archive: manifest.json must contain an object.');
+  }
+  const manifest = manifestValue as Record<string, unknown>;
   if (
-    typeof manifest !== 'object' ||
-    manifest === null ||
-    (manifest as Record<string, unknown>).containerFormat !== FLOP_ARCHIVE_CONTAINER_FORMAT ||
-    (manifest as Record<string, unknown>).containerVersion !== FLOP_ARCHIVE_CONTAINER_VERSION
+    manifest.containerFormat !== FLOP_ARCHIVE_CONTAINER_FORMAT ||
+    manifest.containerVersion !== FLOP_ARCHIVE_CONTAINER_VERSION
   ) {
-    throw new Error('Unsupported .flop archive container format or version.');
+    throw new Error('Unsupported .flop archive container format or version. Re-export using the current FOLIO version.');
+  }
+  if (
+    !Number.isInteger(manifest.assetCount) ||
+    (manifest.assetCount as number) < 0 ||
+    !Number.isInteger(manifest.extractedAssetCount) ||
+    (manifest.extractedAssetCount as number) < 0 ||
+    !Array.isArray(manifest.entries)
+  ) {
+    throw new Error('Invalid .flop archive manifest: asset counts or entry hash list are missing or malformed.');
+  }
+
+  const manifestEntries = new Map<string, FlopArchiveManifestEntry>();
+  for (const rawEntry of manifest.entries) {
+    if (typeof rawEntry !== 'object' || rawEntry === null || Array.isArray(rawEntry)) {
+      throw new Error('Invalid .flop archive manifest: malformed entry record.');
+    }
+    const record = rawEntry as Record<string, unknown>;
+    if (
+      typeof record.path !== 'string' ||
+      (record.role !== 'project' && record.role !== 'asset') ||
+      typeof record.sha256 !== 'string' ||
+      !/^[a-f0-9]{64}$/i.test(record.sha256) ||
+      !Number.isSafeInteger(record.byteLength) ||
+      (record.byteLength as number) < 0
+    ) {
+      throw new Error('Invalid .flop archive manifest: entry path, role, SHA-256, or byte length is invalid.');
+    }
+    const path = normalizeArchiveEntryPath(record.path);
+    if (
+      path === FLOP_ARCHIVE_MANIFEST_PATH ||
+      (record.role === 'project' && path !== FLOP_ARCHIVE_PROJECT_PATH) ||
+      (record.role === 'asset' && (!path.startsWith('assets/') || path.split('/').length !== 2))
+    ) {
+      throw new Error('Invalid .flop archive manifest: entry path is outside the strict allowlist.');
+    }
+    if (record.role === 'asset' && (typeof record.assetId !== 'string' || typeof record.mimeType !== 'string')) {
+      throw new Error('Invalid .flop archive manifest: asset hash record is missing its asset identity or MIME type.');
+    }
+    if (record.role === 'project' && (record.assetId !== undefined || record.mimeType !== undefined)) {
+      throw new Error('Invalid .flop archive manifest: project entry has unexpected asset metadata.');
+    }
+    if (manifestEntries.has(path)) {
+      throw new Error('Invalid .flop archive manifest: duplicate entry path "' + path + '".');
+    }
+    manifestEntries.set(path, {
+      path,
+      role: record.role,
+      sha256: record.sha256.toLowerCase(),
+      byteLength: record.byteLength as number,
+      ...(typeof record.assetId === 'string' ? { assetId: record.assetId } : {}),
+      ...(typeof record.mimeType === 'string' ? { mimeType: record.mimeType } : {}),
+    });
   }
 
   const projectBytes = byPath.get(FLOP_ARCHIVE_PROJECT_PATH);
-  if (!projectBytes) {
-    throw new Error('Invalid .flop archive: missing project.json.');
+  const projectHashRecord = manifestEntries.get(FLOP_ARCHIVE_PROJECT_PATH);
+  if (!projectBytes || !projectHashRecord || projectHashRecord.role !== 'project') {
+    throw new Error('Invalid .flop archive: project.json is missing or has no manifest integrity record.');
   }
+  if (projectHashRecord.byteLength !== projectBytes.byteLength) {
+    throw new Error('Invalid .flop archive: project.json byte length does not match manifest.');
+  }
+  if (await computeBytesSha256(projectBytes) !== projectHashRecord.sha256) {
+    throw new Error('SHA-256 mismatch for archive entry "project.json".');
+  }
+
   let parsedProject: unknown;
   try {
     parsedProject = parseProjectJsonSafe(textDecoder.decode(projectBytes));
   } catch {
     throw new Error('Invalid .flop archive: project.json is not valid JSON.');
   }
-
   if (typeof parsedProject !== 'object' || parsedProject === null || Array.isArray(parsedProject)) {
     throw new Error('Invalid .flop archive: project.json does not contain a project object.');
   }
-
   if (!isAstDepthWithinLimit(parsedProject)) {
     throw new Error('Invalid .flop archive: project AST exceeds the maximum supported depth of ' + MAX_AST_DEPTH + '.');
   }
 
   const candidate = parsedProject as Record<string, unknown>;
-  if (Array.isArray(candidate.assets)) {
-    const rehydratedAssets = candidate.assets.map((rawAsset) => {
-      if (typeof rawAsset !== 'object' || rawAsset === null || Array.isArray(rawAsset)) {
-        return rawAsset;
-      }
-      const assetRecord = rawAsset as Record<string, unknown>;
-      const source = typeof assetRecord.source === 'string' ? assetRecord.source : '';
-      if (!source.startsWith(FLOP_ARCHIVE_ASSET_SCHEME)) {
-        return rawAsset;
-      }
-
-      const relPath = source.slice(FLOP_ARCHIVE_ASSET_SCHEME.length);
-      const assetData = byPath.get(relPath);
-      if (!assetData) {
-        throw new Error(`Invalid .flop archive: referenced asset "${relPath}" is missing from archive.`);
-      }
-      const mimeType =
-        typeof assetRecord.mimeType === 'string' && assetRecord.mimeType.trim().length > 0
-          ? assetRecord.mimeType.trim()
-          : 'application/octet-stream';
-      const base64 = encodeBase64(assetData);
-      return {
-        ...assetRecord,
-        source: `data:${mimeType};base64,${base64}`,
-        byteLength: assetData.byteLength,
-      };
-    });
-    candidate.assets = rehydratedAssets;
+  if (!Array.isArray(candidate.assets)) throw new Error('Invalid .flop archive: project.assets must be an array.');
+  if ((manifest.assetCount as number) !== candidate.assets.length) {
+    throw new Error('Invalid .flop archive: manifest assetCount does not match project.assets.');
   }
 
+  const referencedAssetPaths = new Set<string>();
+  const rewrittenAssets = candidate.assets.map(async (rawAsset) => {
+    if (typeof rawAsset !== 'object' || rawAsset === null || Array.isArray(rawAsset)) return rawAsset;
+    const assetRecord = rawAsset as Record<string, unknown>;
+    const source = typeof assetRecord.source === 'string' ? assetRecord.source : '';
+    if (!source.startsWith(FLOP_ARCHIVE_ASSET_SCHEME)) return rawAsset;
+
+    const relPath = normalizeArchiveEntryPath(source.slice(FLOP_ARCHIVE_ASSET_SCHEME.length));
+    if (!relPath.startsWith('assets/') || relPath.split('/').length !== 2) {
+      throw new Error('Invalid .flop archive: asset reference is outside the assets allowlist.');
+    }
+    if (referencedAssetPaths.has(relPath)) {
+      throw new Error('Invalid .flop archive: multiple project assets reference the same archive entry.');
+    }
+    referencedAssetPaths.add(relPath);
+    const assetData = byPath.get(relPath);
+    const integrity = manifestEntries.get(relPath);
+    if (!assetData || !integrity || integrity.role !== 'asset') {
+      throw new Error('Invalid .flop archive: referenced asset "' + relPath + '" is missing from the archive manifest or ZIP.');
+    }
+    if (typeof assetRecord.id !== 'string' || integrity.assetId !== assetRecord.id) {
+      throw new Error('Invalid .flop archive: manifest asset identity does not match project reference for "' + relPath + '".');
+    }
+    const declaredMime = typeof assetRecord.mimeType === 'string'
+      ? assetRecord.mimeType.toLowerCase().split(';')[0].trim()
+      : '';
+    const manifestMime = (integrity.mimeType ?? '').toLowerCase().split(';')[0].trim();
+    if (!declaredMime || declaredMime !== manifestMime) {
+      throw new Error('Invalid .flop archive: manifest MIME type does not match project reference for "' + relPath + '".');
+    }
+    if (integrity.byteLength !== assetData.byteLength) {
+      throw new Error('Invalid .flop archive: asset byte length does not match manifest for "' + relPath + '".');
+    }
+    const actualHash = await computeBytesSha256(assetData);
+    if (actualHash !== integrity.sha256) {
+      throw new Error('SHA-256 mismatch for archive entry "' + relPath + '".');
+    }
+    if (typeof assetRecord.sha256 === 'string' && assetRecord.sha256.toLowerCase() !== actualHash) {
+      throw new Error('Project asset SHA-256 does not match archive bytes for "' + relPath + '".');
+    }
+    if (assetRecord.kind === 'image' || assetRecord.kind === 'font') {
+      assertAssetMagicBytes(assetData, manifestMime, relPath);
+    }
+    return {
+      ...assetRecord,
+      source: 'data:' + manifestMime + ';base64,' + encodeBase64(assetData),
+      sha256: actualHash,
+      mimeType: manifestMime,
+      byteLength: assetData.byteLength,
+    };
+  });
+
+  const resolvedAssets = await Promise.all(rewrittenAssets);
+  const manifestAssetCount = Array.from(manifestEntries.values()).filter((entry) => entry.role === 'asset').length;
+  if (
+    referencedAssetPaths.size !== (manifest.extractedAssetCount as number) ||
+    manifestAssetCount !== referencedAssetPaths.size
+  ) {
+    throw new Error('Invalid .flop archive: manifest extractedAssetCount or asset entry list does not match project references.');
+  }
+  const allowedPaths = new Set<string>([
+    FLOP_ARCHIVE_MANIFEST_PATH,
+    FLOP_ARCHIVE_PROJECT_PATH,
+    ...referencedAssetPaths,
+  ]);
+  if (byPath.size !== allowedPaths.size || Array.from(byPath.keys()).some((path) => !allowedPaths.has(path))) {
+    throw new Error('Invalid .flop archive: contains foreign or unreferenced entries.');
+  }
+  if (manifestEntries.size !== allowedPaths.size - 1) {
+    throw new Error('Invalid .flop archive: manifest entry list does not exactly match archive payload entries.');
+  }
+
+  const metadata = candidate.metadata as Record<string, unknown> | undefined;
+  if (
+    !metadata ||
+    manifest.projectId !== metadata.id ||
+    manifest.projectName !== metadata.name ||
+    manifest.projectFormatVersion !== candidate.formatVersion
+  ) {
+    throw new Error('Invalid .flop archive: manifest project identity or format version does not match project.json.');
+  }
+
+  candidate.assets = resolvedAssets;
   return migrateProjectToV2(candidate);
 }
 
 /** Triggers a browser download of the project packaged as a `.flop` ZIP archive. */
-export function downloadProjectArchive(project: FolioProject): void {
-  const zipBytes = serializeProjectToFlopZip(project);
+export async function downloadProjectArchive(project: FolioProject): Promise<void> {
+  const zipBytes = await serializeProjectToFlopZip(project);
   const copy = new Uint8Array(zipBytes.byteLength);
   copy.set(zipBytes);
   const blob = new Blob([copy.buffer], { type: 'application/vnd.folio.project+zip' });
