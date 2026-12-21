@@ -20,20 +20,14 @@ import {
 import { validateScrollPinTargets } from './validation/scroll';
 import { isAssetReference, isCodeModuleList } from './validation/assetsAndCode';
 import {
-  validateComponentCrossChecks,
-  validateComponentGraphAcyclic,
-  validateComponentInstanceReference,
-  validatePageCrossChecks,
+  validateComponentCrossChecks, validateComponentGraphAcyclic, validateComponentInstanceReference,
+  validatePageAnimationTrackReferences, validateComponentAnimationTrackReferences, validatePageCrossChecks,
 } from './validation/crossChecks';
 import { isDesignTokenCollection } from './validation/layoutAndStyle';
 import { isLogicFramePreset, isLogicGraph } from './validation/logic';
 import {
-  isComponentSlotsList,
-  isComponentVariantsList,
-  isAstDepthWithinLimit,
-  isDocument,
-  isValidatedDesignNode,
-  MAX_AST_DEPTH,
+  isAstDepthWithinLimit, MAX_AST_DEPTH, isComponentSlotsList, isComponentVariantsList,
+  isDocument, isValidatedDesignNode,
 } from './validation/nodesAndDocument';
 import {
   deeplyFrozenObjects,
@@ -74,7 +68,7 @@ export {
   isNodeTransitionConfig,
   isResponsiveOverrides,
 } from './validation/layoutAndStyle';
-export { isAstDepthWithinLimit, isComponentSlotsList, isComponentVariantsList, MAX_AST_DEPTH } from './validation/nodesAndDocument';
+export { isComponentSlotsList, isComponentVariantsList } from './validation/nodesAndDocument';
 export { isBonePathSkinBinding, isRigDefinition, isRigList } from './validation/rig';
 export {
   isLogicFrame,
@@ -124,23 +118,8 @@ function validateEnvelope(input: unknown): string | null {
   return null;
 }
 
-function validateAnimationTrackNodeReferences(
-  clip: AnimationClip,
-  validNodeIds: ReadonlySet<string>,
-  scopeLabel: string,
-): string | null {
-  for (const track of clip.tracks) {
-    if (!validNodeIds.has(track.targetNodeId)) {
-      return 'Animation clip "' + clip.name + '" track "' + track.id + '" references missing target node "' + track.targetNodeId + '" ' + scopeLabel + '.';
-    }
-  }
-  return null;
-}
-
 export function validateProjectV1(input: unknown): LegacyValidationResult {
-  if (!isAstDepthWithinLimit(input)) {
-    return { ok: false, error: 'Project AST exceeds the maximum supported depth of ' + MAX_AST_DEPTH + '.' };
-  }
+  if (!isAstDepthWithinLimit(input)) return { ok: false, error: 'Project AST exceeds the maximum supported depth of ' + MAX_AST_DEPTH + '.' };
   const envelopeError = validateEnvelope(input);
   if (envelopeError) return { ok: false, error: envelopeError };
   if (!isRecord(input) || input.formatVersion !== FOLIO_LEGACY_FORMAT_VERSION) {
@@ -161,9 +140,7 @@ export function validateProject(input: unknown): ValidationResult {
   ) {
     return { ok: true, project: input as FolioProject };
   }
-  if (!isAstDepthWithinLimit(input)) {
-    return { ok: false, error: 'Project AST exceeds the maximum supported depth of ' + MAX_AST_DEPTH + '.' };
-  }
+  if (!isAstDepthWithinLimit(input)) return { ok: false, error: 'Project AST exceeds the maximum supported depth of ' + MAX_AST_DEPTH + '.' };
   const envelopeError = validateEnvelope(input);
   if (envelopeError) return { ok: false, error: envelopeError };
 
@@ -307,15 +284,8 @@ export function validateProject(input: unknown): ValidationResult {
         if (!isAnimationClipList(component.animations)) {
           return { ok: false, error: `Component "${component.name}" contains invalid animation clips.` };
         }
-        const componentNodeIds = new Set((component.document as FolioDocument).nodes.map((node) => node.id));
-        for (const clip of component.animations) {
-          const trackReferenceError = validateAnimationTrackNodeReferences(
-            clip,
-            componentNodeIds,
-            `in component "${component.name}"`,
-          );
-          if (trackReferenceError) return { ok: false, error: trackReferenceError };
-        }
+        const trackReferenceError = validateComponentAnimationTrackReferences(component);
+        if (trackReferenceError) return { ok: false, error: trackReferenceError };
         const missingComponentScrollClip = component.animations.find(
           (clip) =>
             clip.scrollTrigger?.triggerNodeId &&
@@ -451,23 +421,10 @@ export function validateProject(input: unknown): ValidationResult {
       if (!isAnimationClipList(input.animations)) {
         return { ok: false, error: 'Project animations contain invalid clip timing, tracks, keyframes, or duplicate IDs.' };
       }
-      const pageNodeIdsById = new Map<string, ReadonlySet<string>>();
+      const trackReferenceError = validatePageAnimationTrackReferences(input.animations, input.pages);
+      if (trackReferenceError) return { ok: false, error: trackReferenceError };
       for (const clip of input.animations) {
-        const ownerPage = pageById.get(clip.pageId);
-        if (!ownerPage) {
-          return { ok: false, error: `Animation clip "${clip.name}" references missing page "${clip.pageId}".` };
-        }
-        let ownerNodeIds = pageNodeIdsById.get(ownerPage.id);
-        if (!ownerNodeIds) {
-          ownerNodeIds = new Set(ownerPage.document.nodes.map((node) => node.id));
-          pageNodeIdsById.set(ownerPage.id, ownerNodeIds);
-        }
-        const trackReferenceError = validateAnimationTrackNodeReferences(
-          clip,
-          ownerNodeIds,
-          `on page "${ownerPage.name}"`,
-        );
-        if (trackReferenceError) return { ok: false, error: trackReferenceError };
+        const ownerPage = pageById.get(clip.pageId)!;
         if (
           clip.scrollTrigger?.triggerNodeId &&
           !ownerPage.document.nodes.some((node) => node.id === clip.scrollTrigger?.triggerNodeId)

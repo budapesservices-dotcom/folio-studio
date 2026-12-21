@@ -1,4 +1,5 @@
 import type {
+  AnimationClip,
   ComponentDefinition,
   DesignNode,
   DesignTokenCollection,
@@ -11,6 +12,44 @@ import {
   validatedFrozenComponentsContext,
   validatedFrozenPagesContext,
 } from './primitives';
+
+
+/** Rejects visual animation tracks whose target node is absent from the owning page. */
+export function validatePageAnimationTrackReferences(
+  clips: readonly AnimationClip[],
+  pages: readonly { id: string; name: string; document: FolioDocument }[],
+): string | null {
+  const pageById = new Map(pages.map((page) => [page.id, page]));
+  const nodeIdsByPageId = new Map(
+    pages.map((page) => [page.id, new Set(page.document.nodes.map((node) => node.id))]),
+  );
+
+  for (const clip of clips) {
+    const page = pageById.get(clip.pageId);
+    if (!page) return \`Animation clip "\${clip.name}" references missing page "\${clip.pageId}".\`;
+    const validNodeIds = nodeIdsByPageId.get(page.id)!;
+    for (const track of clip.tracks) {
+      if (!validNodeIds.has(track.targetNodeId)) {
+        return \`Animation clip "\${clip.name}" track "\${track.id}" references missing target node "\${track.targetNodeId}" on page "\${page.name}".\`;
+      }
+    }
+  }
+  return null;
+}
+
+/** Rejects visual animation tracks that reference missing nodes in a component master. */
+export function validateComponentAnimationTrackReferences(component: ComponentDefinition): string | null {
+  if (!component.animations) return null;
+  const validNodeIds = new Set((component.document as FolioDocument).nodes.map((node) => node.id));
+  for (const clip of component.animations) {
+    for (const track of clip.tracks) {
+      if (!validNodeIds.has(track.targetNodeId)) {
+        return \`Animation clip "\${clip.name}" track "\${track.id}" references missing target node "\${track.targetNodeId}" in component "\${component.name}".\`;
+      }
+    }
+  }
+  return null;
+}
 
 const MAX_COMPONENT_NESTING_DEPTH = 16;
 
