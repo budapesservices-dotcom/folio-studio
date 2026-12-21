@@ -7,7 +7,10 @@ import type {
   FolioDocument,
 } from '../../core/document/types';
 import { resolveComponentInstanceNodes } from '../../core/document/components';
-import { evaluateComponentInstanceWithRigsAtTime } from '../animation';
+import {
+  evaluateComponentInstanceWithRigsAtTime,
+  resolveComponentClipsPlaybackPolicy,
+} from '../animation';
 import { computeAutoLayoutNodes } from '../layout/autoLayout';
 import {
   applyPrototypeOverrideToNode,
@@ -34,6 +37,138 @@ export interface EvaluateCanvasComponentAnimationFramesOptions {
   readonly includeOffCanvasNodes?: boolean;
   /** Reused by the SVG DOM cache and invalidated when its source inputs change. */
   readonly baseNodesByPath: Map<string, readonly DesignNode[]>;
+}
+
+
+const DIRECT_TRANSFORM_ANIMATION_PROPERTIES = new Set([
+  'x',
+  'y',
+  'width',
+  'height',
+  'rotation',
+  'scale',
+  'opacity',
+  'motionPathProgress',
+  'motionPathStart',
+  'motionPathEnd',
+  'motionPathOffset',
+]);
+
+function isPathGeometryDomCompatible(node: DesignNode): boolean {
+  if (node.type !== 'path') return false;
+  const style = node.style;
+  if (style.arrowStart || style.arrowEnd) return false;
+  if (style.strokeAlign !== undefined && style.strokeAlign !== 'center') return false;
+  if (
+    Math.abs(style.trimStart ?? 0) > 0.001 ||
+    Math.abs((style.trimEnd ?? 100) - 100) > 0.001 ||
+    Math.abs(style.trimOffset ?? 0) > 0.001
+  ) return false;
+  if ((style.fills?.length ?? 0) > 0) return false;
+  if (style.fills?.some((paint) => paint.type === 'image' || paint.type === 'video')) return false;
+  return true;
+}
+
+function isDirectStyleAnimationCompatible(node: DesignNode, property: string): boolean {
+  if (!('style' in node) || node.type === 'image') return false;
+  const style = node.style;
+  if (style.borderSides) return false;
+  if ((style.fills?.length ?? 0) > 0) return false;
+  if (node.type === 'path' && (style.arrowStart || style.arrowEnd)) return false;
+  if (node.type === 'path' && style.strokeAlign !== undefined && style.strokeAlign !== 'center') return false;
+  if (
+    node.type === 'path' &&
+    (Math.abs(style.trimStart ?? 0) > 0.001 ||
+      Math.abs((style.trimEnd ?? 100) - 100) > 0.001 ||
+      Math.abs(style.trimOffset ?? 0) > 0.001)
+  ) return false;
+  if (property === 'fill') return typeof style.fill === 'string';
+  if (property === 'stroke') return typeof style.stroke === 'string';
+  if (property === 'strokeWidth') return typeof style.strokeWidth === 'number';
+  return false;
+}
+
+/**
+ * Some advanced visual channels still require rebuilding SVG definitions/subtrees.
+ * Keep those clips on the legacy time-prop path until their exact DOM patchers exist;
+ * ordinary transform/opacity/color/simple-path motion uses the imperative renderer.
+ */
+export function componentAnimationsNeedPreactFrameFallback(
+  nodes: readonly DesignNode[],
+  components: readonly ComponentDefinition[],
+): boolean {
+  const componentById = new Map(components.map((component) => [component.id, component]));
+  const visitedPaths = new Set<string>();
+
+  const visitComponent = (
+    componentId: string,
+    instancePath: string,
+    ancestorComponentIds: ReadonlySet<string>,
+  ): boolean => {
+    const component = componentById.get(componentId);
+    if (!component || ancestorComponentIds.has(componentId) || visitedPaths.has(instancePath)) return false;
+    visitedPaths.add(instancePath);
+
+    const autoplayEntries = resolveComponentClipsPlaybackPolicy(component.animations, {
+      hasLogicControl: Boolean(component.nodeLogicEnabled),
+    }).filter((entry) => entry.effectiveAutoplay);
+    const nodeById = new Map(component.document.nodes.map((node) => [node.id, node]));
+
+    for (const entry of autoplayEntries) {
+      const propertiesByTarget = new Map<string, Set<string>>();
+      for (const track of entry.clip.tracks) {
+        let properties = propertiesByTarget.get(track.targetNodeId);
+        if (!properties) {
+          properties = new Set();
+          propertiesByTarget.set(track.targetNodeId, properties);
+        }
+        properties.add(track.property);
+      }
+
+      for (const track of entry.clip.tracks) {
+        const target = nodeById.get(track.targetNodeId);
+        if (!target) return true;
+        if (DIRECT_TRANSFORM_ANIMATION_PROPERTIES.has(track.property)) continue;
+        if (
+          track.property === 'fill' ||
+          track.property === 'stroke' ||
+          track.property === 'strokeWidth'
+        ) {
+          if (!isDirectStyleAnimationCompatible(target, track.property)) return true;
+          continue;
+        }
+        if (track.property === 'pathMorph') {
+          if (!isPathGeometryDomCompatible(target)) return true;
+          const peerProperties = propertiesByTarget.get(track.targetNodeId);
+          if (
+            peerProperties?.has('fill') ||
+            peerProperties?.has('stroke') ||
+            peerProperties?.has('strokeWidth')
+          ) return true;
+          continue;
+        }
+        return true;
+      }
+    }
+
+    const nextAncestors = new Set(ancestorComponentIds);
+    nextAncestors.add(componentId);
+    for (const child of component.document.nodes) {
+      if (
+        child.type === 'component-instance' &&
+        visitComponent(child.componentId, `${instancePath}__${child.id}`, nextAncestors)
+      ) return true;
+    }
+    return false;
+  };
+
+  for (const node of nodes) {
+    if (
+      node.type === 'component-instance' &&
+      visitComponent(node.componentId, node.id, new Set())
+    ) return true;
+  }
+  return false;
 }
 
 const MAX_COMPONENT_RECURSION_DEPTH = 16;
