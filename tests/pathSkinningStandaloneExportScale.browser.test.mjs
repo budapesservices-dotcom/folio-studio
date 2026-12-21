@@ -165,6 +165,14 @@ describe('Bone Rig Path Skinning — standalone browser export performance (Chro
         };
 
 
+        const originalQuerySelectorAll = Element.prototype.querySelectorAll;
+        const selectorReads = { main: 0, contour: 0 };
+        Element.prototype.querySelectorAll = function(selector) {
+          if (selector === '[data-folio-path-skin-main]') selectorReads.main += 1;
+          if (selector === '[data-folio-path-skin-contour]') selectorReads.contour += 1;
+          return originalQuerySelectorAll.call(this, selector);
+        };
+
         for (let i = 0; i < ${WARMUP_SAMPLES}; i++) {
           runtime.setTime(420 + i * 11);
         }
@@ -178,6 +186,7 @@ describe('Bone Rig Path Skinning — standalone browser export performance (Chro
           timings.push(performance.now() - started);
         }
 
+        Element.prototype.querySelectorAll = originalQuerySelectorAll;
         const after = paths.map((path) => path.getAttribute('d') || '');
         const sorted = [...timings].sort((a, b) => a - b);
         const average = timings.reduce((sum, value) => sum + value, 0) / timings.length;
@@ -199,6 +208,8 @@ describe('Bone Rig Path Skinning — standalone browser export performance (Chro
           memoryAfter,
           memoryDelta: memoryBefore === null || memoryAfter === null ? null : memoryAfter - memoryBefore,
           pageRectReadCount,
+          mainSelectorReads: selectorReads.main,
+          contourSelectorReads: selectorReads.contour,
           scopeCount: runtime.getActiveScopeCount(),
         };
       })()`);
@@ -222,6 +233,8 @@ describe('Bone Rig Path Skinning — standalone browser export performance (Chro
       expect(result.scopeCount).toBe(1);
       expect(result.sampleCount).toBe(MEASURED_SAMPLES);
       expect(result.pageRectReadCount).toBe(MEASURED_SAMPLES);
+      expect(result.mainSelectorReads).toBeLessThanOrEqual(PATH_COUNT);
+      expect(result.contourSelectorReads).toBeLessThanOrEqual(PATH_COUNT);
       expect([result.averageMs, result.p50Ms, result.p95Ms, result.maxMs]
         .every((value) => Number.isFinite(value) && value > 0)).toBe(true);
       expect(browser.consoleErrors ?? []).toEqual([]);

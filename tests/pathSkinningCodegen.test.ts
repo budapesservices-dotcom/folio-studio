@@ -81,6 +81,9 @@ describe('Path Skinning browser codegen contract', () => {
     expect(js).toContain('var skinRigBoneDeltaScratch = new WeakMap();');
     expect(js).toContain('var skinBindingScratch = new WeakMap();');
     expect(js).toContain('function skinGetPathSkinScratch(binding) {');
+    expect(js).toContain('var skinDomTreeObserver = null;');
+    expect(js).toContain('skinDomTreeObserver.observe(document.documentElement, { childList: true, subtree: true });');
+    expect(js).toContain('function skinResolvePathSkinDomTargets(wrapper, scratch) {');
     expect(js).toContain('Object.assign(point, source);');
     expect(js).toContain('var points = bindingScratch.points;');
     expect(js).toContain('var contourPoints = bindingScratch.contourPointBuffers[ci];');
@@ -107,7 +110,8 @@ describe('Path Skinning browser codegen contract', () => {
     expect(js).toContain('var sourcePoints = sourceD ? skinGetMorphPathPoints(targetPath, sourceD, binding) : binding.points;');
     expect(ts).toContain('function skinTransformPoint(x: number, y: number, pointIndex: number, binding: any, nodeMatrix: any, inverseNodeMatrix: any, boneDeltas: any, out: any): any');
     expect(js).toContain('var points = bindingScratch.points;');
-    expect(js).toContain('var skinTargets = [];');
+    expect(js).toContain('var skinTargets = skinResolvePathSkinDomTargets(wrapper, bindingScratch);');
+    expect(js).toContain('var contourPaths = bindingScratch.contourPaths;');
     expect(js).toContain('var skinOutputs = bindingScratch.outputs, outputCount = 0, firstContourDs = bindingScratch.firstContourDs, invalidMorphTopology = false;');
     expect(js).toContain('if (!sourcePoints || sourcePoints.length !== binding.points.length) { if (sourceD) invalidMorphTopology = true; continue; }');
     expect(js).toContain('if (invalidMorphTopology) continue;');
