@@ -892,7 +892,7 @@ export function emitPreviewTransitionEngineLines(indent = '  '): string[] {
     `${i}    ty: pf.v.ty + (pt.v.ty - pf.v.ty) * eased,`,
     `${i}    rot: pf.v.rot + (pt.v.rot - pf.v.rot) * eased,`,
     `${i}    sx: pf.v.sx + (pt.v.sx - pf.v.sx) * eased,`,
-    `${i}    sy: pf.v.sy + (pt.v.sy - pf.v.sy) * eased
+    `${i}    sy: pf.v.sy + (pt.v.sy - pf.v.sy) * eased`,
     `${i}  });`,
     `${i}}`,
     `${i}function interpParsedTr(fromParsed, toParsed, fromStr, toStr, eased, rawT, scratch) {`,

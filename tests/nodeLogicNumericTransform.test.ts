@@ -5,11 +5,11 @@ import {
 } from '../src/engines/canvas/transformUtils';
 import {
   composeSamePassTransformChannels,
+  emitPreviewTransitionEngineLines,
   interpolateTransformChannels,
   parseTransformChannels,
 } from '../src/engines/prototype/layerTransition';
 import { serializeVisualTransformToCss } from '../src/engines/prototype/transformValue';
-import { emitPreviewTransitionEngineLines } from '../src/engines/prototype/layerTransition';
 
 const node = {
   id: 'node-1',
