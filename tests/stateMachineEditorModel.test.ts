@@ -17,6 +17,7 @@ import {
   removeParameterFromMachine,
   removeStateFromMachine,
   removeTransitionFromMachine,
+  resolveStateMachineEditorClip,
   updateMachineMeta,
   updateParameterInMachine,
   updateStateInMachine,
@@ -80,6 +81,16 @@ describe('Phase 2E.2: State Machine Editor Model & Schema Invariants', () => {
 
     const validation = validateProject({ ...project, stateMachines: [sm] });
     expect(validation.ok).toBe(true);
+  });
+
+  it('resolves the default-state clip when runtime state is not hydrated', () => {
+    const { page, clips } = makeStarterProjectWithClips();
+    const machine = createDefaultStateMachineForScope(page.id, clips, []);
+
+    expect(resolveStateMachineEditorClip(machine, null, clips)).toBe(clips[0]);
+    expect(resolveStateMachineEditorClip(machine, 'st-active', clips)).toBe(clips[1]);
+    expect(resolveStateMachineEditorClip(machine, 'missing-state', clips)).toBe(clips[0]);
+    expect(resolveStateMachineEditorClip(null, 'st-idle', clips)).toBeNull();
   });
 
   it('persists optional input mappings through the State Machine editor model and clears them safely', () => {

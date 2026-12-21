@@ -9,6 +9,7 @@ import {
   removeParameterFromMachine,
   removeStateFromMachine,
   removeTransitionFromMachine,
+  resolveStateMachineEditorClip,
   updateParameterInMachine,
   updateStateInMachine,
 } from './stateMachineEditorModel';
@@ -181,12 +182,17 @@ export function StateMachinePanel({
     }
   };
 
-  const activeStateClipId = activeMachine?.states.find(
-    (state) => state.id === runtimeState?.activeStateId,
-  )?.clipId;
-  const activeFacialClip = activeStateClipId
-    ? pageClips.find((clip) => clip.id === activeStateClipId) ?? null
+  // The authoring inspector must remain usable before the playback runtime is
+  // initialized (for example immediately after reopening a saved Component).
+  // A matching live state wins; otherwise resolve the machine's default state.
+  const runtimeActiveStateId = runtimeState?.machineId === activeMachine.id
+    ? runtimeState.activeStateId
     : null;
+  const activeFacialClip = resolveStateMachineEditorClip(
+    activeMachine,
+    runtimeActiveStateId,
+    pageClips,
+  );
   const scopeBadgeLabel = workspaceScope === 'component' ? 'COMP SM' : 'PAGE SM';
 
   const renderModeSwitcher = () => {

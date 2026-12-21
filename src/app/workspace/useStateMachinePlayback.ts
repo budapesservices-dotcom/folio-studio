@@ -187,6 +187,9 @@ export function useStateMachinePlayback({
       setIsLivePlaying(false);
       setActiveMachineId(null);
       setRuntimeState(null);
+      // Keep the ref in lockstep with React state: otherwise a component/page
+      // switch can leave a previous machine ID here and suppress re-initialization.
+      runtimeStateRef.current = null;
       setRecentEvents([]);
       setRecoveryWarnings([]);
       setEvaluatedDocument(null);

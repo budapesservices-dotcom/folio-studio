@@ -79,6 +79,31 @@ function makeUniqueName(base: string, existingNames: ReadonlySet<string>): strin
   return `${base} ${index}`;
 }
 
+/**
+ * Resolves the clip shown by the State Machine authoring inspector.
+ *
+ * A live runtime state is preferred when it belongs to the active machine.
+ * Before playback state hydrates (or after a scope switch), the default state
+ * remains the canonical editing target rather than hiding its saved clip.
+ */
+export function resolveStateMachineEditorClip(
+  machine: AnimationStateMachine | null,
+  activeStateId: string | null | undefined,
+  clips: readonly AnimationClip[],
+): AnimationClip | null {
+  if (!machine) return null;
+
+  const runtimeState = activeStateId
+    ? machine.states.find((state) => state.id === activeStateId)
+    : undefined;
+  const defaultState = machine.states.find((state) => state.id === machine.defaultStateId)
+    ?? machine.states[0];
+  const editorState = runtimeState ?? defaultState;
+  if (!editorState?.clipId) return null;
+
+  return clips.find((clip) => clip.id === editorState.clipId) ?? null;
+}
+
 export function getAllowedOperatorsForParameter(
   param: StateMachineParameter | undefined,
 ): readonly StateConditionOperator[] {
