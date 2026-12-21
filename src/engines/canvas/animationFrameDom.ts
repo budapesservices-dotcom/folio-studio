@@ -1,74 +1,364 @@
-import type { DesignNode, FolioDocument } from '../../core/document/types';
+import type { DesignNode, FolioDocument, PathNode } from '../../core/document/types';
 import type { DocumentRigsEvaluationResult } from '../rig';
 import { computeCanvasTiltTransformProps } from '../effects3d';
-import { createPathPointsSvgSerializationScratch, serializePathPointsToSvgDCompactWithScratch } from '../../core/document/vector';
-import { resolveNodeEffectiveSvgTransform, resolveNodeRuntimeSvgTransform } from './transformUtils';
+import {
+  createPathPointsSvgSerializationScratch,
+  serializePathPointsToSvgDCompactWithScratch,
+  type PathPointsSvgSerializationScratch,
+} from '../../core/document/vector';
+import {
+  resolveNodeEffectiveSvgTransform,
+  resolveNodeRuntimeSvgTransform,
+} from './transformUtils';
 import type { PrototypeNodeOverride } from '../prototype/runtime';
 import type { CanvasAnimationFrame } from './animationFrameBridge';
-function fmt(value: number): string { const rounded=Math.round(value*10000)/10000;return String(Object.is(rounded,-0)?0:rounded); }
-function getGeometryAdjustment(base: DesignNode,next: DesignNode):string|undefined {
-  const sx=Math.abs(base.width)>1e-5?next.width/base.width:1,sy=Math.abs(base.height)>1e-5?next.height/base.height:1;
-  const tx=next.x-base.x*sx,ty=next.y-base.y*sy;
-  if(Math.abs(sx-1)<1e-5&&Math.abs(sy-1)<1e-5&&Math.abs(tx)<1e-5&&Math.abs(ty)<1e-5)return undefined;
-  return `matrix(${fmt(sx)} 0 0 ${fmt(sy)} ${fmt(tx)} ${fmt(ty)})`;
+
+interface BoneDomTargets {
+  polygon?: SVGPolygonElement;
+  spine?: SVGLineElement;
+  head?: SVGGElement;
+  tail?: SVGGElement;
+  rotateLine?: SVGLineElement;
+  rotateKnob?: SVGCircleElement;
+  label?: SVGGElement;
+  labelText?: SVGTextElement;
 }
-function isSimplePathGeometryUpdate(base:DesignNode,next:DesignNode):boolean {
-  if(base.type!=='path'||next.type!=='path'||base.style!==next.style)return false;
-  const style=next.style;
-  if(style.arrowStart||style.arrowEnd||(style.strokeAlign!==undefined&&style.strokeAlign!=='center'))return false;
-  if(Math.abs(style.trimStart??0)>0.001||Math.abs((style.trimEnd??100)-100)>0.001||Math.abs(style.trimOffset??0)>0.001)return false;
-  return (style.fills?.length??0)<=1&&!style.fills?.some((paint)=>paint.type==='image'||paint.type==='video');
+
+interface CanvasAnimationDomCache {
+  dirty: boolean;
+  nodeWrappers: Map<string, SVGGElement>;
+  ancestorTransformGroups: SVGGElement[];
+  boneTargets: Map<string, Map<string, BoneDomTargets>>;
+  boneConnectors: Map<string, SVGLineElement>;
+  baseDocument: FolioDocument | null;
+  baseNodesById: Map<string, DesignNode>;
+  pathScratchByElement: WeakMap<SVGPathElement, PathPointsSvgSerializationScratch>;
+  boneOverlay: SVGGElement | null;
 }
-function setPathGeometry(wrapper:SVGGElement,node:Extract<DesignNode,{type:'path'}>):void {
-  const main=wrapper.querySelectorAll<SVGPathElement>('[data-folio-path-main-geometry="true"]'),hit=wrapper.querySelectorAll<SVGPathElement>('[data-folio-path-hit-geometry="true"]');
-  for(let i=0;i<main.length;i++)main[i].setAttribute('d',serializePathPointsToSvgDCompactWithScratch(node.points,node.closed,node.subpaths,createPathPointsSvgSerializationScratch()));
-  for(let i=0;i<hit.length;i++)hit[i].setAttribute('d',serializePathPointsToSvgDCompactWithScratch(node.points,node.closed,node.subpaths,createPathPointsSvgSerializationScratch()));
+
+const domCacheBySvg = new WeakMap<SVGSVGElement, CanvasAnimationDomCache>();
+
+function createDomCache(svg: SVGSVGElement): CanvasAnimationDomCache {
+  const cache: CanvasAnimationDomCache = {
+    dirty: true,
+    nodeWrappers: new Map(),
+    ancestorTransformGroups: [],
+    boneTargets: new Map(),
+    boneConnectors: new Map(),
+    baseDocument: null,
+    baseNodesById: new Map(),
+    pathScratchByElement: new WeakMap(),
+    boneOverlay: null,
+  };
+  if (typeof MutationObserver !== 'undefined') {
+    const observer = new MutationObserver(() => { cache.dirty = true; });
+    observer.observe(svg, { childList: true, subtree: true });
+  }
+  domCacheBySvg.set(svg, cache);
+  return cache;
 }
-function applyAncestorTransforms(svg:SVGSVGElement,map:ReadonlyMap<string,DesignNode>,overrides?:Readonly<Record<string,PrototypeNodeOverride>>):void {
-  const groups=svg.querySelectorAll<SVGGElement>('[data-folio-ancestor-transform-id]');
-  for(let i=0;i<groups.length;i++){
-    const group=groups[i],id=group.getAttribute('data-folio-ancestor-transform-id'),part=group.getAttribute('data-folio-ancestor-transform-part');
-    if(!id||!part)continue;const node=map.get(id);if(!node)continue;let transform:string|undefined;
-    if(part==='runtime')transform=resolveNodeRuntimeSvgTransform(node,overrides);
-    else if(part==='tilt'&&node.type==='group'&&node.surface3d)transform=computeCanvasTiltTransformProps(node.surface3d,node.x+node.width/2,node.y+node.height/2)?.svgTransform;
-    if(transform)group.setAttribute('transform',transform);else group.removeAttribute('transform');
+
+function getDomCache(svg: SVGSVGElement): CanvasAnimationDomCache {
+  const existing = domCacheBySvg.get(svg);
+  return existing ?? createDomCache(svg);
+}
+
+function refreshDomCache(svg: SVGSVGElement, cache: CanvasAnimationDomCache): void {
+  if (!cache.dirty) return;
+  cache.dirty = false;
+  cache.nodeWrappers.clear();
+  cache.boneTargets.clear();
+  cache.boneConnectors.clear();
+
+  svg.querySelectorAll<SVGGElement>('[data-node-id]').forEach((element) => {
+    const id = element.getAttribute('data-node-id');
+    if (id) cache.nodeWrappers.set(id, element);
+  });
+  cache.ancestorTransformGroups = Array.from(
+    svg.querySelectorAll<SVGGElement>('[data-folio-ancestor-transform-id]'),
+  );
+  cache.boneOverlay = svg.querySelector<SVGGElement>('.canvas-bone-rig-overlay');
+
+  cache.boneOverlay?.querySelectorAll<SVGElement>('[data-rig-id][data-bone-id]').forEach((element) => {
+    const rigId = element.getAttribute('data-rig-id');
+    const boneId = element.getAttribute('data-bone-id');
+    if (!rigId || !boneId) return;
+    let byBone = cache.boneTargets.get(rigId);
+    if (!byBone) {
+      byBone = new Map();
+      cache.boneTargets.set(rigId, byBone);
+    }
+    let targets = byBone.get(boneId);
+    if (!targets) {
+      targets = {};
+      byBone.set(boneId, targets);
+    }
+    if (element.matches('[data-bone-body="true"]')) targets.polygon = element as SVGPolygonElement;
+    else if (element.matches('[data-folio-bone-spine="true"]')) targets.spine = element as SVGLineElement;
+    else if (element.matches('[data-folio-bone-head="true"]')) targets.head = element as SVGGElement;
+    else if (element.matches('[data-folio-bone-tail="true"]')) targets.tail = element as SVGGElement;
+    else if (element.matches('[data-folio-bone-rotate="true"]')) {
+      targets.rotateLine = element.querySelector('line') ?? undefined;
+      targets.rotateKnob = element.querySelector('.canvas-bone-rotate-knob') ?? undefined;
+    } else if (element.matches('[data-folio-bone-label="true"]')) {
+      targets.label = element as SVGGElement;
+      targets.labelText = element.querySelector('text') ?? undefined;
+    }
+  });
+
+  cache.boneOverlay?.querySelectorAll<SVGLineElement>('[data-folio-bone-connector][data-rig-id]').forEach((line) => {
+    const rigId = line.getAttribute('data-rig-id');
+    const boneId = line.getAttribute('data-folio-bone-connector');
+    if (rigId && boneId) cache.boneConnectors.set(`${rigId}\\0${boneId}`, line);
+  });
+}
+
+function setAttributeIfChanged(element: Element, name: string, value: string | null): void {
+  if (value === null) {
+    if (element.hasAttribute(name)) element.removeAttribute(name);
+  } else if (element.getAttribute(name) !== value) {
+    element.setAttribute(name, value);
   }
 }
-function bonePolygon(head:{x:number;y:number},tail:{x:number;y:number},invZoom:number):string {
-  const dx=tail.x-head.x,dy=tail.y-head.y,len=Math.hypot(dx,dy);
-  if(len<0.5){const r=4*invZoom;return `${head.x-r},${head.y} ${head.x},${head.y-r} ${head.x+r},${head.y} ${head.x},${head.y+r}`;}
-  const ux=dx/len,uy=dy/len,nx=-uy,ny=ux,collar=Math.min(len*.24,Math.max(8*invZoom,len*.16)),half=Math.min(Math.max(4.5*invZoom,len*.085),11*invZoom),cx=head.x+ux*collar,cy=head.y+uy*collar;
-  return `${head.x.toFixed(2)},${head.y.toFixed(2)} ${(cx+nx*half).toFixed(2)},${(cy+ny*half).toFixed(2)} ${tail.x.toFixed(2)},${tail.y.toFixed(2)} ${(cx-nx*half).toFixed(2)},${(cy-ny*half).toFixed(2)}`;
+
+function formatNumber(value: number): string {
+  const rounded = Math.round(value * 10000) / 10000;
+  return String(Object.is(rounded, -0) ? 0 : rounded);
 }
-function applyRigFrame(svg:SVGSVGElement,doc:FolioDocument,rigs:DocumentRigsEvaluationResult|null):void {
-  if(!rigs)return;const overlay=svg.querySelector<SVGGElement>('.canvas-bone-rig-overlay');if(!overlay)return;
-  const invZoom=Math.max(.001,Number(overlay.getAttribute('data-folio-inv-zoom')??1)),rigById=new Map((doc.rigs??[]).map(rig=>[rig.id,rig])),byRig=new Map<string,Map<string,SVGElement>>();
-  overlay.querySelectorAll<SVGElement>('[data-rig-id][data-bone-id]').forEach(el=>{
-    const rigId=el.getAttribute('data-rig-id')!,boneId=el.getAttribute('data-bone-id')!,marker=el.matches('[data-bone-body="true"]')?'polygon':el.matches('[data-folio-bone-spine="true"]')?'spine':el.matches('[data-folio-bone-head="true"]')?'head':el.matches('[data-folio-bone-tail="true"]')?'tail':el.matches('[data-folio-bone-rotate="true"]')?'rotate':el.matches('[data-folio-bone-label="true"]')?'label':'';
-    if(!marker)return;let map=byRig.get(rigId);if(!map){map=new Map();byRig.set(rigId,map);}map.set(`${boneId}:${marker}`,el);
+
+function getGeometryAdjustment(base: DesignNode, next: DesignNode): string | undefined {
+  const scaleX = Math.abs(base.width) > 1e-5 ? next.width / base.width : 1;
+  const scaleY = Math.abs(base.height) > 1e-5 ? next.height / base.height : 1;
+  const translateX = next.x - base.x * scaleX;
+  const translateY = next.y - base.y * scaleY;
+  if (
+    Math.abs(scaleX - 1) < 1e-5 &&
+    Math.abs(scaleY - 1) < 1e-5 &&
+    Math.abs(translateX) < 1e-5 &&
+    Math.abs(translateY) < 1e-5
+  ) return undefined;
+  return `matrix(${formatNumber(scaleX)} 0 0 ${formatNumber(scaleY)} ${formatNumber(translateX)} ${formatNumber(translateY)})`;
+}
+
+function isSimplePathGeometryUpdate(base: DesignNode, next: DesignNode): base is PathNode {
+  if (base.type !== 'path' || next.type !== 'path' || base.style !== next.style) return false;
+  const style = next.style;
+  if (style.arrowStart || style.arrowEnd) return false;
+  if (style.strokeAlign !== undefined && style.strokeAlign !== 'center') return false;
+  if (
+    Math.abs(style.trimStart ?? 0) > 0.001 ||
+    Math.abs((style.trimEnd ?? 100) - 100) > 0.001 ||
+    Math.abs(style.trimOffset ?? 0) > 0.001
+  ) return false;
+  if ((style.fills?.length ?? 0) > 1) return false;
+  if (style.fills?.some((paint) => paint.type === 'image' || paint.type === 'video')) return false;
+  return true;
+}
+
+function updatePathTargets(
+  cache: CanvasAnimationDomCache,
+  wrapper: SVGGElement,
+  node: PathNode,
+): void {
+  const pathD = (element: SVGPathElement): string => {
+    let scratch = cache.pathScratchByElement.get(element);
+    if (!scratch) {
+      scratch = createPathPointsSvgSerializationScratch();
+      cache.pathScratchByElement.set(element, scratch);
+    }
+    return serializePathPointsToSvgDCompactWithScratch(node.points, node.closed, node.subpaths, scratch);
+  };
+  wrapper.querySelectorAll<SVGPathElement>('[data-folio-path-main-geometry="true"]').forEach((path) => {
+    setAttributeIfChanged(path, 'd', pathD(path));
   });
-  for(const result of rigs.results){const rig=rigById.get(result.rigId),map=byRig.get(result.rigId);if(!rig||!map)continue;
-    for(const bone of rig.bones){const evaluated=result.bonesById[bone.id];if(!evaluated)continue;const get=(p:string)=>map.get(`${bone.id}:${p}`),head={x:evaluated.headX,y:evaluated.headY},tail={x:evaluated.tailX,y:evaluated.tailY};
-      const poly=get('polygon') as SVGPolygonElement|undefined;if(poly)poly.setAttribute('points',bonePolygon(head,tail,invZoom));
-      const spine=get('spine') as SVGLineElement|undefined;if(spine){spine.setAttribute('x1',fmt(head.x));spine.setAttribute('y1',fmt(head.y));spine.setAttribute('x2',fmt(tail.x));spine.setAttribute('y2',fmt(tail.y));}
-      get('head')?.setAttribute('transform',`translate(${fmt(head.x)}, ${fmt(head.y)})`);get('tail')?.setAttribute('transform',`translate(${fmt(tail.x)}, ${fmt(tail.y)})`);
-      const rotate=get('rotate');if(rotate){const angle=evaluated.worldRotationDeg*Math.PI/180,offset=14*invZoom,hx=tail.x+Math.cos(angle)*offset,hy=tail.y+Math.sin(angle)*offset,line=rotate.querySelector('line');if(line){line.setAttribute('x1',fmt(tail.x));line.setAttribute('y1',fmt(tail.y));line.setAttribute('x2',fmt(hx));line.setAttribute('y2',fmt(hy));}const knob=rotate.querySelector<SVGCircleElement>('.canvas-bone-rotate-knob');if(knob){knob.setAttribute('cx',fmt(hx));knob.setAttribute('cy',fmt(hy));}}
-      const label=get('label');if(label){label.setAttribute('transform',`translate(${fmt((head.x+tail.x)/2)}, ${fmt(Math.min(head.y,tail.y)-10*invZoom)})`);const text=label.querySelector('text');if(text)text.textContent=`${bone.name} · ${Math.round(evaluated.effectiveLength)}px · ${Math.round(evaluated.worldRotationDeg)}°`;}
-      if(bone.parentBoneId){const parent=result.bonesById[bone.parentBoneId],connector=overlay.querySelector<SVGLineElement>(`[data-folio-bone-connector="${bone.id}"][data-rig-id="${rig.id}"]`);if(parent&&connector){const ratio=bone.attachRatio??1;connector.setAttribute('x1',fmt(parent.headX+(parent.tailX-parent.headX)*ratio));connector.setAttribute('y1',fmt(parent.headY+(parent.tailY-parent.headY)*ratio));connector.setAttribute('x2',fmt(evaluated.headX));connector.setAttribute('y2',fmt(evaluated.headY));}}
+  wrapper.querySelectorAll<SVGPathElement>('[data-folio-path-hit-geometry="true"]').forEach((path) => {
+    setAttributeIfChanged(path, 'd', pathD(path));
+  });
+}
+
+function updateAncestorTransforms(
+  cache: CanvasAnimationDomCache,
+  evaluatedNodesById: ReadonlyMap<string, DesignNode>,
+  nodeOverrides?: Readonly<Record<string, PrototypeNodeOverride>>,
+): void {
+  for (const group of cache.ancestorTransformGroups) {
+    const nodeId = group.getAttribute('data-folio-ancestor-transform-id');
+    const part = group.getAttribute('data-folio-ancestor-transform-part');
+    if (!nodeId || !part) continue;
+    const node = evaluatedNodesById.get(nodeId);
+    if (!node) continue;
+    let transform: string | undefined;
+    if (part === 'runtime') {
+      transform = resolveNodeRuntimeSvgTransform(node, nodeOverrides);
+    } else if (part === 'tilt' && node.type === 'group' && node.surface3d) {
+      transform = computeCanvasTiltTransformProps(
+        node.surface3d,
+        node.x + node.width / 2,
+        node.y + node.height / 2,
+      )?.svgTransform;
+    }
+    setAttributeIfChanged(group, 'transform', transform ?? null);
+  }
+}
+
+function computeBonePolygonPoints(
+  head: { x: number; y: number },
+  tail: { x: number; y: number },
+  invZoom: number,
+): string {
+  const dx = tail.x - head.x;
+  const dy = tail.y - head.y;
+  const length = Math.hypot(dx, dy);
+  if (length < 0.5) {
+    const radius = 4 * invZoom;
+    return `${head.x - radius},${head.y} ${head.x},${head.y - radius} ${head.x + radius},${head.y} ${head.x},${head.y + radius}`;
+  }
+  const ux = dx / length;
+  const uy = dy / length;
+  const nx = -uy;
+  const ny = ux;
+  const collar = Math.min(length * 0.24, Math.max(8 * invZoom, length * 0.16));
+  const halfWidth = Math.min(Math.max(4.5 * invZoom, length * 0.085), 11 * invZoom);
+  const centerX = head.x + ux * collar;
+  const centerY = head.y + uy * collar;
+  return `${head.x.toFixed(2)},${head.y.toFixed(2)} ${(centerX + nx * halfWidth).toFixed(2)},${(centerY + ny * halfWidth).toFixed(2)} ${tail.x.toFixed(2)},${tail.y.toFixed(2)} ${(centerX - nx * halfWidth).toFixed(2)},${(centerY - ny * halfWidth).toFixed(2)}`;
+}
+
+function updateRigFrame(
+  cache: CanvasAnimationDomCache,
+  document: FolioDocument,
+  rigs: DocumentRigsEvaluationResult | null,
+): void {
+  if (!rigs || !cache.boneOverlay) return;
+  const invZoom = Math.max(0.001, Number(cache.boneOverlay.getAttribute('data-folio-inv-zoom') ?? 1));
+  const rigById = new Map((document.rigs ?? []).map((rig) => [rig.id, rig]));
+  for (const result of rigs.results) {
+    const rig = rigById.get(result.rigId);
+    const byBone = cache.boneTargets.get(result.rigId);
+    if (!rig || !byBone) continue;
+    for (const bone of rig.bones) {
+      const evaluated = result.bonesById[bone.id];
+      const targets = byBone.get(bone.id);
+      if (!evaluated || !targets) continue;
+      const head = { x: evaluated.headX, y: evaluated.headY };
+      const tail = { x: evaluated.tailX, y: evaluated.tailY };
+      if (targets.polygon) {
+        setAttributeIfChanged(targets.polygon, 'points', computeBonePolygonPoints(head, tail, invZoom));
+      }
+      if (targets.spine) {
+        setAttributeIfChanged(targets.spine, 'x1', formatNumber(head.x));
+        setAttributeIfChanged(targets.spine, 'y1', formatNumber(head.y));
+        setAttributeIfChanged(targets.spine, 'x2', formatNumber(tail.x));
+        setAttributeIfChanged(targets.spine, 'y2', formatNumber(tail.y));
+      }
+      if (targets.head) {
+        setAttributeIfChanged(targets.head, 'transform', `translate(${formatNumber(head.x)}, ${formatNumber(head.y)})`);
+      }
+      if (targets.tail) {
+        setAttributeIfChanged(targets.tail, 'transform', `translate(${formatNumber(tail.x)}, ${formatNumber(tail.y)})`);
+      }
+      if (targets.rotateLine || targets.rotateKnob) {
+        const angle = (evaluated.worldRotationDeg * Math.PI) / 180;
+        const offset = 14 * invZoom;
+        const handleX = tail.x + Math.cos(angle) * offset;
+        const handleY = tail.y + Math.sin(angle) * offset;
+        if (targets.rotateLine) {
+          setAttributeIfChanged(targets.rotateLine, 'x1', formatNumber(tail.x));
+          setAttributeIfChanged(targets.rotateLine, 'y1', formatNumber(tail.y));
+          setAttributeIfChanged(targets.rotateLine, 'x2', formatNumber(handleX));
+          setAttributeIfChanged(targets.rotateLine, 'y2', formatNumber(handleY));
+        }
+        if (targets.rotateKnob) {
+          setAttributeIfChanged(targets.rotateKnob, 'cx', formatNumber(handleX));
+          setAttributeIfChanged(targets.rotateKnob, 'cy', formatNumber(handleY));
+        }
+      }
+      if (targets.label) {
+        setAttributeIfChanged(
+          targets.label,
+          'transform',
+          `translate(${formatNumber((head.x + tail.x) * 0.5)}, ${formatNumber(Math.min(head.y, tail.y) - 10 * invZoom)})`,
+        );
+        if (targets.labelText) {
+          targets.labelText.textContent = `${bone.name} · ${Math.round(evaluated.effectiveLength)}px · ${Math.round(evaluated.worldRotationDeg)}°`;
+        }
+      }
+      if (bone.parentBoneId) {
+        const parent = result.bonesById[bone.parentBoneId];
+        const connector = cache.boneConnectors.get(`${result.rigId}\\0${bone.id}`);
+        if (parent && connector) {
+          const ratio = bone.attachRatio ?? 1;
+          setAttributeIfChanged(connector, 'x1', formatNumber(parent.headX + (parent.tailX - parent.headX) * ratio));
+          setAttributeIfChanged(connector, 'y1', formatNumber(parent.headY + (parent.tailY - parent.headY) * ratio));
+          setAttributeIfChanged(connector, 'x2', formatNumber(evaluated.headX));
+          setAttributeIfChanged(connector, 'y2', formatNumber(evaluated.headY));
+        }
+      }
     }
   }
 }
-export function applyCanvasAnimationFrameToSvg(svg:SVGSVGElement|null,baseDocument:FolioDocument,frame:CanvasAnimationFrame,nodeOverrides?:Readonly<Record<string,PrototypeNodeOverride>>):void {
-  if(!svg||frame.document.id!==baseDocument.id)return;
-  const base=new Map(baseDocument.nodes.map(node=>[node.id,node])),evaluated=new Map(frame.document.nodes.map(node=>[node.id,node]));
-  applyAncestorTransforms(svg,evaluated,nodeOverrides);
-  const wrappers=new Map<string,SVGGElement>();svg.querySelectorAll<SVGGElement>('[data-node-id]').forEach(el=>{const id=el.getAttribute('data-node-id');if(id)wrappers.set(id,el);});
-  for(const [id,next] of evaluated){const previous=base.get(id),wrapper=wrappers.get(id);if(!previous||!wrapper||previous.type!==next.type)continue;
-    const visual=wrapper.classList.contains('canvas-node')?wrapper:wrapper.querySelector<SVGGElement>(':scope > .canvas-node')??wrapper.querySelector<SVGGElement>('.canvas-node');if(!visual)continue;
-    const tilt=next.surface3d?computeCanvasTiltTransformProps(next.surface3d,next.x+next.width/2,next.y+next.height/2)?.svgTransform:undefined,effective=resolveNodeEffectiveSvgTransform(next,nodeOverrides,'',evaluated).svgTransform,adjustment=getGeometryAdjustment(previous,next),transform=[tilt,effective,adjustment].filter(Boolean).join(' ');
-    if(transform)visual.setAttribute('transform',transform);else visual.removeAttribute('transform');
-    if(next.opacity!==previous.opacity){if(Number.isFinite(next.opacity))visual.setAttribute('opacity',String(next.opacity));else visual.removeAttribute('opacity');}
-    if(previous.type==='path'&&next.type==='path'&&isSimplePathGeometryUpdate(previous,next)&&(previous.points!==next.points||previous.subpaths!==next.subpaths||previous.closed!==next.closed))setPathGeometry(wrapper,next);
+
+export function applyCanvasAnimationFrameToSvg(
+  svg: SVGSVGElement | null,
+  baseDocument: FolioDocument,
+  frame: CanvasAnimationFrame,
+  nodeOverrides?: Readonly<Record<string, PrototypeNodeOverride>>,
+): void {
+  if (!svg || frame.document.id !== baseDocument.id) return;
+  const cache = getDomCache(svg);
+  refreshDomCache(svg, cache);
+  if (cache.baseDocument !== baseDocument) {
+    cache.baseDocument = baseDocument;
+    cache.baseNodesById = new Map(baseDocument.nodes.map((node) => [node.id, node]));
   }
-  applyRigFrame(svg,frame.document,frame.rigs);
+  const evaluatedNodesById = new Map(frame.document.nodes.map((node) => [node.id, node]));
+  updateAncestorTransforms(cache, evaluatedNodesById, nodeOverrides);
+
+  for (const [nodeId, nextNode] of evaluatedNodesById) {
+    const baseNode = cache.baseNodesById.get(nodeId);
+    const wrapper = cache.nodeWrappers.get(nodeId);
+    if (!baseNode || !wrapper || baseNode.type !== nextNode.type) continue;
+    const visual = wrapper.classList.contains('canvas-node')
+      ? wrapper
+      : wrapper.querySelector<SVGGElement>(':scope > .canvas-node')
+        ?? wrapper.querySelector<SVGGElement>('.canvas-node');
+    if (!visual) continue;
+
+    const tilt = nextNode.surface3d
+      ? computeCanvasTiltTransformProps(
+          nextNode.surface3d,
+          nextNode.x + nextNode.width / 2,
+          nextNode.y + nextNode.height / 2,
+        )?.svgTransform
+      : undefined;
+    const effective = resolveNodeEffectiveSvgTransform(
+      nextNode,
+      nodeOverrides,
+      '',
+      evaluatedNodesById,
+    ).svgTransform;
+    const geometryAdjustment = getGeometryAdjustment(baseNode, nextNode);
+    const transform = [tilt, effective, geometryAdjustment].filter(Boolean).join(' ');
+    setAttributeIfChanged(visual, 'transform', transform || null);
+
+    if (nextNode.opacity !== baseNode.opacity) {
+      setAttributeIfChanged(
+        visual,
+        'opacity',
+        Number.isFinite(nextNode.opacity) ? String(nextNode.opacity) : null,
+      );
+    }
+    if (
+      baseNode.type === 'path' &&
+      nextNode.type === 'path' &&
+      isSimplePathGeometryUpdate(baseNode, nextNode) &&
+      (baseNode.points !== nextNode.points ||
+        baseNode.subpaths !== nextNode.subpaths ||
+        baseNode.closed !== nextNode.closed)
+    ) {
+      updatePathTargets(cache, wrapper, nextNode);
+    }
+  }
+
+  updateRigFrame(cache, frame.document, frame.rigs);
 }

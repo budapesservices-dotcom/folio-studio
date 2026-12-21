@@ -31,6 +31,7 @@ import {
   type MotionPresetDefinition,
 } from '../../engines/animation';
 import type { DocumentRigsEvaluationResult } from '../../engines/rig';
+import { getCanvasAnimationFrameScopeKey, publishCanvasAnimationFrame } from '../../engines/canvas/animationFrameBridge';
 import {
   checkNodeMorphSupport,
   createMorphPresetSnapshot,
@@ -200,19 +201,22 @@ export function useMotionPlayback({
   const [playheadMs, setPlayheadMs] = useState(0);
   const [isPlaying, setIsPlaying] = useState(false);
   const [previewActive, setPreviewActive] = useState(false);
+  const [playbackFrameSnapshot, setPlaybackFrameSnapshot] = useState<EvaluatedWorkspacePlaybackResult | null>(null);
   const playheadRef = useRef(0);
   playheadRef.current = playheadMs;
   const isPlayingRef = useRef(false);
   isPlayingRef.current = isPlaying;
   const playbackClockRef = useRef<ReturnType<typeof createMotionRuntimeClock> | null>(null);
+  const canvasFrameScopeKey = getCanvasAnimationFrameScopeKey(workspaceScope, activePage.document.id);
 
   const disposePlaybackClock = useCallback(() => {
     isPlayingRef.current = false;
+    publishCanvasAnimationFrame(canvasFrameScopeKey, 'motion', null);
     if (playbackClockRef.current) {
       playbackClockRef.current.dispose();
       playbackClockRef.current = null;
     }
-  }, []);
+  }, [canvasFrameScopeKey]);
 
   const pageClips = useMemo(
     () => (project.animations ?? []).filter((clip) => clip.pageId === activePage.id),
@@ -228,6 +232,21 @@ export function useMotionPlayback({
     return pageClips[0];
   }, [pageClips, activeClipId]);
 
+  const latestPlaybackInputsRef = useRef({
+    document: activePage.document,
+    activeClip,
+    isMotionSurfaceActive,
+    previewActive,
+    rigPosesByRigId,
+  });
+  latestPlaybackInputsRef.current = {
+    document: activePage.document,
+    activeClip,
+    isMotionSurfaceActive,
+    previewActive,
+    rigPosesByRigId,
+  };
+
   // Keep activeClipId aligned with page clips & reset playback synchronously on page, component master, or workspace switch.
   const prevScopePageRef = useRef(`${workspaceScope}:${scopeContextId ?? ''}:${activePage.id}:${activePage.document.id}`);
   useLayoutEffect(() => {
@@ -238,6 +257,7 @@ export function useMotionPlayback({
       setActiveClipId(null);
       setIsPlaying(false);
       setPreviewActive(false);
+      setPlaybackFrameSnapshot(null);
       setPlayheadMs(0);
       playheadRef.current = 0;
       onClearTransientRigPoses?.();
@@ -272,7 +292,8 @@ export function useMotionPlayback({
     wasMotionSurfaceActiveRef.current = isMotionSurfaceActive;
   }, [isMotionSurfaceActive, onClearTransientRigPoses]);
 
-  // Frame-accurate unified MotionRuntimeClock playback loop (visibility-aware, leak-free cleanup)
+  // Evaluate every visual frame in the clock and publish it directly to Canvas.
+  // React/Preact only receives a lower-frequency snapshot for timeline and inspector UI.
   useEffect(() => {
     if (!isMotionSurfaceActive || !isPlaying || !activeClip) {
       disposePlaybackClock();
@@ -281,11 +302,32 @@ export function useMotionPlayback({
     const duration = Math.max(100, activeClip.durationMs);
     const loop = activeClip.loop;
     let currentMs = playheadRef.current >= duration ? 0 : playheadRef.current;
+    let uiSnapshotElapsedMs = 0;
     if (currentMs !== playheadRef.current) {
       playheadRef.current = currentMs;
       setPlayheadMs(currentMs);
     }
 
+    const publishAt = (timeMs: number): EvaluatedWorkspacePlaybackResult => {
+      const latest = latestPlaybackInputsRef.current;
+      const evaluated = evaluateWorkspacePlaybackDocumentWithRigs({
+        document: latest.document,
+        activeClip: latest.activeClip,
+        playheadMs: timeMs,
+        isMotionSurfaceActive: latest.isMotionSurfaceActive,
+        isPlaying: true,
+        previewActive: latest.previewActive,
+        rigPosesByRigId: latest.rigPosesByRigId,
+      });
+      publishCanvasAnimationFrame(canvasFrameScopeKey, 'motion', {
+        document: evaluated.document,
+        rigs: evaluated.rigs,
+      });
+      return evaluated;
+    };
+
+    const initialFrame = publishAt(currentMs);
+    setPlaybackFrameSnapshot(initialFrame);
     isPlayingRef.current = true;
     const clock = createMotionRuntimeClock({
       maxDeltaMs: 100,
@@ -293,23 +335,27 @@ export function useMotionPlayback({
       onTick: (delta) => {
         if (!isPlayingRef.current) return false;
         const next = currentMs + delta;
-        if (next >= duration) {
-          if (loop) {
-            currentMs = Math.round(next % duration);
-            playheadRef.current = currentMs;
-            setPlayheadMs(currentMs);
-            return true;
-          }
+        if (next >= duration && !loop) {
           currentMs = duration;
           playheadRef.current = duration;
-          isPlayingRef.current = false;
+          const finalFrame = publishAt(duration);
+          setPlaybackFrameSnapshot(finalFrame);
           setPlayheadMs(duration);
+          isPlayingRef.current = false;
           setIsPlaying(false);
           return false;
         }
-        currentMs = Math.round(next);
+        currentMs = next >= duration
+          ? Math.round(next % duration)
+          : Math.round(next);
         playheadRef.current = currentMs;
-        setPlayheadMs(currentMs);
+        const evaluated = publishAt(currentMs);
+        uiSnapshotElapsedMs += delta;
+        if (uiSnapshotElapsedMs >= 100) {
+          uiSnapshotElapsedMs = 0;
+          setPlaybackFrameSnapshot(evaluated);
+          setPlayheadMs(currentMs);
+        }
         return true;
       },
     });
@@ -318,15 +364,27 @@ export function useMotionPlayback({
     clock.start();
     return () => {
       clock.dispose();
+      publishCanvasAnimationFrame(canvasFrameScopeKey, 'motion', null);
       if (playbackClockRef.current === clock) {
         playbackClockRef.current = null;
       }
     };
-  }, [isMotionSurfaceActive, isPlaying, activeClip?.id, activeClip?.durationMs, activeClip?.loop]);
+  }, [
+    isMotionSurfaceActive,
+    isPlaying,
+    activeClip?.id,
+    activeClip?.durationMs,
+    activeClip?.loop,
+    canvasFrameScopeKey,
+    disposePlaybackClock,
+  ]);
 
   const playbackEvaluation = useMemo(
-    () =>
-      evaluateWorkspacePlaybackDocumentWithRigs({
+    () => {
+      if (isMotionSurfaceActive && isPlaying && playbackFrameSnapshot) {
+        return playbackFrameSnapshot;
+      }
+      return evaluateWorkspacePlaybackDocumentWithRigs({
         document: activePage.document,
         activeClip,
         playheadMs,
@@ -334,7 +392,8 @@ export function useMotionPlayback({
         isPlaying,
         previewActive,
         rigPosesByRigId,
-      }),
+      });
+    },
     [
       activePage.document,
       activeClip,
@@ -343,6 +402,7 @@ export function useMotionPlayback({
       isPlaying,
       previewActive,
       rigPosesByRigId,
+      playbackFrameSnapshot,
     ],
   );
   const animatedMainDocument = playbackEvaluation.document;

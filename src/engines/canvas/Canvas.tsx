@@ -16,6 +16,8 @@ import { CanvasInteractiveOverlays, type HoveredAutoLayoutHandle } from './Canva
 import { MotionPathOverlay } from './MotionPathOverlay';
 import { BoneCanvasOverlay } from './BoneCanvasOverlay';
 import { CanvasSceneLayer } from './CanvasSceneLayer';
+import { getCanvasAnimationFrameScopeKey, subscribeCanvasAnimationFrame } from './animationFrameBridge';
+import { applyCanvasAnimationFrameToSvg } from './animationFrameDom';
 import { areSnapGuidesEqual, type SnapGuide } from './geometry';
 import {
   evaluateToolOperation,
@@ -101,6 +103,26 @@ export function Canvas({
   rigEditor,
 }: CanvasProps) {
   const svgRef = useRef<SVGSVGElement | null>(null);
+  const animationDocumentRef = useRef(document);
+  animationDocumentRef.current = document;
+  const animationNodeOverridesRef = useRef(nodeOverrides);
+  animationNodeOverridesRef.current = nodeOverrides;
+  const animationFrameScopeKey = workspace === 'main' || workspace === 'component'
+    ? getCanvasAnimationFrameScopeKey(workspace, document.id)
+    : null;
+
+  useLayoutEffect(() => {
+    if (!animationFrameScopeKey) return;
+    return subscribeCanvasAnimationFrame(animationFrameScopeKey, (frame) => {
+      if (!frame) return;
+      applyCanvasAnimationFrameToSvg(
+        svgRef.current,
+        animationDocumentRef.current,
+        frame,
+        animationNodeOverridesRef.current,
+      );
+    });
+  }, [animationFrameScopeKey]);
   const scrollAreaRef = useRef<HTMLDivElement | null>(null);
   const inlineTextInputRef = useRef<HTMLTextAreaElement | null>(null);
   const inlineTextCompositionRef = useRef(false);

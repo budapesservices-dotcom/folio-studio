@@ -60,6 +60,7 @@ import {
 } from '../prototype/overrideResolution';
 import {
   getAncestorGroupSvgTransformEntries,
+  getAncestorGroupSvgTransforms,
   type AncestorGroupSvgTransformEntry,
   resolveNodeEffectiveSvgTransform,
 } from './transformUtils';

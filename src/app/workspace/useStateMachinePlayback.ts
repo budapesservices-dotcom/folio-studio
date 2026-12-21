@@ -29,6 +29,7 @@ import {
   type StateMachineStepEvent,
 } from '../../engines/animation';
 import type { DocumentRigsEvaluationResult, RigSecondaryMotionState } from '../../engines/rig';
+import { getCanvasAnimationFrameScopeKey, publishCanvasAnimationFrame } from '../../engines/canvas/animationFrameBridge';
 import type { WorkspaceCommandClient } from '../mainCanvasCommandClient';
 import { createBrowserCharacterInputAdapter } from './characterInputAdapter';
 import { createDefaultStateMachineForScope } from './stateMachineEditorModel';
@@ -147,7 +148,6 @@ export function useStateMachinePlayback({
 
   const clockRef = useRef<ReturnType<typeof createMotionRuntimeClock> | null>(null);
   const runtimeStateRef = useRef<StateMachineRuntimeState | null>(null);
-  runtimeStateRef.current = runtimeState;
 
   const latestDocRef = useRef<FolioDocument>(activePage.document);
   latestDocRef.current = activePage.document;
@@ -166,16 +166,19 @@ export function useStateMachinePlayback({
   const secondaryMotionStateRef = useRef<RigSecondaryMotionState | null>(null);
   const latestNoticeRef = useRef(onNotice);
   latestNoticeRef.current = onNotice;
+  const scopeKey = `${workspaceScope}:${scopeContextId ?? ''}:${activePage.id}:${activePage.document.id}`;
+  const canvasFrameScopeKey = getCanvasAnimationFrameScopeKey(workspaceScope, activePage.document.id);
+  const uiSnapshotElapsedMsRef = useRef(0);
 
   const disposeClock = useCallback(() => {
+    publishCanvasAnimationFrame(canvasFrameScopeKey, 'state-machine', null);
     if (clockRef.current) {
       clockRef.current.dispose();
       clockRef.current = null;
     }
-  }, []);
+  }, [canvasFrameScopeKey]);
 
   // Reset live runtime cleanly on scope / page / component switch
-  const scopeKey = `${workspaceScope}:${scopeContextId ?? ''}:${activePage.id}:${activePage.document.id}`;
   const prevScopeKeyRef = useRef(scopeKey);
   useLayoutEffect(() => {
     if (prevScopeKeyRef.current !== scopeKey) {
@@ -276,6 +279,11 @@ export function useStateMachinePlayback({
     );
     secondaryMotionStateRef.current = initialEval.secondaryMotionState ?? null;
     runtimeStateRef.current = initialEval.nextState;
+    uiSnapshotElapsedMsRef.current = 0;
+    publishCanvasAnimationFrame(canvasFrameScopeKey, 'state-machine', {
+      document: initialEval.document,
+      rigs: initialEval.rigs,
+    });
     setRuntimeState(initialEval.nextState);
     setEvaluatedDocument(initialEval.document);
     setEvaluatedRigs(initialEval.rigs);
@@ -316,9 +324,17 @@ export function useStateMachinePlayback({
 
         secondaryMotionStateRef.current = evaluated.secondaryMotionState ?? null;
         runtimeStateRef.current = evaluated.nextState;
-        setRuntimeState(evaluated.nextState);
-        setEvaluatedDocument(evaluated.document);
-        setEvaluatedRigs(evaluated.rigs);
+        publishCanvasAnimationFrame(canvasFrameScopeKey, 'state-machine', {
+          document: evaluated.document,
+          rigs: evaluated.rigs,
+        });
+        uiSnapshotElapsedMsRef.current += deltaMs;
+        if (uiSnapshotElapsedMsRef.current >= 100) {
+          uiSnapshotElapsedMsRef.current = 0;
+          setRuntimeState(evaluated.nextState);
+          setEvaluatedDocument(evaluated.document);
+          setEvaluatedRigs(evaluated.rigs);
+        }
         if (evaluated.events.length > 0) {
           setRecentEvents((prev) => [...evaluated.events, ...prev].slice(0, 8));
         }
@@ -333,6 +349,7 @@ export function useStateMachinePlayback({
     clock.start();
     return () => {
       clock.dispose();
+      publishCanvasAnimationFrame(canvasFrameScopeKey, 'state-machine', null);
       inputAdapter?.dispose();
       characterRuntimeRef.current = null;
       secondaryMotionStateRef.current = null;
@@ -346,6 +363,7 @@ export function useStateMachinePlayback({
     activeMachine?.id,
     activeMachine?.input?.enabled,
     activeMachine?.characterPhysics?.enabled,
+    canvasFrameScopeKey,
     disposeClock,
   ]);
 
