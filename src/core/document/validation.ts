@@ -284,7 +284,7 @@ export function validateProject(input: unknown): ValidationResult {
         if (!isAnimationClipList(component.animations)) {
           return { ok: false, error: `Component "${component.name}" contains invalid animation clips.` };
         }
-        const trackReferenceError = validateComponentAnimationTrackReferences(component);
+        const trackReferenceError = validateComponentAnimationTrackReferences(component as unknown as ComponentDefinition);
         if (trackReferenceError) return { ok: false, error: trackReferenceError };
         const missingComponentScrollClip = component.animations.find(
           (clip) =>
