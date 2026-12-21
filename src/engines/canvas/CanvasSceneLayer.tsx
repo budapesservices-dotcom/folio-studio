@@ -46,10 +46,24 @@ interface CanvasPathGeometryCacheEntry {
   readonly points: PathNode['points'];
   readonly subpaths: PathNode['subpaths'];
   readonly closed: PathNode['closed'];
+  readonly domVersion: number;
+  readonly mainPaths: readonly SVGPathElement[];
+  readonly hitPaths: readonly SVGPathElement[];
   readonly serializationScratch: PathPointsSvgSerializationScratch;
 }
 
 const canvasPathGeometryCache = new WeakMap<SVGGElement, CanvasPathGeometryCacheEntry>();
+
+function areCachedSvgPathTargetsAttached(
+  wrapper: SVGGElement,
+  targets: readonly SVGPathElement[],
+): boolean {
+  for (let index = 0; index < targets.length; index += 1) {
+    const target = targets[index];
+    if (!target.isConnected || !wrapper.contains(target)) return false;
+  }
+  return true;
+}
 
 /**
  * Simple Path geometry can change every animation frame while its SVG styling,
@@ -241,10 +255,28 @@ export const CanvasSceneLayer = memo(function CanvasSceneLayer({
   instanceRigPosesByPath,
 }: CanvasSceneLayerProps) {
   const pathGeometryLayerRef = useRef<SVGGElement | null>(null);
+  const pathGeometryWrappersByNodeId = useRef(new Map<string, SVGGElement>());
+  const pathGeometryDomVersion = useRef(0);
   const stableClipIdsByNodeId = useRef(new Map<string, {
     readonly maskIds: readonly string[];
     readonly frameIds: readonly string[];
   }>());
+
+  useLayoutEffect(() => {
+    const layer = pathGeometryLayerRef.current;
+    if (!layer || typeof MutationObserver === 'undefined') return;
+
+    const observer = new MutationObserver((records) => {
+      for (let index = 0; index < records.length; index += 1) {
+        if (records[index].type === 'childList') {
+          pathGeometryDomVersion.current += 1;
+          break;
+        }
+      }
+    });
+    observer.observe(layer, { childList: true, subtree: true });
+    return () => observer.disconnect();
+  }, []);
 
   useLayoutEffect(() => {
     const layer = pathGeometryLayerRef.current;
@@ -262,21 +294,52 @@ export const CanvasSceneLayer = memo(function CanvasSceneLayer({
       }
     }
 
-    const wrappersByNodeId = new Map<string, SVGGElement>();
-    const wrappers = layer.querySelectorAll<SVGGElement>('[data-node-id]');
-    for (let i = 0; i < wrappers.length; i += 1) {
-      const nodeId = wrappers[i].getAttribute('data-node-id');
-      if (nodeId) wrappersByNodeId.set(nodeId, wrappers[i]);
+    const wrappersByNodeId = pathGeometryWrappersByNodeId.current;
+    if (wrappersByNodeId.size > renderNodes.length + 128) {
+      const activeNodeIds = new Set<string>();
+      for (const node of renderNodes) {
+        if (supportsCanvasPathGeometryOnlyUpdate(node)) activeNodeIds.add(node.id);
+      }
+      for (const nodeId of wrappersByNodeId.keys()) {
+        if (!activeNodeIds.has(nodeId)) wrappersByNodeId.delete(nodeId);
+      }
     }
 
+    let refreshWrappers = false;
+    for (const node of renderNodes) {
+      if (!supportsCanvasPathGeometryOnlyUpdate(node)) continue;
+      const wrapper = wrappersByNodeId.get(node.id);
+      if (!wrapper || !wrapper.isConnected || !layer.contains(wrapper)) {
+        refreshWrappers = true;
+        break;
+      }
+    }
+    if (refreshWrappers) {
+      wrappersByNodeId.clear();
+      const wrappers = layer.querySelectorAll<SVGGElement>('[data-node-id]');
+      for (let index = 0; index < wrappers.length; index += 1) {
+        const nodeId = wrappers[index].getAttribute('data-node-id');
+        if (nodeId) wrappersByNodeId.set(nodeId, wrappers[index]);
+      }
+    }
+
+    const domVersion = pathGeometryDomVersion.current;
     for (const node of renderNodes) {
       if (!supportsCanvasPathGeometryOnlyUpdate(node)) continue;
       const wrapper = wrappersByNodeId.get(node.id);
       if (!wrapper) continue;
       const cached = canvasPathGeometryCache.get(wrapper);
-      if (cached?.points === node.points && cached.subpaths === node.subpaths && cached.closed === node.closed) {
-        continue;
-      }
+      const geometryUnchanged =
+        cached?.points === node.points &&
+        cached.subpaths === node.subpaths &&
+        cached.closed === node.closed;
+      const cachedTargetsValid = Boolean(
+        cached &&
+        cached.domVersion === domVersion &&
+        areCachedSvgPathTargetsAttached(wrapper, cached.mainPaths) &&
+        areCachedSvgPathTargetsAttached(wrapper, cached.hitPaths),
+      );
+      if (geometryUnchanged && cachedTargetsValid) continue;
 
       const serializationScratch = cached?.serializationScratch ?? createPathPointsSvgSerializationScratch();
       const pathD = serializePathPointsToSvgDWithScratch(
@@ -285,11 +348,15 @@ export const CanvasSceneLayer = memo(function CanvasSceneLayer({
         node.subpaths,
         serializationScratch,
       );
-      const mainPaths = wrapper.querySelectorAll<SVGPathElement>('[data-folio-path-main-geometry="true"]');
+      const mainPaths = cachedTargetsValid
+        ? cached!.mainPaths
+        : Array.from(wrapper.querySelectorAll<SVGPathElement>('[data-folio-path-main-geometry="true"]'));
+      const hitPaths = cachedTargetsValid
+        ? cached!.hitPaths
+        : Array.from(wrapper.querySelectorAll<SVGPathElement>('[data-folio-path-hit-geometry="true"]'));
       for (let pathIndex = 0; pathIndex < mainPaths.length; pathIndex += 1) {
         mainPaths[pathIndex].setAttribute('d', pathD);
       }
-      const hitPaths = wrapper.querySelectorAll<SVGPathElement>('[data-folio-path-hit-geometry="true"]');
       for (let pathIndex = 0; pathIndex < hitPaths.length; pathIndex += 1) {
         hitPaths[pathIndex].setAttribute('d', pathD);
       }
@@ -297,6 +364,9 @@ export const CanvasSceneLayer = memo(function CanvasSceneLayer({
         points: node.points,
         subpaths: node.subpaths,
         closed: node.closed,
+        domVersion,
+        mainPaths,
+        hitPaths,
         serializationScratch,
       });
     }

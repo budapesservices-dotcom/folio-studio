@@ -166,6 +166,32 @@ describe('Bone Rig Path Skinning — production Canvas scale (Chromium)', () => 
       const evaluation = summarize(evaluationSamples);
       const render = summarize(renderSamples);
       const total = summarize(totalSamples);
+      const domQueryCounts = await browser.evaluate(`(() => {
+        const counts = { wrappers: 0, mainPaths: 0, hitPaths: 0 };
+        const original = Element.prototype.querySelectorAll;
+        Element.prototype.querySelectorAll = function(selector) {
+          if (selector === '[data-node-id]') counts.wrappers++;
+          else if (selector === '[data-folio-path-main-geometry="true"]') counts.mainPaths++;
+          else if (selector === '[data-folio-path-hit-geometry="true"]') counts.hitPaths++;
+          return original.call(this, selector);
+        };
+        try {
+          for (let frame = 44; frame < 50; frame++) {
+            window.__FOLIO_PATH_SKINNING_CANVAS_SCALE__.setPose(frame);
+          }
+        } finally {
+          Element.prototype.querySelectorAll = original;
+        }
+        return counts;
+      })()`);
+      console.log(
+        '[PathSkinningCanvasDomQueries] frames=6 wrappers=' + domQueryCounts.wrappers +
+        ' mainPaths=' + domQueryCounts.mainPaths +
+        ' hitPaths=' + domQueryCounts.hitPaths,
+      );
+      expect(domQueryCounts.wrappers).toBe(0);
+      expect(domQueryCounts.mainPaths).toBe(0);
+      expect(domQueryCounts.hitPaths).toBe(0);
       console.log(
         '[PathSkinningCanvasScale] paths=48 anchors=24576 samples=' +
         totalSamples.length +
