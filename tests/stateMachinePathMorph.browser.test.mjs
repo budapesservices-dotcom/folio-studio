@@ -301,7 +301,7 @@ describe("State Machine Path Morph browser runtime", () => {
     });
     try {
       await browser.evaluate("window.__FOLIO_SM__.step(500)");
-      const result = await browser.evaluate(`() => {
+      const result = await browser.evaluate(`(() => {
         const paths = Array.from(document.querySelectorAll("[data-folio-morph-path]"));
         const visible = paths[0], skinned = paths[1];
         return {
@@ -312,7 +312,7 @@ describe("State Machine Path Morph browser runtime", () => {
           types: skinned.__folioPathSkinPointTypes,
           errors: window.__folioSmErrors,
         };
-      }`);
+      })()`);
       expect(result.visibleD.match(/ C /g)).toHaveLength(5);
       expect(result.rawD.match(/ C /g)).toHaveLength(4);
       expect(result.sourceD).toBe(result.rawD);
