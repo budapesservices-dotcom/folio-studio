@@ -4,9 +4,11 @@ const hookState = vi.hoisted(() => {
   const states: unknown[] = [];
   const refs: Array<{ current: unknown }> = [];
   const effects: Array<{ cb: () => void | (() => void); deps?: readonly unknown[]; cleanup?: (() => void) | void }> = [];
+  const callbacks: Array<{ callback: unknown; deps?: readonly unknown[] }> = [];
   let stateIdx = 0;
   let refIdx = 0;
   let effectIdx = 0;
+  let callbackIdx = 0;
 
   return {
     reset() {
@@ -16,14 +18,17 @@ const hookState = vi.hoisted(() => {
         if (typeof eff.cleanup === 'function') eff.cleanup();
       }
       effects.length = 0;
+      callbacks.length = 0;
       stateIdx = 0;
       refIdx = 0;
       effectIdx = 0;
+      callbackIdx = 0;
     },
     beginRender() {
       stateIdx = 0;
       refIdx = 0;
       effectIdx = 0;
+      callbackIdx = 0;
     },
     useState<T>(initial: T | (() => T)): [T, (next: T | ((prev: T) => T)) => void] {
       const idx = stateIdx++;
@@ -46,8 +51,19 @@ const hookState = vi.hoisted(() => {
     useMemo<T>(factory: () => T): T {
       return factory();
     },
-    useCallback<T>(fn: T): T {
-      return fn;
+    useCallback<T>(fn: T, deps?: readonly unknown[]): T {
+      const idx = callbackIdx++;
+      const prev = callbacks[idx];
+      const changed =
+        !prev ||
+        !deps ||
+        !prev.deps ||
+        deps.length !== prev.deps.length ||
+        deps.some((dep, i) => !Object.is(dep, prev.deps![i]));
+      if (changed) {
+        callbacks[idx] = { callback: fn, deps };
+      }
+      return callbacks[idx].callback as T;
     },
     useEffect(cb: () => void | (() => void), deps?: readonly unknown[]) {
       const idx = effectIdx++;
