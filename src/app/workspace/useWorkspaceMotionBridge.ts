@@ -224,7 +224,6 @@ export function useWorkspaceMotionBridge(options: UseWorkspaceMotionBridgeOption
     motionPlaying: motion.isPlaying,
     motionPreviewActive: motion.previewActive,
     motionPlayheadMs: motion.playheadMs,
-    stateMachinePlaying: stateMachine.isLivePlaying,
   });
 
   const inactiveMainRigEvaluation = useMemo(() => {
