@@ -21,7 +21,6 @@ export interface UseAnimatedComponentsClockOptions {
   motionPlaying: boolean;
   motionPreviewActive: boolean;
   motionPlayheadMs: number;
-  stateMachinePlaying?: boolean;
 }
 
 export function useAnimatedComponentsClock(options: UseAnimatedComponentsClockOptions) {
@@ -35,7 +34,6 @@ export function useAnimatedComponentsClock(options: UseAnimatedComponentsClockOp
     motionPlaying,
     motionPreviewActive,
     motionPlayheadMs,
-    stateMachinePlaying = false,
   } = options;
 
   const canvasFrameScopeKey = getCanvasAnimationFrameScopeKey('main', document.id);
@@ -74,7 +72,6 @@ export function useAnimatedComponentsClock(options: UseAnimatedComponentsClockOp
     animationWorkspaceOpen ||
     activeEditorId !== 'main' ||
     (motionOpen && (motionPlaying || motionPreviewActive)) ||
-    stateMachinePlaying ||
     prefersReducedMotion();
 
   useEffect(() => {
