@@ -1,4 +1,3 @@
-import { runInNewContext } from 'node:vm';
 import { describe, expect, it } from 'vitest';
 import type { PathNode } from '../src/core/document/types';
 import { compileDocumentBoneRigs } from '../src/engines/animation/boneRigCodegen';
@@ -51,10 +50,12 @@ describe('Path Skinning browser codegen contract', () => {
       { id: 'open-end', x: 24, y: 24, pointType: 'corner' as const, cornerRadius: 8 },
     ];
     const js = emitPathSkinningRuntimeLines('', 'js').join('\n');
-    const context = runInNewContext(js + '\nglobalThis.__testSkinRoundCorners = skinRoundCorners;') as {
-      __testSkinRoundCorners: (anchors: typeof points, closed: boolean, hasRoundedCorners: boolean) => typeof points;
-    };
-    const generated = context.__testSkinRoundCorners(points, false, true);
+    const createRuntimeFunction = Function(js + '\nreturn skinRoundCorners;') as () => (
+      anchors: typeof points,
+      closed: boolean,
+      hasRoundedCorners: boolean,
+    ) => typeof points;
+    const generated = createRuntimeFunction()(points, false, true);
     const native = applyCornerRoundingToAnchors(points, false);
 
     expect(generated).toEqual(native);
