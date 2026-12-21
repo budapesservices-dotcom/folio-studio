@@ -656,7 +656,10 @@ export function executeSetLayerNodeAction(
           case 'opacity': ov.opacity = Number(appliedValue); break;
           case 'transform':
             ov.transform = String(appliedValue ?? '');
-            appliedTransformChannels = parseTransformChannels(ov.transform);
+            const restoredTransform = ov.transform.trim();
+            appliedTransformChannels = restoredTransform && restoredTransform.toLowerCase() !== 'none'
+              ? parseTransformChannels(restoredTransform)
+              : undefined;
             if (appliedTransformChannels) ov.transformChannels = appliedTransformChannels;
             else delete ov.transformChannels;
             if (restoreHoverTransformOrigin) ov.transformOrigin = restoreHoverTransformOrigin;
