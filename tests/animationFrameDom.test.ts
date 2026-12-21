@@ -87,7 +87,7 @@ describe('Canvas Node Logic sparse frame patching', () => {
     const untouched = createNode('untouched');
     const document = createDocument([target, untouched]);
     const targetWrapper = createMockElement(true, target.id);
-    const untouchedWrapper = createMockElement(true, target.id);
+    const untouchedWrapper = createMockElement(true, untouched.id);
     const svg = createMockSvg(new Map([
       [target.id, targetWrapper],
       [untouched.id, untouchedWrapper],
@@ -117,7 +117,7 @@ describe('Canvas Node Logic sparse frame patching', () => {
     const untouched = createNode('untouched');
     const document = createDocument([target, untouched]);
     const targetWrapper = createMockElement(true, target.id);
-    const untouchedWrapper = createMockElement(true, target.id);
+    const untouchedWrapper = createMockElement(true, untouched.id);
     const svg = createMockSvg(new Map([
       [target.id, targetWrapper],
       [untouched.id, untouchedWrapper],
