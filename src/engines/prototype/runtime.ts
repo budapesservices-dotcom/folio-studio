@@ -991,7 +991,9 @@ export function createPrototypeRuntime(
           );
           if (channels) {
             target.transformChannels = channels;
-            target.transform = serializeVisualTransformToCss(channels);
+            target.transform = rawT <= 0
+              ? (typeof tr.fromValue === 'string' ? tr.fromValue : '')
+              : serializeVisualTransformToCss(channels);
           } else {
             delete target.transformChannels;
             target.transform = interpolateTransformString(
