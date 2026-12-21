@@ -8,7 +8,10 @@ import {
   createRectNode,
 } from '../src/core/document/factory';
 import { createAnimationClip } from '../src/engines/animation/evaluator';
-import { evaluateCanvasComponentAnimationFrames } from '../src/engines/canvas/componentAnimationFrames';
+import {
+  componentAnimationsNeedPreactFrameFallback,
+  evaluateCanvasComponentAnimationFrames,
+} from '../src/engines/canvas/componentAnimationFrames';
 
 function createAutoplayComponent() {
   const masterNode = {
@@ -107,4 +110,68 @@ describe('Canvas component animation frame evaluation', () => {
     expect(frames[1].nodes[0].x).toBeCloseTo(50, 4);
     expect(frames[3].nodes[0].x).toBeCloseTo(50, 4);
   });
+  it('keeps simple transform and color tracks on the direct DOM path', () => {
+    const component = createAutoplayComponent();
+    const instance = createComponentInstance(component, 100, 80, 'direct-instance');
+    const baseNode = component.document.nodes[0];
+    const directStyleClip = createAnimationClip({
+      id: 'direct-style-clip',
+      name: 'Color and Move',
+      pageId: 'component-master',
+      durationMs: 100,
+      loop: true,
+      autoplay: true,
+      tracks: [
+        {
+          id: 'fill-track',
+          targetNodeId: baseNode.id,
+          property: 'fill',
+          keyframes: [
+            { id: 'fill-start', timeMs: 0, value: '#ffffff', easing: 'linear' },
+            { id: 'fill-end', timeMs: 100, value: '#000000', easing: 'linear' },
+          ],
+        },
+        {
+          id: 'stroke-track',
+          targetNodeId: baseNode.id,
+          property: 'strokeWidth',
+          keyframes: [
+            { id: 'stroke-start', timeMs: 0, value: 1, easing: 'linear' },
+            { id: 'stroke-end', timeMs: 100, value: 4, easing: 'linear' },
+          ],
+        },
+      ],
+    });
+    const directComponent = { ...component, animations: [directStyleClip] };
+    expect(componentAnimationsNeedPreactFrameFallback([instance], [directComponent])).toBe(false);
+  });
+
+  it('retains the render fallback for advanced style and effect channels', () => {
+    const component = createAutoplayComponent();
+    const instance = createComponentInstance(component, 100, 80, 'fallback-instance');
+    const baseNode = component.document.nodes[0];
+    const advancedClip = createAnimationClip({
+      id: 'advanced-style-clip',
+      name: 'Trim and Blur',
+      pageId: 'component-master',
+      durationMs: 100,
+      loop: true,
+      autoplay: true,
+      tracks: [
+        {
+          id: 'radius-track',
+          targetNodeId: baseNode.id,
+          property: 'radius',
+          keyframes: [
+            { id: 'radius-start', timeMs: 0, value: 0, easing: 'linear' },
+            { id: 'radius-end', timeMs: 100, value: 12, easing: 'linear' },
+          ],
+        },
+      ],
+    });
+    expect(
+      componentAnimationsNeedPreactFrameFallback([instance], [{ ...component, animations: [advancedClip] }]),
+    ).toBe(true);
+  });
+
 });
