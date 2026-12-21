@@ -30,6 +30,11 @@ jobs:
         run: npm run check
       - name: Lint
         run: npm run lint
+      - name: Install isolated official React DOM test runtime
+        run: |
+          mkdir -p "$RUNNER_TEMP/folio-react-dom-runtime"
+          npm install --prefix "$RUNNER_TEMP/folio-react-dom-runtime" --no-save --no-package-lock --no-audit --no-fund react@19.3.1 react-dom@19.3.1
+          echo "FOLIO_REACT_DOM_NODE_MODULES=$RUNNER_TEMP/folio-react-dom-runtime/node_modules" >> "$GITHUB_ENV"
       - name: Run tests
         timeout-minutes: 15
         run: npm test
