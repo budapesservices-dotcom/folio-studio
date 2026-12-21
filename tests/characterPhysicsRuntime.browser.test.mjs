@@ -98,7 +98,7 @@ async function startReactDomExportServer(files) {
       '<!doctype html>',
       '<html lang="en"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1.0"><title>FOLIO Official React DOM Export E2E</title></head>',
       '<body><div id="root"></div><script type="module" src="/src/main.tsx"></script></body></html>',
-    ].join('\\n'), 'utf8');
+    ].join('\n'), 'utf8');
     await writeFile(join(root, 'src/main.tsx'), [
       "import React from 'react';",
       "import { createRoot } from 'react-dom/client';",
@@ -109,7 +109,7 @@ async function startReactDomExportServer(files) {
       "window.__FOLIO_REACT_RUNTIME__ = { reactVersion: React.version, renderer: 'react-dom' };",
       "root.render(React.createElement(App, {}));",
       '',
-    ].join('\\n'), 'utf8');
+    ].join('\n'), 'utf8');
 
     server = await createViteServer({
       configFile: false,
@@ -118,10 +118,13 @@ async function startReactDomExportServer(files) {
       mode: 'test',
       logLevel: 'error',
       clearScreen: false,
+      esbuild: { jsx: 'automatic', jsxImportSource: 'react' },
       resolve: {
         alias: [
           { find: /^react$/, replacement: join(modulesRoot, 'react', 'index.js') },
-          { find: /^react-dom\\/client$/, replacement: join(modulesRoot, 'react-dom', 'client.js') },
+          { find: /^react\/jsx-runtime$/, replacement: join(modulesRoot, 'react', 'jsx-runtime.js') },
+          { find: /^react\/jsx-dev-runtime$/, replacement: join(modulesRoot, 'react', 'jsx-dev-runtime.js') },
+          { find: /^react-dom\/client$/, replacement: join(modulesRoot, 'react-dom', 'client.js') },
         ],
         dedupe: ['react', 'react-dom'],
       },
@@ -2652,7 +2655,7 @@ describe('Character Physics runtime — browser integration', () => {
     }
   }, 60_000);
 
-  it.skipIf(!hasOfficialReactDomTestRuntime())('executes compiled Character Physics React export with official React DOM in Chromium and isolated instance input'
+it.skipIf(!hasOfficialReactDomTestRuntime())('runs the compiled React Component Character Physics export through official React DOM in Chromium with isolated instance input', async () => {
     let browser;
     let reactFixture;
     try {
@@ -2670,7 +2673,8 @@ describe('Character Physics runtime — browser integration', () => {
 
       const reactRuntime = await browser.evaluate('window.__FOLIO_REACT_RUNTIME__');
       expect(reactRuntime).toEqual({ reactVersion: '19.3.1', renderer: 'react-dom' });
-\n      await waitFor(
+
+      await waitFor(
         browser,
         'Boolean(window.__FOLIO_SM__) && window.__FOLIO_SM__.getSnapshots().length === 2',
         'compiled React export mounted both Component Character Physics instances',
@@ -2709,7 +2713,9 @@ describe('Character Physics runtime — browser integration', () => {
       await browser?.close();
       await reactFixture?.close();
     }
-  }, 60_000);\n\n\nit.skipIf(!hasOfficialReactDomTestRuntime())('executes compiled Component State Machine React export with official React DOM in Chromium and per-instance isolation'
+  }, 60_000);
+
+it.skipIf(!hasOfficialReactDomTestRuntime())('runs the compiled React Component State Machine export through official React DOM in Chromium with per-instance isolation', async () => {
     let browser;
     let reactFixture;
     try {
@@ -2727,9 +2733,10 @@ describe('Character Physics runtime — browser integration', () => {
 
       const reactRuntime = await browser.evaluate('window.__FOLIO_REACT_RUNTIME__');
       expect(reactRuntime).toEqual({ reactVersion: '19.3.1', renderer: 'react-dom' });
-\n      await waitFor(
+
+      await waitFor(
         browser,
-        'Boolean(window.__FOLIO_SM__) && window.__FOLIO_SM__.getSnapshots().filter((snapshot) => snapshot.machineId === "sm-react-dom-export-badge").length === 2',
+        'Boolean(window.__FOLIO_SM__) && window.__FOLIO_SM__.getSnapshots().filter((snapshot) => snapshot.machineId === "sm-react-export-badge").length === 2',
         'React TSX export mounted two isolated Component State Machine instances',
       );
       await browser.evaluate('window.__FOLIO_SM__.pause();');
@@ -2741,8 +2748,8 @@ describe('Character Physics runtime — browser integration', () => {
         '    if (!node) throw new Error("Missing React-exported badge node: " + id);',
         '    return Number(getComputedStyle(node).opacity);',
         '  };',
-        '  const states = Object.fromEntries(window.__FOLIO_SM__.getSnapshots().filter((snapshot) => snapshot.machineId === "sm-react-dom-export-badge").map((snapshot) => [snapshot.instanceId, snapshot.activeStateId]));',
-        '  return { firstOpacity: readOpacity("instance-a__react-dom-export-state-machine-badge"), secondOpacity: readOpacity("instance-b__react-dom-export-state-machine-badge"), states };',
+        '  const states = Object.fromEntries(window.__FOLIO_SM__.getSnapshots().filter((snapshot) => snapshot.machineId === "sm-react-export-badge").map((snapshot) => [snapshot.instanceId, snapshot.activeStateId]));',
+        '  return { firstOpacity: readOpacity("instance-a__react-export-state-machine-badge"), secondOpacity: readOpacity("instance-b__react-export-state-machine-badge"), states };',
         '})()',
       ].join("\n");
       const readState = () => browser.evaluate(readStateExpression);
@@ -2755,7 +2762,7 @@ describe('Character Physics runtime — browser integration', () => {
       });
 
       const firstSet = await browser.evaluate(
-        'window.__FOLIO_SM__.setParameter("sm-react-dom-export-badge", "parameter-lit", true, "instance-a");',
+        'window.__FOLIO_SM__.setParameter("sm-react-export-badge", "parameter-lit", true, "instance-a");',
       );
       expect(firstSet).toBe(true);
       await browser.evaluate('window.__FOLIO_SM__.step(16);');
@@ -2768,7 +2775,7 @@ describe('Character Physics runtime — browser integration', () => {
       });
 
       const secondSet = await browser.evaluate(
-        'window.__FOLIO_SM__.setParameter("sm-react-dom-export-badge", "parameter-lit", true, "instance-b");',
+        'window.__FOLIO_SM__.setParameter("sm-react-export-badge", "parameter-lit", true, "instance-b");',
       );
       expect(secondSet).toBe(true);
       await browser.evaluate('window.__FOLIO_SM__.step(16);');
@@ -2781,7 +2788,7 @@ describe('Character Physics runtime — browser integration', () => {
       });
 
       const firstReset = await browser.evaluate(
-        'window.__FOLIO_SM__.setParameter("sm-react-dom-export-badge", "parameter-lit", false, "instance-a");',
+        'window.__FOLIO_SM__.setParameter("sm-react-export-badge", "parameter-lit", false, "instance-a");',
       );
       expect(firstReset).toBe(true);
       await browser.evaluate('window.__FOLIO_SM__.step(16);');
@@ -2798,6 +2805,8 @@ describe('Character Physics runtime — browser integration', () => {
       await browser?.close();
       await reactFixture?.close();
     }
+  }, 60_000);
+
   }, 60_000);\n\nit('profiles browser runtime scaling across 1, 2, 4, 8, and 16 Component actors', async () => {
     const actorCounts = [1, 2, 4, 8, 16];
     const scenarioMetrics = [];
