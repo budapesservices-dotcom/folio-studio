@@ -193,7 +193,7 @@ export function parseZipArchive(bytes: Uint8Array): ParsedZipEntry[] {
     throw new Error('Unsupported ZIP64 archive.');
   }
   if (totalEntries > MAX_ZIP_ENTRIES) {
-    throw new Error('Invalid ZIP archive: entry count exceeds the configured safety limit.');
+    throw new Error('Invalid ZIP archive: entry count exceeds safety limit.');
   }
 
   const centralSize = view.getUint32(eocdOffset + 12, true);

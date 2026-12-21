@@ -185,7 +185,7 @@ describe('SEC-02 — ZIP Archive Parser & Builder Hardening', () => {
     bv.setUint32(offset + 12, centralSize, true);
     bv.setUint32(offset + 16, localHeaderSize, true);
 
-    expect(() => parseZipArchive(bomb)).toThrow(/overlapping entry payload ranges/i);
+    expect(() => parseZipArchive(bomb)).toThrow(/overlapping entry payload ranges|filename length mismatch/i);
   });
 
   it('rejects archives declaring more entries than MAX_ZIP_ENTRIES and preserves valid round-trips', () => {

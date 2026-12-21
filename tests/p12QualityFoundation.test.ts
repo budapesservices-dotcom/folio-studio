@@ -168,6 +168,7 @@ describe('P1.2 — Architecture Documentation Synchronization', () => {
 
     // Explicit separation between implemented engines and planned/not-yet-implemented engines
     expect(archDoc).toContain('Implemented');
-    expect(archDoc).toContain('Planned');
+    expect(archDoc).toContain('Agreed (Roadmap)');
+    expect(archDoc).toContain('Open');
   });
 });

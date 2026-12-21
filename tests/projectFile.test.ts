@@ -3,6 +3,7 @@ import { openProjectFile } from '../src/app/projectFileActions';
 import { createEditorState, editorReducer } from '../src/app/editorReducer';
 import { createInitialProject, createRectNode } from '../src/core/document/factory';
 import type { ComponentInstanceNode, FolioProject, GroupNode } from '../src/core/document/types';
+import { computeBytesSha256 } from '../src/core/persistence/assetStore';
 import { downloadProject, readProjectFile } from '../src/core/persistence/projectFile';
 import { validateProject } from '../src/core/document/validation';
 import { MAX_AST_DEPTH } from '../src/core/document/validation/nodesAndDocument';
@@ -494,17 +495,31 @@ describe('Project JSON AST depth safety', () => {
       ...project,
       extensionPayload: nestedPayload,
     };
+    const projectJson = JSON.stringify(deeplyNestedProject);
+    const projectBytes = new TextEncoder().encode(projectJson);
+    const projectHash = await computeBytesSha256(projectBytes);
     const archiveBytes = buildZipArchive([
       {
         path: 'manifest.json',
         content: JSON.stringify({
           containerFormat: 'flop-archive',
-          containerVersion: 1,
+          containerVersion: 2,
+          projectFormatVersion: deeplyNestedProject.formatVersion,
+          projectId: deeplyNestedProject.metadata.id,
+          projectName: deeplyNestedProject.metadata.name,
+          assetCount: 0,
+          extractedAssetCount: 0,
+          entries: [{
+            path: 'project.json',
+            role: 'project',
+            sha256: projectHash,
+            byteLength: projectBytes.byteLength,
+          }],
         }),
       },
       {
         path: 'project.json',
-        content: JSON.stringify(deeplyNestedProject),
+        content: projectJson,
       },
     ]);
 
