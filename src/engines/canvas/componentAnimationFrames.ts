@@ -113,9 +113,10 @@ export function componentAnimationsNeedPreactFrameFallback(
       hasLogicControl: Boolean(component.nodeLogicEnabled),
     }).filter((entry) => entry.effectiveAutoplay);
     const nodeById = new Map(component.document.nodes.map((node) => [node.id, node]));
+    const propertiesByTarget = new Map<string, Set<string>>();
 
     for (const entry of autoplayEntries) {
-      const propertiesByTarget = new Map<string, Set<string>>();
+      if ((entry.clip.boneTracks?.length ?? 0) > 0) return true;
       for (const track of entry.clip.tracks) {
         let properties = propertiesByTarget.get(track.targetNodeId);
         if (!properties) {
@@ -124,7 +125,9 @@ export function componentAnimationsNeedPreactFrameFallback(
         }
         properties.add(track.property);
       }
+    }
 
+    for (const entry of autoplayEntries) {
       for (const track of entry.clip.tracks) {
         const target = nodeById.get(track.targetNodeId);
         if (!target) return true;
