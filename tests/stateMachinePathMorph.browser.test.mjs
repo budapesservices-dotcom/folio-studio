@@ -361,8 +361,9 @@ describe("State Machine Path Morph browser runtime", () => {
       expect(initial.sourceD).toBe(initial.rawD);
       expect(initial.radii[1]).toBeCloseTo(4, 1);
 
+      // setParameter dispatches tickAll(0, true), which starts the transition immediately.
+      // One 100ms step therefore samples the 200ms transition at its midpoint.
       await browser.evaluate("window.__FOLIO_SM__.setParameter(\"sm-browser-morph-machine\", \"open\", true)");
-      await browser.evaluate("window.__FOLIO_SM__.step(100)");
       await browser.evaluate("window.__FOLIO_SM__.step(100)");
       const transition = await browser.evaluate(`(() => {
         const paths = Array.from(document.querySelectorAll("[data-folio-morph-path]"));
@@ -387,11 +388,11 @@ describe("State Machine Path Morph browser runtime", () => {
       expect(Number(transition.fadeOpacity)).toBeCloseTo(0.5, 1);
       expect(transition.rawD.match(/ C /g)).toHaveLength(4);
       expect(transition.sourceD).toBe(transition.rawD);
-      expect(transition.radii[1]).toBeCloseTo(2.8, 1);
+      expect(transition.radii[1]).toBeCloseTo(2.4, 1);
       expect(transition.types).toEqual(["c", "c", "c", "c"]);
       expect(transition.errors).toEqual([]);
 
-      await browser.evaluate("window.__FOLIO_SM__.step(100); window.__FOLIO_SM__.step(100)");
+      await browser.evaluate("window.__FOLIO_SM__.step(100)");
       const restored = await browser.evaluate(`(() => {
         const root = document.querySelector("[data-folio-id=sm-browser-morph-target]");
         const paths = Array.from(root.querySelectorAll("[data-folio-morph-path]"));
