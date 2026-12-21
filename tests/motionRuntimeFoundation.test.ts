@@ -896,15 +896,16 @@ describe('FOLIO Motion System — Phase 1: Unified Runtime Foundation', () => {
     };
 
     const composed = composeMotionPoseLayers([baseLayer, crossfadeLayer, springAdditiveLayer]);
-    // x: lerp(100 -> 200, 0.5) = 150, then + 20 * 0.5 = 160
-    expect(composed.hero.x).toBe(160);
-    // y: lerp(50 -> 150, 0.5) = 100
+    // Default source priorities: Timeline (100) -> Spring (400) -> State Machine (500).
+    // Spring first adds 10 to x, then State Machine crossfades 110 -> 200 at 0.5 = 155.
+    expect(composed.hero.x).toBe(155);
+    // y is only authored by Timeline and State Machine: lerp(50 -> 150, 0.5) = 100.
     expect(composed.hero.y).toBe(100);
-    // rotation: 10 + 12 * 0.5 = 16
+    // Spring adds 12 * 0.5 after the Timeline base rotation.
     expect(composed.hero.rotation).toBe(16);
-    // scale: 1 + (1.2 - 1) * 0.5 = 1.1
+    // Spring additive scale: 1 + (1.2 - 1) * 0.5 = 1.1.
     expect(composed.hero.scale).toBe(1.1);
-    // opacity: lerp(0.8 -> 1.0, 0.5) = 0.9
+    // State Machine crossfades opacity after the Timeline base: lerp(0.8 -> 1.0, 0.5) = 0.9.
     expect(composed.hero.opacity).toBe(0.9);
   });
 
