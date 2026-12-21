@@ -94,7 +94,7 @@ function buildScenario(instanceCount: number) {
   return { component, child, instances, mainDocument };
 }
 
-function BenchmarkHarness(props: { instanceCount: number }) {
+function BenchmarkHarness(props: { instanceCount: number; scenario: ReturnType<typeof buildScenario> }) {
   const { component, child, instances, mainDocument } = props.scenario;
   const svgRef = useRef<SVGSVGElement | null>(null);
   if (activeState) activeState.renderCount += 1;
@@ -185,10 +185,6 @@ function BenchmarkHarness(props: { instanceCount: number }) {
   );
 }
 
-// The small scenario object is attached to the function by startScenario to keep
-// the benchmark component's public props serializable across the browser boundary.
-(BenchmarkHarness as unknown as { scenario?: ReturnType<typeof buildScenario> }).scenario = undefined;
-
 function renderScenario(instanceCount: number): void {
   const scenario = buildScenario(instanceCount);
   const scopeKey = getCanvasAnimationFrameScopeKey('main', scenario.mainDocument.id);
@@ -204,8 +200,7 @@ function renderScenario(instanceCount: number): void {
     documentId: scenario.mainDocument.id,
     instanceCount,
   };
-  (BenchmarkHarness as unknown as { scenario: ReturnType<typeof buildScenario> }).scenario = scenario;
-  render(h(BenchmarkHarness, { instanceCount }), ROOT);
+  render(h(BenchmarkHarness, { instanceCount, scenario }), ROOT);
 }
 
 function getReport() {
