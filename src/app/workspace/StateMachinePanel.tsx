@@ -185,7 +185,7 @@ export function StateMachinePanel({
   // The authoring inspector must remain usable before the playback runtime is
   // initialized (for example immediately after reopening a saved Component).
   // A matching live state wins; otherwise resolve the machine's default state.
-  const runtimeActiveStateId = runtimeState?.machineId === activeMachine.id
+  const runtimeActiveStateId = runtimeState?.machineId === activeMachine?.id
     ? runtimeState.activeStateId
     : null;
   const activeFacialClip = resolveStateMachineEditorClip(
