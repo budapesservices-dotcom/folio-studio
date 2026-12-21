@@ -256,6 +256,6 @@ function getReport() {
     return getReport();
   },
   isReady() {
-    return Boolean(document.getElementById('benchmark-canvas') && activeState);
+    return Boolean(ROOT);
   },
 };
