@@ -12,7 +12,10 @@ import {
 } from './transformUtils';
 import type { PrototypeNodeOverride } from '../prototype/runtime';
 import type { CanvasAnimationFrame } from './animationFrameBridge';
-import { evaluateCanvasComponentAnimationFrames } from './componentAnimationFrames';
+import {
+  evaluateCanvasComponentAnimationFrames,
+  type CanvasComponentAnimationFrameTarget,
+} from './componentAnimationFrames';
 
 interface CanvasNodeDomTargets {
   visual: SVGGElement | null;
@@ -25,6 +28,8 @@ interface CanvasNodeDomTargets {
 interface ComponentNodeMapsCache {
   readonly baseNodesById: Map<string, DesignNode>;
   readonly evaluatedNodesById: Map<string, DesignNode>;
+  baseNodes: readonly DesignNode[] | null;
+  evaluatedNodes: readonly DesignNode[] | null;
 }
 
 interface BoneDomTargets {
@@ -44,6 +49,7 @@ interface CanvasAnimationDomCache {
   componentNodeWrappers: Map<string, SVGGElement>;
   baseComponentNodesByPath: Map<string, readonly DesignNode[]>;
   componentNodeMapsByPath: Map<string, ComponentNodeMapsCache>;
+  componentBaseFrames: readonly CanvasComponentAnimationFrameTarget[] | null;
   componentBaseSignature: {
     document: FolioDocument;
     components: readonly ComponentDefinition[];
@@ -52,6 +58,7 @@ interface CanvasAnimationDomCache {
     instanceRigPosesByPath?: Readonly<Record<string, Readonly<DocumentRigPoseInput>>>;
   } | null;
   ancestorTransformGroups: SVGGElement[];
+  ancestorRuntimeGroupsByPath: Map<string, Map<string, SVGGElement[]>>;
   boneTargets: Map<string, Map<string, BoneDomTargets>>;
   boneConnectors: Map<string, SVGLineElement>;
   baseDocument: FolioDocument | null;
@@ -70,8 +77,10 @@ function createDomCache(svg: SVGSVGElement): CanvasAnimationDomCache {
     componentNodeWrappers: new Map(),
     baseComponentNodesByPath: new Map(),
     componentNodeMapsByPath: new Map(),
+    componentBaseFrames: null,
     componentBaseSignature: null,
     ancestorTransformGroups: [],
+    ancestorRuntimeGroupsByPath: new Map(),
     boneTargets: new Map(),
     boneConnectors: new Map(),
     baseDocument: null,
@@ -116,6 +125,25 @@ function refreshDomCache(svg: SVGSVGElement, cache: CanvasAnimationDomCache): vo
   cache.ancestorTransformGroups = Array.from(
     svg.querySelectorAll<SVGGElement>('[data-folio-ancestor-transform-id]'),
   );
+  cache.ancestorRuntimeGroupsByPath.clear();
+  for (const group of cache.ancestorTransformGroups) {
+    if (group.getAttribute('data-folio-ancestor-transform-part') !== 'runtime') continue;
+    const nodeId = group.getAttribute('data-folio-ancestor-transform-local-id')
+      ?? group.getAttribute('data-folio-ancestor-transform-id');
+    if (!nodeId) continue;
+    const instancePath = group.getAttribute('data-folio-instance-path') ?? '';
+    let groupsByNodeId = cache.ancestorRuntimeGroupsByPath.get(instancePath);
+    if (!groupsByNodeId) {
+      groupsByNodeId = new Map();
+      cache.ancestorRuntimeGroupsByPath.set(instancePath, groupsByNodeId);
+    }
+    let groups = groupsByNodeId.get(nodeId);
+    if (!groups) {
+      groups = [];
+      groupsByNodeId.set(nodeId, groups);
+    }
+    groups.push(group);
+  }
   cache.boneOverlay = svg.querySelector<SVGGElement>('.canvas-bone-rig-overlay');
 
   cache.boneOverlay?.querySelectorAll<SVGElement>('[data-rig-id][data-bone-id]').forEach((element) => {
@@ -265,6 +293,22 @@ function updateAncestorTransforms(
         node.y + node.height / 2,
       )?.svgTransform;
     }
+    setAttributeIfChanged(group, 'transform', transform ?? null);
+  }
+}
+
+function updateAncestorRuntimeTransformForNode(
+  cache: CanvasAnimationDomCache,
+  nodeId: string,
+  node: DesignNode,
+  nodeOverrides: Readonly<Record<string, PrototypeNodeOverride>> | undefined,
+  overrideIdPrefix = '',
+  instancePath?: string,
+): void {
+  const groups = cache.ancestorRuntimeGroupsByPath.get(instancePath ?? '')?.get(nodeId);
+  if (!groups) return;
+  const transform = resolveNodeRuntimeSvgTransform(node, nodeOverrides, overrideIdPrefix);
+  for (const group of groups) {
     setAttributeIfChanged(group, 'transform', transform ?? null);
   }
 }
@@ -466,18 +510,57 @@ export function applyCanvasAnimationFrameToSvg(
   }
   const isGpuHybrid = svg.getAttribute('data-renderer') === 'gpu-hybrid';
   if (!isGpuHybrid) {
-    // Node Logic frames reuse the exact base document; avoid allocating a fresh
-    // node index Map on every RAF tick when only runtime overrides have changed.
+    // At the base pose, Node Logic only changes its overridden targets. Avoid
+    // walking every page node on every RAF tick; animated scene frames retain
+    // the complete evaluator below.
+    let hasNodeLogicOverrides = false;
+    if (frameNodeOverrides) {
+      for (const nodeId in frameNodeOverrides) {
+        if (Object.prototype.hasOwnProperty.call(frameNodeOverrides, nodeId)) {
+          hasNodeLogicOverrides = true;
+          break;
+        }
+      }
+    }
+    const useSparseNodeLogicFrame =
+      frame.nodeLogicActive === true &&
+      frame.animationTimeMs === 0 &&
+      frame.document === baseDocument &&
+      hasNodeLogicOverrides;
+
     const evaluatedNodesById = frame.document === baseDocument
       ? cache.baseNodesById
       : new Map(frame.document.nodes.map((node) => [node.id, node]));
-    updateAncestorTransforms(cache, evaluatedNodesById, frameNodeOverrides);
 
-    for (const [nodeId, nextNode] of evaluatedNodesById) {
-      const baseNode = cache.baseNodesById.get(nodeId);
-      const wrapper = cache.nodeWrappers.get(nodeId);
-      if (!baseNode || !wrapper) continue;
-      updateNodeFrame(cache, wrapper, baseNode, nextNode, evaluatedNodesById, frameNodeOverrides);
+    if (useSparseNodeLogicFrame && frameNodeOverrides) {
+      for (const nodeId in frameNodeOverrides) {
+        if (!Object.prototype.hasOwnProperty.call(frameNodeOverrides, nodeId)) continue;
+        const baseNode = cache.baseNodesById.get(nodeId);
+        const wrapper = cache.nodeWrappers.get(nodeId);
+        if (!baseNode || !wrapper) continue;
+        updateAncestorRuntimeTransformForNode(
+          cache,
+          nodeId,
+          baseNode,
+          frameNodeOverrides,
+        );
+        updateNodeFrame(
+          cache,
+          wrapper,
+          baseNode,
+          baseNode,
+          evaluatedNodesById,
+          frameNodeOverrides,
+        );
+      }
+    } else {
+      updateAncestorTransforms(cache, evaluatedNodesById, frameNodeOverrides);
+      for (const [nodeId, nextNode] of evaluatedNodesById) {
+        const baseNode = cache.baseNodesById.get(nodeId);
+        const wrapper = cache.nodeWrappers.get(nodeId);
+        if (!baseNode || !wrapper) continue;
+        updateNodeFrame(cache, wrapper, baseNode, nextNode, evaluatedNodesById, frameNodeOverrides);
+      }
     }
 
     if (frame.animationTimeMs !== undefined && components.length > 0) {
@@ -492,6 +575,7 @@ export function applyCanvasAnimationFrameToSvg(
       ) {
         cache.baseComponentNodesByPath.clear();
         cache.componentNodeMapsByPath.clear();
+        cache.componentBaseFrames = null;
         cache.componentBaseSignature = {
           document: baseDocument,
           components,
@@ -501,16 +585,25 @@ export function applyCanvasAnimationFrameToSvg(
         };
       }
 
-      const componentFrames = evaluateCanvasComponentAnimationFrames({
-        document: baseDocument,
-        components,
-        timeMs: frame.animationTimeMs,
-        tokens,
-        nodeOverrides: frameNodeOverrides,
-        instanceRigPosesByPath,
-        baseNodesByPath: cache.baseComponentNodesByPath,
-        includeOffCanvasNodes: true,
-      });
+      let componentFrames: readonly CanvasComponentAnimationFrameTarget[];
+      if (frame.animationTimeMs === 0 && cache.componentBaseFrames) {
+        componentFrames = cache.componentBaseFrames;
+      } else {
+        componentFrames = evaluateCanvasComponentAnimationFrames({
+          document: baseDocument,
+          components,
+          timeMs: frame.animationTimeMs,
+          tokens,
+          nodeOverrides: frameNodeOverrides,
+          instanceRigPosesByPath,
+          baseNodesByPath: cache.baseComponentNodesByPath,
+          includeOffCanvasNodes: true,
+        });
+        if (frame.animationTimeMs === 0) {
+          cache.componentBaseFrames = componentFrames;
+        }
+      }
+
       for (const componentFrame of componentFrames) {
         const prefix = `${componentFrame.instancePath}__`;
         let nodeMaps = cache.componentNodeMapsByPath.get(componentFrame.instancePath);
@@ -518,35 +611,72 @@ export function applyCanvasAnimationFrameToSvg(
           nodeMaps = {
             baseNodesById: new Map(),
             evaluatedNodesById: new Map(),
+            baseNodes: null,
+            evaluatedNodes: null,
           };
           cache.componentNodeMapsByPath.set(componentFrame.instancePath, nodeMaps);
         }
         const baseNodesById = nodeMaps.baseNodesById;
         const nextNodesById = nodeMaps.evaluatedNodesById;
-        baseNodesById.clear();
-        for (const node of componentFrame.baseNodes) baseNodesById.set(node.id, node);
-        nextNodesById.clear();
-        for (const node of componentFrame.nodes) nextNodesById.set(node.id, node);
-        updateAncestorTransforms(
-          cache,
-          nextNodesById,
-          frameNodeOverrides,
-          prefix,
-          componentFrame.instancePath,
-        );
-        for (const [nodeId, nextNode] of nextNodesById) {
-          const baseNode = baseNodesById.get(nodeId);
-          const wrapper = cache.componentNodeWrappers.get(`${componentFrame.instancePath}\\0${nodeId}`);
-          if (!baseNode || !wrapper) continue;
-          updateNodeFrame(
+        if (nodeMaps.baseNodes !== componentFrame.baseNodes) {
+          baseNodesById.clear();
+          for (const node of componentFrame.baseNodes) baseNodesById.set(node.id, node);
+          nodeMaps.baseNodes = componentFrame.baseNodes;
+        }
+        if (nodeMaps.evaluatedNodes !== componentFrame.nodes) {
+          nextNodesById.clear();
+          for (const node of componentFrame.nodes) nextNodesById.set(node.id, node);
+          nodeMaps.evaluatedNodes = componentFrame.nodes;
+        }
+
+        if (useSparseNodeLogicFrame && frameNodeOverrides) {
+          for (const targetKey in frameNodeOverrides) {
+            if (!Object.prototype.hasOwnProperty.call(frameNodeOverrides, targetKey)) continue;
+            if (!targetKey.startsWith(prefix)) continue;
+            const nodeId = targetKey.slice(prefix.length);
+            const baseNode = baseNodesById.get(nodeId);
+            const wrapper = cache.componentNodeWrappers.get(`${componentFrame.instancePath}\\0${nodeId}`);
+            if (!baseNode || !wrapper) continue;
+            updateAncestorRuntimeTransformForNode(
+              cache,
+              nodeId,
+              baseNode,
+              frameNodeOverrides,
+              prefix,
+              componentFrame.instancePath,
+            );
+            updateNodeFrame(
+              cache,
+              wrapper,
+              baseNode,
+              baseNode,
+              nextNodesById,
+              frameNodeOverrides,
+              prefix,
+            );
+          }
+        } else {
+          updateAncestorTransforms(
             cache,
-            wrapper,
-            baseNode,
-            nextNode,
             nextNodesById,
             frameNodeOverrides,
             prefix,
+            componentFrame.instancePath,
           );
+          for (const [nodeId, nextNode] of nextNodesById) {
+            const baseNode = baseNodesById.get(nodeId);
+            const wrapper = cache.componentNodeWrappers.get(`${componentFrame.instancePath}\\0${nodeId}`);
+            if (!baseNode || !wrapper) continue;
+            updateNodeFrame(
+              cache,
+              wrapper,
+              baseNode,
+              nextNode,
+              nextNodesById,
+              frameNodeOverrides,
+              prefix,
+            );
+          }
         }
       }
     }
