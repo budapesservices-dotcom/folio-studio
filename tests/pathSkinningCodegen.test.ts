@@ -90,7 +90,7 @@ describe('Path Skinning browser codegen contract', () => {
     expect(js).toContain('if (typeof source.cornerRadius === "number" && Number.isFinite(source.cornerRadius) && source.cornerRadius > 0.01) roundedContours[pointContourIndex] = 1;');
     expect(js).toContain('if (Object.prototype.hasOwnProperty.call(source, "cornerRadius")) {');
     expect(js).not.toContain('Object.assign(point, source);');
-    expect(js).toContain('var points = bindingScratch.points;');
+    expect(js).toContain('var points = bindingScratch.points, roundedContours = bindingScratch.roundedContours, pi = 0;');
     expect(js).toContain('var contourPoints = bindingScratch.contourPointBuffers[ci];');
     expect(js).toContain('skinOutput.path = targetPath; skinOutput.d = contourDs.join(" "); outputCount++;');
     expect(js).toContain('function skinGetRigBoneDeltaScratch(rig) {');
@@ -132,7 +132,7 @@ describe('Path Skinning browser codegen contract', () => {
     expect(ts).toContain('function skinRoundCorners(points: any, closed: boolean, hasRoundedCorners: boolean): any');
     expect(ts).toContain('function skinSerializeContour(rawPoints: any, closed: boolean, hasRoundedCorners: boolean): string');
     expect(ts).toContain('function skinTransformPoint(x: number, y: number, pointIndex: number, binding: any, localBoneMatrices: any, out: any): any');
-    expect(js).toContain('var points = bindingScratch.points;');
+    expect(js).toContain('var points = bindingScratch.points, roundedContours = bindingScratch.roundedContours, pi = 0;');
     expect(js).toContain('var skinTargets = skinResolvePathSkinDomTargets(wrapper, bindingScratch);');
     expect(js).toContain('var contourPaths = bindingScratch.contourPaths;');
     expect(js).toContain('var skinOutputs = bindingScratch.outputs, outputCount = 0, firstContourDs = bindingScratch.firstContourDs, invalidMorphTopology = false;');
