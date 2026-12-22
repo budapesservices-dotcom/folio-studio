@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'preact/hooks';
 import type { JSX } from 'preact';
 import type { PrototypeScopeAST, PrototypeScopeKind, PrototypeStateDef } from '../../core/document/types';
 import type { MainCanvasCommandClient } from '../mainCanvasCommandClient';
@@ -181,7 +181,7 @@ export function PrototypeCanvasWorkspace({
     ? activeState.propertyOverrides[selectedNodeId] ?? {}
     : {};
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     setOverrideTextDraft(typeof selectedOverride.text === 'string' ? selectedOverride.text : '');
     setOverrideFillDraft(typeof selectedOverride.fill === 'string' ? selectedOverride.fill : '');
     setOverrideVisible(typeof selectedOverride.visible === 'boolean' ? selectedOverride.visible : true);
