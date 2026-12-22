@@ -155,6 +155,60 @@ describe('Canvas component animation frame evaluation', () => {
     expect(componentAnimationsNeedPreactFrameFallback([instance], [directComponent])).toBe(false);
   });
 
+  it('keeps layer-blur tracks with a positive initial radius on the direct DOM path', () => {
+    const component = createAutoplayComponent();
+    const instance = createComponentInstance(component, 100, 80, 'layer-blur-instance');
+    const target = component.document.nodes[0];
+    const layerBlurClip = createAnimationClip({
+      id: 'layer-blur-direct-clip',
+      name: 'Layer Blur',
+      pageId: 'component-master',
+      durationMs: 100,
+      loop: true,
+      autoplay: true,
+      tracks: [{
+        id: 'layer-blur-track',
+        targetNodeId: target.id,
+        property: 'layerBlur',
+        keyframes: [
+          { id: 'layer-blur-start', timeMs: 0, value: 8, easing: 'linear' },
+          { id: 'layer-blur-end', timeMs: 100, value: 24, easing: 'linear' },
+        ],
+      }],
+    });
+
+    expect(
+      componentAnimationsNeedPreactFrameFallback([instance], [{ ...component, animations: [layerBlurClip] }]),
+    ).toBe(false);
+  });
+
+  it('keeps layer-blur tracks that start at zero on the Preact fallback until the filter exists', () => {
+    const component = createAutoplayComponent();
+    const instance = createComponentInstance(component, 100, 80, 'zero-layer-blur-instance');
+    const target = component.document.nodes[0];
+    const layerBlurClip = createAnimationClip({
+      id: 'zero-layer-blur-clip',
+      name: 'Layer Blur From Zero',
+      pageId: 'component-master',
+      durationMs: 100,
+      loop: true,
+      autoplay: true,
+      tracks: [{
+        id: 'zero-layer-blur-track',
+        targetNodeId: target.id,
+        property: 'layerBlur',
+        keyframes: [
+          { id: 'zero-layer-blur-start', timeMs: 0, value: 0, easing: 'linear' },
+          { id: 'zero-layer-blur-end', timeMs: 100, value: 24, easing: 'linear' },
+        ],
+      }],
+    });
+
+    expect(
+      componentAnimationsNeedPreactFrameFallback([instance], [{ ...component, animations: [layerBlurClip] }]),
+    ).toBe(true);
+  });
+
   it('retains the render fallback for radius tracks that require custom corner paths', () => {
     const sourceComponent = createAutoplayComponent();
     const sourceNode = sourceComponent.document.nodes[0];
