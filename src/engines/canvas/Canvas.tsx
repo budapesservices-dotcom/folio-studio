@@ -146,6 +146,13 @@ export function Canvas({
 }: CanvasProps) {
   const svgRef = useRef<SVGSVGElement | null>(null);
   const prototypeClickTimerRef = useRef<number | null>(null);
+  const prototypePointerClickFallbackTimerRef = useRef<number | null>(null);
+  const prototypePointerDownRef = useRef<{
+    pointerId: number;
+    clientX: number;
+    clientY: number;
+    nodePath: string[];
+  } | null>(null);
   const [nodeLogicFrameActive, setNodeLogicFrameActive] = useState(false);
   const nodeLogicFrameActiveRef = useRef(false);
   const animationDocumentRef = useRef(document);
@@ -167,6 +174,11 @@ export function Canvas({
       window.clearTimeout(prototypeClickTimerRef.current);
       prototypeClickTimerRef.current = null;
     }
+    if (prototypePointerClickFallbackTimerRef.current !== null) {
+      window.clearTimeout(prototypePointerClickFallbackTimerRef.current);
+      prototypePointerClickFallbackTimerRef.current = null;
+    }
+    prototypePointerDownRef.current = null;
   }, []);
 
   useLayoutEffect(() => {
@@ -930,11 +942,29 @@ export function Canvas({
     }
   };
 
+  const getPrototypeNodePathForPointer = (target: EventTarget | null): string[] => {
+    const root = svgRef.current;
+    const element = target instanceof Element ? target : null;
+    const path: string[] = [];
+    let current: Element | null = element;
+    while (current && current !== root) {
+      const nodeId = current.getAttribute('data-node-id');
+      if (nodeId && !path.includes(nodeId)) path.push(nodeId);
+      current = current.parentElement;
+    }
+    return path;
+  };
+
   const handlePointerDown = (event: JSX.TargetedPointerEvent<SVGSVGElement>) => {
     if (prototypeMode === 'interact') {
-      // Keep the browser's native click synthesis alive. Stopping propagation
-      // is enough to fence off editor tools; cancelling pointerdown can suppress
-      // the compatibility click that drives Prototype transitions.
+      // Remember the actual pointer target so click input remains reliable even
+      // in browsers that omit the compatibility click after a stopped pointer.
+      prototypePointerDownRef.current = {
+        pointerId: event.pointerId,
+        clientX: event.clientX,
+        clientY: event.clientY,
+        nodePath: getPrototypeNodePathForPointer(event.target),
+      };
       event.stopPropagation();
       return;
     }
@@ -1068,6 +1098,29 @@ export function Canvas({
   const finishPointer = (event: JSX.TargetedPointerEvent<SVGSVGElement>) => {
     if (prototypeMode === 'interact') {
       event.stopPropagation();
+      const pointerDown = prototypePointerDownRef.current;
+      prototypePointerDownRef.current = null;
+      if (pointerDown && pointerDown.pointerId === event.pointerId) {
+        const moved = Math.hypot(
+          event.clientX - pointerDown.clientX,
+          event.clientY - pointerDown.clientY,
+        );
+        const nodePath = getPrototypeNodePathForPointer(event.target);
+        const sameNode = pointerDown.nodePath.some((nodeId) => nodePath.includes(nodeId));
+        if (moved <= 5 && sameNode && nodePath.length > 0) {
+          if (prototypePointerClickFallbackTimerRef.current !== null) {
+            window.clearTimeout(prototypePointerClickFallbackTimerRef.current);
+          }
+          // A normal compatibility click runs before this zero-delay fallback
+          // and cancels it in handlePrototypeClick. If the browser omits click,
+          // pointerup still delivers one scoped Prototype activation.
+          prototypePointerClickFallbackTimerRef.current = window.setTimeout(() => {
+            prototypePointerClickFallbackTimerRef.current = null;
+            if (prototypeMode !== 'interact') return;
+            onPrototypeEvent?.({ type: 'click', nodePath });
+          }, 0);
+        }
+      }
       return;
     }
     if (handleRigPointerUp(event)) return;
@@ -1088,6 +1141,11 @@ export function Canvas({
 
   const cancelPointer = (event: JSX.TargetedPointerEvent<SVGSVGElement>) => {
     if (prototypeMode === 'interact') {
+      prototypePointerDownRef.current = null;
+      if (prototypePointerClickFallbackTimerRef.current !== null) {
+        window.clearTimeout(prototypePointerClickFallbackTimerRef.current);
+        prototypePointerClickFallbackTimerRef.current = null;
+      }
       event.preventDefault();
       event.stopPropagation();
       return;
@@ -1122,18 +1180,8 @@ export function Canvas({
     applyToolTransition(transition);
   };
 
-  const resolvePrototypeNodePath = (target: EventTarget | null): string[] => {
-    const root = svgRef.current;
-    const element = target instanceof Element ? target : null;
-    const path: string[] = [];
-    let current: Element | null = element;
-    while (current && current !== root) {
-      const nodeId = current.getAttribute('data-node-id');
-      if (nodeId && !path.includes(nodeId)) path.push(nodeId);
-      current = current.parentElement;
-    }
-    return path;
-  };
+  const resolvePrototypeNodePath = (target: EventTarget | null): string[] =>
+    getPrototypeNodePathForPointer(target);
 
   const dispatchPrototypeEvent = (type: CanvasPrototypeEvent['type'], nodePath: readonly string[]) => {
     if (prototypeMode !== 'interact' || nodePath.length === 0) return;
@@ -1142,6 +1190,10 @@ export function Canvas({
 
   const handlePrototypeClick = (event: JSX.TargetedMouseEvent<SVGSVGElement>) => {
     if (prototypeMode !== 'interact') return;
+    if (prototypePointerClickFallbackTimerRef.current !== null) {
+      window.clearTimeout(prototypePointerClickFallbackTimerRef.current);
+      prototypePointerClickFallbackTimerRef.current = null;
+    }
     event.preventDefault();
     event.stopPropagation();
     // Delay the single click long enough to distinguish the browser's native
@@ -1173,6 +1225,10 @@ export function Canvas({
 
   const handleDoubleClick = (event: JSX.TargetedMouseEvent<SVGSVGElement>) => {
     if (prototypeMode === 'interact') {
+      if (prototypePointerClickFallbackTimerRef.current !== null) {
+        window.clearTimeout(prototypePointerClickFallbackTimerRef.current);
+        prototypePointerClickFallbackTimerRef.current = null;
+      }
       event.preventDefault();
       event.stopPropagation();
       if (prototypeClickTimerRef.current !== null) {
