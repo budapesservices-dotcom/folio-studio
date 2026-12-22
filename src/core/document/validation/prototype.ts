@@ -199,3 +199,19 @@ export function prototypeScopeValidationError(
   }
   return null;
 }
+export function validatePrototypeScopes(
+  pages: readonly { id: string; document: { nodes: readonly { id: string }[] }; prototypeScope?: unknown }[],
+  components: readonly { id: string; document: { nodes: readonly { id: string }[] }; prototypeScope?: unknown }[],
+): string | null {
+  for (const page of pages) {
+    if (page.prototypeScope === undefined) continue;
+    const error = prototypeScopeValidationError(page.prototypeScope, `page:${page.id}`, 'page', page.document.nodes);
+    if (error) return error;
+  }
+  for (const component of components) {
+    if (component.prototypeScope === undefined) continue;
+    const error = prototypeScopeValidationError(component.prototypeScope, `component:${component.id}`, 'component', component.document.nodes);
+    if (error) return error;
+  }
+  return null;
+}

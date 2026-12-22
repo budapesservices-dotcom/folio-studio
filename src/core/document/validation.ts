@@ -24,7 +24,7 @@ import {
   validatePageAnimationTrackReferences, validateComponentAnimationTrackReferences, validatePageCrossChecks,
 } from './validation/crossChecks';
 import { isDesignTokenCollection } from './validation/layoutAndStyle';
-import { prototypeScopeValidationError } from './validation/prototype';
+import { validatePrototypeScopes } from './validation/prototype';
 import { isLogicFramePreset, isLogicGraph } from './validation/logic';
 import {
   isAstDepthWithinLimit, MAX_AST_DEPTH, isComponentSlotsList, isComponentVariantsList,
@@ -71,7 +71,7 @@ export {
 } from './validation/layoutAndStyle';
 export { isComponentSlotsList, isComponentVariantsList } from './validation/nodesAndDocument';
 export { isBonePathSkinBinding, isRigDefinition, isRigList } from './validation/rig';
-export { isPrototypeScopeAST, isPrototypeStateDef, findOrphanPrototypeOverrideNodeIds, prototypeScopeValidationError } from './validation/prototype';
+export { isPrototypeScopeAST, isPrototypeStateDef, findOrphanPrototypeOverrideNodeIds, prototypeScopeValidationError, validatePrototypeScopes } from './validation/prototype';
 export {
   isLogicFrame,
   isLogicFramePreset,
@@ -215,7 +215,6 @@ export function validateProject(input: unknown): ValidationResult {
   } else if (input.activeApplicationId !== undefined && (!isString(input.activeApplicationId) || !input.activeApplicationId.trim())) {
     return { ok: false, error: 'The active application ID must be a non-empty string.' };
   }
-
   const pageIds = new Set<string>();
   const pageById = new Map<string, { id: string; name: string; document: FolioDocument }>();
   const routes = new Set<string>();
@@ -230,10 +229,6 @@ export function validateProject(input: unknown): ValidationResult {
     }
     if (applicationIds && page.applicationId !== undefined && !applicationIds.has(page.applicationId)) {
       return { ok: false, error: `Page "${page.name}" references unknown application "${page.applicationId}".` };
-    }
-    if (page.prototypeScope !== undefined) {
-      const prototypeError = prototypeScopeValidationError(page.prototypeScope, `page:${page.id}`, 'page', page.document.nodes);
-      if (prototypeError) return { ok: false, error: prototypeError };
     }
     if (pageIds.has(page.id)) return { ok: false, error: 'Page IDs must be unique within a project.' };
     if (routes.has(page.route)) return { ok: false, error: 'Page routes must be unique within a project.' };
@@ -258,10 +253,6 @@ export function validateProject(input: unknown): ValidationResult {
         !isString(component.createdAt) || !isString(component.updatedAt) ||
         !isDocument(component.document)) {
       return { ok: false, error: 'One or more component definitions are invalid.' };
-    }
-    if (component.prototypeScope !== undefined) {
-      const prototypeError = prototypeScopeValidationError(component.prototypeScope, `component:${component.id}`, 'component', component.document.nodes);
-      if (prototypeError) return { ok: false, error: prototypeError };
     }
     if (componentIds.has(component.id)) return { ok: false, error: 'Component IDs must be unique within a project.' };
 
@@ -365,6 +356,9 @@ export function validateProject(input: unknown): ValidationResult {
     );
     if (compErr) return { ok: false, error: compErr };
   }
+
+  const prototypeError = validatePrototypeScopes(input.pages as FolioPage[], componentsArray);
+  if (prototypeError) return { ok: false, error: prototypeError };
 
   const dagError = validateComponentGraphAcyclic(componentsArray);
   if (dagError) return { ok: false, error: dagError };
