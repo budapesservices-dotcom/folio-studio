@@ -18,67 +18,12 @@ import { buildSmoothSvgTrailPath } from './canvasHelpers';
 import { hasPersistentTransformInChain, hasPersistentVisualTransform } from '../../core/transform';
 import { getAncestorGroupSvgTransformEntries, type AncestorGroupSvgTransformEntry } from './transformUtils';
 import type { PrototypeNodeOverride } from '../prototype/runtime';
+import { findOverlayRootId, getOverlaySafeFrameClipIds, orderOverlayRenderNodes } from './overlayLayer';
 
 const EMPTY_STRING_ARRAY: readonly string[] = Object.freeze([]);
 const EMPTY_NODES: DesignNode[] = [];
 const EMPTY_COMPONENTS: ComponentDefinition[] = [];
 const EMPTY_COMPONENT_MAP: ReadonlyMap<string, ComponentDefinition> = new Map();
-
-function findOverlayRootId(
-  node: DesignNode,
-  nodeById: ReadonlyMap<string, DesignNode>,
-): string | null {
-  const visited = new Set<string>();
-  let current: DesignNode | undefined = node;
-  while (current && !visited.has(current.id)) {
-    visited.add(current.id);
-    if (current.overlay === true) return current.id;
-    current = current.parentId ? nodeById.get(current.parentId) : undefined;
-  }
-  return null;
-}
-
-function getOverlaySafeFrameClipIds(
-  node: DesignNode,
-  overlayRootId: string,
-  nodeById: ReadonlyMap<string, DesignNode>,
-  frameClipIds: readonly string[],
-): readonly string[] {
-  if (node.id === overlayRootId) return EMPTY_STRING_ARRAY;
-  const allowedAncestors = new Set<string>([overlayRootId]);
-  const visited = new Set<string>([node.id]);
-  let current = node.parentId ? nodeById.get(node.parentId) : undefined;
-  let reachedOverlayRoot = false;
-  while (current && !visited.has(current.id)) {
-    visited.add(current.id);
-    allowedAncestors.add(current.id);
-    if (current.id === overlayRootId) {
-      reachedOverlayRoot = true;
-      break;
-    }
-    current = current.parentId ? nodeById.get(current.parentId) : undefined;
-  }
-  if (!reachedOverlayRoot) return EMPTY_STRING_ARRAY;
-  const clipped = frameClipIds.filter((id) => allowedAncestors.has(id));
-  return clipped.length > 0 ? clipped : EMPTY_STRING_ARRAY;
-}
-
-function reuseStableNodeIdList(
-  previous: readonly string[] | undefined,
-  next: readonly string[],
-): readonly string[] {
-  if (previous && previous.length === next.length) {
-    let unchanged = true;
-    for (let index = 0; index < next.length; index += 1) {
-      if (previous[index] !== next[index]) {
-        unchanged = false;
-        break;
-      }
-    }
-    if (unchanged) return previous;
-  }
-  return next.length === 0 ? EMPTY_STRING_ARRAY : next;
-}
 
 
 interface CanvasPathGeometryCacheEntry {
@@ -292,15 +237,10 @@ export const CanvasSceneLayer = memo(function CanvasSceneLayer({
   nodeOverrides,
   instanceRigPosesByPath,
 }: CanvasSceneLayerProps) {
-  const orderedRenderNodes = useMemo(() => {
-    const regular: DesignNode[] = [];
-    const floating: DesignNode[] = [];
-    for (const node of renderNodes) {
-      if (findOverlayRootId(node, nodeById)) floating.push(node);
-      else regular.push(node);
-    }
-    return floating.length === 0 ? renderNodes : [...regular, ...floating];
-  }, [renderNodes, nodeById]);
+  const orderedRenderNodes = useMemo(
+    () => orderOverlayRenderNodes(renderNodes, nodeById),
+    [renderNodes, nodeById],
+  );
   const pathGeometryLayerRef = useRef<SVGGElement | null>(null);
   const pathGeometryWrappersByNodeId = useRef(new Map<string, SVGGElement>());
   const pathGeometryDomVersion = useRef(0);
