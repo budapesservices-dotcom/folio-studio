@@ -809,7 +809,7 @@ function compileSingleMachinePayload(args: {
             ...(machine.layer.boneMask
               ? { boneMask: Object.fromEntries(Object.entries(machine.layer.boneMask).sort(([left], [right]) =>
                 left < right ? -1 : left > right ? 1 : 0,
-              ).map(([rigId, boneIds]) => [rigId, [...boneIds].sort()])) }
+              ).map(([rigId, boneIds]) => [rigId, [...boneIds]])) }
               : {}),
           },
         }
