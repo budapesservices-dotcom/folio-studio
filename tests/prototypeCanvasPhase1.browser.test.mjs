@@ -540,10 +540,7 @@ describe('Prototype Canvas Phase 1 render gate and state freeze (Chromium)', () 
       // Let Preact commit the controlled draft before the separate user click
       // reads it from the current render closure.
       await delay(16);
-      await browser.evaluate(`(() => {
-        const field = Array.from(document.querySelectorAll('.prototype-field')).find((node)=>node.querySelector('span')?.textContent === 'Text override');
-        field.querySelector('button').click();
-      })()`);
+      await browser.click('[data-testid="prototype-text-override-apply"]');
       await waitFor(
         browser,
         'document.querySelector("[data-node-id=drawer-label]")?.textContent.includes("Hamburger text edited")',
@@ -557,10 +554,7 @@ describe('Prototype Canvas Phase 1 render gate and state freeze (Chromium)', () 
         input.dispatchEvent(new Event('input', { bubbles: true }));
       })()`);
       await delay(16);
-      await browser.evaluate(`(() => {
-        const field = Array.from(document.querySelectorAll('.prototype-field')).find((node)=>node.querySelector('span')?.textContent === 'Fill override');
-        field.querySelector('button').click();
-      })()`);
+      await browser.click('[data-testid="prototype-fill-override-apply"]');
       await waitFor(
         browser,
         'document.querySelector("[data-node-id=drawer-label] text")?.getAttribute("fill") === "#ff0000"',
