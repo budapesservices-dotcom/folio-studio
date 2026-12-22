@@ -72,6 +72,15 @@ export function buildZipArchive(entries: readonly ZipArchiveEntry[]): Uint8Array
     crc32: number;
     localHeaderOffset: number;
   }> = [];
+  const orderedEntries = entries
+    .map((entry) => ({ entry, normalizedPath: normalizeArchiveEntryPath(entry.path) }))
+    .sort((left, right) =>
+      left.normalizedPath < right.normalizedPath
+        ? -1
+        : left.normalizedPath > right.normalizedPath
+          ? 1
+          : 0,
+    );
 
   // Fixed DOS timestamp for deterministic builds: 2026-01-01 00:00:00
   const dosTime = 0x0000;
@@ -80,8 +89,7 @@ export function buildZipArchive(entries: readonly ZipArchiveEntry[]): Uint8Array
   let localSectionSize = 0;
   let centralSectionSize = 0;
 
-  for (const entry of entries) {
-    const normalizedPath = normalizeArchiveEntryPath(entry.path);
+  for (const { entry, normalizedPath } of orderedEntries) {
     if (seenPaths.has(normalizedPath)) {
       throw new Error(`Duplicate archive entry path: "${normalizedPath}".`);
     }
