@@ -317,12 +317,12 @@ describe('Prototype Canvas Phase 1 render gate and state freeze (Chromium)', () 
       expect(initialMarkerBeforeReset).toEqual(['Initial']);
       await browser.click('[data-testid="main-reset-prototype-state"]');
       await waitFor(browser, '!document.querySelector("[data-node-id=drawer-panel]")', 'reset to Closed initial state');
-      const resetEvidence = await browser.evaluate(`() => ({
+      const resetEvidence = await browser.evaluate(`(() => ({
         editingState: !!document.querySelector('[data-testid="main-editing-state"]'),
         initialState: Array.from(document.querySelectorAll('.prototype-state-card em')).map((node)=>node.textContent),
         closedOverrideMemory: JSON.parse(localStorage.getItem('folio.prototype-canvas.editor-memory.v1') || '{}')
           [document.querySelector('.prototype-canvas-panel small').textContent]?.editPreviewStateId ?? null,
-      })`);
+      }))()`);
       expect(resetEvidence.editingState).toBe(false);
       expect(resetEvidence.initialState).toEqual(['Initial']);
       expect(resetEvidence.closedOverrideMemory).toBeNull();
