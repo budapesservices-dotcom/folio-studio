@@ -2332,6 +2332,10 @@ describe('Folio Merge Readiness browser QA regressions (WEB-01..WEB-14 + SVG)', 
           if (!root) throw new Error('No active root project found for resize E2E fixture');
           store.put({
             ...root,
+            // The fixture replaces every node on this page, so starter-page clips are no longer valid.
+            ...(Array.isArray(root.animations)
+              ? { animations: root.animations.filter((clip) => clip.pageId !== root.activePageId) }
+              : {}),
             pages: root.pages.map((page) => page.id === root.activePageId
               ? { ...page, document: { ...page.document, nodes } }
               : page),
