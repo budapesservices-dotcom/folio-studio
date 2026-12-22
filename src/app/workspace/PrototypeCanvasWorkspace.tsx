@@ -81,6 +81,7 @@ export function PrototypeCanvasWorkspace({
   const cardDragRef = useRef<{ stateId: string; pointerId: number; startX: number; startY: number; originX: number; originY: number; moved: boolean } | null>(null);
   const [renameDraft, setRenameDraft] = useState('');
   const [overrideTextDraft, setOverrideTextDraft] = useState('');
+  const [overrideFillDraft, setOverrideFillDraft] = useState('');
   const [overrideVisible, setOverrideVisible] = useState(true);
 
   useEffect(() => {
@@ -129,6 +130,7 @@ export function PrototypeCanvasWorkspace({
 
   useEffect(() => {
     setOverrideTextDraft(typeof selectedOverride.text === 'string' ? selectedOverride.text : '');
+    setOverrideFillDraft(typeof selectedOverride.fill === 'string' ? selectedOverride.fill : '');
     setOverrideVisible(typeof selectedOverride.visible === 'boolean' ? selectedOverride.visible : true);
   }, [activeStateId, selectedNodeId, scope]);
 
@@ -180,6 +182,16 @@ export function PrototypeCanvasWorkspace({
     }, 'Update prototype text override');
   };
 
+  const saveFillOverride = () => {
+    if (!activeState || !selectedNodeId || !overrideFillDraft.trim()) return;
+    update({
+      type: 'override.upsert',
+      stateId: activeState.id,
+      nodeId: selectedNodeId,
+      properties: { fill: overrideFillDraft.trim() },
+    }, 'Update prototype fill override');
+  };
+
   const saveVisibleOverride = (visible: boolean) => {
     setOverrideVisible(visible);
     if (!activeState || !selectedNodeId) return;
@@ -195,6 +207,7 @@ export function PrototypeCanvasWorkspace({
     if (!activeState || !selectedNodeId || !Object.prototype.hasOwnProperty.call(activeState.propertyOverrides, selectedNodeId)) return;
     update({ type: 'override.reset', stateId: activeState.id, nodeId: selectedNodeId }, 'Reset prototype override');
     setOverrideTextDraft('');
+    setOverrideFillDraft('');
     setOverrideVisible(true);
   };
 
@@ -369,6 +382,15 @@ export function PrototypeCanvasWorkspace({
                   <div class="prototype-inline-field">
                     <input value={overrideTextDraft} placeholder="Inherit from Master" onInput={(event) => setOverrideTextDraft(event.currentTarget.value)} />
                     <button type="button" onClick={saveTextOverride}>Apply</button>
+                  </div>
+                </label>
+              )}
+              {'style' in selectedNode && (
+                <label class="prototype-field">
+                  <span>Fill override</span>
+                  <div class="prototype-inline-field">
+                    <input value={overrideFillDraft} placeholder="Inherit from Master" onInput={(event) => setOverrideFillDraft(event.currentTarget.value)} />
+                    <button type="button" disabled={!overrideFillDraft.trim()} onClick={saveFillOverride}>Apply</button>
                   </div>
                 </label>
               )}
