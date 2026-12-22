@@ -92,12 +92,12 @@
   min-width: 0;
   max-width: 100%;
   right: var(--inspector-panel-width);
-  bottom: 27px;
+  bottom: 55px;
   display: flex;
   flex-direction: column;
-  height: min(280px, max(1px, calc(100% - 83px)));
+  height: min(280px, max(1px, calc(100% - 111px)));
   min-height: 0;
-  max-height: max(1px, calc(100% - 83px));
+  max-height: max(1px, calc(100% - 111px));
   overflow: hidden;
   border: 1px solid #343b4b;
   border-bottom: 0;
