@@ -27,11 +27,16 @@ const auditPlugin = {
         imports: [...chunk.imports],
         dynamicImports: [...chunk.dynamicImports],
         modules: Object.entries(chunk.modules)
-          .map(([id, metadata]) => ({
-            id: normalizeModuleId(id),
-            originalLength: metadata.originalLength,
-            renderedLength: metadata.renderedLength,
-          }))
+          .map(([id, metadata]) => {
+            const info = this.getModuleInfo(id);
+            return {
+              id: normalizeModuleId(id),
+              originalLength: metadata.originalLength,
+              renderedLength: metadata.renderedLength,
+              importedIds: (info?.importedIds ?? []).map(normalizeModuleId),
+              dynamicallyImportedIds: (info?.dynamicallyImportedIds ?? []).map(normalizeModuleId),
+            };
+          })
           .sort((left, right) => (right.renderedLength ?? 0) - (left.renderedLength ?? 0)),
       }));
 
