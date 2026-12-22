@@ -7,10 +7,10 @@ const reportPath = resolve(process.argv[3] ?? resolve(rootDirectory, '.folio-chu
 const configFile = resolve(rootDirectory, 'vite.config.ts');
 
 function normalizeModuleId(id) {
-  const absolute = resolve(id);
-  return absolute.startsWith(rootDirectory)
-    ? relative(rootDirectory, absolute).replaceAll(String.fromCharCode(92), '/') : id.replaceAll(String.fromCharCode(92), '/');
-    ? relative(rootDirectory, absolute).replaceAll(String.fromCharCode(92), '/') : id.replaceAll(String.fromCharCode(92), '/');
+  const normalized = id.replaceAll(String.fromCharCode(92), '/');
+  return normalized.startsWith(rootDirectory)
+    ? relative(rootDirectory, normalized).replaceAll(String.fromCharCode(92), '/')
+    : normalized;
 }
 
 const auditPlugin = {
