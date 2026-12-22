@@ -50,7 +50,7 @@ function createAutoplayComponent() {
 }
 
 describe('Canvas component animation frame evaluation', () => {
-  it('isolates sibling instances that share the same component child IDs', () => {
+  it('isolates sibling instances that share the same component child IDs', async () => {
     const component = createAutoplayComponent();
     const first = createComponentInstance(component, 100, 80, 'instance-a');
     const second = createComponentInstance(component, 420, 160, 'instance-b');
@@ -60,7 +60,7 @@ describe('Canvas component animation frame evaluation', () => {
     };
     const baseNodesByPath = new Map();
 
-    const frames = evaluateCanvasComponentAnimationFrames({
+    const frames = await evaluateCanvasComponentAnimationFrames({
       document,
       components: [component],
       timeMs: 50,
@@ -74,7 +74,7 @@ describe('Canvas component animation frame evaluation', () => {
     expect(baseNodesByPath.size).toBe(2);
   });
 
-  it('scopes nested component paths by the full instance ancestry', () => {
+  it('scopes nested component paths by the full instance ancestry', async () => {
     const childComponent = createAutoplayComponent();
     const nestedInstance = createComponentInstance(
       childComponent,
@@ -91,7 +91,7 @@ describe('Canvas component animation frame evaluation', () => {
     const first = createComponentInstance(parentComponent, 0, 0, 'parent-a');
     const second = createComponentInstance(parentComponent, 300, 0, 'parent-b');
 
-    const frames = evaluateCanvasComponentAnimationFrames({
+    const frames = await evaluateCanvasComponentAnimationFrames({
       document: {
         ...createEmptyDocument('Main'),
         nodes: [first, second],
@@ -110,7 +110,7 @@ describe('Canvas component animation frame evaluation', () => {
     expect(frames[1].nodes[0].x).toBeCloseTo(50, 4);
     expect(frames[3].nodes[0].x).toBeCloseTo(50, 4);
   });
-  it('keeps simple transform, color, and uniform rect-radius tracks on the direct DOM path', () => {
+  it('keeps simple transform, color, and uniform rect-radius tracks on the direct DOM path', async () => {
     const component = createAutoplayComponent();
     const instance = createComponentInstance(component, 100, 80, 'direct-instance');
     const baseNode = component.document.nodes[0];
@@ -155,7 +155,7 @@ describe('Canvas component animation frame evaluation', () => {
     expect(componentAnimationsNeedPreactFrameFallback([instance], [directComponent])).toBe(false);
   });
 
-  it('keeps layer-blur tracks without an authored base filter on the Preact fallback', () => {
+  it('keeps layer-blur tracks without an authored base filter on the Preact fallback', async () => {
     const component = createAutoplayComponent();
     const instance = createComponentInstance(component, 100, 80, 'missing-layer-blur-instance');
     const target = component.document.nodes[0];
@@ -182,7 +182,7 @@ describe('Canvas component animation frame evaluation', () => {
     ).toBe(true);
   });
 
-  it('keeps layer-blur tracks with exactly one visible positive base effect on the direct DOM path', () => {
+  it('keeps layer-blur tracks with exactly one visible positive base effect on the direct DOM path', async () => {
     const sourceComponent = createAutoplayComponent();
     const sourceNode = sourceComponent.document.nodes[0];
     const baseNode = {
@@ -223,7 +223,7 @@ describe('Canvas component animation frame evaluation', () => {
     ).toBe(false);
   });
 
-  it('keeps multiple visible layer-blur effects on the Preact fallback', () => {
+  it('keeps multiple visible layer-blur effects on the Preact fallback', async () => {
     const sourceComponent = createAutoplayComponent();
     const sourceNode = sourceComponent.document.nodes[0];
     const baseNode = {
@@ -262,7 +262,7 @@ describe('Canvas component animation frame evaluation', () => {
     ).toBe(true);
   });
 
-  it('keeps zero-start layer-blur tracks on the Preact fallback even when the base filter exists', () => {
+  it('keeps zero-start layer-blur tracks on the Preact fallback even when the base filter exists', async () => {
     const sourceComponent = createAutoplayComponent();
     const sourceNode = sourceComponent.document.nodes[0];
     const baseNode = {
@@ -303,7 +303,7 @@ describe('Canvas component animation frame evaluation', () => {
     ).toBe(true);
   });
 
-  it('retains the render fallback for radius tracks that require custom corner paths', () => {
+  it('retains the render fallback for radius tracks that require custom corner paths', async () => {
     const sourceComponent = createAutoplayComponent();
     const sourceNode = sourceComponent.document.nodes[0];
     if (sourceNode.type !== 'rect') throw new Error('Expected a rect component fixture.');
@@ -343,7 +343,7 @@ describe('Canvas component animation frame evaluation', () => {
     ).toBe(true);
   });
 
-  it('retains the render fallback for uniform radius tracks when backdrop blur is present', () => {
+  it('retains the render fallback for uniform radius tracks when backdrop blur is present', async () => {
     const sourceComponent = createAutoplayComponent();
     const sourceNode = sourceComponent.document.nodes[0];
     if (sourceNode.type !== 'rect') throw new Error('Expected a rect component fixture.');
