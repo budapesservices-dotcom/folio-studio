@@ -87,8 +87,18 @@ describe('Prototype Canvas Phase 1 render gate and state freeze (Chromium)', () 
       await waitFor(browser, 'document.querySelectorAll("[data-state-id]").length === 2', 'second state creation');
       await waitFor(browser, 'JSON.parse(localStorage.getItem("folio.prototype-canvas.editor-memory.v1") || "{}")[document.querySelector(".prototype-canvas-panel small").textContent]?.editPreviewStateId', 'scoped state preview memory');
 
+      const interactionRuntimeBefore = await browser.evaluate(
+        'performance.getEntriesByType("resource").map((entry)=>entry.name).filter((name)=>/scopeEventEvaluator|scopeTransitionAnimation|layerTransition/.test(name))',
+      );
+      expect(interactionRuntimeBefore).toEqual([]);
+
       await browser.click('[data-testid="main-prototype-interact-mode"]');
       await waitFor(browser, 'document.querySelector("[data-testid=main-prototype-interact-mode]")?.getAttribute("aria-pressed") === "true"', 'Interact Mode');
+      await waitFor(
+        browser,
+        'performance.getEntriesByType("resource").some((entry)=>/scopeEventEvaluator|scopeTransitionAnimation|layerTransition/.test(entry.name))',
+        'lazy Prototype event and motion runtime load after Interact Mode',
+      );
       await browser.click('[data-testid="main-prototype-edit-mode"]');
       await waitFor(browser, 'document.querySelector("[data-testid=main-prototype-edit-mode]")?.getAttribute("aria-pressed") === "true"', 'return to Edit Mode');
       await waitFor(browser, 'document.querySelector("[data-testid=main-editing-state]")?.textContent.includes("State 2")', 'frozen selected state');
@@ -166,7 +176,7 @@ describe('Prototype Canvas Phase 1 render gate and state freeze (Chromium)', () 
         label.x = 120;
         label.y = 196;
         label.parentId = drawer.id;
-        // Push the fixture over the automatic GPU threshold so the test proves
+        // Push the fixture over the automatic GPU threshold so this test proves
         // Interact Mode restores SVG hit targets for delegated node events.
         const gpuProbeNodes = Array.from({ length: 250 }, (_, index) => {
           const node = factory.createRectNode();
