@@ -111,6 +111,11 @@ export function PrototypeCanvasWorkspace({
     : (scope?.initialStateId ?? stateEntries[0]?.id ?? null);
   const activeState = activeStateId ? scope?.states[activeStateId] : undefined;
 
+  const graphMinX = Math.min(0, ...stateEntries.map((state) => state.graphPosition.x));
+  const graphMinY = Math.min(0, ...stateEntries.map((state) => state.graphPosition.y));
+  const graphWidth = Math.max(320, ...stateEntries.map((state) => state.graphPosition.x + 244)) - graphMinX;
+  const graphHeight = Math.max(240, ...stateEntries.map((state) => state.graphPosition.y + 88)) - graphMinY;
+
   useEffect(() => {
     if (activeStateId) onSelectStatePreview?.(activeStateId);
   }, [scopeId, activeStateId, onSelectStatePreview]);
@@ -272,37 +277,48 @@ export function PrototypeCanvasWorkspace({
         style={{ zoom: memory.zoom } as never}
         onScroll={(event) => setMemory((current) => ({ ...current, scrollTop: event.currentTarget.scrollTop, scrollLeft: event.currentTarget.scrollLeft }))}
       >
-        {stateEntries.length === 0 && (
-          <div class="prototype-canvas-empty">
-            <strong>No prototype states</strong>
-            <p>Create the first base state. State records store deltas only; the master document is never cloned.</p>
-            <button type="button" onClick={createState}>Create Default State</button>
-          </div>
-        )}
-        {stateEntries.map((state) => {
-          const selected = state.id === activeStateId;
-          return (
-            <button
-              key={state.id}
-              type="button"
-              class={`prototype-state-card ${selected ? 'is-selected' : ''}`}
-              data-testid="prototype-state-card"
-              data-state-id={state.id}
-              aria-pressed={selected}
-              onPointerDown={(event) => beginCardDrag(state, event)}
-              onPointerMove={moveCardDrag}
-              onPointerUp={finishCardDrag}
-              onPointerCancel={finishCardDrag}
-              onClick={() => selectState(state.id)}
-            >
-              <span class="prototype-state-card-top">
-                <strong>{state.name}</strong>
-                {scope?.initialStateId === state.id && <em>Initial</em>}
-              </span>
-              <small>{state.layer} · {Object.keys(state.propertyOverrides).length} overrides · {state.addedNodeIds.length} added layers</small>
-            </button>
-          );
-        })}
+        <div
+          class="prototype-state-canvas"
+          style={{ width: graphWidth, height: graphHeight } as never}
+          data-testid="prototype-state-canvas"
+        >
+          {stateEntries.length === 0 && (
+            <div class="prototype-canvas-empty">
+              <strong>No prototype states</strong>
+              <p>Create the first base state. State records store deltas only; the master document is never cloned.</p>
+              <button type="button" onClick={createState}>Create Default State</button>
+            </div>
+          )}
+          {stateEntries.map((state) => {
+            const selected = state.id === activeStateId;
+            return (
+              <button
+                key={state.id}
+                type="button"
+                class={`prototype-state-card ${selected ? 'is-selected' : ''}`}
+                data-testid="prototype-state-card"
+                data-state-id={state.id}
+                aria-pressed={selected}
+                style={{
+                  left: state.graphPosition.x - graphMinX,
+                  top: state.graphPosition.y - graphMinY,
+                  width: 220,
+                } as never}
+                onPointerDown={(event) => beginCardDrag(state, event)}
+                onPointerMove={moveCardDrag}
+                onPointerUp={finishCardDrag}
+                onPointerCancel={finishCardDrag}
+                onClick={() => selectState(state.id)}
+              >
+                <span class="prototype-state-card-top">
+                  <strong>{state.name}</strong>
+                  {scope?.initialStateId === state.id && <em>Initial</em>}
+                </span>
+                <small>{state.layer} · {Object.keys(state.propertyOverrides).length} overrides · {state.addedNodeIds.length} added layers</small>
+              </button>
+            );
+          })}
+        </div>
       </div>
 
       {activeState && (
