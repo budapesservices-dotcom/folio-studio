@@ -125,6 +125,7 @@ function prototypeEventDiagnosticsExpression(workspace, nodeId) {
     return {
       trace: window.__folioPrototypeEventTrace ?? [],
       bridgeTrace: window.__folioPrototypeBridgeDebug ?? [],
+      commandTrace: window.__folioPrototypeCommandDebug ?? [],
       prototypeMode: svg?.getAttribute('data-prototype-mode') ?? null,
       renderer: svg?.getAttribute('data-renderer') ?? null,
       eventHandler: svg?.getAttribute('data-prototype-event-handler') ?? null,
@@ -146,11 +147,22 @@ function prototypeEventDiagnosticsExpression(workspace, nodeId) {
       drawer: (() => {
         const wrapper = document.querySelector('[data-node-id="drawer-panel"]');
         const visual = wrapper?.querySelector('.canvas-node') ?? wrapper;
+        const label = document.querySelector('[data-node-id="drawer-label"]');
         return {
           exists: Boolean(wrapper),
           html: wrapper?.outerHTML.slice(0, 1800) ?? null,
           visualTransform: visual?.getAttribute('transform') ?? null,
           shapeMarkup: visual?.querySelector('rect')?.outerHTML ?? null,
+          labelExists: Boolean(label),
+          labelTextContent: label?.textContent ?? null,
+          labelHtml: label?.outerHTML.slice(0, 1800) ?? null,
+          stateInspector: {
+            activeState: document.querySelector('.prototype-state-inspector h3')?.textContent ?? null,
+            selectedNodeId: document.querySelector('.prototype-state-inspector select')?.value ?? null,
+            textInputValue: Array.from(document.querySelectorAll('.prototype-field')).find((field) =>
+              field.querySelector('span')?.textContent === 'Text override',
+            )?.querySelector('input')?.value ?? null,
+          },
         };
       })(),
     };
