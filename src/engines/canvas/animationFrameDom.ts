@@ -378,7 +378,9 @@ function updateNodeLayerBlurTargets(
   if (!filter || !blurTarget) return;
 
   const layerBlur = getVisibleEffects(node).find((effect) => effect.type === 'layer-blur');
-  const radius = layerBlur ? Math.max(0, layerBlur.radius) : 0;
+  const radius = layerBlur?.type === 'layer-blur'
+    ? Math.max(0, layerBlur.radius)
+    : 0;
   const region = computeSvgFilterRegion(node);
 
   // Keep both the primitive and its filter region in sync. The initial region
