@@ -222,8 +222,17 @@ export function usePrototypeCanvasWorkspaceBridge({
   ) => {
     // Keep the imperative event guard current before the next render/microtask.
     // A lazy interaction chunk may resolve while a mode change is being committed.
+    const previous = uiMemoryByScopeRef.current[scopeId] ?? DEFAULT_PROTOTYPE_SCOPE_UI_MEMORY;
     const next = updatePrototypeScopeUiMemory(uiMemoryByScopeRef.current, scopeId, patch);
     uiMemoryByScopeRef.current = next;
+    recordPrototypeBridgeDebug({
+      stage: 'memory-update',
+      scopeId,
+      patch,
+      previous,
+      next: next[scopeId] ?? null,
+      callsite: new Error().stack?.split('\n').slice(1, 5),
+    });
     setUiMemoryByScope(next);
   }, []);
 
@@ -292,6 +301,20 @@ export function usePrototypeCanvasWorkspaceBridge({
     && pageEditingPreviewStateId !== activePage.prototypeScope?.initialStateId
     ? activePage.prototypeScope?.states[pageEditingPreviewStateId]?.name ?? null
     : null;
+  if (import.meta.env.MODE === 'test' && pageMemory.mode === 'edit') {
+    recordPrototypeBridgeDebug({
+      stage: 'page-render-snapshot',
+      scopeId: pageScopeId,
+      pageId: activePage.id,
+      documentId: activePage.document?.id ?? null,
+      memory: pageMemory,
+      previewStateId: pageEditingPreviewStateId,
+      hasPreviewState: Boolean(pageEditingPreviewStateId && activePage.prototypeScope?.states[pageEditingPreviewStateId]),
+      stateName: pageEditingPreviewStateId ? activePage.prototypeScope?.states[pageEditingPreviewStateId]?.name ?? null : null,
+      editingStateLabel: pageEditingStateLabel,
+      nodeOverrideIds: Object.keys(pageNodeOverrides),
+    });
+  }
   const componentEditingPreviewStateId = componentScopeId
     ? componentMemory.editPreviewStateId ?? currentStateByScopeRef.current.get(componentScopeId) ?? null
     : null;
