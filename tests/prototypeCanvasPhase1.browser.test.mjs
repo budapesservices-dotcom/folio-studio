@@ -296,3 +296,4 @@ describe('Prototype Canvas Phase 1 render gate and state freeze (Chromium)', () 
       await vite.close();
     }
   }, 180000);
+});
