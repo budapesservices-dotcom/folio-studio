@@ -531,29 +531,29 @@ describe('Prototype Canvas Phase 1 render gate and state freeze (Chromium)', () 
         'Array.from(document.querySelectorAll(".prototype-field span")).some((node)=>node.textContent === "Text override")',
         'text override inspector',
       );
-      await browser.evaluate(`(() => {
-        const field = Array.from(document.querySelectorAll('.prototype-field')).find((node)=>node.querySelector('span')?.textContent === 'Text override');
-        const input = field.querySelector('input');
-        input.value = 'Hamburger text edited';
-        input.dispatchEvent(new InputEvent('input', { bubbles: true, inputType: 'insertText', data: 'Hamburger text edited' }));
-      })()`);
-      // Let Preact commit the controlled draft before the separate user click
-      // reads it from the current render closure.
-      await delay(16);
+      await browser.click('[data-testid="prototype-text-override-input"]');
+      await browser.evaluate(`document.querySelector('[data-testid="prototype-text-override-input"]')?.select()`);
+      await browser.insertText('Hamburger text edited');
+      await waitFor(
+        browser,
+        'document.querySelector("[data-testid=prototype-text-override-input]")?.value === "Hamburger text edited"',
+        'text override draft updated by native input',
+      );
       await browser.click('[data-testid="prototype-text-override-apply"]');
       await waitFor(
         browser,
-        'document.querySelector("[data-node-id=drawer-label]")?.textContent.includes("Hamburger text edited")',
+        '(document.querySelector("[data-node-id=drawer-label]")?.textContent ?? "").replace(/\\s+/g, "").includes("Hamburgertextedited")',
         'edited label text rendered',
       );
 
-      await browser.evaluate(`(() => {
-        const field = Array.from(document.querySelectorAll('.prototype-field')).find((node)=>node.querySelector('span')?.textContent === 'Fill override');
-        const input = field.querySelector('input');
-        input.value = '#ff0000';
-        input.dispatchEvent(new Event('input', { bubbles: true }));
-      })()`);
-      await delay(16);
+      await browser.click('[data-testid="prototype-fill-override-input"]');
+      await browser.evaluate(`document.querySelector('[data-testid="prototype-fill-override-input"]')?.select()`);
+      await browser.insertText('#ff0000');
+      await waitFor(
+        browser,
+        'document.querySelector("[data-testid=prototype-fill-override-input]")?.value === "#ff0000"',
+        'fill override draft updated by native input',
+      );
       await browser.click('[data-testid="prototype-fill-override-apply"]');
       await waitFor(
         browser,
