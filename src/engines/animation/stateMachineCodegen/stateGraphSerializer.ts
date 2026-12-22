@@ -7,7 +7,7 @@ import { applyAutoLayoutToNodes } from '../../layout/autoLayout';
 import { compileBoneTrackToRuntime, compileDocumentBoneRigs, encodeBoneEasingSpec, type CompiledBoneTrack } from '../boneRigCodegen';
 import { easingToCubicBezier } from '../easing';
 import { compileMorphTrack, type CompiledMorphTrack } from '../codegen';
-import { sortKeyframes } from '../evaluator';
+import { sortKeyframes } from '../evaluator/interpolation';
 import { DEFAULT_CHARACTER_PHYSICS_KEY_BINDINGS } from '../../physics/characterPhysics';
 import { getDefaultNodePropertyValue } from '../evaluator/properties';
 import { evaluateFacialAnimation, sampleVisemesFromPhonemes } from '../facialAnimation';
