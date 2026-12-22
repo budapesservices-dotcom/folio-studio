@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'preact/hooks';
+import { lazy, Suspense } from 'preact/compat';
 import { isShapeContainerNode } from '../core/document/layers';
 import type { DesignNode, InteractiveStateId } from '../core/document/types';
 import { PANEL_RESIZE_CONSTRAINTS } from './panelResize';
@@ -36,7 +37,12 @@ import {
   type InspectorOverrideTargets,
   type InspectorPanelProps,
 } from './workspace/inspectorPanelTypes';
-import { BoneInspectorSection, InstanceRigPreviewSection } from './workspace/BoneInspectorSection';
+const BoneInspectorSection = lazy(() =>
+  import('./workspace/BoneInspectorSection').then((module) => ({ default: module.BoneInspectorSection })),
+);
+const InstanceRigPreviewSection = lazy(() =>
+  import('./workspace/BoneInspectorSection').then((module) => ({ default: module.InstanceRigPreviewSection })),
+);
 
 export {
   INSPECTOR_FONT_FAMILIES,
@@ -611,10 +617,16 @@ export function InspectorPanel(props: InspectorPanelProps) {
       </div>
 
       {showBoneInspector && rigInspector ? (
-        <BoneInspectorSection {...rigInspector} />
+        <Suspense fallback={<div class="panel-loading" role="status" aria-live="polite">Loading Rig inspector…</div>}>
+          <BoneInspectorSection {...rigInspector} />
+        </Suspense>
       ) : selectedNode ? (
         <>
-          {instanceRigPreview && <InstanceRigPreviewSection {...instanceRigPreview} />}
+          {instanceRigPreview && (
+            <Suspense fallback={null}>
+              <InstanceRigPreviewSection {...instanceRigPreview} />
+            </Suspense>
+          )}
           <InspectorSelectedNodeBody panel={props} selectedNode={selectedNode} />
         </>
       ) : effectiveSelectedCount > 1 ? (

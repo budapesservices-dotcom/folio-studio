@@ -511,6 +511,8 @@ export function useCanvasRigInteractions({
     resolveShapeAwareHitNodeId: (point: { x: number; y: number }) => string | null,
   ): boolean => {
     if (rigDragRef.current && rigEditor?.active) {
+      const runtime = rigRuntimeRef.current;
+      if (!runtime || !rigRuntimeReady) return true;
       const drag = rigDragRef.current;
       if (drag.pointerId !== pointerId) {
         return true;
