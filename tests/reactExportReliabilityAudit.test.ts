@@ -559,9 +559,9 @@ declare namespace JSX {
 }
 
 describe('React Export Reliability Audit & Fix (P0 + P1)', () => {
-  it('P0-A: passes strict TypeScript semantic type checking (logicNodeMeta & shared logicOverrides contracts, zero `any`)', () => {
+  it('P0-A: passes strict TypeScript semantic type checking (logicNodeMeta & shared logicOverrides contracts, zero `any`)', async () => {
     const fx = createSunMoonProject({ instanceCount: 3, includeNetworkGraph: true });
-    const bundle = buildCompiledProjectBundle(fx.project, { target: 'react' });
+    const bundle = await buildCompiledProjectBundle(fx.project, { target: 'react' });
     const textFiles = bundle.entries
       .filter((e) => e.path.startsWith('src/') && (e.path.endsWith('.ts') || e.path.endsWith('.tsx')))
       .map((e) => ({
@@ -1154,7 +1154,7 @@ describe('React Export Reliability Audit & Fix (P0 + P1)', () => {
       ),
     };
 
-    const bundle = buildCompiledProjectBundle(project, { target: 'react' });
+    const bundle = await buildCompiledProjectBundle(project, { target: 'react' });
     const readmeEntry = bundle.entries.find((e) => e.path === 'README.md');
     const readme = typeof readmeEntry?.content === 'string' ? readmeEntry.content : '';
     expect(readme).toContain('## Network & Runtime Modes');
