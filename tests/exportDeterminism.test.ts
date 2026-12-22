@@ -1,4 +1,8 @@
 import { describe, expect, it } from 'vitest';
+import { spawnSync } from 'node:child_process';
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join, resolve } from 'node:path';
 import { createInitialProject } from '../src/core/document/factory';
 import { compileFolioProject } from '../src/engines/codegen';
 import { buildCompiledProjectBundle } from '../src/engines/codegen/projectBundle';
@@ -151,4 +155,49 @@ describe('Deterministic HTML/CSS/JS and React export integrity', () => {
     expect(verification.valid).toBe(false);
     expect(verification.rootHashValid).toBe(false);
   });
+  it('emits byte-identical compiler files and ZIP bytes across separate Node processes', () => {
+    const tempDirectory = mkdtempSync(join(tmpdir(), 'folio-export-determinism-'));
+    const inputPath = join(tempDirectory, 'project.json');
+    const workerPath = resolve(process.cwd(), 'tests/exportDeterminismWorker.test.ts');
+    const vitestPath = resolve(process.cwd(), 'node_modules/vitest/vitest.mjs');
+    writeFileSync(inputPath, JSON.stringify(createDeterministicFixture()), 'utf8');
+
+    const runWorker = (outputName: string) => {
+      const outputPath = join(tempDirectory, outputName);
+      const child = spawnSync(
+        process.execPath,
+        [vitestPath, 'run', workerPath, '--reporter=dot'],
+        {
+          cwd: process.cwd(),
+          encoding: 'utf8',
+          timeout: 120_000,
+          maxBuffer: 16 * 1024 * 1024,
+          env: {
+            ...process.env,
+            FOLIO_EXPORT_DETERMINISM_WORKER: '1',
+            FOLIO_EXPORT_DETERMINISM_INPUT: inputPath,
+            FOLIO_EXPORT_DETERMINISM_OUTPUT: outputPath,
+          },
+        },
+      );
+
+      if (child.error) throw child.error;
+      if (child.status !== 0) {
+        throw new Error(
+          `Cross-process export worker failed (status=${String(child.status)}).` +
+            `\nstdout:\n${child.stdout}\nstderr:\n${child.stderr}`,
+        );
+      }
+      return JSON.parse(readFileSync(outputPath, 'utf8')) as unknown;
+    };
+
+    try {
+      const firstProcess = runWorker('first-process.json');
+      const secondProcess = runWorker('second-process.json');
+      expect(secondProcess).toEqual(firstProcess);
+    } finally {
+      rmSync(tempDirectory, { recursive: true, force: true });
+    }
+  });
+
 });
