@@ -274,6 +274,53 @@ export function usePrototypeCanvasWorkspaceBridge({
     }
   }, []);
 
+  /**
+   * Settle an in-flight Prototype tween at the target state's exact AST values
+   * before entering Edit Mode. Keep the final frame active until Preact has
+   * committed the matching editor-only preview overrides, avoiding a fractional
+   * transform from leaking into the editable canvas for a paint.
+   */
+  const settleScopeAnimation = useCallback((
+    scopeId: string,
+    workspace: 'main' | 'component',
+    document: FolioDocument | null,
+    nodeOverrides: Readonly<Record<string, PrototypeNodeOverride>>,
+  ) => {
+    if (!document) {
+      cancelScopeAnimation(scopeId, workspace, document);
+      return;
+    }
+
+    const pendingFrameId = animationFrameIdsByScopeRef.current.get(scopeId);
+    if (pendingFrameId !== undefined) {
+      if (typeof cancelAnimationFrame === 'function') cancelAnimationFrame(pendingFrameId);
+      animationFrameIdsByScopeRef.current.delete(scopeId);
+    }
+
+    const frameScopeKey = getCanvasAnimationFrameScopeKey(workspace, document.id);
+    publishCanvasAnimationFrame(frameScopeKey, 'prototype', {
+      document,
+      rigs: null,
+      nodeOverrides,
+    });
+
+    if (typeof requestAnimationFrame !== 'function') {
+      publishCanvasAnimationFrame(frameScopeKey, 'prototype', null);
+      return;
+    }
+
+    // Preact applies the matching edit-preview state before this two-paint
+    // release. A newer transition cancels this release through the same scope map.
+    const releaseId = requestAnimationFrame(() => {
+      requestAnimationFrame(() => {
+        if (animationFrameIdsByScopeRef.current.get(scopeId) !== releaseId) return;
+        animationFrameIdsByScopeRef.current.delete(scopeId);
+        publishCanvasAnimationFrame(frameScopeKey, 'prototype', null);
+      });
+    });
+    animationFrameIdsByScopeRef.current.set(scopeId, releaseId);
+  }, [cancelScopeAnimation]);
+
   const commitPreviewState = useCallback((scopeId: string, stateId: string) => {
     if (uiMemoryByScopeRef.current[scopeId]?.editPreviewStateId === stateId) return;
     updateScopeMemory(scopeId, { editPreviewStateId: stateId });
@@ -459,7 +506,11 @@ export function usePrototypeCanvasWorkspaceBridge({
         activePage.prototypeScope,
         uiMemoryByScopeRef.current[pageScopeId] ?? DEFAULT_PROTOTYPE_SCOPE_UI_MEMORY,
       );
-      cancelScopeAnimation(pageScopeId, 'main', pageDocument);
+      settleScopeAnimation(pageScopeId, 'main', pageDocument, {
+        ...(pageRuntimeOverrides ?? {}),
+        ...resolveStateOverrides(activePage.prototypeScope, currentStateId),
+        ...pageAutoRevealOverrides,
+      });
       updateScopeMemory(pageScopeId, {
         mode,
         editPreviewStateId: currentStateId === activePage.prototypeScope.initialStateId ? null : currentStateId,
@@ -467,7 +518,7 @@ export function usePrototypeCanvasWorkspaceBridge({
       return;
     }
     updateScopeMemory(pageScopeId, { mode });
-  }, [activePage.prototypeScope, cancelScopeAnimation, currentStateForScope, pageDocument, pageScopeId, updateScopeMemory]);
+  }, [activePage.prototypeScope, currentStateForScope, pageAutoRevealOverrides, pageDocument, pageRuntimeOverrides, pageScopeId, settleScopeAnimation, updateScopeMemory]);
 
   const setComponentMode = useCallback((mode: PrototypeCanvasMode) => {
     if (mode === 'interact') {
@@ -481,7 +532,11 @@ export function usePrototypeCanvasWorkspaceBridge({
         componentOwner.prototypeScope,
         uiMemoryByScopeRef.current[componentScopeId] ?? DEFAULT_PROTOTYPE_SCOPE_UI_MEMORY,
       );
-      cancelScopeAnimation(componentScopeId, 'component', componentCanvasDocument);
+      settleScopeAnimation(componentScopeId, 'component', componentCanvasDocument, {
+        ...(componentRuntimeOverrides ?? {}),
+        ...resolveStateOverrides(componentOwner.prototypeScope, currentStateId),
+        ...componentAutoRevealOverrides,
+      });
       updateScopeMemory(componentScopeId, {
         mode,
         editPreviewStateId: currentStateId === componentOwner.prototypeScope.initialStateId ? null : currentStateId,
@@ -489,7 +544,7 @@ export function usePrototypeCanvasWorkspaceBridge({
       return;
     }
     if (componentScopeId) updateScopeMemory(componentScopeId, { mode });
-  }, [cancelScopeAnimation, componentCanvasDocument, componentOwner?.prototypeScope, componentScopeId, currentStateForScope, updateScopeMemory]);
+  }, [componentAutoRevealOverrides, componentCanvasDocument, componentOwner?.prototypeScope, componentRuntimeOverrides, componentScopeId, currentStateForScope, settleScopeAnimation, updateScopeMemory]);
 
   const resetPagePreview = useCallback(() => {
     cancelScopeAnimation(pageScopeId, 'main', pageDocument);
