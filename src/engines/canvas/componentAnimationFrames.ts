@@ -162,13 +162,21 @@ export function componentAnimationsNeedPreactFrameFallback(
           continue;
         }
         if (track.property === 'layerBlur') {
-          // The SVG filter primitive must exist in the initial artwork. A positive
-          // first keyframe guarantees that the initial pose emits the filter even
-          // when the source node has no authored layer-blur effect yet.
+          // The renderer only emits the marked SVG filter when the base artwork
+          // already contains exactly one visible, positive-radius layer blur.
+          // Animation keyframes cannot create a missing SVG primitive on the DOM path.
+          const visibleLayerBlurEffects = (target.effects ?? []).filter(
+            (effect) => effect.type === 'layer-blur' && effect.visible !== false,
+          );
+          const initialLayerBlur = visibleLayerBlurEffects[0];
           const firstKeyframe = [...track.keyframes].sort((a, b) => a.timeMs - b.timeMs)[0];
           if (
             clipMaskBaseIds.has(target.id) ||
             target.type === 'component-instance' ||
+            visibleLayerBlurEffects.length !== 1 ||
+            typeof initialLayerBlur?.radius !== 'number' ||
+            !Number.isFinite(initialLayerBlur.radius) ||
+            initialLayerBlur.radius <= 0 ||
             typeof firstKeyframe?.value !== 'number' ||
             !Number.isFinite(firstKeyframe.value) ||
             firstKeyframe.value <= 0

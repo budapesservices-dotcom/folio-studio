@@ -98,15 +98,25 @@ import { useAnimatedComponentsClock } from '../src/app/workspace/useAnimatedComp
 
 function createProjectWithTrack(property: 'x' | 'radius' | 'layerBlur', unsupportedRadius = false) {
   const baseNode = { ...createRectNode(), id: 'clock-child', x: 10, y: 20 };
-  const node = unsupportedRadius
+  const node = property === 'layerBlur'
     ? {
         ...baseNode,
-        style: {
-          ...baseNode.style,
-          cornerRadii: { topLeft: 4, topRight: 4, bottomRight: 4, bottomLeft: 4 },
-        },
+        effects: [{
+          id: 'clock-initial-layer-blur',
+          type: 'layer-blur' as const,
+          radius: 8,
+          visible: true,
+        }],
       }
-    : baseNode;
+    : unsupportedRadius
+      ? {
+          ...baseNode,
+          style: {
+            ...baseNode.style,
+            cornerRadii: { topLeft: 4, topRight: 4, bottomRight: 4, bottomLeft: 4 },
+          },
+        }
+      : baseNode;
   const base = buildComponentDefinitionFromNodes(
     [node],
     [node.id],
