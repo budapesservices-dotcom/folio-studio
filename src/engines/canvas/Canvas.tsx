@@ -36,6 +36,7 @@ import { StudioContextMenu } from '../../shared/ui/StudioContextMenu';
 import {
   type CanvasContextMenuActions,
   type CanvasProps,
+  type CanvasPrototypeEvent,
   type InlineTextEditState,
 } from './canvasTypes';
 import { buildCanvasContextMenuEntries } from './canvasContextMenuBuilder';
@@ -138,6 +139,8 @@ export function Canvas({
   morphCorrespondenceMetaByNodeId,
   onPickMorphStartVertex,
   nodeOverrides,
+  prototypeMode = 'edit',
+  onPrototypeEvent,
   instanceRigPosesByPath,
   rigEditor,
 }: CanvasProps) {
@@ -875,6 +878,11 @@ export function Canvas({
   };
 
   const handlePointerDown = (event: JSX.TargetedPointerEvent<SVGSVGElement>) => {
+    if (prototypeMode === 'interact') {
+      event.preventDefault();
+      event.stopPropagation();
+      return;
+    }
     if (spaceHeld && !toolSessionRef.current) return;
     if ((event.target as Element)?.closest('.canvas-inline-text-editor')) return;
     if (inlineTextEdit) commitInlineText();
@@ -937,6 +945,7 @@ export function Canvas({
   };
 
   const handlePointerMove = (event: JSX.TargetedPointerEvent<SVGSVGElement>) => {
+    if (prototypeMode === 'interact') return;
     const svg = event.currentTarget;
     const pointerId = event.pointerId;
 
@@ -990,6 +999,7 @@ export function Canvas({
   };
 
   const handlePointerLeave = () => {
+    if (prototypeMode === 'interact') return;
     cancelPendingPointerFrames();
     lastPointerRef.current = { point: null, nodeId: null };
     setHoverPoint((prev) => (prev === null ? prev : null));
@@ -998,6 +1008,11 @@ export function Canvas({
   };
 
   const finishPointer = (event: JSX.TargetedPointerEvent<SVGSVGElement>) => {
+    if (prototypeMode === 'interact') {
+      event.preventDefault();
+      event.stopPropagation();
+      return;
+    }
     if (handleRigPointerUp(event)) return;
     if (handleMotionPathPointerEnd()) return;
     if (!toolReady) {
@@ -1015,6 +1030,11 @@ export function Canvas({
   };
 
   const cancelPointer = (event: JSX.TargetedPointerEvent<SVGSVGElement>) => {
+    if (prototypeMode === 'interact') {
+      event.preventDefault();
+      event.stopPropagation();
+      return;
+    }
     if (handleRigPointerCancel(event)) return;
     if (handleMotionPathPointerEnd()) return;
     if (!toolReady) {
@@ -1045,7 +1065,57 @@ export function Canvas({
     applyToolTransition(transition);
   };
 
+  const resolvePrototypeNodePath = (target: EventTarget | null): string[] => {
+    const root = svgRef.current;
+    const element = target instanceof Element ? target : null;
+    const path: string[] = [];
+    let current: Element | null = element;
+    while (current && current !== root) {
+      const nodeId = current.getAttribute('data-node-id');
+      if (nodeId && !path.includes(nodeId)) path.push(nodeId);
+      current = current.parentElement;
+    }
+    return path;
+  };
+
+  const dispatchPrototypeEvent = (type: CanvasPrototypeEvent['type'], nodePath: readonly string[]) => {
+    if (prototypeMode !== 'interact' || nodePath.length === 0) return;
+    onPrototypeEvent?.({ type, nodePath });
+  };
+
+  const handlePrototypeClick = (event: JSX.TargetedMouseEvent<SVGSVGElement>) => {
+    if (prototypeMode !== 'interact') return;
+    event.preventDefault();
+    event.stopPropagation();
+    // Native double-click dispatch follows its second click. Ignore detail > 1
+    // so a double-click does not also invoke a second click transition.
+    if (event.detail > 1) return;
+    dispatchPrototypeEvent('click', resolvePrototypeNodePath(event.target));
+  };
+
+  const handlePrototypePointerOver = (event: JSX.TargetedPointerEvent<SVGSVGElement>) => {
+    if (prototypeMode !== 'interact') return;
+    const entered = resolvePrototypeNodePath(event.target);
+    const related = new Set(resolvePrototypeNodePath(event.relatedTarget));
+    const newlyEntered = entered.filter((nodeId) => !related.has(nodeId));
+    dispatchPrototypeEvent('pointerEnter', newlyEntered);
+  };
+
+  const handlePrototypePointerOut = (event: JSX.TargetedPointerEvent<SVGSVGElement>) => {
+    if (prototypeMode !== 'interact') return;
+    const exited = resolvePrototypeNodePath(event.target);
+    const related = new Set(resolvePrototypeNodePath(event.relatedTarget));
+    const newlyExited = exited.filter((nodeId) => !related.has(nodeId));
+    dispatchPrototypeEvent('pointerLeave', newlyExited);
+  };
+
   const handleDoubleClick = (event: JSX.TargetedMouseEvent<SVGSVGElement>) => {
+    if (prototypeMode === 'interact') {
+      event.preventDefault();
+      event.stopPropagation();
+      dispatchPrototypeEvent('doubleClick', resolvePrototypeNodePath(event.target));
+      return;
+    }
     if (handleMotionPathDoubleClick(event)) return;
 
     const target = event.target as Element;
@@ -1275,6 +1345,7 @@ export function Canvas({
             ref={svgRef}
             class={`artboard${gpuHybridActive ? ' is-gpu-hybrid' : ''}`}
             data-tool={toolId}
+            data-prototype-mode={prototypeMode}
             data-tool-ready={toolReady ? 'true' : 'false'}
             data-tool-load-error={toolLoadFailed ? 'true' : 'false'}
             data-workspace={workspace}
@@ -1301,12 +1372,22 @@ export function Canvas({
             aria-label="Folio design artboard. Use the active Tool Rack tool to select, draw, edit vector paths, navigate, or inspect artwork."
             onPointerDown={handlePointerDown}
             onPointerMove={handlePointerMove}
+            onPointerOver={handlePrototypePointerOver}
+            onPointerOut={handlePrototypePointerOut}
             onPointerLeave={handlePointerLeave}
             onPointerUp={finishPointer}
             onPointerCancel={cancelPointer}
             onLostPointerCapture={handleRigLostPointerCapture}
+            onClick={handlePrototypeClick}
             onDblClick={handleDoubleClick}
-            onContextMenu={handleCanvasContextMenu}
+            onContextMenu={(event) => {
+              if (prototypeMode === 'interact') {
+                event.preventDefault();
+                event.stopPropagation();
+                return;
+              }
+              handleCanvasContextMenu(event);
+            }}
           >
             {!gpuHybridActive && (
               <CanvasSceneLayer

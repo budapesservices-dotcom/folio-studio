@@ -50,6 +50,14 @@ export interface CanvasContextMenuActions {
   readonly onQuickAdd?: (kind: 'rect' | 'ellipse' | 'triangle' | 'text' | 'frame') => void;
 }
 
+export type CanvasPrototypeEventType = 'click' | 'doubleClick' | 'pointerEnter' | 'pointerLeave';
+
+export interface CanvasPrototypeEvent {
+  readonly type: CanvasPrototypeEventType;
+  /** Deepest target first, followed by containing Canvas nodes. */
+  readonly nodePath: readonly string[];
+}
+
 export interface CanvasProps {
   document: FolioDocument;
   components?: ComponentDefinition[];
@@ -101,6 +109,8 @@ export interface CanvasProps {
   morphCorrespondenceMetaByNodeId?: Readonly<Record<string, MorphCorrespondenceMeta>>;
   onPickMorphStartVertex?: (nodeId: string, shiftDelta: number, vertexCount: number) => void;
   nodeOverrides?: Readonly<Record<string, PrototypeNodeOverride>>;
+  prototypeMode?: 'edit' | 'interact';
+  onPrototypeEvent?: (event: CanvasPrototypeEvent) => void;
   instanceRigPosesByPath?: InstanceRigPoseMap;
   rigEditor?: CanvasRigEditorProps;
 }
