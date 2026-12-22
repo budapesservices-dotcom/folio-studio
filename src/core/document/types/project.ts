@@ -3,6 +3,7 @@ import type { ComponentDefinition, DesignTokenCollection } from './componentsAnd
 import type { LogicFramePreset, LogicGraph } from './logic';
 import type { FolioDocument } from './nodes';
 import type { AnimationStateMachine } from './stateMachine';
+import type { PrototypeScopeAST } from './prototype';
 
 export const FOLIO_FORMAT = 'folio-project' as const;
 export const FOLIO_LEGACY_FORMAT_VERSION = 1 as const;
@@ -28,6 +29,8 @@ export interface FolioPage {
   route: string;
   /** Optional owning application ID for multi-application projects. */
   applicationId?: string;
+  /** Canonical per-page prototype interaction data, independent of editor UI memory. */
+  prototypeScope?: PrototypeScopeAST;
   document: FolioDocument;
 }
 

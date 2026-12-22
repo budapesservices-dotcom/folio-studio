@@ -1,0 +1,185 @@
+import type {
+  PrototypeAction,
+  PrototypeScopeAST,
+  PrototypeScopeKind,
+  PrototypeStateDef,
+  PrototypeTransitionEdge,
+  PrototypeTrigger,
+} from '../types';
+import { isFiniteNumber, isRecord, isString } from './primitives';
+
+const MAX_PROTOTYPE_STATES = 128;
+const MAX_PROTOTYPE_TRANSITIONS = 512;
+const MAX_PROTOTYPE_NODES_PER_STATE = 512;
+const MAX_OVERRIDE_PROPERTIES = 64;
+const SAFE_OVERRIDE_KEYS = new Set([
+  'x', 'y', 'width', 'height', 'rotation', 'opacity', 'visible',
+  'fill', 'stroke', 'strokeWidth', 'text', 'style', 'effects',
+  'cssFilters', 'surface3d', 'transformOrigin', 'scaleX', 'scaleY',
+  'visualOffset', 'customPivot', 'radius', 'fontSize', 'fontWeight',
+  'letterSpacing', 'lineHeight', 'textAlign', 'textTransform',
+]);
+
+function isSafeJsonValue(value: unknown, depth = 0): boolean {
+  if (depth > 32) return false;
+  if (value === null || typeof value === 'string' || typeof value === 'boolean') return true;
+  if (typeof value === 'number') return Number.isFinite(value);
+  if (Array.isArray(value)) return value.length <= 512 && value.every((item) => isSafeJsonValue(item, depth + 1));
+  if (!isRecord(value)) return false;
+  return Object.entries(value).every(([key, child]) =>
+    key !== '__proto__' && key !== 'prototype' && key !== 'constructor' && isSafeJsonValue(child, depth + 1),
+  );
+}
+
+export function isPrototypeStateDef(value: unknown): value is PrototypeStateDef {
+  if (!isRecord(value) || !isString(value.id) || !value.id.trim() || value.id.length > 128 ||
+      !isString(value.name) || !value.name.trim() || value.name.length > 160 ||
+      (value.layer !== 'base' && value.layer !== 'modifier') ||
+      !isRecord(value.propertyOverrides) || Object.keys(value.propertyOverrides).length > MAX_PROTOTYPE_NODES_PER_STATE ||
+      !Array.isArray(value.addedNodeIds) || value.addedNodeIds.length > MAX_PROTOTYPE_NODES_PER_STATE ||
+      !isRecord(value.graphPosition) || !isFiniteNumber(value.graphPosition.x) || !isFiniteNumber(value.graphPosition.y) ||
+      (value.linkedClipId !== undefined && (!isString(value.linkedClipId) || !value.linkedClipId.trim()))) return false;
+  const added = new Set<string>();
+  for (const id of value.addedNodeIds) {
+    if (!isString(id) || !id.trim() || id.length > 128 || added.has(id)) return false;
+    added.add(id);
+  }
+  for (const [nodeId, override] of Object.entries(value.propertyOverrides)) {
+    if (!nodeId.trim() || nodeId.length > 128 || !isRecord(override)) return false;
+    const keys = Object.keys(override);
+    if (keys.length === 0 || keys.length > MAX_OVERRIDE_PROPERTIES) return false;
+    for (const [key, item] of Object.entries(override)) {
+      if (!SAFE_OVERRIDE_KEYS.has(key) || !isSafeJsonValue(item)) return false;
+    }
+  }
+  return true;
+}
+
+function isPrototypeTrigger(value: unknown): value is PrototypeTrigger {
+  if (!isRecord(value) || !isString(value.type)) return false;
+  switch (value.type) {
+    case 'hover':
+    case 'focus':
+      return Object.keys(value).length === 2 && value.reversible === true;
+    case 'pointerDown':
+      return Object.keys(value).length === 2 && typeof value.reversible === 'boolean';
+    case 'click':
+    case 'doubleClick':
+      return Object.keys(value).length === 1;
+    case 'idle':
+      return Object.keys(value).length === 2 && isFiniteNumber(value.delayMs) && value.delayMs >= 0 && value.delayMs <= 60000;
+    case 'pointerTrack':
+      return Object.keys(value).every((key) => ['type', 'axis', 'hysteresisPx', 'idleMs'].includes(key)) &&
+        (value.axis === 'x' || value.axis === 'y' || value.axis === 'radial') &&
+        isFiniteNumber(value.hysteresisPx) && value.hysteresisPx >= 0 && value.hysteresisPx <= 10000 &&
+        (value.idleMs === undefined || (isFiniteNumber(value.idleMs) && value.idleMs >= 0 && value.idleMs <= 60000));
+    case 'scrollTrigger':
+      return Object.keys(value).length === 4 && isString(value.sectionId) && value.sectionId.length > 0 &&
+        isFiniteNumber(value.start) && isFiniteNumber(value.end) && value.start <= value.end;
+    default:
+      return false;
+  }
+}
+
+function isPrototypeAction(value: unknown): value is PrototypeAction {
+  if (!isRecord(value) || !isString(value.type)) return false;
+  switch (value.type) {
+    case 'setState':
+      return Object.keys(value).every((key) => ['type', 'targetStateId', 'targetInstanceId'].includes(key)) &&
+        isString(value.targetStateId) && value.targetStateId.length > 0 &&
+        (value.targetInstanceId === undefined || (isString(value.targetInstanceId) && value.targetInstanceId.length > 0));
+    case 'toggleState':
+      return Object.keys(value).length === 3 && isString(value.stateAId) && isString(value.stateBId) && value.stateAId !== value.stateBId;
+    case 'navigatePage':
+      return Object.keys(value).length === 2 && isString(value.targetPageId) && value.targetPageId.length > 0;
+    case 'openOverlay':
+      return Object.keys(value).length === 2 && isString(value.overlayNodeId) && value.overlayNodeId.length > 0;
+    case 'closeOverlay':
+      return Object.keys(value).every((key) => ['type', 'overlayNodeId'].includes(key)) &&
+        (value.overlayNodeId === undefined || (isString(value.overlayNodeId) && value.overlayNodeId.length > 0));
+    case 'scrollToSection':
+      return Object.keys(value).length === 3 && isString(value.sectionId) && value.sectionId.length > 0 &&
+        (value.behavior === 'smooth' || value.behavior === 'instant');
+    case 'externalUrl':
+      return Object.keys(value).length === 3 && isString(value.url) && value.url.length <= 2048 &&
+        (value.url.startsWith('https://') || value.url.startsWith('http://')) && typeof value.newTab === 'boolean';
+    default:
+      return false;
+  }
+}
+
+function isPrototypeTransitionEdge(value: unknown): value is PrototypeTransitionEdge {
+  if (!isRecord(value) || !isString(value.id) || !value.id.trim() ||
+      !isString(value.sourceStateId) || !value.sourceStateId.trim() ||
+      (value.sourceNodeId !== undefined && (!isString(value.sourceNodeId) || !value.sourceNodeId.trim())) ||
+      (value.targetStateId !== undefined && (!isString(value.targetStateId) || !value.targetStateId.trim())) ||
+      !isPrototypeTrigger(value.trigger) || !isPrototypeAction(value.action) ||
+      !isRecord(value.motion) || !isString(value.motion.easing) || value.motion.easing.length > 128 ||
+      !isFiniteNumber(value.motion.durationMs) || value.motion.durationMs < 0 || value.motion.durationMs > 60000) return false;
+  if (value.motion.spring !== undefined &&
+      (!isRecord(value.motion.spring) || !isFiniteNumber(value.motion.spring.stiffness) ||
+       !isFiniteNumber(value.motion.spring.damping) || value.motion.spring.stiffness <= 0 ||
+       value.motion.spring.damping < 0 ||
+       (value.motion.spring.mass !== undefined && (!isFiniteNumber(value.motion.spring.mass) || value.motion.spring.mass <= 0)))) return false;
+  if (value.customLogicPatch !== undefined) {
+    const patch = value.customLogicPatch;
+    if (!isRecord(patch) || !Array.isArray(patch.guardNodeIds) || !Array.isArray(patch.sideEffectNodeIds) ||
+        typeof patch.preservedRawGraph !== 'boolean' ||
+        ![...patch.guardNodeIds, ...patch.sideEffectNodeIds].every((id) => isString(id) && id.trim().length > 0)) return false;
+  }
+  return true;
+}
+
+export function isPrototypeScopeAST(
+  value: unknown,
+  expectedScopeId: string,
+  expectedScopeKind: PrototypeScopeKind,
+  nodeIds: ReadonlySet<string>,
+): value is PrototypeScopeAST {
+  if (!isRecord(value) || value.schemaVersion !== 1 ||
+      value.scopeId !== expectedScopeId || value.scopeKind !== expectedScopeKind ||
+      !isString(value.initialStateId) || !isRecord(value.states) ||
+      !isRecord(value.transitions)) return false;
+  const stateEntries = Object.entries(value.states);
+  const transitionEntries = Object.entries(value.transitions);
+  if (stateEntries.length === 0 || stateEntries.length > MAX_PROTOTYPE_STATES ||
+      transitionEntries.length > MAX_PROTOTYPE_TRANSITIONS || !Object.prototype.hasOwnProperty.call(value.states, value.initialStateId)) return false;
+  for (const [id, state] of stateEntries) {
+    if (!id || !isPrototypeStateDef(state) || state.id !== id) return false;
+    if (state.addedNodeIds.some((nodeId) => !nodeIds.has(nodeId))) return false;
+  }
+  for (const [id, edge] of transitionEntries) {
+    if (!isPrototypeTransitionEdge(edge) || edge.id !== id ||
+        !Object.prototype.hasOwnProperty.call(value.states, edge.sourceStateId) ||
+        (edge.targetStateId !== undefined && !Object.prototype.hasOwnProperty.call(value.states, edge.targetStateId))) return false;
+    if (edge.sourceNodeId !== undefined && !nodeIds.has(edge.sourceNodeId)) return false;
+    if (edge.action.type === 'setState' && !Object.prototype.hasOwnProperty.call(value.states, edge.action.targetStateId)) return false;
+    if (edge.action.type === 'toggleState' &&
+        (!Object.prototype.hasOwnProperty.call(value.states, edge.action.stateAId) ||
+         !Object.prototype.hasOwnProperty.call(value.states, edge.action.stateBId))) return false;
+  }
+  return true;
+}
+
+/** Orphan master-node overrides are retained for one-click diagnostics/cleanup, never dereferenced. */
+export function findOrphanPrototypeOverrideNodeIds(
+  scope: PrototypeScopeAST,
+  nodeIds: ReadonlySet<string>,
+): string[] {
+  return Object.keys(scope.states).flatMap((stateId) =>
+    Object.keys(scope.states[stateId].propertyOverrides).filter((nodeId) => !nodeIds.has(nodeId)),
+  ).filter((nodeId, index, all) => all.indexOf(nodeId) === index);
+}
+
+export function prototypeScopeValidationError(
+  value: unknown,
+  expectedScopeId: string,
+  expectedScopeKind: PrototypeScopeKind,
+  nodes: readonly { id: string }[],
+): string | null {
+  const ids = new Set(nodes.map((node) => node.id));
+  if (!isPrototypeScopeAST(value, expectedScopeId, expectedScopeKind, ids)) {
+    return `Prototype scope "${expectedScopeId}" has an invalid schema, initial state, or dangling node/state reference.`;
+  }
+  return null;
+}

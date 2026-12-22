@@ -1,6 +1,7 @@
 import type { AnimationClip } from './animation';
 import type { FolioDocument } from './nodes';
 import type { AnimationStateMachine } from './stateMachine';
+import type { PrototypeScopeAST } from './prototype';
 
 export type ComponentScope = 'global' | 'local';
 
@@ -50,6 +51,8 @@ export interface ComponentDefinition {
   animations?: AnimationClip[];
   /** Optional Native Animation State Machines (Phase 2E) scoped to this Component Master. */
   stateMachines?: AnimationStateMachine[];
+  /** Canonical component-scoped prototype interaction data (state deltas only). */
+  prototypeScope?: PrototypeScopeAST;
   /** Project-wide Global component (default) or application-scoped Local component. */
   scope?: ComponentScope;
   /** Owning application ID when scope === 'local'. */

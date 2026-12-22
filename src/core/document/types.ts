@@ -19,3 +19,4 @@ export * from './types/stateMachine';
 export * from './types/stateMachineInput';
 export * from './types/componentsAndTokens';
 export * from './types/project';
+export * from './types/prototype';

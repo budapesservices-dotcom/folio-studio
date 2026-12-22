@@ -229,6 +229,10 @@ export function validateProject(input: unknown): ValidationResult {
     if (applicationIds && page.applicationId !== undefined && !applicationIds.has(page.applicationId)) {
       return { ok: false, error: `Page "${page.name}" references unknown application "${page.applicationId}".` };
     }
+    if (page.prototypeScope !== undefined) {
+      const prototypeError = prototypeScopeValidationError(page.prototypeScope, `page:${page.id}`, 'page', page.document.nodes);
+      if (prototypeError) return { ok: false, error: prototypeError };
+    }
     if (pageIds.has(page.id)) return { ok: false, error: 'Page IDs must be unique within a project.' };
     if (routes.has(page.route)) return { ok: false, error: 'Page routes must be unique within a project.' };
     pageIds.add(page.id);
@@ -252,6 +256,10 @@ export function validateProject(input: unknown): ValidationResult {
         !isString(component.createdAt) || !isString(component.updatedAt) ||
         !isDocument(component.document)) {
       return { ok: false, error: 'One or more component definitions are invalid.' };
+    }
+    if (component.prototypeScope !== undefined) {
+      const prototypeError = prototypeScopeValidationError(component.prototypeScope, `component:${component.id}`, 'component', component.document.nodes);
+      if (prototypeError) return { ok: false, error: prototypeError };
     }
     if (componentIds.has(component.id)) return { ok: false, error: 'Component IDs must be unique within a project.' };
 
