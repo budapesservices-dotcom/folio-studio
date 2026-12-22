@@ -7,6 +7,7 @@ import {
   type DesignNode,
   type DesignTokenCollection,
   type FolioDocument,
+  type FolioPage,
   type FolioProject,
   type FolioProjectV1,
 } from './types';

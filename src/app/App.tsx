@@ -43,7 +43,6 @@ import { isNodeLogicWorkspaceActive, shouldShowGlobalToolRail } from './workspac
 import { useRigEditorController } from './workspace/useRigEditorController';
 import type { DocumentRigPoseInput } from '../core/document/types';
 import type { WorkspaceToolMode } from '../engines/canvas/tools/types';
-import type { PrototypeNodeOverride, PrototypeRuntimeSnapshot } from '../engines/prototype/runtime';
 import { usePrototypeCanvasWorkspaceBridge } from './workspace/usePrototypeCanvasWorkspaceBridge';
 import { useWorkspaceLogicRuntimeSnapshot } from './workspace/useWorkspaceLogicRuntimeSnapshot';
 
