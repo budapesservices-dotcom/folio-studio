@@ -129,7 +129,7 @@ export function useWorkspaceShortcuts({
       const inSecondaryStudioSurface = inMainOnlyOverlay || inMotionTimeline;
 
       // Prototype Interact is a read-only runtime surface for the active Canvas.
-      // Keep keyboard editing/history/tool shortcuts out of it, while preserving
+      // Keep keyboard editing/history/tool shortcuts out of it while preserving
       // independent Node Logic and Motion Timeline keyboard workflows.
       if (prototypeInteractModeRef?.current && !inSecondaryStudioSurface) return;
 
