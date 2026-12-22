@@ -16,15 +16,19 @@ function listJavaScriptFiles(directory) {
 
 const files = listJavaScriptFiles(assetsDirectory);
 const groups = [
-  { key: 'index', prefix: 'index-' },
-  { key: 'canvas-engine', prefix: 'canvas-engine-' },
+  { key: 'index', prefixes: ['index-', 'index~'] },
+  { key: 'canvas-engine', prefixes: ['canvas-engine-', 'canvas-engine~'] },
 ];
 const report = {};
 
 for (const group of groups) {
-  const matches = files.filter((path) => basename(path).startsWith(group.prefix));
+  const matches = files.filter((path) =>
+    group.prefixes.some((prefix) => basename(path).startsWith(prefix)),
+  );
   if (matches.length === 0) {
-    throw new Error('Missing ' + group.prefix + ' JavaScript assets under ' + assetsDirectory + '.');
+    throw new Error(
+      'Missing ' + group.prefixes.join(' or ') + ' JavaScript assets under ' + assetsDirectory + '.',
+    );
   }
   report[group.key] = {
     files: matches.map((path) => basename(path)).sort(),
