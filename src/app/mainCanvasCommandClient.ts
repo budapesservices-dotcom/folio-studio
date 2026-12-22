@@ -24,6 +24,8 @@ import type {
   ImageNode,
   LogicGraph,
   RigDefinition,
+  PrototypeScopeKind,
+  PrototypeScopeMutation,
 } from '../core/document/types';
 import type {
   NativeCommandContext,
@@ -71,6 +73,7 @@ export const WORKSPACE_USER_CAPABILITIES: readonly NativePermission[] = Object.f
   'logic.update',
   'animation.update',
   'rig.update',
+  'prototype.update',
   'asset.update',
   'selection.update',
   'history.execute',
@@ -240,6 +243,7 @@ export interface MainCanvasCommandClient {
     unbindTokenIds?: readonly string[],
     description?: string,
   ): NativeCommandResult;
+  updatePrototypeScope(scopeKind: PrototypeScopeKind, ownerId: string, mutation: PrototypeScopeMutation, description?: string): NativeCommandResult;
   updateCodeModules(
     codeModules: readonly CodeModuleRecord[],
     description?: string,
@@ -341,7 +345,7 @@ export interface MainCanvasCommandClient {
   editNode(node: DesignNode, coalesceKey: string, description?: string): NativeCommandResult;
   setNodesProperties(
     nodeIds: readonly string[],
-    properties: { visible?: boolean; locked?: boolean; layerColor?: string | null },
+    properties: { visible?: boolean; locked?: boolean; layerColor?: string | null; overlay?: boolean },
     description?: string,
   ): NativeCommandResult;
   renameNodes(updates: ReadonlyArray<{ nodeId: string; name: string }>, description?: string): NativeCommandResult;
@@ -770,6 +774,13 @@ export function createWorkspaceCommandClient(
         }),
         description,
       );
+    },
+
+    updatePrototypeScope(scopeKind, ownerId, mutation, description = 'Update prototype scope') {
+      const projectId = store.getSnapshot().editorState.project.metadata.id;
+      return submit('prototype.scope.update', { kind: 'project', projectId }, {
+        scopeId: `${scopeKind}:${ownerId}`, scopeKind, ownerId, mutation: stripUndefinedEntries(mutation),
+      }, description);
     },
 
     updateDesignTokens(designTokens, unbindTokenIds, description = 'Update design tokens') {

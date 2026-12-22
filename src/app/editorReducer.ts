@@ -18,6 +18,9 @@ import type {
   LogicGraph,
   NodeTokenBindings,
   RigDefinition,
+  PrototypeScopeKind,
+  PrototypeScopeMutation,
+  PrototypeScopeAST,
 } from '../core/document/types';
 import type { DocumentAddress } from '../core/document/ast';
 import { getPageApplicationId, getProjectApplications } from '../core/document/applications';
@@ -71,7 +74,7 @@ export type EditorAction =
   | { type: 'add-node'; node: DesignNode }
   | { type: 'add-nodes'; nodes: DesignNode[] }
   | { type: 'replace-node'; node: DesignNode }
-  | { type: 'set-nodes-properties'; nodeIds: string[]; properties: Partial<Pick<DesignNode, 'visible' | 'locked' | 'layerColor'>> }
+  | { type: 'set-nodes-properties'; nodeIds: string[]; properties: Partial<Pick<DesignNode, 'visible' | 'locked' | 'layerColor' | 'overlay'>> }
   | { type: 'rename-nodes'; updates: Array<{ nodeId: string; name: string }> }
   | { type: 'replace-node-with-nodes'; nodeId: string; nodes: DesignNode[] }
   | { type: 'replace-nodes'; removeIds: string[]; insertNodes: DesignNode[]; selectIds?: string[] }
@@ -117,6 +120,7 @@ export type EditorAction =
   | { type: 'update-rig'; address: DocumentAddress; rig: RigDefinition; coalesceKey?: string }
   | { type: 'delete-rig'; address: DocumentAddress; rigId: string }
   | { type: 'upsert-asset'; asset: AssetReference }
+  | { type: 'update-prototype-scope'; scopeId: string; scopeKind: PrototypeScopeKind; ownerId: string; mutation: PrototypeScopeMutation }
   | { type: 'replace-project'; project: FolioProject }
   | { type: 'undo' }
   | { type: 'redo' };
@@ -272,6 +276,79 @@ function updateAddressedDocumentRigs(
       : component,
   );
   return { ...project, components: nextComponents };
+}
+
+
+function applyPrototypeScopeMutation(
+  current: PrototypeScopeAST | undefined,
+  scopeId: string,
+  scopeKind: PrototypeScopeKind,
+  mutation: PrototypeScopeMutation,
+): PrototypeScopeAST | null {
+  if (!current) {
+    if (mutation.type !== 'state.create' || mutation.state.layer !== 'base') return null;
+    return { schemaVersion: 1, scopeId, scopeKind, initialStateId: mutation.state.id,
+      states: { [mutation.state.id]: mutation.state }, transitions: {} };
+  }
+  if (current.scopeId !== scopeId || current.scopeKind !== scopeKind) return null;
+  if (mutation.type === 'state.create') {
+    if (current.states[mutation.state.id] || Object.keys(current.states).length >= 128) return null;
+    return { ...current, states: { ...current.states, [mutation.state.id]: mutation.state } };
+  }
+  const existing = current.states[mutation.stateId];
+  if (!existing) return null;
+  switch (mutation.type) {
+    case 'state.rename':
+      return { ...current, states: { ...current.states, [mutation.stateId]: { ...existing, name: mutation.name } } };
+    case 'state.delete': {
+      if (Object.keys(current.states).length <= 1) return null;
+      const states = { ...current.states };
+      delete states[mutation.stateId];
+      const transitions = Object.fromEntries(Object.entries(current.transitions).filter(([, edge]) =>
+        edge.sourceStateId !== mutation.stateId && edge.targetStateId !== mutation.stateId &&
+        !(edge.action.type === 'setState' && edge.action.targetStateId === mutation.stateId) &&
+        !(edge.action.type === 'toggleState' && (edge.action.stateAId === mutation.stateId || edge.action.stateBId === mutation.stateId)),
+      ));
+      return { ...current, states, transitions,
+        initialStateId: current.initialStateId === mutation.stateId ? Object.keys(states)[0] : current.initialStateId };
+    }
+    case 'initial.set':
+      return { ...current, initialStateId: mutation.stateId };
+    case 'override.upsert':
+      return { ...current, states: { ...current.states, [mutation.stateId]: { ...existing,
+        propertyOverrides: { ...existing.propertyOverrides,
+          [mutation.nodeId]: { ...(existing.propertyOverrides[mutation.nodeId] ?? {}), ...mutation.properties } } } } };
+    case 'override.reset': {
+      if (!Object.prototype.hasOwnProperty.call(existing.propertyOverrides, mutation.nodeId)) return current;
+      const propertyOverrides = { ...existing.propertyOverrides };
+      delete propertyOverrides[mutation.nodeId];
+      return { ...current, states: { ...current.states, [mutation.stateId]: { ...existing, propertyOverrides } } };
+    }
+    case 'graph.position':
+      return { ...current, states: { ...current.states,
+        [mutation.stateId]: { ...existing, graphPosition: mutation.position } } };
+  }
+}
+
+function updatePrototypeScopeOwner(
+  project: FolioProject, scopeId: string, scopeKind: PrototypeScopeKind, ownerId: string, mutation: PrototypeScopeMutation,
+): FolioProject | null {
+  if (scopeId !== `${scopeKind}:${ownerId}`) return null;
+  if (scopeKind === 'page') {
+    const index = project.pages.findIndex((page) => page.id === ownerId);
+    if (index < 0) return null;
+    const page = project.pages[index];
+    const scope = applyPrototypeScopeMutation(page.prototypeScope, scopeId, scopeKind, mutation);
+    if (!scope) return null;
+    return { ...project, pages: project.pages.map((item, i) => i === index ? { ...item, prototypeScope: scope } : item) };
+  }
+  const index = project.components.findIndex((component) => component.id === ownerId);
+  if (index < 0) return null;
+  const component = project.components[index];
+  const scope = applyPrototypeScopeMutation(component.prototypeScope, scopeId, scopeKind, mutation);
+  if (!scope) return null;
+  return { ...project, components: project.components.map((item, i) =>
+    i === index ? { ...item, prototypeScope: scope, updatedAt: new Date().toISOString() } : item) };
 }
 
 export function editorReducer(state: EditorState, action: EditorAction): EditorState {
@@ -1125,6 +1202,15 @@ export function editorReducer(state: EditorState, action: EditorAction): EditorS
           historyGroup: nextHistoryGroup,
         };
       }
+      return withSnapshot(state, touched);
+    }
+
+    case 'update-prototype-scope': {
+      const next = updatePrototypeScopeOwner(state.project, action.scopeId, action.scopeKind, action.ownerId, action.mutation);
+      if (!next || next === state.project) return state;
+      const touched = touch(next);
+      const coalesceKey = action.mutation.type === 'graph.position' ? action.mutation.coalesceKey : undefined;
+      if (coalesceKey) return { ...state, project: touched, past: pushDeltaToPast(state, touched, coalesceKey), future: [], historyGroup: coalesceKey };
       return withSnapshot(state, touched);
     }
 

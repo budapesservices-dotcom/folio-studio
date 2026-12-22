@@ -62,6 +62,7 @@ const KNOWN_NATIVE_PERMISSIONS = new Set([
   'logic.update',
   'animation.update',
   'rig.update',
+  'prototype.update',
   'asset.update',
   'selection.update',
   'history.execute',
@@ -345,6 +346,7 @@ function getPayloadNodeRefs(command: NativeCommand): NativeNodeRef[] {
     case 'rig.create':
     case 'rig.update':
     case 'rig.delete':
+    case 'prototype.scope.update':
     case 'asset.upsert':
     case 'node.create':
     case 'node.replace-many':
@@ -417,6 +419,7 @@ function getLockCheckedNodeIds(command: NativeCommand): string[] {
     case 'rig.create':
     case 'rig.update':
     case 'rig.delete':
+    case 'prototype.scope.update':
     case 'asset.upsert':
     case 'node.create':
     case 'node.set-properties':
@@ -605,7 +608,9 @@ function computeProjectChangeDraft(
       beforePage.document.rigs !== afterPage.document.rigs &&
       JSON.stringify(beforePage.document.rigs ?? []) !== JSON.stringify(afterPage.document.rigs ?? []),
     );
-    const hasChanges = diff.added.length > 0 || diff.updated.length > 0 || diff.removed.length > 0 || !beforePage || backgroundChanged || sizeChanged || rigsChanged;
+    const prototypeScopeChanged = Boolean(beforePage &&
+      JSON.stringify(beforePage.prototypeScope ?? null) !== JSON.stringify(afterPage.prototypeScope ?? null));
+    const hasChanges = diff.added.length > 0 || diff.updated.length > 0 || diff.removed.length > 0 || !beforePage || backgroundChanged || sizeChanged || rigsChanged || prototypeScopeChanged;
     if (hasChanges || isPrimary) {
       const key = `${address.owner.id}:${address.documentId}`;
       seenDocumentKeys.add(key);
@@ -1052,7 +1057,15 @@ function prepareCommandStep(
     }
   } else {
     const project = snapshot.editorState.project;
-    if (command.type === 'page.create') {
+    if (command.type === 'prototype.scope.update') {
+      const payload = command.payload;
+      const ownerExists = payload.scopeKind === 'page'
+        ? project.pages.some((page) => page.id === payload.ownerId)
+        : project.components.some((component) => component.id === payload.ownerId);
+      if (!ownerExists || payload.scopeId !== `${payload.scopeKind}:${payload.ownerId}`) {
+        return { status: 'rejected', result: createResult(snapshot, command, 'rejected', 'TARGET_NOT_FOUND', 'The prototype scope owner does not exist or the scopeId does not match its owner.') };
+      }
+    } else if (command.type === 'page.create') {
       if (project.pages.some((page) => page.id === command.payload.page.id || page.route === command.payload.page.route)) {
         return {
           status: 'rejected',

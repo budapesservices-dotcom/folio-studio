@@ -449,7 +449,8 @@ export function computeProjectDelta(
       const metaChanged =
         beforePage.name !== afterPage.name ||
         beforePage.route !== afterPage.route ||
-        beforePage.applicationId !== afterPage.applicationId;
+        beforePage.applicationId !== afterPage.applicationId ||
+        !areValuesDeepEqual(beforePage.prototypeScope, afterPage.prototypeScope);
       if (docChanged || metaChanged) {
         pages.push({
           kind: 'updated',
@@ -673,6 +674,8 @@ export function applyProjectDelta(
         if (metaTarget) {
           if (metaTarget.applicationId === undefined) delete updatedPage.applicationId;
           else updatedPage.applicationId = metaTarget.applicationId;
+          if (metaTarget.prototypeScope === undefined) delete updatedPage.prototypeScope;
+          else updatedPage.prototypeScope = metaTarget.prototypeScope;
         }
         pageMap.set(entry.pageId, updatedPage);
       }
