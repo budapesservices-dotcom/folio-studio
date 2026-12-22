@@ -799,6 +799,10 @@ describe('FOLIO V2.3 — Real Chromium Full Transform E2E (Composition Scale + C
           const existingComps = Array.isArray(root.components) ? root.components.filter((c) => c.id !== badgeComp.id) : [];
           const updated = {
             ...root,
+            // The fixture replaces every node on this page, so starter-page clips are no longer valid.
+            ...(Array.isArray(root.animations)
+              ? { animations: root.animations.filter((clip) => clip.pageId !== root.activePageId) }
+              : {}),
             components: [...existingComps, badgeComp],
             pages: root.pages.map((p) => (p.id === root.activePageId ? { ...p, document: { ...p.document, nodes } } : p)),
           };
