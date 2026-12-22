@@ -636,7 +636,7 @@ export function useStateMachinePlayback({
       const timeMs = resolveClipSampleTimeMs(
         clip.durationMs,
         current.activeStateTimeMs,
-        runtimeRef.current?.stateMachine.runtimeRef.current!.stateMachine.resolveStateEffectiveLoop(state, clip) ?? clip.loop,
+        runtimeRef.current!.stateMachine.resolveStateEffectiveLoop(state, clip),
       );
       // Record at the same composition stage as the facial layer: after clip sampling,
       // before secondary motion and IK/constraints. This avoids baking those runtime effects
