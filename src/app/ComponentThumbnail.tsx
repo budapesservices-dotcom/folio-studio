@@ -3,8 +3,13 @@ import type { AssetReference, ComponentDefinition, DesignTokenCollection } from 
 import { resolveComponentDefaultNodes } from '../core/document/components';
 import { getEffectiveLayerStates } from '../core/document/layers';
 import { getAssetCacheRevision, subscribeAssetCacheUpdates } from '../core/persistence/assetStore';
-import { DocumentArtworkContent, sanitizeMaskIdSegment } from '../engines/canvas/artwork';
+import { lazy, Suspense } from 'preact/compat';
+import { sanitizeMaskIdSegment } from '../engines/canvas/svgIds';
 import { computeAutoLayoutNodes } from '../engines/layout/autoLayout';
+
+const LazyDocumentArtworkContent = lazy(() =>
+  import('../engines/canvas/artwork').then((module) => ({ default: module.DocumentArtworkContent })),
+);
 
 /**
  * Renders a live, proportional SVG preview of a ComponentDefinition's document.
@@ -88,13 +93,15 @@ export function ComponentThumbnail({
         preserveAspectRatio="xMidYMid meet"
         role="presentation"
       >
-        <DocumentArtworkContent
-          document={resolvedDoc}
-          components={components}
-          maskPrefix={thumbnailGeometry.maskPrefix}
-          tokens={designTokens}
-          assets={assets}
-        />
+        <Suspense fallback={null}>
+          <LazyDocumentArtworkContent
+            document={resolvedDoc}
+            components={components}
+            maskPrefix={thumbnailGeometry.maskPrefix}
+            tokens={designTokens}
+            assets={assets}
+          />
+        </Suspense>
       </svg>
     </span>
   );
