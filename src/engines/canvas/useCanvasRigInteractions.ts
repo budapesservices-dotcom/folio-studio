@@ -228,7 +228,11 @@ export function useCanvasRigInteractions({
     resolveShapeAwareHitNodeId: (point: { x: number; y: number }) => string | null,
   ): boolean => {
     const activeRigEditor = rigEditorRef.current;
-    const activeToolId = (event.currentTarget.getAttribute('data-tool') as CanvasToolId | null) ?? toolIdRef.current;
+    const eventSvg = event.currentTarget as SVGSVGElement | null;
+    const renderedToolId = eventSvg && typeof eventSvg.getAttribute === 'function'
+      ? eventSvg.getAttribute('data-tool') as CanvasToolId | null
+      : null;
+    const activeToolId = renderedToolId ?? toolIdRef.current;
     // Native Visual Bone & Rig Editor interaction handling (Animation / Rig Mode)
     // Intercepts all Animation tools so design geometry is never accidentally mutated.
     if (event.button !== 0 || !activeRigEditor?.active || !isAnimationCanvasToolId(activeToolId)) {
