@@ -110,7 +110,7 @@ export function buildReactPageLogicPlan(
 
   const nodeInitialVisible: Record<string, boolean> = {};
   const instanceComponentById: Record<string, string> = {};
-  for (const [id, meta] of Object.entries(config.nodeMeta)) {
+  for (const [id, meta] of Object.entries(config.nodeMeta).sort(([left], [right]) =>\n    left < right ? -1 : left > right ? 1 : 0,\n  )) {
     nodeInitialVisible[id] = meta.visible;
     if (meta.componentId) {
       instanceComponentById[id] = meta.componentId;
