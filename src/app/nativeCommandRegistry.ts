@@ -154,6 +154,7 @@ export const NATIVE_COMMAND_REGISTRY = Object.freeze({
       if (requested.visible !== undefined) properties.visible = requested.visible;
       if (requested.locked !== undefined) properties.locked = requested.locked;
       if ('layerColor' in requested) properties.layerColor = requested.layerColor ?? undefined;
+      if (requested.overlay !== undefined) properties.overlay = requested.overlay;
       return [{
         type: 'set-nodes-properties',
         nodeIds: command.payload.nodes.map((ref) => ref.nodeId),

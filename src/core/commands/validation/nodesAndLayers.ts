@@ -138,11 +138,12 @@ function validateNodeSetPropertiesPayloadData(value: unknown): ValidationOutcome
   }
   const properties = value.properties;
   const keys = Object.keys(properties);
-  if (keys.length === 0 || !hasOnlyKeys(properties, ['visible', 'locked', 'layerColor'])) {
-    return invalid('INVALID_PAYLOAD', 'Only visible, locked and layerColor may be changed by this command.');
+  if (keys.length === 0 || !hasOnlyKeys(properties, ['visible', 'locked', 'layerColor', 'overlay'])) {
+    return invalid('INVALID_PAYLOAD', 'Only visible, locked, layerColor and overlay may be changed by this command.');
   }
   if ((properties.visible !== undefined && typeof properties.visible !== 'boolean') ||
       (properties.locked !== undefined && typeof properties.locked !== 'boolean') ||
+      (properties.overlay !== undefined && typeof properties.overlay !== 'boolean') ||
       (properties.layerColor !== undefined && properties.layerColor !== null &&
         (typeof properties.layerColor !== 'string' || properties.layerColor.length > 128))) {
     return invalid('INVALID_PAYLOAD', 'The requested node properties contain an invalid value.');

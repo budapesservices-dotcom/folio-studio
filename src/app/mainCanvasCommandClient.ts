@@ -1468,10 +1468,11 @@ export function createWorkspaceCommandClient(
       const astView = getActiveAstView();
       const uniqueIds = [...new Set(nodeIds)];
       if (uniqueIds.length === 0) return makeNoOpResult('No layers selected for property update.', astView.address);
-      const cleanProperties: { visible?: boolean; locked?: boolean; layerColor?: string | null } = {};
+      const cleanProperties: { visible?: boolean; locked?: boolean; layerColor?: string | null; overlay?: boolean } = {};
       if (properties.visible !== undefined) cleanProperties.visible = properties.visible;
       if (properties.locked !== undefined) cleanProperties.locked = properties.locked;
       if ('layerColor' in properties) cleanProperties.layerColor = properties.layerColor ?? null;
+      if (properties.overlay !== undefined) cleanProperties.overlay = properties.overlay;
       return submit(
         'node.set-properties',
         { kind: 'document', address: astView.address },

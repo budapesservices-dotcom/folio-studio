@@ -518,6 +518,7 @@ export function editorReducer(state: EditorState, action: EditorAction): EditorS
         return next.visible === node.visible
           && next.locked === node.locked
           && next.layerColor === node.layerColor
+          && next.overlay === node.overlay
           ? node
           : next;
       });
