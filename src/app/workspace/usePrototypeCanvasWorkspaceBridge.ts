@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'preact/hooks';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'preact/hooks';
 import type { ComponentDefinition, DesignNode, FolioDocument, FolioPage, PrototypeScopeAST, PrototypeTransitionEdge } from '../../core/document/types';
 import type { EditorTarget } from '../editorContext';
 import type { CanvasPrototypeEvent } from '../../engines/canvas/canvasTypes';
@@ -189,11 +189,12 @@ export function usePrototypeCanvasWorkspaceBridge({
     ? uiMemoryByScope[componentScopeId] ?? DEFAULT_PROTOTYPE_SCOPE_UI_MEMORY
     : DEFAULT_PROTOTYPE_SCOPE_UI_MEMORY;
 
-  if (prototypeInteractModeRef) {
+  useLayoutEffect(() => {
+    if (!prototypeInteractModeRef) return;
     prototypeInteractModeRef.current = activeEditorId === 'component' && componentScopeId
       ? componentMemory.mode === 'interact'
       : pageMemory.mode === 'interact';
-  }
+  }, [activeEditorId, componentScopeId, componentMemory.mode, pageMemory.mode, prototypeInteractModeRef]);
 
   const pageAutoRevealOverrides = useMemo(() => Object.fromEntries(
     pageMemory.autoRevealNodeIds.map((nodeId) => [nodeId, { visible: true }]),
