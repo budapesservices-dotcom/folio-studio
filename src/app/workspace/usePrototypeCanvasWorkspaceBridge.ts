@@ -245,7 +245,7 @@ export function usePrototypeCanvasWorkspaceBridge({
     const previous = uiMemoryByScopeRef.current[scopeId] ?? DEFAULT_PROTOTYPE_SCOPE_UI_MEMORY;
     const next = updatePrototypeScopeUiMemory(uiMemoryByScopeRef.current, scopeId, patch);
     uiMemoryByScopeRef.current = next;
-    recordPrototypeBridgeDebug({
+    if (import.meta.env.MODE === 'test') recordPrototypeBridgeDebug({
       stage: 'memory-update',
       scopeId,
       patch,
@@ -465,7 +465,7 @@ export function usePrototypeCanvasWorkspaceBridge({
   ) => {
     currentStateByScopeRef.current.set(scopeId, toStateId);
     if (!document || uiMemoryByScopeRef.current[scopeId]?.mode === 'edit') {
-      recordPrototypeBridgeDebug({
+      if (import.meta.env.MODE === 'test') recordPrototypeBridgeDebug({
         stage: 'transition-committed-without-animation',
         scopeId,
         hasDocument: Boolean(document),
@@ -484,7 +484,7 @@ export function usePrototypeCanvasWorkspaceBridge({
     const tracks = runtime.createPrototypeScopeAnimationTracks(document, fromState, toState);
     const durationMs = Math.max(0, Math.min(60000, transition.motion.durationMs));
     if (tracks.length === 0 || durationMs <= 0 || typeof requestAnimationFrame !== 'function') {
-      recordPrototypeBridgeDebug({
+      if (import.meta.env.MODE === 'test') recordPrototypeBridgeDebug({
         stage: 'transition-has-no-animation-tracks',
         scopeId,
         fromStateId,
@@ -508,7 +508,7 @@ export function usePrototypeCanvasWorkspaceBridge({
     // Geometry, transform and style remain at the source state until the sampled
     // animation frame writes their interpolated values into the existing SVG DOM.
     setScopeAnimationVisibilityOverrides(scopeId, targetVisibilityOverrides);
-    recordPrototypeBridgeDebug({
+    if (import.meta.env.MODE === 'test') recordPrototypeBridgeDebug({
       stage: 'target-visibility-mounted-for-animation',
       scopeId,
       fromStateId,
@@ -563,7 +563,7 @@ export function usePrototypeCanvasWorkspaceBridge({
 
     const firstFrameId = requestAnimationFrame(tick);
     animationFrameIdsByScopeRef.current.set(scopeId, firstFrameId);
-    recordPrototypeBridgeDebug({
+    if (import.meta.env.MODE === 'test') recordPrototypeBridgeDebug({
       stage: 'transition-animation-started',
       scopeId,
       documentId: document.id,
@@ -586,7 +586,7 @@ export function usePrototypeCanvasWorkspaceBridge({
     event: CanvasPrototypeEvent,
   ) => {
     const eventMemory = uiMemoryByScopeRef.current[scopeId] ?? DEFAULT_PROTOTYPE_SCOPE_UI_MEMORY;
-    recordPrototypeBridgeDebug({
+    if (import.meta.env.MODE === 'test') recordPrototypeBridgeDebug({
       stage: 'received',
       scopeId,
       hasScope: Boolean(scope),
@@ -632,7 +632,7 @@ export function usePrototypeCanvasWorkspaceBridge({
       }
 
       const match = runtime.resolvePrototypeScopeTransition(scope, currentStateId, event);
-      recordPrototypeBridgeDebug({
+      if (import.meta.env.MODE === 'test') recordPrototypeBridgeDebug({
         stage: 'resolved',
         scopeId,
         memoryMode: memory.mode,
@@ -681,7 +681,7 @@ export function usePrototypeCanvasWorkspaceBridge({
         runtime,
       );
     }).catch((error: unknown) => {
-      recordPrototypeBridgeDebug({
+      if (import.meta.env.MODE === 'test') recordPrototypeBridgeDebug({
         stage: 'runtime-error',
         scopeId,
         eventType: event.type,
@@ -704,7 +704,7 @@ export function usePrototypeCanvasWorkspaceBridge({
         activePage.prototypeScope,
         memoryBefore,
       );
-      recordPrototypeBridgeDebug({
+      if (import.meta.env.MODE === 'test') recordPrototypeBridgeDebug({
         stage: 'page-mode-edit',
         scopeId: pageScopeId,
         pageId: activePage.id,
