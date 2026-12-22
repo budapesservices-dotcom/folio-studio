@@ -144,14 +144,18 @@ function measureGroup(build, name) {
 }
 
 
-function measureModuleClosure(build, analysis, sourcePath) {
-  const rootId = [...analysis.modules.keys()].find((id) =>
-    id.replaceAll(String.fromCharCode(92), '/').endsWith(sourcePath),
-  );
-  if (!rootId) throw new Error('Missing runtime entry module: ' + sourcePath);
+function measureModuleClosure(build, analysis, sourcePaths) {
+  const requestedSources = Array.isArray(sourcePaths) ? sourcePaths : [sourcePaths];
+  const rootIds = requestedSources.map((sourcePath) => {
+    const moduleId = [...analysis.modules.keys()].find((id) =>
+      id.replaceAll(String.fromCharCode(92), '/').endsWith(sourcePath),
+    );
+    if (!moduleId) throw new Error('Missing runtime entry module: ' + sourcePath);
+    return moduleId;
+  });
 
   const visited = new Set();
-  const queue = [rootId];
+  const queue = [...rootIds];
   while (queue.length > 0) {
     const id = queue.shift();
     if (!id || visited.has(id) || analysis.staticModules.has(id)) continue;
@@ -260,18 +264,32 @@ const beforeGraph = visitModuleGraph(before);
 const afterGraph = visitModuleGraph(after);
 const staticBefore = measureFiles(before.dist, beforeGraph.staticFiles);
 const staticAfter = measureFiles(after.dist, afterGraph.staticFiles);
-const groups = ['index', 'canvas-engine', 'canvas-animation-runtime', 'canvas-component-animation-runtime'];
+const animationRuntimeSources = [
+  'src/engines/canvas/animationFrameDom.ts',
+  'src/engines/canvas/componentAnimationFrames.ts',
+];
+const groups = [
+  'index',
+  'canvas-engine',
+  'canvas-animation-runtime',
+  'canvas-component-animation-runtime',
+  'animation-runtime-total',
+];
 const runtimeEntrySources = {
-  'canvas-animation-runtime': 'src/engines/canvas/animationFrameDom.ts',
-  'canvas-component-animation-runtime': 'src/engines/canvas/componentAnimationFrames.ts',
+  'canvas-animation-runtime': animationRuntimeSources[0],
+  'canvas-component-animation-runtime': animationRuntimeSources[1],
 };
 const groupReports = Object.fromEntries(groups.map((name) => [
   name,
   {
-    before: measureGroup(before, name),
-    after: runtimeEntrySources[name]
-      ? measureModuleClosure(after, afterGraph, runtimeEntrySources[name])
-      : measureGroup(after, name),
+    before: name === 'animation-runtime-total'
+      ? measureGroup(before, 'canvas-animation-runtime')
+      : measureGroup(before, name),
+    after: name === 'animation-runtime-total'
+      ? measureModuleClosure(after, afterGraph, animationRuntimeSources)
+      : runtimeEntrySources[name]
+        ? measureModuleClosure(after, afterGraph, runtimeEntrySources[name])
+        : measureGroup(after, name),
   },
 ]));
 const lazyBefore = lazyChunks(before, beforeGraph);
@@ -417,8 +435,8 @@ if (optionalRuntimeLeaks.length > 0) {
     optionalRuntimeLeaks.map((entry) => entry.module).join(', '),
   );
 }
-if (groupReports['canvas-animation-runtime'].after.rawBytes >= groupReports['canvas-animation-runtime'].before.rawBytes) {
-  throw new Error('canvas-animation-runtime raw size did not decrease versus cdf1f2a8.');
+if (groupReports['animation-runtime-total'].after.rawBytes >= groupReports['animation-runtime-total'].before.rawBytes) {
+  throw new Error('Combined lazy animation runtime raw size did not decrease versus cdf1f2a8.');
 }
 if (staticAfter.rawBytes > staticBefore.rawBytes || staticAfter.gzipBytes > staticBefore.gzipBytes) {
   throw new Error('Estimated static initial JS load increased versus cdf1f2a8.');
