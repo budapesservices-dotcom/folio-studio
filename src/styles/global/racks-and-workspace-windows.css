@@ -293,6 +293,13 @@
   cursor: default;
 }
 
+.prototype-mode-controls { display: inline-flex; align-items: center; gap: 3px; flex: 0 1 auto; min-width: 0; padding: 2px; border: 1px solid #3a4559; border-radius: 6px; background: rgba(8, 13, 24, .34); }
+.prototype-mode-controls button { min-height: 22px; padding: 0 7px; border: 1px solid transparent; border-radius: 4px; color: #aab5c7; background: transparent; font: 600 9px/1 Inter, system-ui, sans-serif; white-space: nowrap; cursor: pointer; }
+.prototype-mode-controls button:hover { color: #eff3ff; background: rgba(255,255,255,.06); }
+.prototype-mode-controls button.is-active { color: #f2f5ff; border-color: #5b6d92; background: #2a3852; }
+.prototype-mode-controls .prototype-editing-state { max-width: 170px; overflow: hidden; color: #bac8e2; font-size: 9px; text-overflow: ellipsis; white-space: nowrap; padding: 0 5px; }
+.prototype-mode-controls [data-testid$="reset-prototype-state"] { color: #d4c7ff; border-color: #554a7f; }
+.component-canvas-toolbar .component-prototype-mode-controls { margin-left: auto; }
 .workspace-tools { display: flex; align-items: center; gap: 5px; }
 .history-button, .zoom-button { width: 25px; height: 25px; }
 .history-button .icon-svg, .zoom-button .icon-svg { width: 14px; height: 14px; }
