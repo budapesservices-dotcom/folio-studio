@@ -100,6 +100,17 @@ function collectHiddenAncestors(nodes: readonly DesignNode[], nodeId: string): s
 
 type LayerTreeModifiers = { ctrlKey?: boolean; metaKey?: boolean; shiftKey?: boolean };
 
+type PrototypeBridgeDebugEntry = Readonly<Record<string, unknown>>;
+type PrototypeBridgeDebugWindow = Window & {
+  __folioPrototypeBridgeDebug?: PrototypeBridgeDebugEntry[];
+};
+
+function recordPrototypeBridgeDebug(entry: PrototypeBridgeDebugEntry): void {
+  if (import.meta.env.MODE !== 'test' || typeof window === 'undefined') return;
+  const debugWindow = window as PrototypeBridgeDebugWindow;
+  (debugWindow.__folioPrototypeBridgeDebug ??= []).push(entry);
+}
+
 export interface PrototypeCanvasWorkspaceBridge {
   activeScopeId: string;
   visible: boolean;
@@ -355,6 +366,14 @@ export function usePrototypeCanvasWorkspaceBridge({
   ) => {
     currentStateByScopeRef.current.set(scopeId, toStateId);
     if (!document || uiMemoryByScopeRef.current[scopeId]?.mode === 'edit') {
+      recordPrototypeBridgeDebug({
+        stage: 'transition-committed-without-animation',
+        scopeId,
+        hasDocument: Boolean(document),
+        currentMode: uiMemoryByScopeRef.current[scopeId]?.mode ?? null,
+        fromStateId,
+        toStateId,
+      });
       commitPreviewState(scopeId, toStateId);
       return;
     }
@@ -366,6 +385,15 @@ export function usePrototypeCanvasWorkspaceBridge({
     const tracks = runtime.createPrototypeScopeAnimationTracks(document, fromState, toState);
     const durationMs = Math.max(0, Math.min(60000, transition.motion.durationMs));
     if (tracks.length === 0 || durationMs <= 0 || typeof requestAnimationFrame !== 'function') {
+      recordPrototypeBridgeDebug({
+        stage: 'transition-has-no-animation-tracks',
+        scopeId,
+        fromStateId,
+        toStateId,
+        trackCount: tracks.length,
+        durationMs,
+        hasRequestAnimationFrame: typeof requestAnimationFrame === 'function',
+      });
       commitPreviewState(scopeId, toStateId);
       return;
     }
@@ -422,6 +450,18 @@ export function usePrototypeCanvasWorkspaceBridge({
 
     const firstFrameId = requestAnimationFrame(tick);
     animationFrameIdsByScopeRef.current.set(scopeId, firstFrameId);
+    recordPrototypeBridgeDebug({
+      stage: 'transition-animation-started',
+      scopeId,
+      documentId: document.id,
+      workspace,
+      frameScopeKey,
+      fromStateId,
+      toStateId,
+      trackCount: tracks.length,
+      durationMs,
+      firstFrameId,
+    });
   }, [cancelScopeAnimation, commitPreviewState]);
 
   const handleScopeEvent = useCallback((
@@ -432,9 +472,19 @@ export function usePrototypeCanvasWorkspaceBridge({
     ambientOverrides: Readonly<Record<string, PrototypeNodeOverride>>,
     event: CanvasPrototypeEvent,
   ) => {
-    if (!scope) return;
     const eventMemory = uiMemoryByScopeRef.current[scopeId] ?? DEFAULT_PROTOTYPE_SCOPE_UI_MEMORY;
-    if (eventMemory.mode !== 'interact') return;
+    recordPrototypeBridgeDebug({
+      stage: 'received',
+      scopeId,
+      hasScope: Boolean(scope),
+      hasDocument: Boolean(document),
+      documentId: document?.id ?? null,
+      memoryMode: eventMemory.mode,
+      previewStateId: eventMemory.editPreviewStateId,
+      eventType: event.type,
+      nodePath: [...event.nodePath],
+    });
+    if (!scope || eventMemory.mode !== 'interact') return;
 
     void loadPrototypeScopeEventRuntime().then((runtime) => {
       const memory = uiMemoryByScopeRef.current[scopeId] ?? eventMemory;
@@ -469,6 +519,27 @@ export function usePrototypeCanvasWorkspaceBridge({
       }
 
       const match = runtime.resolvePrototypeScopeTransition(scope, currentStateId, event);
+      recordPrototypeBridgeDebug({
+        stage: 'resolved',
+        scopeId,
+        memoryMode: memory.mode,
+        currentStateId,
+        stateIds: Object.keys(scope.states),
+        transitions: Object.values(scope.transitions).map((edge) => ({
+          id: edge.id,
+          sourceStateId: edge.sourceStateId,
+          sourceNodeId: edge.sourceNodeId ?? null,
+          trigger: edge.trigger.type,
+          action: edge.action,
+        })),
+        eventType: event.type,
+        nodePath: [...event.nodePath],
+        match: match ? {
+          transitionId: match.transition.id,
+          fromStateId: match.fromStateId,
+          toStateId: match.toStateId,
+        } : null,
+      });
       if (!match) return;
       if (
         event.type === 'pointerEnter' &&
@@ -497,6 +568,12 @@ export function usePrototypeCanvasWorkspaceBridge({
         runtime,
       );
     }).catch((error: unknown) => {
+      recordPrototypeBridgeDebug({
+        stage: 'runtime-error',
+        scopeId,
+        eventType: event.type,
+        error: error instanceof Error ? error.message : String(error),
+      });
       console.error('FOLIO could not load the Prototype interaction runtime:', error);
     });
   }, [currentStateForScope, runScopeTransition]);
@@ -508,11 +585,19 @@ export function usePrototypeCanvasWorkspaceBridge({
       });
     }
     if (mode === 'edit' && activePage.prototypeScope) {
+      const memoryBefore = uiMemoryByScopeRef.current[pageScopeId] ?? DEFAULT_PROTOTYPE_SCOPE_UI_MEMORY;
       const currentStateId = currentStateForScope(
         pageScopeId,
         activePage.prototypeScope,
-        uiMemoryByScopeRef.current[pageScopeId] ?? DEFAULT_PROTOTYPE_SCOPE_UI_MEMORY,
+        memoryBefore,
       );
+      recordPrototypeBridgeDebug({
+        stage: 'page-mode-edit',
+        scopeId: pageScopeId,
+        currentStateId,
+        initialStateId: activePage.prototypeScope.initialStateId,
+        memoryBefore,
+      });
       settleScopeAnimation(pageScopeId, 'main', pageDocument, {
         ...(pageRuntimeOverrides ?? {}),
         ...resolveStateOverrides(activePage.prototypeScope, currentStateId),
