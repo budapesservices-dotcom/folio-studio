@@ -227,9 +227,9 @@ export function useCanvasRigInteractions({
     event: JSX.TargetedPointerEvent<SVGSVGElement>,
     resolveShapeAwareHitNodeId: (point: { x: number; y: number }) => string | null,
   ): boolean => {
-     const activeRigEditor = rigEditorRef.current;
+    const activeRigEditor = rigEditorRef.current;
     const activeToolId = (event.currentTarget.getAttribute('data-tool') as CanvasToolId | null) ?? toolIdRef.current;
-   // Native Visual Bone & Rig Editor interaction handling (Animation / Rig Mode)
+    // Native Visual Bone & Rig Editor interaction handling (Animation / Rig Mode)
     // Intercepts all Animation tools so design geometry is never accidentally mutated.
     if (event.button !== 0 || !activeRigEditor?.active || !isAnimationCanvasToolId(activeToolId)) {
       return false;
@@ -604,8 +604,9 @@ export function useCanvasRigInteractions({
     pointerId: number,
     resolveShapeAwareHitNodeId: (point: { x: number; y: number }) => string | null,
   ): boolean => {
-     const activeRigEditor = rigEditorRef.current;
-   const pending = pendingRigPointerRef.current;
+    const activeRigEditor = rigEditorRef.current;
+    const activeToolId = toolIdRef.current;
+    const pending = pendingRigPointerRef.current;
     if (pending && pending.pointerId === pointerId) {
       pending.move = bufferRigPointerEvent(event, svg);
       event.preventDefault();
@@ -718,12 +719,12 @@ export function useCanvasRigInteractions({
       return true;
     }
 
-    if (activeRigEditor?.active && isAnimationCanvasToolId(toolId)) {
+    if (activeRigEditor?.active && isAnimationCanvasToolId(activeToolId)) {
       const targetEl = event.target as Element | null;
       const bodyOrHandle = targetEl?.closest('[data-bone-id]');
       const nextHoveredBoneId = bodyOrHandle?.getAttribute('data-bone-id') ?? null;
       setHoveredBoneId((prev) => (prev === nextHoveredBoneId ? prev : nextHoveredBoneId));
-      if (toolId === 'bone-bind' || toolId === 'bone-unbind') {
+      if (activeToolId === 'bone-bind' || activeToolId === 'bone-unbind') {
         const canvasPt = toCanvasPoint(svg, event.clientX, event.clientY);
         const hitNodeId = resolveShapeAwareHitNodeId(canvasPt);
         setHoveredRigNodeId((prev) => (prev === hitNodeId ? prev : hitNodeId));
@@ -737,9 +738,9 @@ export function useCanvasRigInteractions({
   };
 
   const handleRigPointerUp = (event: JSX.TargetedPointerEvent<SVGSVGElement>): boolean => {
-     const activeRigEditor = rigEditorRef.current;
+    const activeRigEditor = rigEditorRef.current;
     const activeToolId = toolIdRef.current;
-   const pending = pendingRigPointerRef.current;
+    const pending = pendingRigPointerRef.current;
     if (pending && pending.pointerId === event.pointerId) {
       pending.up = bufferRigPointerEvent(event);
       event.preventDefault();
