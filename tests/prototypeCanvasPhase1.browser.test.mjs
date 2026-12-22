@@ -637,6 +637,14 @@ describe('Prototype Canvas Phase 1 render gate and state freeze (Chromium)', () 
         'document.querySelector(".prototype-canvas-panel small")?.textContent === "component:component-prototype-menu"',
         'component-scoped Prototype Canvas mounted',
       );
+      // The floating state editor sits above the Component Canvas toolbar;
+      // close it before exercising the canvas interaction surface.
+      await browser.click('[aria-label="Hide Prototype Canvas"]');
+      await waitFor(
+        browser,
+        '!document.querySelector("[data-testid=prototype-canvas-panel]")',
+        'Prototype Canvas editor hidden before Component Canvas input',
+      );
       await browser.click('[data-testid="component-prototype-interact-mode"]');
       await waitFor(
         browser,
