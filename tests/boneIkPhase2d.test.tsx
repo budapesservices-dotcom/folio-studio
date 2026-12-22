@@ -1948,6 +1948,7 @@ describe('Phase 2D.1 — Component Master E2E Closure: Canvas Preact Effect Timi
         onPointerDown: svgNode.props.onPointerDown as (e: unknown) => void,
         onPointerMove: svgNode.props.onPointerMove as (e: unknown) => void,
         onPointerUp: svgNode.props.onPointerUp as (e: unknown) => void,
+        onLostPointerCapture: svgNode.props.onLostPointerCapture as (e: unknown) => void,
       };
     };
 
@@ -2083,13 +2084,20 @@ describe('Phase 2D.1 — Component Master E2E Closure: Canvas Preact Effect Timi
       harness.flushDeferredUseEffects();
 
       const createMounted = harness.render(buildCanvasProps('bone-create', [], null, null));
-      createMounted.onPointerDown(makeSyntheticPointerEvent(400, 300, 80, 120));
-      // Simulate Preact's async afterPaint useEffect firing mid-drag
+      const pointerDown = makeSyntheticPointerEvent(400, 300, 80, 120);
+      createMounted.onPointerDown(pointerDown);
+      expect(
+        (pointerDown.currentTarget as { hasPointerCapture(id: number): boolean })
+          .hasPointerCapture(pointerDown.pointerId),
+      ).toBe(true);
+      // Simulate Preact's async afterPaint useEffect firing mid-drag.
       harness.flushDeferredUseEffects();
       createMounted.onPointerMove(makeSyntheticPointerEvent(400, 300, 180, 120));
       createMounted.onPointerUp(makeSyntheticPointerEvent(400, 300, 180, 120));
-      // The first input sequence is buffered while the optional runtime chunk loads,
-      // then replayed once the lazy bridge is ready.
+      // Browsers dispatch lostpointercapture after pointerup; it must not discard
+      // the queued sequence before the optional runtime chunk has completed loading.
+      createMounted.onLostPointerCapture(makeSyntheticPointerEvent(400, 300, 180, 120));
+      // The first input sequence is buffered and replayed once the lazy bridge is ready.
       await preloadCanvasRigInteractionsRuntime();
       expect(onCreateBoneFromDrag).toHaveBeenCalledTimes(1);
 
