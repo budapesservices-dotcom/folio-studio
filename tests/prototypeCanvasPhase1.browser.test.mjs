@@ -162,6 +162,8 @@ function prototypeEventDiagnosticsExpression(workspace, nodeId) {
             textInputValue: Array.from(document.querySelectorAll('.prototype-field')).find((field) =>
               field.querySelector('span')?.textContent === 'Text override',
             )?.querySelector('input')?.value ?? null,
+            fillInputValue: document.querySelector('[data-testid="prototype-fill-override-input"]')?.value ?? null,
+            activeElementTestId: document.activeElement?.getAttribute?.('data-testid') ?? null,
           },
         };
       })(),
@@ -556,7 +558,7 @@ describe('Prototype Canvas Phase 1 render gate and state freeze (Chromium)', () 
         '!!document.querySelector("[data-testid=prototype-fill-override-input]")',
         'fill override inspector for the DrawerPanel frame',
       );
-      await browser.click('[data-testid="prototype-fill-override-input"]');
+      await browser.focus('[data-testid="prototype-fill-override-input"]');
       await browser.evaluate(`document.querySelector('[data-testid="prototype-fill-override-input"]')?.select()`);
       await browser.insertText('#ff0000');
       await waitFor(
