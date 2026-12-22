@@ -7,6 +7,7 @@ import type {
   FolioDocument,
 } from '../../core/document/types';
 import { resolveComponentInstanceNodes } from '../../core/document/components';
+import { getBackdropBlurRadius } from '../../core/document/styling';
 import {
   evaluateComponentInstanceWithRigsAtTime,
   resolveComponentClipsPlaybackPolicy,
@@ -92,6 +93,15 @@ function isDirectStyleAnimationCompatible(node: DesignNode, property: string): b
   if (property === 'fill') return typeof style.fill === 'string';
   if (property === 'stroke') return typeof style.stroke === 'string';
   if (property === 'strokeWidth') return typeof style.strokeWidth === 'number';
+  if (property === 'radius') {
+    return (
+      (node.type === 'rect' || node.type === 'frame') &&
+      typeof style.radius === 'number' &&
+      Number.isFinite(style.radius) &&
+      !style.cornerRadii &&
+      getBackdropBlurRadius(node) <= 0
+    );
+  }
   return false;
 }
 
@@ -154,7 +164,8 @@ export function componentAnimationsNeedPreactFrameFallback(
         if (
           track.property === 'fill' ||
           track.property === 'stroke' ||
-          track.property === 'strokeWidth'
+          track.property === 'strokeWidth' ||
+          track.property === 'radius'
         ) {
           if (clipMaskBaseIds.has(target.id) || !isDirectStyleAnimationCompatible(target, track.property)) return true;
           continue;
