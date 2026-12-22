@@ -41,6 +41,55 @@ export function preloadCanvasRigInteractionsRuntime(): Promise<void> {
 import { isAnimationCanvasToolId, type CanvasToolId } from './tools/types';
 import type { RigDragState } from './canvasTypes';
 
+type RigPointerHitResolver = (point: { x: number; y: number }) => string | null;
+
+interface BufferedRigPointerEvent {
+  currentTarget: SVGSVGElement;
+  target: EventTarget | null;
+  pointerId: number;
+  button: number;
+  clientX: number;
+  clientY: number;
+}
+
+interface PendingRigPointerSequence {
+  toolId: CanvasToolId;
+  documentId: string;
+  pointerId: number;
+  down: BufferedRigPointerEvent;
+  move: BufferedRigPointerEvent | null;
+  up: BufferedRigPointerEvent | null;
+  resolveShapeAwareHitNodeId: RigPointerHitResolver;
+}
+
+function bufferRigPointerEvent(
+  event: JSX.TargetedPointerEvent<SVGSVGElement>,
+): BufferedRigPointerEvent {
+  return {
+    currentTarget: event.currentTarget,
+    target: event.target,
+    pointerId: event.pointerId,
+    button: event.button,
+    clientX: event.clientX,
+    clientY: event.clientY,
+  };
+}
+
+function restoreRigPointerEvent(
+  snapshot: BufferedRigPointerEvent,
+): JSX.TargetedPointerEvent<SVGSVGElement> {
+  return {
+    currentTarget: snapshot.currentTarget,
+    target: snapshot.target,
+    pointerId: snapshot.pointerId,
+    button: snapshot.button,
+    clientX: snapshot.clientX,
+    clientY: snapshot.clientY,
+    preventDefault() {},
+    stopPropagation() {},
+  } as unknown as JSX.TargetedPointerEvent<SVGSVGElement>;
+}
+
 export interface UseCanvasRigInteractionsParams {
   rigEditor: CanvasRigEditorProps | undefined;
   toolId: CanvasToolId;
@@ -72,8 +121,15 @@ export function useCanvasRigInteractions({
   const rigDragRef = useRef<RigDragState | null>(null);
   const rigEditorRef = useRef(rigEditor);
   rigEditorRef.current = rigEditor;
+  const toolIdRef = useRef(toolId);
+  toolIdRef.current = toolId;
+  const documentIdRef = useRef(documentId);
+  documentIdRef.current = documentId;
+  const pendingRigPointerRef = useRef<PendingRigPointerSequence | null>(null);
+  const replayPendingRigPointerRef = useRef<(() => void) | null>(null);
+  const replayingPendingRigPointerRef = useRef(false);
+  const replayedPointerSequenceHasUpRef = useRef(false);
   const ikScratchRef = useRef<RigFkScratchBuffer | null>(null);
-  const [rigRuntimeReady, setRigRuntimeReady] = useState(Boolean(cachedCanvasRigRuntime));
   const rigRuntimeRef = useRef<CanvasRigRuntime | null>(cachedCanvasRigRuntime);
   useEffect(() => {
     if (!rigEditor?.active && !(rigEditor?.rigs.length)) return;
@@ -82,7 +138,7 @@ export function useCanvasRigInteractions({
       .then((runtime) => {
         if (cancelled) return;
         rigRuntimeRef.current = runtime;
-        setRigRuntimeReady(true);
+        replayPendingRigPointerRef.current?.();
       })
       .catch((error: unknown) => {
         if (cancelled) return;
@@ -146,8 +202,19 @@ export function useCanvasRigInteractions({
   }, [rigEditor?.active]);
 
   useLayoutEffect(() => () => {
+    pendingRigPointerRef.current = null;
     rollbackActiveRigDrag();
   }, []);
+
+  useLayoutEffect(() => {
+    const pending = pendingRigPointerRef.current;
+    if (
+      pending &&
+      (pending.toolId !== toolId || pending.documentId !== documentId || !rigEditor?.active)
+    ) {
+      pendingRigPointerRef.current = null;
+    }
+  }, [toolId, documentId, rigEditor?.active]);
 
   const hasActiveRigDrag = () => Boolean(rigDragRef.current);
 
@@ -166,13 +233,26 @@ export function useCanvasRigInteractions({
       return false;
     }
     const runtime = rigRuntimeRef.current;
-    if (!rigRuntimeReady || !runtime) {
+    if (!runtime) {
+      const existingPending = pendingRigPointerRef.current;
+      if (!existingPending || existingPending.pointerId !== event.pointerId) {
+        pendingRigPointerRef.current = {
+          toolId,
+          documentId,
+          pointerId: event.pointerId,
+          down: bufferRigPointerEvent(event),
+          move: null,
+          up: null,
+          resolveShapeAwareHitNodeId,
+        };
+      }
       void preloadCanvasRigRuntime()
         .then((loaded) => {
           rigRuntimeRef.current = loaded;
-          setRigRuntimeReady(true);
+          replayPendingRigPointerRef.current?.();
         })
         .catch((error: unknown) => {
+          pendingRigPointerRef.current = null;
           rigEditorRef.current?.onNotice?.(
             error instanceof Error ? error.message : 'Rig interaction runtime could not be loaded.',
           );
@@ -197,6 +277,9 @@ export function useCanvasRigInteractions({
       null;
 
     const captureRigPointer = () => {
+      // If a complete pointer sequence arrived while the chunk was loading, replay it
+      // without attempting capture after the browser has already released the pointer.
+      if (replayingPendingRigPointerRef.current && replayedPointerSequenceHasUpRef.current) return;
       capturePointer(event.currentTarget, event.pointerId);
     };
 
@@ -516,9 +599,19 @@ export function useCanvasRigInteractions({
     pointerId: number,
     resolveShapeAwareHitNodeId: (point: { x: number; y: number }) => string | null,
   ): boolean => {
+    const pending = pendingRigPointerRef.current;
+    if (pending && pending.pointerId === pointerId) {
+      pending.move = bufferRigPointerEvent({
+        ...event,
+        currentTarget: svg,
+      } as JSX.TargetedPointerEvent<SVGSVGElement>);
+      event.preventDefault();
+      event.stopPropagation();
+      return true;
+    }
     if (rigDragRef.current && rigEditor?.active) {
       const runtime = rigRuntimeRef.current;
-      if (!runtime || !rigRuntimeReady) return true;
+      if (!runtime) return true;
       const drag = rigDragRef.current;
       if (drag.pointerId !== pointerId) {
         return true;
@@ -641,6 +734,13 @@ export function useCanvasRigInteractions({
   };
 
   const handleRigPointerUp = (event: JSX.TargetedPointerEvent<SVGSVGElement>): boolean => {
+    const pending = pendingRigPointerRef.current;
+    if (pending && pending.pointerId === event.pointerId) {
+      pending.up = bufferRigPointerEvent(event);
+      event.preventDefault();
+      event.stopPropagation();
+      return true;
+    }
     if (!rigDragRef.current) return false;
     const drag = rigDragRef.current;
     if (drag.pointerId !== event.pointerId) return true;
@@ -669,13 +769,55 @@ export function useCanvasRigInteractions({
     return true;
   };
 
-  const handleRigPointerCancel = (event: JSX.TargetedPointerEvent<SVGSVGElement>): boolean =>
-    rollbackActiveRigDrag(event.pointerId);
+  const handleRigPointerCancel = (event: JSX.TargetedPointerEvent<SVGSVGElement>): boolean => {
+    const pending = pendingRigPointerRef.current;
+    if (pending && pending.pointerId === event.pointerId) {
+      pendingRigPointerRef.current = null;
+      return true;
+    }
+    return rollbackActiveRigDrag(event.pointerId);
+  };
 
   const handleRigLostPointerCapture = (event: JSX.TargetedPointerEvent<SVGSVGElement>) => {
+    const pending = pendingRigPointerRef.current;
+    if (pending && pending.pointerId === event.pointerId) {
+      pendingRigPointerRef.current = null;
+      return;
+    }
     // Normal pointerup clears rigDragRef BEFORE releasing pointer capture;
     // any still-active rig drag here indicates unexpected capture loss and must roll back.
     rollbackActiveRigDrag(event.pointerId);
+  };
+
+  replayPendingRigPointerRef.current = () => {
+    const pending = pendingRigPointerRef.current;
+    if (!pending || !rigRuntimeRef.current) return;
+    pendingRigPointerRef.current = null;
+    if (
+      pending.toolId !== toolIdRef.current ||
+      pending.documentId !== documentIdRef.current ||
+      !rigEditorRef.current?.active
+    ) return;
+
+    replayingPendingRigPointerRef.current = true;
+    replayedPointerSequenceHasUpRef.current = pending.up !== null;
+    try {
+      handleRigPointerDown(restoreRigPointerEvent(pending.down), pending.resolveShapeAwareHitNodeId);
+      if (pending.move) {
+        handleRigPointerMove(
+          restoreRigPointerEvent(pending.move),
+          pending.down.currentTarget,
+          pending.pointerId,
+          pending.resolveShapeAwareHitNodeId,
+        );
+      }
+      if (pending.up) {
+        handleRigPointerUp(restoreRigPointerEvent(pending.up));
+      }
+    } finally {
+      replayingPendingRigPointerRef.current = false;
+      replayedPointerSequenceHasUpRef.current = false;
+    }
   };
 
   return {
