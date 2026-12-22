@@ -396,9 +396,9 @@ describe('Free Static Deploy-Ready Export Bundles (Cloudflare Pages, Netlify, Gi
     return project;
   }
 
-  it('builds a complete zero-cost deploy-ready React ZIP with Cloudflare Pages, Netlify, GitHub Pages, multi-app routing, SVG minification, and binary deduplication', () => {
+  it('builds a complete zero-cost deploy-ready React ZIP with Cloudflare Pages, Netlify, GitHub Pages, multi-app routing, SVG minification, and binary deduplication', async () => {
     const project = buildMultiAppProjectWithAssets();
-    const bundle = buildCompiledProjectBundle(project, { target: 'react' });
+    const bundle = await buildCompiledProjectBundle(project, { target: 'react' });
 
     expect(bundle.optimization.deployTargets).toEqual([
       'cloudflare-pages',
@@ -486,9 +486,9 @@ describe('Free Static Deploy-Ready Export Bundles (Cloudflare Pages, Netlify, Gi
     expect(readme).toContain('GitHub Pages');
   });
 
-  it('builds a complete zero-cost deploy-ready HTML5 ZIP with multi-app route rewrites and asset optimization', () => {
+  it('builds a complete zero-cost deploy-ready HTML5 ZIP with multi-app route rewrites and asset optimization', async () => {
     const project = buildMultiAppProjectWithAssets();
-    const bundle = buildCompiledProjectBundle(project, { target: 'html-css' });
+    const bundle = await buildCompiledProjectBundle(project, { target: 'html-css' });
 
     expect(bundle.optimization.applicationCount).toBe(2);
     expect(bundle.optimization.pageCount).toBe(3);
