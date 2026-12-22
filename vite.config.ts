@@ -192,75 +192,114 @@ export default defineConfig(({ command, mode }) => {
     target: 'es2022',
     sourcemap: false,
     manifest: true,
-    rollupOptions: {
+    rolldownOptions: {
       output: {
-        // Manual chunk membership is explicit: do not pull transitive dependencies into
-        // a lazy runtime chunk when those dependencies are also used by the initial graph.
-        onlyExplicitManualChunks: true,
-        manualChunks(id) {
-          if (id.includes('node_modules/preact')) return 'vendor-preact';
-          if (id.includes('/src/core/document/vectorDrawing')) {
-            return 'vector-drawing-engine';
-          }
-          if (id.includes('/src/core/document/planarBoolean') || id.includes('/src/core/document/vector')) {
-            return 'vector-engine';
-          }
-          if (
-            id.includes('/src/core/document/')
-            || id.includes('/src/core/commands/')
-            || id.includes('/src/core/kernels/')
-            || id.includes('/src/core/tools/')
-            || id.includes('/src/core/persistence/')
-          ) {
-            return 'core-engine';
-          }
-          if (
-            id.endsWith('/src/engines/canvas/BoneCanvasOverlay.tsx')
-            || id.endsWith('/src/engines/canvas/MotionPathOverlay.tsx')
-          ) {
-            return id.endsWith('/BoneCanvasOverlay.tsx')
-              ? 'canvas-rig-overlay'
-              : 'canvas-motion-path-overlay';
-          }
-          // These modules are exclusively reached through dynamic imports. Keep them in
-          // dedicated output chunks so the generic canvas-engine rule cannot absorb them
-          // into the statically loaded Canvas bundle.
-          if (id.endsWith('/src/engines/canvas/animationFrameDom.ts')) {
-            return 'canvas-animation-runtime';
-          }
-          if (id.endsWith('/src/engines/canvas/componentAnimationFrames.ts')) {
-            return 'canvas-component-animation-runtime';
-          }
-          if (id.includes('/src/engines/canvas/gpu/') && !id.endsWith('/gpu/types.ts')) {
-            return 'gpu-engine';
-          }
-          if (id.includes('/src/engines/canvas/tools/')) {
-            // Let Rollup preserve dynamic tool-module boundaries instead of forcing eager chunking.
-            return undefined;
-          }
-          if (id.includes('/src/engines/canvas/')) {
-            return 'canvas-engine';
-          }
-          if (
-            id.includes('/src/engines/animation/videoExport')
-            || id.includes('/src/engines/animation/videoMuxer')
-            || id.includes('/src/engines/animation/gifEncoder')
-            || id.includes('/src/engines/animation/svgExport')
-          ) {
-            return 'motion-export-engine';
-          }
-          if (id.includes('/src/app/workspace/Inspector') || id.includes('/src/app/InspectorPanel')) {
-            return 'inspector-panel';
-          }
-          if (
-            id.includes('/src/engines/layout/')
-            || id.includes('/src/engines/history/')
-            || id.includes('/src/engines/prototype/')
-            || id.includes('/src/engines/animation/')
-          ) {
-            return 'studio-engines';
-          }
-          return undefined;
+        codeSplitting: {
+          groups: [
+            {
+              name: 'vendor-preact',
+              test: (id) => id.includes('node_modules/preact'),
+              priority: 100,
+              entriesAware: true,
+            },
+            {
+              name: 'vector-drawing-engine',
+              test: (id) => id.includes('/src/core/document/vectorDrawing'),
+              priority: 95,
+              entriesAware: true,
+            },
+            {
+              name: 'vector-engine',
+              test: (id) =>
+                id.includes('/src/core/document/planarBoolean') ||
+                id.includes('/src/core/document/vector'),
+              priority: 90,
+              entriesAware: true,
+            },
+            {
+              name: 'core-engine',
+              test: (id) =>
+                id.includes('/src/core/document/') ||
+                id.includes('/src/core/commands/') ||
+                id.includes('/src/core/kernels/') ||
+                id.includes('/src/core/tools/') ||
+                id.includes('/src/core/persistence/'),
+              priority: 80,
+              entriesAware: true,
+            },
+            {
+              name: 'canvas-rig-overlay',
+              test: (id) => id.endsWith('/src/engines/canvas/BoneCanvasOverlay.tsx'),
+              priority: 75,
+              entriesAware: true,
+            },
+            {
+              name: 'canvas-motion-path-overlay',
+              test: (id) => id.endsWith('/src/engines/canvas/MotionPathOverlay.tsx'),
+              priority: 75,
+              entriesAware: true,
+            },
+            {
+              name: 'canvas-animation-runtime',
+              test: (id) => id.endsWith('/src/engines/canvas/animationFrameDom.ts'),
+              priority: 74,
+              entriesAware: true,
+            },
+            {
+              name: 'canvas-component-animation-runtime',
+              test: (id) => id.endsWith('/src/engines/canvas/componentAnimationFrames.ts'),
+              priority: 73,
+              entriesAware: true,
+            },
+            {
+              name: 'gpu-engine',
+              test: (id) =>
+                id.includes('/src/engines/canvas/gpu/') && !id.endsWith('/gpu/types.ts'),
+              priority: 70,
+              entriesAware: true,
+            },
+            {
+              name: 'canvas-engine',
+              test: (id) =>
+                id.includes('/src/engines/canvas/') &&
+                !id.includes('/src/engines/canvas/tools/') &&
+                !id.includes('/src/engines/canvas/gpu/') &&
+                !id.endsWith('/src/engines/canvas/BoneCanvasOverlay.tsx') &&
+                !id.endsWith('/src/engines/canvas/MotionPathOverlay.tsx') &&
+                !id.endsWith('/src/engines/canvas/animationFrameDom.ts') &&
+                !id.endsWith('/src/engines/canvas/componentAnimationFrames.ts'),
+              priority: 60,
+              entriesAware: true,
+            },
+            {
+              name: 'motion-export-engine',
+              test: (id) =>
+                id.includes('/src/engines/animation/videoExport') ||
+                id.includes('/src/engines/animation/videoMuxer') ||
+                id.includes('/src/engines/animation/gifEncoder') ||
+                id.includes('/src/engines/animation/svgExport'),
+              priority: 50,
+              entriesAware: true,
+            },
+            {
+              name: 'inspector-panel',
+              test: (id) =>
+                id.includes('/src/app/workspace/Inspector') ||
+                id.includes('/src/app/InspectorPanel'),
+              priority: 40,
+              entriesAware: true,
+            },
+            {
+              name: 'studio-engines',
+              test: (id) =>
+                id.includes('/src/engines/layout/') ||
+                id.includes('/src/engines/history/') ||
+                id.includes('/src/engines/prototype/') ||
+                id.includes('/src/engines/animation/'),
+              priority: 30,
+              entriesAware: true,
+            },
+          ],
         },
       },
     },
