@@ -450,7 +450,7 @@ async function launchChromiumAttempt(targetUrl, options, attemptNumber) {
               reject(new Error(`Click target missing: ${targetSelector}`));
               return;
             }
-            element.scrollIntoView({ block: 'start', inline: 'nearest', behavior: 'instant' });
+            element.scrollIntoView({ block: 'center', inline: 'nearest', behavior: 'instant' });
             const readRect = () => {
               const r = element.getBoundingClientRect();
               return { left: r.left, top: r.top, right: r.right, bottom: r.bottom };
