@@ -527,7 +527,7 @@ export function usePrototypeCanvasWorkspaceBridge({
     if (componentCanvasDocument) {
       publishCanvasAnimationFrame(getCanvasAnimationFrameScopeKey('component', componentCanvasDocument.id), 'prototype', null);
     }
-  }, [componentCanvasDocument, pageDocument]);
+  }, [componentCanvasDocument?.id, pageDocument.id]);
 
   const setPageResetFromScope = resetPagePreview;
   const setComponentResetFromScope = resetComponentPreview;

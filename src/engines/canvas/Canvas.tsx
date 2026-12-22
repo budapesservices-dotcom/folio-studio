@@ -145,6 +145,7 @@ export function Canvas({
   rigEditor,
 }: CanvasProps) {
   const svgRef = useRef<SVGSVGElement | null>(null);
+  const prototypeClickTimerRef = useRef<number | null>(null);
   const [nodeLogicFrameActive, setNodeLogicFrameActive] = useState(false);
   const nodeLogicFrameActiveRef = useRef(false);
   const animationDocumentRef = useRef(document);
@@ -160,6 +161,13 @@ export function Canvas({
   const animationFrameScopeKey = workspace === 'main' || workspace === 'component'
     ? getCanvasAnimationFrameScopeKey(workspace, document.id)
     : null;
+
+  useEffect(() => () => {
+    if (prototypeClickTimerRef.current !== null) {
+      window.clearTimeout(prototypeClickTimerRef.current);
+      prototypeClickTimerRef.current = null;
+    }
+  }, []);
 
   useLayoutEffect(() => {
     if (!animationFrameScopeKey) return;
@@ -945,7 +953,10 @@ export function Canvas({
   };
 
   const handlePointerMove = (event: JSX.TargetedPointerEvent<SVGSVGElement>) => {
-    if (prototypeMode === 'interact') return;
+    if (prototypeMode === 'interact') {
+      event.stopPropagation();
+      return;
+    }
     const svg = event.currentTarget;
     const pointerId = event.pointerId;
 
@@ -1087,10 +1098,15 @@ export function Canvas({
     if (prototypeMode !== 'interact') return;
     event.preventDefault();
     event.stopPropagation();
-    // Native double-click dispatch follows its second click. Ignore detail > 1
-    // so a double-click does not also invoke a second click transition.
+    // Delay the single click long enough to distinguish the browser's native
+    // double-click sequence. The timer is discrete UI input, not a frame loop.
     if (event.detail > 1) return;
-    dispatchPrototypeEvent('click', resolvePrototypeNodePath(event.target));
+    if (prototypeClickTimerRef.current !== null) window.clearTimeout(prototypeClickTimerRef.current);
+    const nodePath = resolvePrototypeNodePath(event.target);
+    prototypeClickTimerRef.current = window.setTimeout(() => {
+      prototypeClickTimerRef.current = null;
+      dispatchPrototypeEvent('click', nodePath);
+    }, 220);
   };
 
   const handlePrototypePointerOver = (event: JSX.TargetedPointerEvent<SVGSVGElement>) => {
@@ -1113,6 +1129,10 @@ export function Canvas({
     if (prototypeMode === 'interact') {
       event.preventDefault();
       event.stopPropagation();
+      if (prototypeClickTimerRef.current !== null) {
+        window.clearTimeout(prototypeClickTimerRef.current);
+        prototypeClickTimerRef.current = null;
+      }
       dispatchPrototypeEvent('doubleClick', resolvePrototypeNodePath(event.target));
       return;
     }
@@ -1425,6 +1445,7 @@ export function Canvas({
             />
           )}
 
+          {prototypeMode === 'edit' && (
           <CanvasInteractiveOverlays
             docWidth={effectiveDocWidth}
             docHeight={effectiveDocHeight}
@@ -1468,6 +1489,7 @@ export function Canvas({
             guides={guides}
             nodeOverrides={nodeOverrides}
           />
+          )}
 
           {((motionPaths?.length ?? 0) > 0 || showMorphCorrespondence || selectedMotionPathPoint) && (
             <Suspense fallback={null}>

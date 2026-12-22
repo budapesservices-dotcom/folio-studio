@@ -7,7 +7,7 @@
   min-width: 0;
   max-width: 100%;
   right: var(--inspector-panel-width);
-  bottom: 27px;
+  bottom: 55px;
   display: flex;
   flex-direction: column;
   height: min(300px, max(1px, calc(100% - 83px)));
