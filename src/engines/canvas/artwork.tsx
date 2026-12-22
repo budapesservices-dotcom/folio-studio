@@ -41,7 +41,7 @@ import {
   intervalsToSvgStrokeDash,
 } from '../../core/document/pathStudio';
 import { resolveAssetDisplayUrl } from '../../core/persistence/assetStore';
-import { evaluateComponentInstanceWithRigsAtTime } from '../animation/evaluator';
+import { evaluateComponentInstanceWithRigsAtTime } from '../animation/componentRigEvaluationBridge';
 import { computeAutoLayoutNodes } from '../layout/autoLayout';
 import { sanitizeMaskIdSegment } from './svgIds';
 import {
@@ -90,7 +90,7 @@ function evaluateCanvasComponentInstanceNodes(
     ...component,
     document: { ...component.document, nodes: resolvedBaseNodes },
   };
-  return evaluateComponentInstanceWithRigsAtTime(
+  const evaluated = evaluateComponentInstanceWithRigsAtTime(
     instanceComponent,
     instancePath,
     animationTimeMs ?? 0,
@@ -99,7 +99,10 @@ function evaluateCanvasComponentInstanceNodes(
       hasLogicControl: Boolean(component.nodeLogicEnabled),
       evaluateAnimations,
     },
-  ).document.nodes;
+  );
+  // Canvas preloads the optional evaluator for rigged/animated component documents.
+  // Keep the resolved base artwork paintable while that warm preload completes.
+  return evaluated?.document.nodes ?? resolvedBaseNodes;
 }
 
 export { sanitizeMaskIdSegment };

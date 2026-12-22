@@ -10,12 +10,15 @@ import { resolveComponentInstanceNodes } from '../../core/document/components';
 // Rig/path-skinning evaluation is loaded only for documents that actually contain
 // animated or rigged component instances; the ordinary DOM patcher stays lightweight.
 import { computeAutoLayoutNodes } from '../layout/autoLayout';
-import { evaluateComponentInstanceWithRigsAtTime } from '../animation/evaluator';
+import { evaluateComponentInstanceWithRigsAtTime } from '../animation/evaluator/runtimeEvaluation';
+import { registerComponentRigEvaluator } from '../animation/componentRigEvaluationBridge';
 import {
   applyPrototypeOverrideToNode,
   applyPrototypeOverridesToNodes,
   type PrototypeNodeOverride,
 } from '../prototype/overrideResolution';
+
+registerComponentRigEvaluator(evaluateComponentInstanceWithRigsAtTime);
 
 export interface CanvasComponentAnimationFrameTarget {
   /** Full instance ancestry, e.g. "hero__icon". Unique across sibling instances. */
