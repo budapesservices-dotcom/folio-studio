@@ -19,27 +19,6 @@ function readBuild(rootArg, auditArg) {
   return { root, dist, manifest, audit };
 }
 
-function isJavaScript(file) {
-  return file.endsWith('.js') || file.endsWith('.mjs');
-}
-
-function staticJavaScriptClosure(manifest) {
-  const visited = new Set();
-  const files = new Set();
-  const visit = (key) => {
-    if (visited.has(key)) return;
-    visited.add(key);
-    const entry = manifest[key];
-    if (!entry) return;
-    if (isJavaScript(entry.file)) files.add(entry.file);
-    for (const dependency of entry.imports ?? []) visit(dependency);
-  };
-  for (const [key, entry] of Object.entries(manifest)) {
-    if (entry.isEntry) visit(key);
-  }
-  return [...files].sort();
-}
-
 function measureFiles(dist, files) {
   let rawBytes = 0;
   let gzipBytes = 0;
@@ -51,6 +30,24 @@ function measureFiles(dist, files) {
     gzipBytes += gzipSync(bytes).byteLength;
   }
   return { files, rawBytes, gzipBytes };
+}
+
+function staticJavaScriptClosure(build) {
+  const chunksByFile = new Map(build.audit.chunks.map((chunk) => [chunk.fileName, chunk]));
+  const entryChunks = build.audit.chunks.filter((chunk) =>
+    chunk.name === 'index' || basename(chunk.fileName).startsWith('index-'),
+  );
+  if (entryChunks.length === 0) throw new Error('Could not identify the production index entry chunk.');
+  const visited = new Set();
+  const visit = (fileName) => {
+    if (visited.has(fileName)) return;
+    visited.add(fileName);
+    const chunk = chunksByFile.get(fileName);
+    if (!chunk) return;
+    for (const dependency of chunk.imports) visit(dependency);
+  };
+  for (const chunk of entryChunks) visit(chunk.fileName);
+  return [...visited].filter((file) => file.endsWith('.js') || file.endsWith('.mjs')).sort();
 }
 
 function measureGroup(build, name) {
@@ -65,24 +62,33 @@ function measureGroup(build, name) {
   };
 }
 
-function dynamicEntries(build) {
-  const byFile = new Map();
-  for (const [key, entry] of Object.entries(build.manifest)) {
-    if (!entry.isDynamicEntry || !isJavaScript(entry.file)) continue;
-    if (!byFile.has(entry.file)) {
-      byFile.set(entry.file, {
-        source: key,
-        file: entry.file,
-        name: entry.name ?? basename(entry.file).split('-').slice(0, -1).join('-'),
-      });
-    }
+function lazyChunks(build, staticFiles) {
+  const chunksByFile = new Map(build.audit.chunks.map((chunk) => [chunk.fileName, chunk]));
+  const staticSet = new Set(staticFiles);
+  const visited = new Set();
+  const queue = [];
+  for (const file of staticFiles) {
+    const chunk = chunksByFile.get(file);
+    if (chunk) queue.push(...chunk.dynamicImports);
   }
-  return [...byFile.values()]
-    .map((entry) => ({
-      ...entry,
-      ...measureFiles(build.dist, [entry.file]),
-    }))
-    .sort((left, right) => left.file.localeCompare(right.file));
+  while (queue.length > 0) {
+    const fileName = queue.shift();
+    if (!fileName || visited.has(fileName) || staticSet.has(fileName)) continue;
+    visited.add(fileName);
+    const chunk = chunksByFile.get(fileName);
+    if (!chunk) continue;
+    queue.push(...chunk.imports, ...chunk.dynamicImports);
+  }
+  return [...visited]
+    .map((file) => {
+      const chunk = chunksByFile.get(file);
+      return {
+        name: chunk?.name ?? basename(file).replace(/-[^/]+\.js$/, ''),
+        file,
+        ...measureFiles(build.dist, [file]),
+      };
+    })
+    .sort((left, right) => left.name.localeCompare(right.name) || left.file.localeCompare(right.file));
 }
 
 function topContributors(build, name, limit = 10) {
@@ -127,7 +133,8 @@ function staticOptionalRuntimeModules(build, staticFiles) {
   for (const chunk of build.audit.chunks) {
     if (!staticFileSet.has(chunk.fileName)) continue;
     for (const module of chunk.modules) {
-      if (optionalSourcePaths.some((sourcePath) => module.id.replaceAll(String.fromCharCode(92), '/').endsWith(sourcePath))) {
+      const normalizedId = module.id.replaceAll(String.fromCharCode(92), '/');
+      if (optionalSourcePaths.some((sourcePath) => normalizedId.endsWith(sourcePath))) {
         leaks.push({ chunk: chunk.fileName, module: module.id, renderedLength: module.renderedLength ?? 0 });
       }
     }
@@ -147,25 +154,25 @@ function delta(before, after) {
 
 const before = readBuild(beforeRootArg, beforeAuditArg);
 const after = readBuild(afterRootArg, afterAuditArg);
-const staticBefore = measureFiles(before.dist, staticJavaScriptClosure(before.manifest));
-const staticAfter = measureFiles(after.dist, staticJavaScriptClosure(after.manifest));
+const staticBefore = measureFiles(before.dist, staticJavaScriptClosure(before));
+const staticAfter = measureFiles(after.dist, staticJavaScriptClosure(after));
 const groups = ['index', 'canvas-engine', 'canvas-animation-runtime'];
 const groupReports = Object.fromEntries(groups.map((name) => [
   name,
   { before: measureGroup(before, name), after: measureGroup(after, name) },
 ]));
-const lazyBefore = dynamicEntries(before);
-const lazyAfter = dynamicEntries(after);
-const lazyFilesBefore = new Set(lazyBefore.map((entry) => entry.file));
-const lazyFilesAfter = new Set(lazyAfter.map((entry) => entry.file));
+const lazyBefore = lazyChunks(before, staticBefore.files);
+const lazyAfter = lazyChunks(after, staticAfter.files);
 const requiredLazySources = [
   'src/engines/canvas/animationFrameDom.ts',
   'src/engines/canvas/componentAnimationFrames.ts',
 ];
 const staticAfterFiles = new Set(staticAfter.files);
 const missingDynamicBoundaries = requiredLazySources.filter((source) => {
-  const entry = Object.entries(after.manifest).find(([key]) => key.endsWith(source));
-  return !entry || staticAfterFiles.has(entry[1].file);
+  const moduleChunk = after.audit.chunks.find((chunk) =>
+    chunk.modules.some((module) => module.id.replaceAll(String.fromCharCode(92), '/').endsWith(source)),
+  );
+  return !moduleChunk || staticAfterFiles.has(moduleChunk.fileName);
 });
 const optionalRuntimeLeaks = staticOptionalRuntimeModules(after, staticAfter.files);
 const baselineTop = topContributors(before, 'canvas-animation-runtime');
@@ -190,7 +197,6 @@ const lazyRows = [...new Set([...lazyBefore.map((entry) => entry.name), ...lazyA
     return '| ' + name + ' | ' + (old.length ? format(oldRaw) + ' / ' + format(oldGzip) : '—') +
       ' | ' + (next.length ? format(nextRaw) + ' / ' + format(nextGzip) : '—') + ' |';
   });
-
 const topRows = (items) => items.map((item) =>
   '| ' + item.id + ' | ' + format(item.renderedLength) + ' |',
 );
@@ -210,7 +216,7 @@ const report = [
     ' | ' + format(staticAfter.rawBytes) + ' / ' + format(staticAfter.gzipBytes) +
     ' | ' + delta(staticBefore.rawBytes, staticAfter.rawBytes) + ' | ' + delta(staticBefore.gzipBytes, staticAfter.gzipBytes) + ' |',
   '',
-  '### Lazy entry chunks before vs after',
+  '### Lazy chunks reachable from initial load (before vs after)',
   '',
   '| Lazy chunk | Before raw / gzip | After raw / gzip |',
   '|---|---:|---:|',
@@ -264,7 +270,4 @@ if (groupReports['canvas-animation-runtime'].after.rawBytes >= groupReports['can
 }
 if (staticAfter.rawBytes > staticBefore.rawBytes || staticAfter.gzipBytes > staticBefore.gzipBytes) {
   throw new Error('Estimated static initial JS load increased versus cdf1f2a8.');
-}
-if (lazyFilesAfter.size < lazyFilesBefore.size) {
-  console.log('Note: fewer dynamic entry chunks were emitted; inspect the detailed manifest list.');
 }

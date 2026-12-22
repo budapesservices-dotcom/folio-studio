@@ -222,8 +222,11 @@ export default defineConfig(({ command, mode }) => {
           if (id.endsWith('/src/engines/canvas/animationFrameDom.ts')) {
             return 'canvas-animation-runtime';
           }
-          // componentAnimationFrames is reached through import() from the DOM patcher.
-          // Keep Rollup's dynamic boundary instead of folding the evaluator into the core runtime.
+          if (id.endsWith('/src/engines/canvas/componentAnimationFrames.ts')) {
+            return 'canvas-component-animation-runtime';
+          }
+          // Keep the component evaluator in a separate lazy chunk; the generic canvas-engine
+          // rule below would otherwise pull this dynamic dependency into the initial canvas bundle.
           if (id.includes('/src/engines/canvas/gpu/') && !id.endsWith('/gpu/types.ts')) {
             return 'gpu-engine';
           }
