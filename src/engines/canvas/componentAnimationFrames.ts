@@ -10,7 +10,6 @@ import { resolveComponentInstanceNodes } from '../../core/document/components';
 // Rig/path-skinning evaluation is loaded only for documents that actually contain
 // animated or rigged component instances; the ordinary DOM patcher stays lightweight.
 import { computeAutoLayoutNodes } from '../layout/autoLayout';
-import { resolveComponentClipsPlaybackPolicy } from '../animation/clipResolver';
 import { evaluateComponentInstanceWithRigsAtTime } from '../animation/evaluator';
 import {
   applyPrototypeOverrideToNode,

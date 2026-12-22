@@ -1,6 +1,5 @@
 import type {
   AnimationClip,
-  ComponentDefinition,
   FolioDocument,
 } from '../../../core/document/types';
 import type { MotionPoseLayer, MotionPoseMap } from '../runtimeContracts';
