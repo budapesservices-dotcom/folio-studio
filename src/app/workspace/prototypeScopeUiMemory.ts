@@ -68,5 +68,12 @@ export function updatePrototypeScopeUiMemory(
       ? [...previous.autoRevealNodeIds]
       : [...new Set(patch.autoRevealNodeIds.filter((id) => typeof id === 'string' && id.length > 0 && id.length <= 128))].slice(0, 512),
   };
+  const unchanged =
+    Object.prototype.hasOwnProperty.call(current, scopeId) &&
+    previous.mode === next.mode &&
+    previous.editPreviewStateId === next.editPreviewStateId &&
+    previous.autoRevealNodeIds.length === next.autoRevealNodeIds.length &&
+    previous.autoRevealNodeIds.every((nodeId, index) => nodeId === next.autoRevealNodeIds[index]);
+  if (unchanged) return current as Record<string, PrototypeScopeUiMemory>;
   return { ...current, [scopeId]: next };
 }
