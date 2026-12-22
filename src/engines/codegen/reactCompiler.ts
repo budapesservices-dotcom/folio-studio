@@ -418,7 +418,9 @@ function buildPageReactFile(
           }
         }
         const cleanedOverrides: Record<string, { fill?: string; text?: string }> = {};
-        for (const [childId, ov] of Object.entries(node.overrides)) {
+        for (const [childId, ov] of Object.entries(node.overrides).sort(([left], [right]) =>
+          left < right ? -1 : left > right ? 1 : 0,
+        )) {
           const entry: { fill?: string; text?: string } = {};
           if (ov.fill !== undefined) entry.fill = sanitizeCssValue(ov.fill, 'transparent');
           if (ov.text !== undefined) entry.text = ov.text;
