@@ -594,15 +594,15 @@ describe('Tahap 3 — Mapped Round-Trip Sync & Custom Code Preservation via Nati
     expect(rejected.code).toBe('INVALID_PAYLOAD');
   });
 
-  it('builds deterministic, CRC-32 verified multi-file ZIP bundles for both React TSX and HTML/CSS targets and rejects path traversal', () => {
+  it('builds deterministic, CRC-32 verified multi-file ZIP bundles for both React TSX and HTML/CSS targets and rejects path traversal', async () => {
     const project = createInitialProject('Bundle Studio');
     const customCss = createCustomCodeModule([], 'css');
     customCss.content = '.hero-accent { letter-spacing: 0.04em; }\n';
     project.codeModules = [customCss];
 
     // 1. React + TypeScript runnable project ZIP
-    const reactBundleA = buildCompiledProjectBundle(project, { target: 'react' });
-    const reactBundleB = buildCompiledProjectBundle(project, { target: 'react' });
+    const reactBundleA = await buildCompiledProjectBundle(project, { target: 'react' });
+    const reactBundleB = await buildCompiledProjectBundle(project, { target: 'react' });
     expect(reactBundleA.fileName).toBe('bundle-studio-react-ts.zip');
     // Byte-for-byte deterministic output
     expect(Array.from(reactBundleA.zipBytes)).toEqual(Array.from(reactBundleB.zipBytes));
@@ -625,7 +625,7 @@ describe('Tahap 3 — Mapped Round-Trip Sync & Custom Code Preservation via Nati
     expect(pkgJson.dependencies.react).toBeTruthy();
 
     // 2. HTML5 + CSS static project ZIP
-    const htmlBundle = buildCompiledProjectBundle(project, { target: 'html-css' });
+    const htmlBundle = await buildCompiledProjectBundle(project, { target: 'html-css' });
     expect(htmlBundle.fileName).toBe('bundle-studio-html-css.zip');
     const htmlParsed = parseZipArchive(htmlBundle.zipBytes);
     const htmlPaths = new Set(htmlParsed.map((e) => e.path));
