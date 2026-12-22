@@ -932,7 +932,9 @@ export function Canvas({
 
   const handlePointerDown = (event: JSX.TargetedPointerEvent<SVGSVGElement>) => {
     if (prototypeMode === 'interact') {
-      event.preventDefault();
+      // Keep the browser's native click synthesis alive. Stopping propagation
+      // is enough to fence off editor tools; cancelling pointerdown can suppress
+      // the compatibility click that drives Prototype transitions.
       event.stopPropagation();
       return;
     }
@@ -1065,7 +1067,6 @@ export function Canvas({
 
   const finishPointer = (event: JSX.TargetedPointerEvent<SVGSVGElement>) => {
     if (prototypeMode === 'interact') {
-      event.preventDefault();
       event.stopPropagation();
       return;
     }
