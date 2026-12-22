@@ -482,7 +482,7 @@ export function Canvas({
     previewRef.current = nodes;
     setPreviewNodes(nodes);
   };
- 
+
   // Interact Mode is a runtime preview surface, not an editor gesture surface.
   // End any in-flight edit gesture once when the mode changes; pointer movement
   // itself remains outside Preact state and outside this effect.
