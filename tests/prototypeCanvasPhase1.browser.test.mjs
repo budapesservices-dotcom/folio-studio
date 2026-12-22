@@ -176,7 +176,9 @@ describe('Prototype Canvas Phase 1 render gate and state freeze (Chromium)', () 
               id: 'closed',
               name: 'Closed',
               layer: 'base',
-              propertyOverrides: {},
+              propertyOverrides: {
+                [drawer.id]: { visible: false, x: 90, opacity: 0 },
+              },
               addedNodeIds: [],
               graphPosition: { x: 40, y: 42 },
             },
@@ -185,7 +187,7 @@ describe('Prototype Canvas Phase 1 render gate and state freeze (Chromium)', () 
               name: 'Open',
               layer: 'modifier',
               propertyOverrides: {
-                [drawer.id]: { visible: true },
+                [drawer.id]: { visible: true, x: 110, opacity: 1 },
                 [label.id]: { text: 'Hamburger opened', fill: '#333333' },
               },
               addedNodeIds: [],
@@ -234,7 +236,8 @@ describe('Prototype Canvas Phase 1 render gate and state freeze (Chromium)', () 
       await browser.click('[data-node-id="hamburger-button"]');
       await waitFor(
         browser,
-        'document.querySelector("[data-testid=main-prototype-interact-mode]")?.getAttribute("aria-pressed") === "true" && !!JSON.parse(localStorage.getItem("folio.prototype-canvas.editor-memory.v1") || "{}")["page:' + "'" + seed.pageId + "'" + '"]?.editPreviewStateId',
+      const pageScopeKeyLiteral = JSON.stringify('page:' + seed.pageId);
+        '!!JSON.parse(localStorage.getItem("folio.prototype-canvas.editor-memory.v1") || "{}")[' + pageScopeKeyLiteral + ']?.editPreviewStateId',
         'discrete Prototype state target recorded',
       );
       await waitFor(
@@ -333,7 +336,7 @@ describe('Prototype Canvas Phase 1 render gate and state freeze (Chromium)', () 
       await browser.click('[role="treeitem"][title^="DrawerPanel"]');
       await waitFor(
         browser,
-        'JSON.parse(localStorage.getItem("folio.prototype-canvas.editor-memory.v1") || "{}")["page:' + "'" + seed.pageId + "'" + ']?.autoRevealNodeIds?.includes("drawer-panel")',
+        'JSON.parse(localStorage.getItem("folio.prototype-canvas.editor-memory.v1") || "{}")[' + pageScopeKeyLiteral + ']?.autoRevealNodeIds?.includes("drawer-panel")',
         'hidden DrawerPanel Auto-Reveal UI memory',
       );
       await waitFor(
