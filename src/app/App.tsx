@@ -44,46 +44,7 @@ import { useRigEditorController } from './workspace/useRigEditorController';
 import type { DocumentRigPoseInput, PrototypeScopeAST } from '../core/document/types';
 import type { WorkspaceToolMode } from '../engines/canvas/tools/types';
 import type { PrototypeNodeOverride, PrototypeRuntimeSnapshot } from '../engines/prototype/runtime';
-
-type PrototypeCanvasMode = 'edit' | 'interact';
-
-interface PrototypeScopeUiMemory {
-  mode: PrototypeCanvasMode;
-  editPreviewStateId: string | null;
-  autoRevealNodeIds: string[];
-}
-
-const DEFAULT_PROTOTYPE_SCOPE_UI_MEMORY: PrototypeScopeUiMemory = {
-  mode: 'edit',
-  editPreviewStateId: null,
-  autoRevealNodeIds: [],
-};
-
-function readPrototypeScopeUiMemory(): Record<string, PrototypeScopeUiMemory> {
-  try {
-    const raw = localStorage.getItem('folio.prototype-canvas.editor-memory.v1');
-    if (!raw) return {};
-    const parsed: unknown = JSON.parse(raw);
-    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return {};
-    const result: Record<string, PrototypeScopeUiMemory> = {};
-    for (const [scopeId, value] of Object.entries(parsed)) {
-      if (!scopeId || scopeId.length > 256 || !value || typeof value !== 'object' || Array.isArray(value)) continue;
-      const record = value as Record<string, unknown>;
-      result[scopeId] = {
-        mode: record.mode === 'interact' ? 'interact' : 'edit',
-        editPreviewStateId: typeof record.editPreviewStateId === 'string' && record.editPreviewStateId.length <= 128
-          ? record.editPreviewStateId
-          : null,
-        autoRevealNodeIds: Array.isArray(record.autoRevealNodeIds)
-          ? [...new Set(record.autoRevealNodeIds.filter((id): id is string => typeof id === 'string' && id.length > 0 && id.length <= 128))].slice(0, 512)
-          : [],
-      };
-    }
-    return result;
-  } catch {
-    return {};
-  }
-}
+import { DEFAULT_PROTOTYPE_SCOPE_UI_MEMORY, readPrototypeScopeUiMemory, updatePrototypeScopeUiMemory, type PrototypeCanvasMode, type PrototypeScopeUiMemory } from './workspace/prototypeScopeUiMemory';
 
 function resolvePrototypeStateOverrides(
   scope: PrototypeScopeAST | undefined,
@@ -279,10 +240,7 @@ export function App() {
     scopeId: string,
     patch: Partial<PrototypeScopeUiMemory>,
   ) => {
-    setPrototypeUiMemoryByScope((current) => ({
-      ...current,
-      [scopeId]: { ...DEFAULT_PROTOTYPE_SCOPE_UI_MEMORY, ...current[scopeId], ...patch },
-    }));
+    setPrototypeUiMemoryByScope((current) => updatePrototypeScopeUiMemory(current, scopeId, patch));
   }, []);
   useEffect(() => {
     try {
