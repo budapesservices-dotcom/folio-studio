@@ -627,7 +627,48 @@ async function launchChromiumAttempt(targetUrl, options, attemptNumber) {
               Date.parse(right.metadata.updatedAt || '') - Date.parse(left.metadata.updatedAt || ''),
             )[0];
             const activePage = root?.pages?.find((item) => item.id === root.activePageId);
+            const migrationAttempts = [];
+            try {
+              const migrationModuleUrl = new URL('src/core/document/migrations.ts', location.href).href;
+              const { migrateProjectToV2WithReport } = await import(migrationModuleUrl);
+              const orderedCandidates = pointedRoot
+                ? [pointedRoot, ...roots.filter((item) => item !== pointedRoot).sort((left, right) =>
+                    Date.parse(right.metadata.updatedAt || '') - Date.parse(left.metadata.updatedAt || ''),
+                  )]
+                : roots.slice().sort((left, right) =>
+                    Date.parse(right.metadata.updatedAt || '') - Date.parse(left.metadata.updatedAt || ''),
+                  );
+              for (const candidate of orderedCandidates) {
+                const candidateId = candidate?.metadata?.id ?? null;
+                try {
+                  const migrated = migrateProjectToV2WithReport(candidate);
+                  migrationAttempts.push({
+                    id: candidateId,
+                    ok: true,
+                    migratedProjectId: migrated.project.metadata.id,
+                    formatVersion: candidate?.formatVersion ?? null,
+                    mutated: migrated.mutated,
+                    pageCount: migrated.project.pages.length,
+                    activePageId: migrated.project.activePageId,
+                    nodeCount: migrated.project.pages.find((item) =>
+                      item.id === migrated.project.activePageId,
+                    )?.document?.nodes?.length ?? null,
+                  });
+                  break;
+                } catch (error) {
+                  migrationAttempts.push({
+                    id: candidateId,
+                    ok: false,
+                    formatVersion: candidate?.formatVersion ?? null,
+                    error: String(error),
+                  });
+                }
+              }
+            } catch (error) {
+              migrationAttempts.push({ diagnosticImportError: String(error) });
+            }
             project = {
+              migrationAttempts,
               recordCount: all.length,
               activeProjectPointer: activeProjectId,
               rootProjects: roots.map((item) => ({
