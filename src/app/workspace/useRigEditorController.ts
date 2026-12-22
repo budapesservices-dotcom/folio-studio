@@ -428,7 +428,7 @@ export function useRigEditorController({
       const currentIdx = JOINT_CYCLE.indexOf(bone.joint.type);
       const nextType = JOINT_CYCLE[(currentIdx + 1) % JOINT_CYCLE.length];
       const nextRig = rigEditorRuntimeRef.current!.authoring.updateBoneProperties(rig, boneId, {
-        joint: buildDefaultJointConfig(nextType),
+        joint: rigEditorRuntimeRef.current!.authoring.buildDefaultJointConfig(nextType),
       });
       ctx.client.updateRig(nextRig, `Change "${bone.name}" joint to ${nextType}`);
       onNotice(`"${bone.name}" joint set to ${nextType}.`);
@@ -904,8 +904,8 @@ export function useRigEditorController({
   );
 
   const activeRigHasLivePose = useMemo(
-    () => Boolean(activeRig && rigEditorRuntimeRef.current!.authoring.hasNonRestPose(activePosesByRigId, activeRig.id)),
-    [activeRig, activePosesByRigId],
+    () => Boolean(activeRig && rigEditorRuntimeRef.current?.authoring.hasNonRestPose(activePosesByRigId, activeRig.id)),
+    [activeRig, activePosesByRigId, rigEditorRuntimeReady],
   );
 
   const canUseIkTool = useMemo(() => {
