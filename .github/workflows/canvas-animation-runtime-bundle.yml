@@ -1,0 +1,52 @@
+name: Canvas Animation Runtime bundle decomposition
+
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches:
+      - perf/canvas-animation-runtime-decomposition
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: folio-canvas-animation-runtime-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  compare-runtime-bundle:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - name: Check out candidate branch
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Set up Node.js
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+      - name: Use npm 10.9.9
+        run: npm install -g npm@10.9.9 --no-audit --no-fund
+      - name: Install candidate dependencies
+        run: npm ci --no-audit --no-fund
+      - name: Create exact main baseline worktree
+        env:
+          BASELINE_SHA: cdf1f2a8c156778cef0a0c36069fca789493059a
+        run: |
+          git fetch --no-tags --depth=1 origin "$BASELINE_SHA"
+          git worktree add --detach "$RUNNER_TEMP/folio-canvas-runtime-before" "$BASELINE_SHA"
+      - name: Install baseline dependencies
+        run: npm --prefix "$RUNNER_TEMP/folio-canvas-runtime-before" ci --no-audit --no-fund
+      - name: Build and capture baseline chunk graph
+        run: |
+          node scripts/build-with-chunk-audit.mjs             "$RUNNER_TEMP/folio-canvas-runtime-before"             "$RUNNER_TEMP/folio-canvas-runtime-before.json"
+      - name: Build and capture candidate chunk graph
+        run: |
+          node scripts/build-with-chunk-audit.mjs             "$GITHUB_WORKSPACE"             "$RUNNER_TEMP/folio-canvas-runtime-after.json"
+      - name: Compare sizes and enforce static-load boundaries
+        run: |
+          node scripts/verify-canvas-animation-runtime.mjs             "$RUNNER_TEMP/folio-canvas-runtime-before"             "$GITHUB_WORKSPACE"             "$RUNNER_TEMP/folio-canvas-runtime-before.json"             "$RUNNER_TEMP/folio-canvas-runtime-after.json"
+      - name: Verify production dependency policy
+        run: npm run verify:production-bundle

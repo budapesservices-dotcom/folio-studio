@@ -1,0 +1,257 @@
+import { existsSync, readFileSync, statSync } from 'node:fs';
+import { basename, join, resolve } from 'node:path';
+import { gzipSync } from 'node:zlib';
+
+const [beforeRootArg, afterRootArg, beforeAuditArg, afterAuditArg] = process.argv.slice(2);
+if (!beforeRootArg || !afterRootArg || !beforeAuditArg || !afterAuditArg) {
+  throw new Error(
+    'Usage: node scripts/verify-canvas-animation-runtime.mjs <before-root> <after-root> <before-audit.json> <after-audit.json>',
+  );
+}
+
+function readBuild(rootArg, auditArg) {
+  const root = resolve(rootArg);
+  const dist = join(root, 'dist');
+  const manifestPath = join(dist, '.vite', 'manifest.json');
+  if (!existsSync(manifestPath)) throw new Error('Missing Vite manifest: ' + manifestPath);
+  const manifest = JSON.parse(readFileSync(manifestPath, 'utf8'));
+  const audit = JSON.parse(readFileSync(resolve(auditArg), 'utf8'));
+  return { root, dist, manifest, audit };
+}
+
+function isJavaScript(file) {
+  return /\\.m?js$/i.test(file);
+}
+
+function staticJavaScriptClosure(manifest) {
+  const visited = new Set();
+  const files = new Set();
+  const visit = (key) => {
+    if (visited.has(key)) return;
+    visited.add(key);
+    const entry = manifest[key];
+    if (!entry) return;
+    if (isJavaScript(entry.file)) files.add(entry.file);
+    for (const dependency of entry.imports ?? []) visit(dependency);
+  };
+  for (const [key, entry] of Object.entries(manifest)) {
+    if (entry.isEntry) visit(key);
+  }
+  return [...files].sort();
+}
+
+function measureFiles(dist, files) {
+  let rawBytes = 0;
+  let gzipBytes = 0;
+  for (const file of files) {
+    const absolute = join(dist, file);
+    if (!existsSync(absolute)) throw new Error('Manifest references a missing asset: ' + absolute);
+    const bytes = readFileSync(absolute);
+    rawBytes += statSync(absolute).size;
+    gzipBytes += gzipSync(bytes).byteLength;
+  }
+  return { files, rawBytes, gzipBytes };
+}
+
+function measureGroup(build, name) {
+  const chunks = build.audit.chunks.filter((chunk) =>
+    chunk.name === name || basename(chunk.fileName).startsWith(name + '-'),
+  );
+  const files = [...new Set(chunks.map((chunk) => chunk.fileName))].sort();
+  return {
+    files,
+    rawBytes: measureFiles(build.dist, files).rawBytes,
+    gzipBytes: measureFiles(build.dist, files).gzipBytes,
+  };
+}
+
+function dynamicEntries(build) {
+  const byFile = new Map();
+  for (const [key, entry] of Object.entries(build.manifest)) {
+    if (!entry.isDynamicEntry || !isJavaScript(entry.file)) continue;
+    if (!byFile.has(entry.file)) {
+      byFile.set(entry.file, {
+        source: key,
+        file: entry.file,
+        name: entry.name ?? basename(entry.file).replace(/-[^/]+\\.js$/, ''),
+      });
+    }
+  }
+  return [...byFile.values()]
+    .map((entry) => ({
+      ...entry,
+      ...measureFiles(build.dist, [entry.file]),
+    }))
+    .sort((left, right) => left.file.localeCompare(right.file));
+}
+
+function topContributors(build, name, limit = 10) {
+  const chunks = build.audit.chunks.filter((chunk) =>
+    chunk.name === name || basename(chunk.fileName).startsWith(name + '-'),
+  );
+  const totals = new Map();
+  for (const chunk of chunks) {
+    for (const module of chunk.modules) {
+      const previous = totals.get(module.id) ?? 0;
+      totals.set(module.id, previous + (module.renderedLength ?? 0));
+    }
+  }
+  return [...totals.entries()]
+    .map(([id, renderedLength]) => ({ id, renderedLength }))
+    .sort((left, right) => right.renderedLength - left.renderedLength)
+    .slice(0, limit);
+}
+
+function staticOptionalRuntimeModules(build, staticFiles) {
+  const patterns = [
+    /src\\/engines\\/canvas\\/(?:animationFrameDom|componentAnimationFrames)\\.ts$/,
+    /src\\/engines\\/animation\\/(?:stateMachine|stateMachineEvaluator|characterRuntime|facialAnimation|phonemeTimeline|secondaryMotionBaker|scroll)\\.ts$/,
+    /src\\/engines\\/physics\\/(?:characterPhysics|characterPhysicsKernel|characterPhysicsWorld)\\.ts$/,
+    /src\\/engines\\/rig\\/(?:fkEvaluator|ikSolver|pathSkinningKernel|pathSkinningRuntime|secondaryMotionKernel)\\.ts$/,
+  ];
+  const staticFileSet = new Set(staticFiles);
+  const leaks = [];
+  for (const chunk of build.audit.chunks) {
+    if (!staticFileSet.has(chunk.fileName)) continue;
+    for (const module of chunk.modules) {
+      if (patterns.some((pattern) => pattern.test(module.id))) {
+        leaks.push({ chunk: chunk.fileName, module: module.id, renderedLength: module.renderedLength ?? 0 });
+      }
+    }
+  }
+  return leaks.sort((left, right) => right.renderedLength - left.renderedLength);
+}
+
+function format(bytes) {
+  return (bytes / 1024).toFixed(1) + ' KB';
+}
+
+function delta(before, after) {
+  const difference = after - before;
+  const sign = difference > 0 ? '+' : '';
+  return sign + format(difference) + ' (' + sign + (before ? (difference / before) * 100 : 0).toFixed(1) + '%)';
+}
+
+const before = readBuild(beforeRootArg, beforeAuditArg);
+const after = readBuild(afterRootArg, afterAuditArg);
+const staticBefore = measureFiles(before.dist, staticJavaScriptClosure(before.manifest));
+const staticAfter = measureFiles(after.dist, staticJavaScriptClosure(after.manifest));
+const groups = ['index', 'canvas-engine', 'canvas-animation-runtime'];
+const groupReports = Object.fromEntries(groups.map((name) => [
+  name,
+  { before: measureGroup(before, name), after: measureGroup(after, name) },
+]));
+const lazyBefore = dynamicEntries(before);
+const lazyAfter = dynamicEntries(after);
+const lazyFilesBefore = new Set(lazyBefore.map((entry) => entry.file));
+const lazyFilesAfter = new Set(lazyAfter.map((entry) => entry.file));
+const requiredLazySources = [
+  'src/engines/canvas/animationFrameDom.ts',
+  'src/engines/canvas/componentAnimationFrames.ts',
+];
+const staticAfterFiles = new Set(staticAfter.files);
+const missingDynamicBoundaries = requiredLazySources.filter((source) => {
+  const entry = Object.entries(after.manifest).find(([key]) => key.endsWith(source));
+  return !entry || staticAfterFiles.has(entry[1].file);
+});
+const optionalRuntimeLeaks = staticOptionalRuntimeModules(after, staticAfter.files);
+const baselineTop = topContributors(before, 'canvas-animation-runtime');
+const afterTop = topContributors(after, 'canvas-animation-runtime');
+
+const rows = groups.map((name) => {
+  const old = groupReports[name].before;
+  const next = groupReports[name].after;
+  return '| ' + name + ' | ' + format(old.rawBytes) + ' / ' + format(old.gzipBytes) +
+    ' | ' + format(next.rawBytes) + ' / ' + format(next.gzipBytes) +
+    ' | ' + delta(old.rawBytes, next.rawBytes) + ' | ' + delta(old.gzipBytes, next.gzipBytes) + ' |';
+});
+const lazyRows = [...new Set([...lazyBefore.map((entry) => entry.name), ...lazyAfter.map((entry) => entry.name)])]
+  .sort()
+  .map((name) => {
+    const old = lazyBefore.filter((entry) => entry.name === name);
+    const next = lazyAfter.filter((entry) => entry.name === name);
+    const oldRaw = old.reduce((sum, entry) => sum + entry.rawBytes, 0);
+    const oldGzip = old.reduce((sum, entry) => sum + entry.gzipBytes, 0);
+    const nextRaw = next.reduce((sum, entry) => sum + entry.rawBytes, 0);
+    const nextGzip = next.reduce((sum, entry) => sum + entry.gzipBytes, 0);
+    return '| ' + name + ' | ' + (old.length ? format(oldRaw) + ' / ' + format(oldGzip) : '—') +
+      ' | ' + (next.length ? format(nextRaw) + ' / ' + format(nextGzip) : '—') + ' |';
+  });
+
+const topRows = (items) => items.map((item) =>
+  '| ' + item.id + ' | ' + format(item.renderedLength) + ' |',
+);
+const report = [
+  '## Canvas Animation Runtime Decomposition — measured bundle report',
+  '',
+  '**Baseline:** cdf1f2a8c156778cef0a0c36069fca789493059a.',
+  '**Candidate:** current PR build.',
+  '',
+  '| Chunk | Before raw / gzip | After raw / gzip | Raw delta | Gzip delta |',
+  '|---|---:|---:|---:|---:|',
+  ...rows,
+  '',
+  '| Estimated initial JS load | Before raw / gzip | After raw / gzip | Raw delta | Gzip delta |',
+  '|---|---:|---:|---:|---:|',
+  '| Static manifest import closure | ' + format(staticBefore.rawBytes) + ' / ' + format(staticBefore.gzipBytes) +
+    ' | ' + format(staticAfter.rawBytes) + ' / ' + format(staticAfter.gzipBytes) +
+    ' | ' + delta(staticBefore.rawBytes, staticAfter.rawBytes) + ' | ' + delta(staticBefore.gzipBytes, staticAfter.gzipBytes) + ' |',
+  '',
+  '### Lazy entry chunks before vs after',
+  '',
+  '| Lazy chunk | Before raw / gzip | After raw / gzip |',
+  '|---|---:|---:|',
+  ...lazyRows,
+  '',
+  '### Largest modules inside baseline canvas-animation-runtime',
+  '',
+  '| Module | Rollup rendered length |',
+  '|---|---:|',
+  ...topRows(baselineTop),
+  '',
+  '### Largest modules inside candidate canvas-animation-runtime',
+  '',
+  '| Module | Rollup rendered length |',
+  '|---|---:|',
+  ...topRows(afterTop),
+  '',
+  '### Static-load inspection',
+  '',
+  '- Animation DOM patcher / component evaluator boundaries missing from lazy graph: ' +
+    (missingDynamicBoundaries.join(', ') || 'none') + '.',
+  '- Optional rig/physics/state-machine modules still in static JS closure: ' +
+    (optionalRuntimeLeaks.length
+      ? optionalRuntimeLeaks.map((entry) => entry.module + ' (' + entry.chunk + ')').join('; ')
+      : 'none') + '.',
+  '',
+  '**Measured candidate lazy chunks:**',
+  ...lazyAfter.map((entry) => '- ' + entry.name + ': ' + entry.file + ' — ' + format(entry.rawBytes) + ' raw / ' + format(entry.gzipBytes) + ' gzip.'),
+  '',
+  '**Candidate static JS files:**',
+  ...staticAfter.files.map((file) => '- ' + file),
+].join('\\n');
+
+console.log(report);
+if (process.env.GITHUB_STEP_SUMMARY) {
+  const { appendFileSync } = await import('node:fs');
+  appendFileSync(process.env.GITHUB_STEP_SUMMARY, report + '\\n');
+}
+
+if (missingDynamicBoundaries.length > 0) {
+  throw new Error('Canvas animation modules leaked into the initial static JS graph.');
+}
+if (optionalRuntimeLeaks.length > 0) {
+  throw new Error(
+    'Optional rig/physics/state-machine runtime is still in the static JS graph: ' +
+    optionalRuntimeLeaks.map((entry) => entry.module).join(', '),
+  );
+}
+if (groupReports['canvas-animation-runtime'].after.rawBytes >= groupReports['canvas-animation-runtime'].before.rawBytes) {
+  throw new Error('canvas-animation-runtime raw size did not decrease versus cdf1f2a8.');
+}
+if (staticAfter.rawBytes > staticBefore.rawBytes || staticAfter.gzipBytes > staticBefore.gzipBytes) {
+  throw new Error('Estimated static initial JS load increased versus cdf1f2a8.');
+}
+if (lazyFilesAfter.size < lazyFilesBefore.size) {
+  console.log('Note: fewer dynamic entry chunks were emitted; inspect the detailed manifest list.');
+}
