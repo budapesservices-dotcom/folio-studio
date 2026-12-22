@@ -40,13 +40,40 @@ async function waitFor(browser, expression, description, timeout = 30000) {
   throw new Error('Timed out waiting for ' + description);
 }
 
-function logBrowserFailure(browser, label, error) {
+async function searchLayer(browser, query) {
+  await browser.evaluate(`(() => {
+    const input = document.querySelector('.layer-search-input');
+    if (!input) throw new Error('Layer Tree search input is missing');
+    input.value = ${JSON.stringify(query)};
+    input.dispatchEvent(new InputEvent('input', {
+      bubbles: true,
+      inputType: 'insertText',
+      data: ${JSON.stringify(query)},
+    }));
+  })()`);
+  const selector = '[role="treeitem"][title^=' + JSON.stringify(query) + ']';
+  await waitFor(browser, '!!document.querySelector(' + JSON.stringify(selector) + ')', query + ' row in virtualized Layer Tree');
+  return selector;
+}
+
+async function logBrowserFailure(browser, label, error, diagnosticsExpression = null) {
+  let runtimeDiagnostics = null;
+  let diagnosticsReadError = null;
+  if (browser && diagnosticsExpression) {
+    try {
+      runtimeDiagnostics = await browser.evaluate(diagnosticsExpression);
+    } catch (diagnosticError) {
+      diagnosticsReadError = String(diagnosticError);
+    }
+  }
   console.error(
     '[' + label + '] Chromium console/pageerror diagnostics: ' +
     JSON.stringify({
       failure: error instanceof Error ? (error.stack || error.message) : String(error),
       consoleErrors: browser?.consoleErrors?.slice(-40) ?? [],
       pageErrors: browser?.pageErrors?.slice(-40) ?? [],
+      runtimeDiagnostics,
+      diagnosticsReadError,
     }),
   );
 }
@@ -140,7 +167,7 @@ describe('Prototype Canvas Phase 1 render gate and state freeze (Chromium)', () 
       );
       expect(memoryAfterRemount.selectedStateId).toBeTruthy();
     } catch (error) {
-      logBrowserFailure(browser, "lazy-load/state creation", error);
+      await logBrowserFailure(browser, "lazy-load/state creation", error);
       throw error;
     } finally {
       await browser?.close();
@@ -270,21 +297,8 @@ describe('Prototype Canvas Phase 1 render gate and state freeze (Chromium)', () 
       await browser.click('[data-testid="prototype-canvas-toggle"]');
       await waitFor(browser, '!!document.querySelector("[data-state-id=open]")', 'seeded prototype states');
 
-      await browser.evaluate(`(() => {
-        const navbar = document.querySelector('[role="treeitem"][title^="Navbar"]');
-        if (!navbar) throw new Error('Navbar parent row missing from Layer Tree');
-        if (navbar.getAttribute('aria-expanded') === 'false') {
-          const expandButton = navbar.querySelector('.layer-disclosure');
-          if (!expandButton) throw new Error('Navbar expand control missing');
-          expandButton.click();
-        }
-      })()`);
-      await waitFor(
-        browser,
-        '!!document.querySelector(\'[role="treeitem"][title^="Hamburger Button"]\')',
-        'Hamburger Button child row after expanding Navbar',
-      );
-      await browser.click('[role="treeitem"][title^="Hamburger Button"]');
+      const hamburgerLayerSelector = await searchLayer(browser, 'Hamburger Button');
+      await browser.click(hamburgerLayerSelector);
       await waitFor(
         browser,
         'document.querySelector(".layer-row.selected")?.getAttribute("title")?.includes("Hamburger Button")',
@@ -350,6 +364,7 @@ describe('Prototype Canvas Phase 1 render gate and state freeze (Chromium)', () 
         '!!document.querySelector("[data-node-id=drawer-panel]")',
         'Open drawer layer rendered by Interact Mode',
       );
+      await delay(120);
       const midTweenEvidence = await browser.evaluate(`(() => {
         const wrapper = document.querySelector('[data-node-id="drawer-panel"]');
         const visual = wrapper?.querySelector(':scope > .canvas-node') ?? wrapper;
@@ -464,7 +479,8 @@ describe('Prototype Canvas Phase 1 render gate and state freeze (Chromium)', () 
       })()`);
       expect(persistedInitialStateId).toBe('closed');
 
-      await browser.click('[role="treeitem"][title^="DrawerPanel"]');
+      const drawerLayerSelector = await searchLayer(browser, 'DrawerPanel');
+      await browser.click(drawerLayerSelector);
       await waitFor(
         browser,
         'JSON.parse(localStorage.getItem("folio.prototype-canvas.editor-memory.v1") || "{}")[' + pageScopeKeyLiteral + ']?.autoRevealNodeIds?.includes("drawer-panel")',
@@ -476,7 +492,7 @@ describe('Prototype Canvas Phase 1 render gate and state freeze (Chromium)', () 
         'Auto-Revealed hidden layer rendered',
       );
     } catch (error) {
-      logBrowserFailure(browser, "GPU Hamburger / Main Canvas", error);
+      await logBrowserFailure(browser, "GPU Hamburger / Main Canvas", error);
       throw error;
     } finally {
       await browser?.close();
@@ -593,9 +609,15 @@ describe('Prototype Canvas Phase 1 render gate and state freeze (Chromium)', () 
       await browser.click('button[title="Edit Prototype Menu master"]');
       await waitFor(
         browser,
-        '!!document.querySelector(".component-canvas-window") && !!document.querySelector("[data-testid=component-prototype-interact-mode]")',
-        'Prototype Menu Master loaded into Component Canvas',
-        45000,
+        '!!document.querySelector(".component-canvas-window")',
+        'Component Canvas window becomes visible',
+        22500,
+      );
+      await waitFor(
+        browser,
+        '!!document.querySelector("[data-testid=component-prototype-interact-mode]")',
+        'Component Canvas Prototype controls mount',
+        22500,
       );
 
       await browser.click('[data-testid="prototype-canvas-toggle"]');
@@ -622,6 +644,7 @@ describe('Prototype Canvas Phase 1 render gate and state freeze (Chromium)', () 
         '!!document.querySelector("[data-node-id=component-drawer]")',
         'Component Drawer opened by delegated Canvas input',
       );
+      await delay(120);
       const componentMidTweenEvidence = await browser.evaluate(`(() => {
         const wrapper = document.querySelector('[data-node-id="component-drawer"]');
         const visual = wrapper?.querySelector(':scope > .canvas-node') ?? wrapper;
@@ -664,7 +687,34 @@ describe('Prototype Canvas Phase 1 render gate and state freeze (Chromium)', () 
       })()`);
       expect(persistedInitialState).toBe('closed');
     } catch (error) {
-      logBrowserFailure(browser, "Component Canvas scope switch", error);
+      await logBrowserFailure(
+        browser,
+        "Component Canvas scope switch",
+        error,
+        `(() => {
+          const windowRoot = document.querySelector('.component-canvas-window');
+          const rack = document.querySelector('.component-rack-panel');
+          return {
+            appBusy: document.querySelector('.app-shell')?.getAttribute('aria-busy') ?? null,
+            activeWindow: document.querySelector('.app-shell')?.getAttribute('data-active-window') ?? null,
+            rackOpen: Boolean(rack?.classList.contains('is-open')),
+            rackComponentNames: Array.from(document.querySelectorAll('.component-rack-card-name')).map((node) => node.textContent),
+            canvasWindow: windowRoot ? {
+              id: windowRoot.id,
+              className: windowRoot.className,
+              heading: windowRoot.querySelector('.component-canvas-toolbar .breadcrumb strong')?.textContent ?? null,
+              modeControls: Boolean(windowRoot.querySelector('[data-testid="component-prototype-interact-mode"]')),
+            } : null,
+            modeButtonAnywhere: Boolean(document.querySelector('[data-testid="component-prototype-interact-mode"]')),
+            notices: Array.from(document.querySelectorAll('[role="alert"], [role="status"]')).map((node) => node.textContent).filter(Boolean).slice(-12),
+            visibleWorkspaceWindows: Array.from(document.querySelectorAll('.workspace')).map((node) => ({
+              id: node.id,
+              className: typeof node.className === 'string' ? node.className : '',
+              rect: (() => { const rect = node.getBoundingClientRect(); return { x: rect.x, y: rect.y, width: rect.width, height: rect.height }; })(),
+            })),
+          };
+        })()`,
+      );
       throw error;
     } finally {
       await browser?.close();
