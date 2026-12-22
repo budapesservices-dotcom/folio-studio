@@ -33,6 +33,11 @@ function preloadCanvasRigRuntime(): Promise<CanvasRigRuntime> {
   }
   return canvasRigRuntimePromise;
 }
+/** Preloads the optional interaction runtime before a rig tool becomes interactive. */
+export function preloadCanvasRigInteractionsRuntime(): Promise<void> {
+  return preloadCanvasRigRuntime().then(() => undefined);
+}
+
 import { isAnimationCanvasToolId, type CanvasToolId } from './tools/types';
 import type { RigDragState } from './canvasTypes';
 
