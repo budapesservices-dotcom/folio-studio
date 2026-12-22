@@ -126,12 +126,12 @@ describe('Deterministic HTML/CSS/JS and React export integrity', () => {
   it('keeps a simple static page free of runtime scripts and keeps the integrity manifest outside page HTML', async () => {
     const project = createInitialProject('Static Integrity Fixture');
     const compiled = compileFolioProject(project, { target: 'html-css', includeAllPages: true });
-    const pageHtml = compiled.files.find((file) => file.path.endsWith('.html'));
+    const pageHtml = compiled.files.find((file) => file.path.startsWith('pages/') && file.path.endsWith('.html'));
     expect(pageHtml).toBeDefined();
     expect(String(pageHtml?.content)).not.toContain('<script');
 
     const bundle = await buildCompiledProjectBundle(project, { target: 'html-css' });
-    const packagedPageHtml = bundle.entries.find((entry) => entry.path.endsWith('.html'));
+    const packagedPageHtml = bundle.entries.find((entry) => entry.path.startsWith('pages/') && entry.path.endsWith('.html'));
     expect(String(packagedPageHtml?.content)).not.toContain('<script');
     expect(bundle.entries.some((entry) => entry.path === FOLIO_INTEGRITY_MANIFEST_PATH)).toBe(true);
   });
