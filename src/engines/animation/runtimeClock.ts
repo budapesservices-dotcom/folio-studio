@@ -60,6 +60,45 @@ export function prefersReducedMotion(): boolean {
   }
 }
 
+/**
+ * Subscribes to live operating-system/browser reduced-motion preference changes.
+ * The current value is emitted once after subscription so consumers cannot miss
+ * a preference change between their initial render and effect registration.
+ */
+export function subscribePrefersReducedMotionChange(
+  listener: (prefersReducedMotion: boolean) => void,
+): () => void {
+  if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') {
+    return () => undefined;
+  }
+
+  let mediaQuery: MediaQueryList;
+  try {
+    mediaQuery = window.matchMedia('(prefers-reduced-motion: reduce)');
+  } catch {
+    return () => undefined;
+  }
+
+  const handleChange = (event: MediaQueryListEvent) => {
+    listener(Boolean(event.matches));
+  };
+
+  if (typeof mediaQuery.addEventListener === 'function') {
+    mediaQuery.addEventListener('change', handleChange);
+    listener(Boolean(mediaQuery.matches));
+    return () => mediaQuery.removeEventListener('change', handleChange);
+  }
+
+  if (typeof mediaQuery.addListener === 'function') {
+    mediaQuery.addListener(handleChange);
+    listener(Boolean(mediaQuery.matches));
+    return () => mediaQuery.removeListener(handleChange);
+  }
+
+  listener(Boolean(mediaQuery.matches));
+  return () => undefined;
+}
+
 export function createMotionRuntimeClock(
   options: MotionRuntimeClockOptions,
 ): MotionRuntimeClock {
