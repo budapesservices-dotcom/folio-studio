@@ -484,7 +484,9 @@ export function emitLogicLayerTimingFnsLines(
   timingFnMap: Readonly<Record<string, string>>,
   indent = '  ',
 ): string[] {
-  const entries = Object.entries(timingFnMap).sort(([left], [right]) =>\n    left < right ? -1 : left > right ? 1 : 0,\n  );
+  const entries = Object.entries(timingFnMap).sort(([left], [right]) =>
+    left < right ? -1 : left > right ? 1 : 0,
+  );
   if (entries.length === 0) {
     return [`${indent}const logicLayerTimingFns: Record<string, string> = {};`];
   }
