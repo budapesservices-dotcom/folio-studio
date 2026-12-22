@@ -13,11 +13,8 @@ import {
 import { buildCanvasPointerInput, computeEditorPasteboardInsets, toCanvasPoint } from './canvasHelpers';
 import { hitTestNodesAtPoint } from './hitTest';
 import { CanvasInteractiveOverlays, type HoveredAutoLayoutHandle } from './CanvasOverlays';
-import { MotionPathOverlay } from './MotionPathOverlay';
-import { BoneCanvasOverlay } from './BoneCanvasOverlay';
 import { CanvasSceneLayer } from './CanvasSceneLayer';
 import { getCanvasAnimationFrameScopeKey, subscribeCanvasAnimationFrame } from './animationFrameBridge';
-import { applyCanvasAnimationFrameToSvg } from './animationFrameDom';
 import { areSnapGuidesEqual, type SnapGuide } from './geometry';
 import {
   evaluateToolOperation,
@@ -55,6 +52,48 @@ export type { CanvasContextMenuActions };
 const LazyGpuViewportLayer = lazy(() =>
   import('./gpu/GpuViewportLayer').then((m) => ({ default: m.GpuViewportLayer })),
 );
+
+const LazyMotionPathOverlay = lazy(() =>
+  import('./MotionPathOverlay').then((m) => ({ default: m.MotionPathOverlay })),
+);
+const LazyBoneCanvasOverlay = lazy(() =>
+  import('./BoneCanvasOverlay').then((m) => ({ default: m.BoneCanvasOverlay })),
+);
+
+type CanvasAnimationFrameDomModule = typeof import('./animationFrameDom');
+let canvasAnimationFrameDomModule: CanvasAnimationFrameDomModule | null = null;
+let canvasAnimationFrameDomPromise: Promise<CanvasAnimationFrameDomModule> | null = null;
+type CanvasAnimationFrameDomArgs = Parameters<CanvasAnimationFrameDomModule['applyCanvasAnimationFrameToSvg']>;
+let pendingCanvasAnimationFrameDomArgs: CanvasAnimationFrameDomArgs | null = null;
+
+/** Load the imperative animation patcher only when an animation frame is first published. */
+function applyCanvasAnimationFrameToSvgLazy(
+  ...args: Parameters<CanvasAnimationFrameDomModule['applyCanvasAnimationFrameToSvg']>
+): void {
+  if (canvasAnimationFrameDomModule) {
+    canvasAnimationFrameDomModule.applyCanvasAnimationFrameToSvg(...args);
+    return;
+  }
+  // Keep only the newest frame while the optional runtime chunk is in flight.
+  // Replaying every queued frame after download would create a burst of stale DOM writes.
+  pendingCanvasAnimationFrameDomArgs = args;
+  if (!canvasAnimationFrameDomPromise) {
+    canvasAnimationFrameDomPromise = import('./animationFrameDom').then((module) => {
+      canvasAnimationFrameDomModule = module;
+      const pendingArgs = pendingCanvasAnimationFrameDomArgs;
+      pendingCanvasAnimationFrameDomArgs = null;
+      if (pendingArgs) module.applyCanvasAnimationFrameToSvg(...pendingArgs);
+      return module;
+    }).catch((error: unknown) => {
+      canvasAnimationFrameDomPromise = null;
+      console.error('[FOLIO] Unable to load canvas animation runtime.', error);
+      throw error;
+    });
+  }
+  void canvasAnimationFrameDomPromise.catch(() => {
+    // The promise is reset above so a later frame can retry after a transient chunk failure.
+  });
+}
 
 export function Canvas({
   document,
@@ -128,7 +167,7 @@ export function Canvas({
         setNodeLogicFrameActive(nextNodeLogicFrameActive);
       }
       if (!frame) return;
-      applyCanvasAnimationFrameToSvg(
+      applyCanvasAnimationFrameToSvgLazy(
         svgRef.current,
         animationDocumentRef.current,
         frame,
@@ -1349,36 +1388,42 @@ export function Canvas({
             nodeOverrides={nodeOverrides}
           />
 
-          <MotionPathOverlay
-            motionPaths={motionPaths}
-            motionPathSpacingDotsByNodeId={motionPathSpacingDotsByNodeId}
-            canvasNodes={canvasNodes}
-            selectedNodeIds={selectedNodeIds}
-            selectedPoint={selectedMotionPathPoint}
-            invZoom={invZoom}
-            interactive={Boolean(onUpdateMotionPath)}
-            showMorphCorrespondence={showMorphCorrespondence}
-            morphCorrespondenceMetaByNodeId={morphCorrespondenceMetaByNodeId}
-            morphVertexInteractive={Boolean(onPickMorphStartVertex)}
-          />
+          {((motionPaths?.length ?? 0) > 0 || showMorphCorrespondence || selectedMotionPathPoint) && (
+            <Suspense fallback={null}>
+              <LazyMotionPathOverlay
+                motionPaths={motionPaths}
+                motionPathSpacingDotsByNodeId={motionPathSpacingDotsByNodeId}
+                canvasNodes={canvasNodes}
+                selectedNodeIds={selectedNodeIds}
+                selectedPoint={selectedMotionPathPoint}
+                invZoom={invZoom}
+                interactive={Boolean(onUpdateMotionPath)}
+                showMorphCorrespondence={showMorphCorrespondence}
+                morphCorrespondenceMetaByNodeId={morphCorrespondenceMetaByNodeId}
+                morphVertexInteractive={Boolean(onPickMorphStartVertex)}
+              />
+            </Suspense>
+          )}
 
           {rigEditor?.active && (
-            <BoneCanvasOverlay
-              rigs={rigEditor.rigs}
-              evaluatedRigs={rigEditor.evaluatedRigs}
-              canvasNodes={canvasNodes}
-              toolId={toolId}
-              selectedRigId={rigEditor.selectedRigId}
-              selectedBoneId={rigEditor.selectedBoneId}
-              reparentSourceBoneId={rigEditor.reparentSourceBoneId}
-              activePosesByRigId={rigEditor.activePosesByRigId}
-              draftCreateBone={draftCreateBone}
-              hoveredBoneId={hoveredBoneId}
-              hoveredNodeId={hoveredRigNodeId}
-              ikFeedback={rigEditor.ikFeedback ?? null}
-              invZoom={invZoom}
-              interactive={isAnimationCanvasToolId(toolId)}
-            />
+            <Suspense fallback={null}>
+              <LazyBoneCanvasOverlay
+                rigs={rigEditor.rigs}
+                evaluatedRigs={rigEditor.evaluatedRigs}
+                canvasNodes={canvasNodes}
+                toolId={toolId}
+                selectedRigId={rigEditor.selectedRigId}
+                selectedBoneId={rigEditor.selectedBoneId}
+                reparentSourceBoneId={rigEditor.reparentSourceBoneId}
+                activePosesByRigId={rigEditor.activePosesByRigId}
+                draftCreateBone={draftCreateBone}
+                hoveredBoneId={hoveredBoneId}
+                hoveredNodeId={hoveredRigNodeId}
+                ikFeedback={rigEditor.ikFeedback ?? null}
+                invZoom={invZoom}
+                interactive={isAnimationCanvasToolId(toolId)}
+              />
+            </Suspense>
           )}
 
           {inlineEditNode && inlineTextEdit && (() => {
