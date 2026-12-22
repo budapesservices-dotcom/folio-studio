@@ -230,6 +230,8 @@ function runScriptInMockDom(
       ) => boolean;
       fireTrigger: (machineId: string, parameterId: string, instanceId?: string) => boolean;
       reset: (machineId?: string, instanceId?: string) => boolean;
+      pause: () => boolean;
+      resume: () => boolean;
       step: (dtMs: number) => void;
       getSnapshots: () => Array<{
         scopeKey: string;
