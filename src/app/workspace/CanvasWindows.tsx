@@ -448,6 +448,7 @@ export interface MainCanvasWindowProps {
   editingStateLabel?: string | null;
   onPrototypeModeChange?: (mode: 'edit' | 'interact') => void;
   onResetPrototypePreview?: () => void;
+  onPrototypeEvent?: CanvasProps['onPrototypeEvent'];
   visible: boolean;
   minimized: boolean;
   closed: boolean;
@@ -531,6 +532,7 @@ export function MainCanvasWindow({
   editingStateLabel = null,
   onPrototypeModeChange,
   onResetPrototypePreview,
+  onPrototypeEvent,
   visible,
   minimized,
   closed,
@@ -967,6 +969,8 @@ export function MainCanvasWindow({
               >
                 <div class="page-rig-canvas-pane" style={{ flex: '1 1 0%' }}>
                   <Canvas
+                    prototypeMode={prototypeMode}
+                    onPrototypeEvent={onPrototypeEvent}
                     document={document}
                     components={components}
                     designTokens={designTokens}
@@ -1061,6 +1065,8 @@ export function MainCanvasWindow({
               </div>
             ) : (
               <Canvas
+                    prototypeMode={prototypeMode}
+                    onPrototypeEvent={onPrototypeEvent}
                 document={document}
                 components={components}
                 designTokens={designTokens}
@@ -1136,6 +1142,7 @@ export interface ComponentCanvasWindowProps {
   editingStateLabel?: string | null;
   onPrototypeModeChange?: (mode: 'edit' | 'interact') => void;
   onResetPrototypePreview?: () => void;
+  onPrototypeEvent?: CanvasProps['onPrototypeEvent'];
   visible: boolean;
   minimized: boolean;
   closed: boolean;
@@ -1223,6 +1230,7 @@ export function ComponentCanvasWindow({
   editingStateLabel = null,
   onPrototypeModeChange,
   onResetPrototypePreview,
+  onPrototypeEvent,
   visible,
   minimized,
   closed,
@@ -1597,6 +1605,8 @@ export function ComponentCanvasWindow({
             />
             {safeDocument ? (
               <Canvas
+                    prototypeMode={prototypeMode}
+                    onPrototypeEvent={onPrototypeEvent}
                 document={safeDocument}
                 components={components}
                 designTokens={designTokens}

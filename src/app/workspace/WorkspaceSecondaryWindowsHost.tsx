@@ -49,6 +49,7 @@ export interface WorkspaceSecondaryWindowsHostProps {
   componentEditingStateLabel?: string | null;
   onComponentPrototypeModeChange?: (mode: 'edit' | 'interact') => void;
   onResetComponentPrototypePreview?: () => void;
+  onComponentPrototypeEvent?: CanvasProps['onPrototypeEvent'];
   onComponentCanvasFocus?: () => void;
   nodeLogicVisible?: boolean;
   nodeLogicLeftSidebarPortalRef: RefObject<HTMLDivElement>;
@@ -113,6 +114,7 @@ export function WorkspaceSecondaryWindowsHost({
   componentEditingStateLabel = null,
   onComponentPrototypeModeChange,
   onResetComponentPrototypePreview,
+  onComponentPrototypeEvent,
   onComponentCanvasFocus,
   nodeLogicVisible,
   nodeLogicLeftSidebarPortalRef,
@@ -187,6 +189,7 @@ export function WorkspaceSecondaryWindowsHost({
         editingStateLabel={componentEditingStateLabel}
         onPrototypeModeChange={onComponentPrototypeModeChange}
         onResetPrototypePreview={onResetComponentPrototypePreview}
+        onPrototypeEvent={onComponentPrototypeEvent}
         visible={componentCanvasVisible}
         minimized={windows.componentCanvasMinimized}
         closed={windows.componentCanvasClosed}
