@@ -724,6 +724,11 @@ describe('Phase 2B / 2B.1 — Visual Bone Editor, All 9 Canvas Tools & Component
           'Main Page Rig Mode active',
         );
         await browser.evaluate(`document.querySelector('[data-testid="tool-rack-btn-bone-create"]').click()`);
+        await waitForApp(
+          browser,
+          `document.querySelector('[data-testid="rig-tool-options-bar"]') && document.querySelector('svg.artboard')?.getAttribute('data-tool') === 'bone-create'`,
+          'Main Page Bone Create tool selected',
+        );
         await browser.evaluate(`(() => {
           const svg = document.querySelector('svg.artboard');
           const box = svg.getBoundingClientRect();
