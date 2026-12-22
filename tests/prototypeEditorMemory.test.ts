@@ -3,11 +3,12 @@ import {
   DEFAULT_PROTOTYPE_SCOPE_UI_MEMORY,
   parsePrototypeScopeUiMemory,
   updatePrototypeScopeUiMemory,
+  type PrototypeScopeUiMemory,
 } from '../src/app/workspace/prototypeScopeUiMemory';
 
 describe('Prototype Canvas editor UI memory', () => {
   it('keeps mode, preview state and reveal state isolated by scopeId', () => {
-    let memory = {};
+    let memory: Record<string, PrototypeScopeUiMemory> = {};
     memory = updatePrototypeScopeUiMemory(memory, 'component:menu-a', {
       mode: 'interact',
       editPreviewStateId: 'open',

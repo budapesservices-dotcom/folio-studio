@@ -44,7 +44,7 @@ import { useRigEditorController } from './workspace/useRigEditorController';
 import type { DocumentRigPoseInput, PrototypeScopeAST } from '../core/document/types';
 import type { WorkspaceToolMode } from '../engines/canvas/tools/types';
 import type { PrototypeNodeOverride, PrototypeRuntimeSnapshot } from '../engines/prototype/runtime';
-import { DEFAULT_PROTOTYPE_SCOPE_UI_MEMORY, readPrototypeScopeUiMemory, updatePrototypeScopeUiMemory, type PrototypeScopeUiMemory } from './workspace/prototypeScopeUiMemory';
+import { DEFAULT_PROTOTYPE_SCOPE_UI_MEMORY, readPrototypeScopeUiMemory, updatePrototypeScopeUiMemory as updatePrototypeScopeUiMemoryMap, type PrototypeScopeUiMemory } from './workspace/prototypeScopeUiMemory';
 
 function resolvePrototypeStateOverrides(
   scope: PrototypeScopeAST | undefined,
@@ -240,7 +240,7 @@ export function App() {
     scopeId: string,
     patch: Partial<PrototypeScopeUiMemory>,
   ) => {
-    setPrototypeUiMemoryByScope((current) => updatePrototypeScopeUiMemory(current, scopeId, patch));
+    setPrototypeUiMemoryByScope((current) => updatePrototypeScopeUiMemoryMap(current, scopeId, patch));
   }, []);
   useEffect(() => {
     try {
