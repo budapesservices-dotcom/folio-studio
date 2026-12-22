@@ -20,7 +20,7 @@ import {
   createLogicNode,
   createLogicVariable,
 } from '../../engines/prototype';
-import { createStarterHeroEntranceClip } from '../../engines/animation';
+import { createStarterHeroEntranceClip } from '../../engines/animation/evaluator/presets';
 
 /**
  * Builds the default interactive starter logic graph wired directly to the
