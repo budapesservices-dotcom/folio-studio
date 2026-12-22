@@ -219,9 +219,15 @@ export default defineConfig(({ command, mode }) => {
               ? 'canvas-rig-overlay'
               : 'canvas-motion-path-overlay';
           }
-          // Leave animationFrameDom and componentAnimationFrames to Rollup's dynamic
-          // import splitting. Forcing either into a manual chunk can co-locate its transitive
-          // dependencies with statically imported canvas modules and defeat the lazy boundary.
+          // These modules are exclusively reached through dynamic imports. Keep them in
+          // dedicated output chunks so the generic canvas-engine rule cannot absorb them
+          // into the statically loaded Canvas bundle.
+          if (id.endsWith('/src/engines/canvas/animationFrameDom.ts')) {
+            return 'canvas-animation-runtime';
+          }
+          if (id.endsWith('/src/engines/canvas/componentAnimationFrames.ts')) {
+            return 'canvas-component-animation-runtime';
+          }
           if (id.includes('/src/engines/canvas/gpu/') && !id.endsWith('/gpu/types.ts')) {
             return 'gpu-engine';
           }
