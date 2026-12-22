@@ -273,17 +273,3 @@ export function InspectorEmptyStateView({
     </div>
   );
 }
-
-export function InspectorFallbackSelectionState({
-  effectiveSelectedCount,
-  multiSelectionProps,
-  emptyStateProps,
-}: {
-  effectiveSelectedCount: number;
-  multiSelectionProps: InspectorMultiSelectionViewProps;
-  emptyStateProps: InspectorEmptyStateViewProps;
-}) {
-  return effectiveSelectedCount > 1
-    ? <InspectorMultiSelectionView {...multiSelectionProps} effectiveSelectedCount={effectiveSelectedCount} />
-    : <InspectorEmptyStateView {...emptyStateProps} />;
-}
