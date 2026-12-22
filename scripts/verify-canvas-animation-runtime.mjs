@@ -244,6 +244,18 @@ const missingDynamicBoundaries = requiredLazySources.filter((source) => {
   const outputChunk = afterGraph.chunksByModule.get(moduleId);
   return !outputChunk || staticAfter.files.includes(outputChunk);
 });
+const dynamicBoundaryChunkDetails = requiredLazySources.map((source) => {
+  const moduleId = [...afterGraph.modules.keys()].find((id) =>
+    id.replaceAll(String.fromCharCode(92), '/').endsWith(source),
+  );
+  const outputChunk = moduleId ? afterGraph.chunksByModule.get(moduleId) : null;
+  const staticModulesSharingChunk = outputChunk
+    ? [...afterGraph.staticModules]
+      .filter((id) => afterGraph.chunksByModule.get(id) === outputChunk)
+      .sort()
+    : [];
+  return { source, outputChunk, staticModulesSharingChunk };
+});
 const optionalRuntimeLeaks = staticOptionalRuntimeModules(afterGraph);
 const baselineRuntimeTop = topContributors(before, 'canvas-animation-runtime');
 const afterRuntimeTop = topContributors(after, 'canvas-animation-runtime');
@@ -326,6 +338,14 @@ const report = [
     (optionalRuntimeLeaks.length
       ? optionalRuntimeLeaks.map((entry) => entry.module + ' [' + entry.chunk + ']; path: ' + entry.importPath.join(' -> ')).join('\n')
       : 'none') + '.',
+  '',
+  '### Dynamic-boundary output chunk sharing',
+  '',
+  ...dynamicBoundaryChunkDetails.map((entry) =>
+    '- ' + entry.source + ' -> ' + (entry.outputChunk ?? 'unassigned') +
+    '; static modules sharing chunk: ' +
+    (entry.staticModulesSharingChunk.length ? entry.staticModulesSharingChunk.join(', ') : 'none') + '.',
+  ),
   '',
   '**Measured candidate lazy chunks:**',
   ...lazyAfter.map((entry) => '- ' + entry.name + ': ' + entry.file + ' — ' + format(entry.rawBytes) + ' raw / ' + format(entry.gzipBytes) + ' gzip.'),
