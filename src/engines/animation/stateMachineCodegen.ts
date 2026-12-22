@@ -433,7 +433,7 @@ function compileFacialPhonemeBoneTracks(
       const visemes = sampleVisemesFromPhonemes(track.tokens, timeMs, coarticulationMs);
       const poses = evaluateFacialAnimation(rig, { visemes }).poses;
       posesByTime.set(timeMs, poses);
-      for (const boneId of Object.keys(poses)) animatedBoneIds.add(boneId);
+      for (const boneId of Object.keys(poses).sort()) animatedBoneIds.add(boneId);
     }
 
     for (const boneId of animatedBoneIds) {
@@ -547,7 +547,7 @@ function compileSingleMachinePayload(args: {
       weight: constraint.weight ?? 1,
     }));
   if (compiledRigsResult.rigs.length > 0) {
-    for (const [emittedId, rigBase] of Object.entries(compiledRigsResult.baseNodes)) {
+    for (const [emittedId, rigBase] of Object.entries(compiledRigsResult.baseNodes).sort(([left], [right]) =>\n      left < right ? -1 : left > right ? 1 : 0,\n    )) {
       const rawId = rewriteNodeId
         ? (() => {
             for (const candidate of nodesById.keys()) {
@@ -805,7 +805,7 @@ function compileSingleMachinePayload(args: {
             priority: Math.max(-1000, Math.min(1000, machine.layer.priority ?? 0)),
             ...(machine.layer.blendMode ? { blendMode: machine.layer.blendMode } : {}),
             ...(machine.layer.boneMask
-              ? { boneMask: Object.fromEntries(Object.entries(machine.layer.boneMask).map(([rigId, boneIds]) => [rigId, [...boneIds]])) }
+              ? { boneMask: Object.fromEntries(Object.entries(machine.layer.boneMask).sort(([left], [right]) =>\n                left < right ? -1 : left > right ? 1 : 0,\n              ).map(([rigId, boneIds]) => [rigId, [...boneIds].sort()])) }
               : {}),
           },
         }
