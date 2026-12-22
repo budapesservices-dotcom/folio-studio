@@ -166,7 +166,19 @@ describe('Prototype Canvas Phase 1 render gate and state freeze (Chromium)', () 
         label.x = 120;
         label.y = 196;
         label.parentId = drawer.id;
-        page.document.nodes = [navbar, trigger, drawer, label];
+        // Push the fixture over the automatic GPU threshold so the test proves
+        // Interact Mode restores SVG hit targets for delegated node events.
+        const gpuProbeNodes = Array.from({ length: 250 }, (_, index) => {
+          const node = factory.createRectNode();
+          node.id = 'gpu-probe-' + index;
+          node.name = 'GPU Probe ' + index;
+          node.x = 720 + (index % 25) * 8;
+          node.y = 420 + Math.floor(index / 25) * 8;
+          node.width = 4;
+          node.height = 4;
+          return node;
+        });
+        page.document.nodes = [navbar, trigger, drawer, label, ...gpuProbeNodes];
         page.prototypeScope = {
           schemaVersion: 1,
           scopeId: 'page:' + page.id,
@@ -225,15 +237,69 @@ describe('Prototype Canvas Phase 1 render gate and state freeze (Chromium)', () 
         'seeded hamburger project hydration',
         45000,
       );
+      await waitFor(
+        browser,
+        'document.querySelector("svg.artboard[data-workspace=main]")?.getAttribute("data-renderer") === "gpu-hybrid"',
+        'GPU hybrid activation for the high-node fixture',
+        45000,
+      );
       await browser.click('[data-testid="prototype-canvas-toggle"]');
       await waitFor(browser, '!!document.querySelector("[data-state-id=open]")', 'seeded prototype states');
 
+      await browser.click('[role="treeitem"][title^="Hamburger Button"]');
+      await waitFor(
+        browser,
+        'document.querySelector(".layer-row.selected")?.getAttribute("title")?.includes("Hamburger Button")',
+        'preselected trigger layer',
+      );
       await browser.click('[data-testid="main-prototype-interact-mode"]');
       await waitFor(
         browser,
         'document.querySelector("[data-testid=main-prototype-interact-mode]")?.getAttribute("aria-pressed") === "true"',
         'Interact Mode for Main Canvas',
       );
+      await waitFor(
+        browser,
+        'document.querySelector("svg.artboard[data-workspace=main]")?.getAttribute("data-renderer") === "svg-dom"',
+        'SVG DOM hit targets restored while Interact Mode is active',
+      );
+      const editorInputEvidence = await browser.evaluate(`() => {
+        const artboard = document.querySelector('svg.artboard[data-workspace="main"]');
+        const target = document.querySelector('[data-node-id="hamburger-button"]');
+        if (!artboard || !target) throw new Error('Interact Mode did not expose the trigger SVG wrapper');
+        const rect = target.getBoundingClientRect();
+        const x = rect.left + rect.width / 2;
+        const y = rect.top + rect.height / 2;
+        const pointerEvent = (type, clientX, clientY) => new PointerEvent(type, {
+          bubbles: true, cancelable: true, pointerId: 42, pointerType: 'mouse',
+          button: 0, buttons: type === 'pointerup' ? 0 : 1, clientX, clientY,
+        });
+        const selectedBefore = document.querySelector('.layer-row.selected')?.getAttribute('title') ?? null;
+        target.dispatchEvent(pointerEvent('pointerdown', x, y));
+        artboard.dispatchEvent(pointerEvent('pointermove', x + 20, y + 20));
+        target.dispatchEvent(pointerEvent('pointerup', x + 20, y + 20));
+        const toolBefore = artboard.getAttribute('data-tool');
+        window.dispatchEvent(new KeyboardEvent('keydown', {
+          key: 'r', code: 'KeyR', bubbles: true, cancelable: true,
+        }));
+        return {
+          renderer: artboard.getAttribute('data-renderer'),
+          toolSession: artboard.getAttribute('data-tool-session-kind'),
+          previewNodeIds: artboard.getAttribute('data-preview-node-ids'),
+          selectedBefore,
+          selectedAfter: document.querySelector('.layer-row.selected')?.getAttribute('title') ?? null,
+          toolBefore,
+          toolAfter: artboard.getAttribute('data-tool'),
+          triggerStillRendered: Boolean(document.querySelector('[data-node-id="hamburger-button"]')),
+        };
+      })()`);
+      expect(editorInputEvidence.renderer).toBe('svg-dom');
+      expect(editorInputEvidence.toolSession).toBe('idle');
+      expect(editorInputEvidence.previewNodeIds).toBe('');
+      expect(editorInputEvidence.selectedBefore).toContain('Hamburger Button');
+      expect(editorInputEvidence.selectedAfter).toBe(editorInputEvidence.selectedBefore);
+      expect(editorInputEvidence.toolAfter).toBe(editorInputEvidence.toolBefore);
+      expect(editorInputEvidence.triggerStillRendered).toBe(true);
       await browser.click('[data-node-id="hamburger-button"]');
       const pageScopeKeyLiteral = JSON.stringify('page:' + seed.pageId);
       await waitFor(
