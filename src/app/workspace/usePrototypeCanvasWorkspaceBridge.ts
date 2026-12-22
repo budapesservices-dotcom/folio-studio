@@ -289,10 +289,17 @@ export function usePrototypeCanvasWorkspaceBridge({
     const startedAt = typeof performance !== 'undefined' ? performance.now() : Date.now();
     const tick = (now: number) => {
       const rawProgress = Math.max(0, Math.min(1, (now - startedAt) / durationMs));
+      const spring = transition.motion.spring
+        ? {
+            stiffness: transition.motion.spring.stiffness,
+            damping: transition.motion.spring.damping,
+            mass: transition.motion.spring.mass ?? 1,
+          }
+        : undefined;
       const easedProgress = evaluateLayerTransitionProgress(
         rawProgress,
         transition.motion.easing,
-        transition.motion.spring,
+        spring,
         durationMs,
       );
       const sampledOverrides = samplePrototypeScopeAnimationTracks(tracks, easedProgress, rawProgress);
