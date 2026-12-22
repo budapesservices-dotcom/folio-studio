@@ -174,7 +174,7 @@ export function componentAnimationsNeedPreactFrameFallback(
             clipMaskBaseIds.has(target.id) ||
             target.type === 'component-instance' ||
             visibleLayerBlurEffects.length !== 1 ||
-            typeof initialLayerBlur?.radius !== 'number' ||
+            initialLayerBlur?.type !== 'layer-blur' ||
             !Number.isFinite(initialLayerBlur.radius) ||
             initialLayerBlur.radius <= 0 ||
             typeof firstKeyframe?.value !== 'number' ||
