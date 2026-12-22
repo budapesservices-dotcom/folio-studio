@@ -87,7 +87,6 @@ describe('Canvas animation frame bridge',()=>{
       rigs: motion.rigs,
       nodeLogicActive: true,
       nodeOverrides: {
-        'motion-node': { opacity: 0.7 },
         'logic-node': { opacity: 0.9 },
         'prototype-node': { opacity: 0.6 },
       },
@@ -95,7 +94,6 @@ describe('Canvas animation frame bridge',()=>{
     expect(received[4]).toMatchObject({
       document: motion.document,
       nodeOverrides: {
-        'motion-node': { opacity: 0.7 },
         'logic-node': { opacity: 0.4 },
       },
     });

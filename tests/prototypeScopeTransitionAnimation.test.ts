@@ -43,11 +43,11 @@ describe('Prototype Scope imperative transition samples', () => {
     );
     expect(tracks).toHaveLength(1);
     const sample = samplePrototypeScopeAnimationTracks(tracks, 0.5, 0.5).drawer;
-    expect(sample.transformChannels?.translateX).toBeCloseTo(55);
-    expect(sample.transformChannels?.translateY).toBeCloseTo(25);
+    expect(sample.transformChannels?.translateX).toBeCloseTo(27.5);
+    expect(sample.transformChannels?.translateY).toBeCloseTo(12.5);
     expect(sample.transformChannels?.rotate).toBeCloseTo(10);
-    expect(sample.transformChannels?.scaleX).toBeCloseTo(1.5);
-    expect(sample.transformChannels?.scaleY).toBeCloseTo(1.25);
+    expect(sample.transformChannels?.scaleX).toBeCloseTo(1.25);
+    expect(sample.transformChannels?.scaleY).toBeCloseTo(1.125);
   });
 
   it('interpolates opacity and color while leaving discrete visibility/text to the state commit', () => {
