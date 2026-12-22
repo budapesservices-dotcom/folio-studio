@@ -143,7 +143,16 @@ function prototypeEventDiagnosticsExpression(workspace, nodeId) {
         mode: control.querySelector('[aria-pressed="true"]')?.getAttribute('data-testid') ?? null,
         reset: control.querySelector('[data-testid$="reset-prototype-state"]')?.outerHTML ?? null,
       })),
-      bridgeTrace: window.__folioPrototypeBridgeDebug ?? [],
+      drawer: (() => {
+        const wrapper = document.querySelector('[data-node-id="drawer-panel"]');
+        const visual = wrapper?.querySelector('.canvas-node') ?? wrapper;
+        return {
+          exists: Boolean(wrapper),
+          html: wrapper?.outerHTML.slice(0, 1800) ?? null,
+          visualTransform: visual?.getAttribute('transform') ?? null,
+          shapeMarkup: visual?.querySelector('rect')?.outerHTML ?? null,
+        };
+      })(),
     };
   })()`;
 }
