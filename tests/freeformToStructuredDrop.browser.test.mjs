@@ -251,6 +251,10 @@ async function seedMainProject(browser, patch) {
     if (!root) throw new Error('No active root project found in IndexedDB');
     const updated = {
       ...root,
+      // Replacing the active page node set invalidates any starter clip still targeting its old nodes.
+      ...(Array.isArray(root.animations)
+        ? { animations: root.animations.filter((clip) => clip.pageId !== root.activePageId) }
+        : {}),
       components: patchData.components || [],
       pages: root.pages.map((p) =>
         p.id === root.activePageId
