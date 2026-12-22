@@ -192,7 +192,10 @@ function lazyChunks(build, analysis) {
 
 function topContributors(build, name, limit = 10) {
   const chunks = build.audit.chunks.filter((chunk) =>
-    chunk.name === name || basename(chunk.fileName).startsWith(name + '-'),
+    chunk.name === name ||
+    chunk.name.startsWith(name + '-') ||
+    chunk.name.startsWith(name + '~') ||
+    basename(chunk.fileName).startsWith(name + '-'),
   );
   const totals = new Map();
   for (const chunk of chunks) {
