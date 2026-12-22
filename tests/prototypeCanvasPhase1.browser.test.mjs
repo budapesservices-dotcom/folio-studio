@@ -546,6 +546,16 @@ describe('Prototype Canvas Phase 1 render gate and state freeze (Chromium)', () 
         'edited label text rendered',
       );
 
+      await browser.evaluate(`(() => {
+        const select = document.querySelector('.prototype-state-inspector select');
+        select.value = 'drawer-panel';
+        select.dispatchEvent(new Event('change', { bubbles: true }));
+      })()`);
+      await waitFor(
+        browser,
+        '!!document.querySelector("[data-testid=prototype-fill-override-input]")',
+        'fill override inspector for the DrawerPanel frame',
+      );
       await browser.click('[data-testid="prototype-fill-override-input"]');
       await browser.evaluate(`document.querySelector('[data-testid="prototype-fill-override-input"]')?.select()`);
       await browser.insertText('#ff0000');
@@ -557,8 +567,8 @@ describe('Prototype Canvas Phase 1 render gate and state freeze (Chromium)', () 
       await browser.click('[data-testid="prototype-fill-override-apply"]');
       await waitFor(
         browser,
-        'document.querySelector("[data-node-id=drawer-label] text")?.getAttribute("fill") === "#ff0000"',
-        'edited label fill rendered',
+        'document.querySelector("[data-node-id=drawer-panel] rect")?.getAttribute("fill") === "#ff0000"',
+        'edited DrawerPanel fill rendered',
       );
 
       const initialMarkerBeforeReset = await browser.evaluate(
