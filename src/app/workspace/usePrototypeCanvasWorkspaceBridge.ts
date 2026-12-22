@@ -434,6 +434,9 @@ export function usePrototypeCanvasWorkspaceBridge({
 
     void loadPrototypeScopeEventRuntime().then((runtime) => {
       const memory = uiMemoryByScopeRef.current[scopeId] ?? eventMemory;
+      // The user may leave Interact Mode while the lazy runtime chunk is loading.
+      // Drop the queued input rather than changing the selected Edit Mode preview.
+      if (memory.mode !== 'interact') return;
       const currentStateId = currentStateForScope(scopeId, scope, memory);
       const hoverMap = hoverOriginsByScopeRef.current.get(scopeId) ?? new Map<string, ReversibleHoverOrigin>();
       hoverOriginsByScopeRef.current.set(scopeId, hoverMap);
