@@ -183,6 +183,7 @@ export function Canvas({
     nodePath: string[];
   } | null>(null);
   const [nodeLogicFrameActive, setNodeLogicFrameActive] = useState(false);
+  const [, setAnimationRuntimeRevision] = useState(0);
   const nodeLogicFrameActiveRef = useRef(false);
   const animationDocumentRef = useRef(document);
   animationDocumentRef.current = document;
@@ -209,6 +210,10 @@ export function Canvas({
         if (cancelled) return;
         return module.preloadCanvasAnimationFrameRuntime({
           componentWorkload: hasAnimatedComponentWorkload,
+        }).then(() => {
+          if (!cancelled && hasAnimatedComponentWorkload) {
+            setAnimationRuntimeRevision((revision) => revision + 1);
+          }
         });
       })
       .catch(reportCanvasAnimationFrameRuntimeError);

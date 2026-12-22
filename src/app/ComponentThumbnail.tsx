@@ -30,10 +30,27 @@ export function ComponentThumbnail({
 }) {
   const doc = component.document;
   const [, setAssetCacheRevision] = useState(() => getAssetCacheRevision());
+  const [, setRigRuntimeRevision] = useState(0);
 
   useEffect(() => subscribeAssetCacheUpdates(() => {
     setAssetCacheRevision(getAssetCacheRevision());
   }), []);
+
+  useEffect(() => {
+    if (!doc.rigs?.length) return;
+    let cancelled = false;
+    void import('../engines/canvas/animationFrameDom')
+      .then((module) => module.preloadCanvasAnimationFrameRuntime({ componentWorkload: true }))
+      .then(() => {
+        if (!cancelled) setRigRuntimeRevision((revision) => revision + 1);
+      })
+      .catch((error: unknown) => {
+        if (!cancelled) console.error('[FOLIO] Component thumbnail rig runtime preload failed.', error);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [component.id, doc.rigs]);
 
   const resolvedDoc = useMemo(() => {
     const resolvedNodes = resolveComponentDefaultNodes(component, designTokens);
