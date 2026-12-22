@@ -6,6 +6,10 @@
 
 Folio is a browser-based, visual-first full-stack web development studio designed around a single native project aggregate (`.flop` v2) and multiple independent workspaces. Main Canvas, Component Canvas, Node Logic, Code & Preview Studio, Component Rack, and Pages Rack are views over shared project data, never isolated project silos.
 
+## Accepted architectural specifications
+
+- **Prototype Canvas (Accepted / Locked):** [`PROTOTYPE_CANVAS_BLUEPRINT.md`](specs/PROTOTYPE_CANVAS_BLUEPRINT.md) is the normative specification for the three-canvas workspace, `Edit Mode` / `Interact Mode`, the single `PrototypeScopeAST` with bidirectional Prototype Canvas ↔ Node Logic projections, scoped prototype memory, hide/render gates, advanced interaction mechanics, runtime/export parity, and the four-phase exit criteria. Acceptance locks the architectural decisions; it does not claim that the specified Prototype Canvas implementation is already complete. Implementation status must continue to be reported separately against code, tests, and the roadmap.
+
 ## Architectural rules
 
 1. **The project AST is the source of truth.** Renderers, inspectors, reusable components, history, and future logic/codegen engines consume or transform the same project aggregate via `NativeAstDocumentView` (`src/core/document/ast.ts`).
