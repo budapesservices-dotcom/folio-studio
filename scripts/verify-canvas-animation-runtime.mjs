@@ -177,6 +177,18 @@ const missingDynamicBoundaries = requiredLazySources.filter((source) => {
 const optionalRuntimeLeaks = staticOptionalRuntimeModules(after, staticAfter.files);
 const baselineTop = topContributors(before, 'canvas-animation-runtime');
 const afterTop = topContributors(after, 'canvas-animation-runtime');
+const baselineCanvasTop = topContributors(before, 'canvas-engine', 15);
+const afterCanvasTop = topContributors(after, 'canvas-engine', 15);
+
+function incomingStaticEdges(build, staticFiles) {
+  const staticSet = new Set(staticFiles);
+  return build.audit.chunks
+    .filter((chunk) => staticSet.has(chunk.fileName))
+    .flatMap((chunk) => chunk.imports
+      .filter((dependency) => staticSet.has(dependency))
+      .map((dependency) => ({ from: chunk.fileName, to: dependency })))
+    .sort((left, right) => left.to.localeCompare(right.to) || left.from.localeCompare(right.from));
+}
 
 const rows = groups.map((name) => {
   const old = groupReports[name].before;
@@ -233,6 +245,29 @@ const report = [
   '| Module | Rollup rendered length |',
   '|---|---:|',
   ...topRows(afterTop),
+  '',
+  '### Largest modules inside baseline canvas-engine',
+  '',
+  '| Module | Rollup rendered length |',
+  '|---|---:|',
+  ...topRows(baselineCanvasTop),
+  '',
+  '### Largest modules inside candidate canvas-engine',
+  '',
+  '| Module | Rollup rendered length |',
+  '|---|---:|',
+  ...topRows(afterCanvasTop),
+  '',
+  '### Static import edges into runtime chunks',
+  '',
+  '| Build | Importing chunk | Imported runtime chunk |',
+  '|---|---|---|',
+  ...incomingStaticEdges(before, staticBefore.files)
+    .filter((edge) => edge.to.includes('canvas-animation-runtime'))
+    .map((edge) => '| baseline | ' + edge.from + ' | ' + edge.to + ' |'),
+  ...incomingStaticEdges(after, staticAfter.files)
+    .filter((edge) => edge.to.includes('canvas-animation-runtime'))
+    .map((edge) => '| candidate | ' + edge.from + ' | ' + edge.to + ' |'),
   '',
   '### Static-load inspection',
   '',
