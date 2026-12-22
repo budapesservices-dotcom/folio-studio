@@ -13,10 +13,57 @@ import {
 } from './transformUtils';
 import type { PrototypeNodeOverride } from '../prototype/runtime';
 import type { CanvasAnimationFrame } from './animationFrameBridge';
-import {
-  evaluateCanvasComponentAnimationFrames,
-  type CanvasComponentAnimationFrameTarget,
-} from './componentAnimationFrames';
+type ComponentAnimationFramesModule = typeof import('./componentAnimationFrames');
+
+let componentAnimationFramesModule: ComponentAnimationFramesModule | null = null;
+let componentAnimationFramesPromise: Promise<ComponentAnimationFramesModule> | null = null;
+const framePatchSequenceBySvg = new WeakMap<SVGSVGElement, number>();
+
+function loadComponentAnimationFrames(): Promise<ComponentAnimationFramesModule> {
+  if (componentAnimationFramesModule) return Promise.resolve(componentAnimationFramesModule);
+  if (!componentAnimationFramesPromise) {
+    componentAnimationFramesPromise = import('./componentAnimationFrames').then((module) => {
+      componentAnimationFramesModule = module;
+      return module;
+    }).catch((error: unknown) => {
+      componentAnimationFramesPromise = null;
+      throw error;
+    });
+  }
+  return componentAnimationFramesPromise;
+}
+
+export function preloadCanvasAnimationFrameRuntime(options: {
+  componentWorkload?: boolean;
+} = {}): Promise<void> {
+  if (!options.componentWorkload) return Promise.resolve();
+  return loadComponentAnimationFrames().then((module) =>
+    module.preloadCanvasComponentAnimationFramesRuntime(),
+  );
+}
+
+function componentTreeHasAnimatedWorkload(
+  nodes: readonly DesignNode[],
+  components: readonly ComponentDefinition[],
+  visitedComponentIds: ReadonlySet<string> = new Set(),
+): boolean {
+  const componentById = new Map(components.map((component) => [component.id, component]));
+  for (const node of nodes) {
+    if (node.type !== 'component-instance' || visitedComponentIds.has(node.componentId)) continue;
+    const component = componentById.get(node.componentId);
+    if (!component) continue;
+    if (
+      Boolean(component.document.rigs?.length) ||
+      Boolean(component.animations?.some((clip) =>
+        clip.tracks.length > 0 || (clip.boneTracks?.length ?? 0) > 0,
+      ))
+    ) return true;
+    const nextVisited = new Set(visitedComponentIds);
+    nextVisited.add(component.id);
+    if (componentTreeHasAnimatedWorkload(component.document.nodes, components, nextVisited)) return true;
+  }
+  return false;
+}
 
 interface CanvasNodeDomTargets {
   visual: SVGGElement | null;
@@ -587,7 +634,7 @@ function updateRigFrame(
   }
 }
 
-export function applyCanvasAnimationFrameToSvg(
+export async function applyCanvasAnimationFrameToSvg(
   svg: SVGSVGElement | null,
   baseDocument: FolioDocument,
   frame: CanvasAnimationFrame,
@@ -597,6 +644,8 @@ export function applyCanvasAnimationFrameToSvg(
   instanceRigPosesByPath?: Readonly<Record<string, Readonly<DocumentRigPoseInput>>>,
 ): void {
   if (!svg || frame.document.id !== baseDocument.id) return;
+  const framePatchSequence = (framePatchSequenceBySvg.get(svg) ?? 0) + 1;
+  framePatchSequenceBySvg.set(svg, framePatchSequence);
   const frameNodeOverrides = frame.nodeOverrides ?? nodeOverrides;
   const cache = getDomCache(svg);
   refreshDomCache(svg, cache);
@@ -661,7 +710,16 @@ export function applyCanvasAnimationFrameToSvg(
       }
     }
 
-    if (frame.animationTimeMs !== undefined && components.length > 0) {
+    if (
+      frame.animationTimeMs !== undefined &&
+      components.length > 0 &&
+      componentTreeHasAnimatedWorkload(baseDocument.nodes, components)
+    ) {
+      const componentAnimationFrames = await loadComponentAnimationFrames();
+      if (framePatchSequenceBySvg.get(svg) !== framePatchSequence) {
+        updateRigFrame(cache, frame.document, frame.rigs);
+        return;
+      }
       const signature = cache.componentBaseSignature;
       if (
         !signature ||
@@ -687,7 +745,7 @@ export function applyCanvasAnimationFrameToSvg(
       if (frame.animationTimeMs === 0 && cache.componentBaseFrames) {
         componentFrames = cache.componentBaseFrames;
       } else {
-        componentFrames = evaluateCanvasComponentAnimationFrames({
+        componentFrames = await componentAnimationFrames.evaluateCanvasComponentAnimationFrames({
           document: baseDocument,
           components,
           timeMs: frame.animationTimeMs,

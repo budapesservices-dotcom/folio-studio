@@ -191,6 +191,7 @@ export default defineConfig(({ command, mode }) => {
   build: {
     target: 'es2022',
     sourcemap: false,
+    manifest: true,
     rollupOptions: {
       output: {
         manualChunks(id) {
@@ -218,12 +219,11 @@ export default defineConfig(({ command, mode }) => {
               ? 'canvas-rig-overlay'
               : 'canvas-motion-path-overlay';
           }
-          if (
-            id.endsWith('/src/engines/canvas/animationFrameDom.ts')
-            || id.endsWith('/src/engines/canvas/componentAnimationFrames.ts')
-          ) {
+          if (id.endsWith('/src/engines/canvas/animationFrameDom.ts')) {
             return 'canvas-animation-runtime';
           }
+          // componentAnimationFrames is reached through import() from the DOM patcher.
+          // Keep Rollup's dynamic boundary instead of folding the evaluator into the core runtime.
           if (id.includes('/src/engines/canvas/gpu/') && !id.endsWith('/gpu/types.ts')) {
             return 'gpu-engine';
           }
