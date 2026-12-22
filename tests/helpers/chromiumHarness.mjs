@@ -509,7 +509,11 @@ async function launchChromiumAttempt(targetUrl, options, attemptNumber) {
                 const blocker = hit instanceof Element
                   ? `${hit.tagName.toLowerCase()}.${typeof hit.className === 'string' ? hit.className.trim().replace(/\\s+/g, '.') : ''} [z=${getComputedStyle(hit).zIndex}] ${hit.outerHTML.slice(0, 220)}`
                   : 'no element';
-                reject(new Error(`Click target occluded: ${targetSelector}; blocker: ${blocker}`));
+                const blockerRect = hit instanceof Element ? hit.getBoundingClientRect().toJSON() : null;
+                reject(new Error(
+                  `Click target occluded: ${targetSelector}; targetRect=${JSON.stringify(rect)}; ` +
+                  `blockerRect=${JSON.stringify(blockerRect)}; viewport=${innerWidth}x${innerHeight}; blocker: ${blocker}`,
+                ));
                 return;
               }
               resolve(pt);

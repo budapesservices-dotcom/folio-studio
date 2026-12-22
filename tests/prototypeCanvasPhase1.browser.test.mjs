@@ -69,14 +69,14 @@ describe('Prototype Canvas Phase 1 render gate and state freeze (Chromium)', () 
       expect(initial).toEqual({ toggle: true, mode: true, interact: true, panel: false });
 
       const chunksBefore = await browser.evaluate(
-        'performance.getEntriesByType("resource").map((entry)=>entry.name).filter((name)=>name.includes("PrototypeCanvasWorkspace"))',
+        'performance.getEntriesByType("resource").map((entry)=>entry.name).filter((name)=>name.includes("/src/app/workspace/PrototypeCanvasWorkspace.tsx"))',
       );
       expect(chunksBefore).toEqual([]);
 
       await browser.click('[data-testid="prototype-canvas-toggle"]');
       await waitFor(browser, '!!document.querySelector("[data-testid=prototype-canvas-panel]")', 'Prototype Canvas mount');
       const chunksAfter = await browser.evaluate(
-        'performance.getEntriesByType("resource").map((entry)=>entry.name).filter((name)=>name.includes("PrototypeCanvasWorkspace"))',
+        'performance.getEntriesByType("resource").map((entry)=>entry.name).filter((name)=>name.includes("/src/app/workspace/PrototypeCanvasWorkspace.tsx"))',
       );
       expect(chunksAfter.length).toBeGreaterThan(0);
 
