@@ -1253,6 +1253,7 @@ export function App() {
         componentEditingStateLabel={componentEditingStateName}
         onComponentPrototypeModeChange={(mode) => { if (activeComponentPrototypeScopeId) updatePrototypeScopeUiMemory(activeComponentPrototypeScopeId, { mode }); }}
         onResetComponentPrototypePreview={() => { if (activeComponentPrototypeScopeId) updatePrototypeScopeUiMemory(activeComponentPrototypeScopeId, { editPreviewStateId: null }); }}
+        onComponentCanvasFocus={() => { if (activeComponentPrototypeScopeId) updatePrototypeScopeUiMemory(activeComponentPrototypeScopeId, { autoRevealNodeIds: [] }); }}
         onSelectPrototypeStatePreview={(scopeId, stateId) => updatePrototypeScopeUiMemory(scopeId, { editPreviewStateId: stateId })}
         onRuntimeSnapshotChange={handleLogicRuntimeSnapshotChange}
         rigEditor={rigEditor}

@@ -49,6 +49,7 @@ export interface WorkspaceSecondaryWindowsHostProps {
   componentEditingStateLabel?: string | null;
   onComponentPrototypeModeChange?: (mode: 'edit' | 'interact') => void;
   onResetComponentPrototypePreview?: () => void;
+  onComponentCanvasFocus?: () => void;
   nodeLogicVisible?: boolean;
   nodeLogicLeftSidebarPortalRef: RefObject<HTMLDivElement>;
   nodeLogicRightSidebarPortalRef: RefObject<HTMLDivElement>;
@@ -112,6 +113,7 @@ export function WorkspaceSecondaryWindowsHost({
   componentEditingStateLabel = null,
   onComponentPrototypeModeChange,
   onResetComponentPrototypePreview,
+  onComponentCanvasFocus,
   nodeLogicVisible,
   nodeLogicLeftSidebarPortalRef,
   nodeLogicRightSidebarPortalRef,
@@ -225,10 +227,12 @@ export function WorkspaceSecondaryWindowsHost({
           windows.focusWindow('component-canvas');
           onSetActiveEditorId('component');
           selectionSourceRef.current = 'canvas';
+          onComponentCanvasFocus?.();
         }}
         onFocusMinimized={() => {
           windows.focusWindow('component-canvas');
           onSetActiveEditorId('component');
+          onComponentCanvasFocus?.();
         }}
         onHoverHint={() =>
           toolShell.updateToolbarHint(
