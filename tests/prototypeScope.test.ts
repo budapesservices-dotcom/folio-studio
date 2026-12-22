@@ -1,0 +1,184 @@
+import { describe, expect, it } from 'vitest';
+import { createInitialProject, createRectNode } from '../src/core/document/factory';
+import type { FolioProject, PrototypeScopeAST, PrototypeStateDef } from '../src/core/document/types';
+import { validateProject } from '../src/core/document/validation';
+import { findOrphanPrototypeOverrideNodeIds, prototypeScopeValidationError } from '../src/core/document/validation/prototype';
+import { MAX_AST_DEPTH, isAstDepthWithinLimit } from '../src/core/document/validation/nodesAndDocument';
+import { serializeProjectToFlopJson, readProjectFile, getUtf8ByteLength } from '../src/core/persistence/projectFile';
+import { serializeProjectToFlopZip, parseFlopZipArchive } from '../src/core/persistence/flopArchive';
+
+const timestamp = '2026-12-22T00:00:00.000Z';
+
+function makeState(id: string, overrides: Record<string, Record<string, unknown>> = {}): PrototypeStateDef {
+  return {
+    id,
+    name: id,
+    layer: 'base',
+    propertyOverrides: overrides,
+    addedNodeIds: [],
+    graphPosition: { x: 24, y: 32 },
+  };
+}
+
+function makeFixture(): FolioProject {
+  const project = createInitialProject('Prototype scopes');
+  const pageNode = { ...createRectNode(), id: 'page-layer' };
+  const masterNode = { ...createRectNode(), id: 'master-layer' };
+  project.pages = [{
+    ...project.pages[0],
+    id: 'page-home',
+    route: '/',
+    document: { ...project.pages[0].document, id: 'page-document', nodes: [pageNode] },
+    prototypeScope: {
+      schemaVersion: 1,
+      scopeId: 'page:page-home',
+      scopeKind: 'page',
+      initialStateId: 'closed',
+      states: { closed: makeState('closed'), open: { ...makeState('open'), layer: 'modifier' } },
+      transitions: {},
+    },
+  }];
+  project.activePageId = 'page-home';
+  project.components = [
+    {
+      id: 'component-menu-a',
+      name: 'Menu A',
+      createdAt: timestamp,
+      updatedAt: timestamp,
+      document: { ...project.pages[0].document, id: 'component-document-a', name: 'Menu A', nodes: [masterNode] },
+      prototypeScope: {
+        schemaVersion: 1,
+        scopeId: 'component:component-menu-a',
+        scopeKind: 'component',
+        initialStateId: 'closed',
+        states: { closed: makeState('closed', { 'master-layer': { visible: false } }) },
+        transitions: {},
+      },
+    },
+    {
+      id: 'component-menu-b',
+      name: 'Menu B',
+      createdAt: timestamp,
+      updatedAt: timestamp,
+      document: { ...project.pages[0].document, id: 'component-document-b', name: 'Menu B', nodes: [{ ...masterNode, id: 'master-layer-b' }] },
+      prototypeScope: {
+        schemaVersion: 1,
+        scopeId: 'component:component-menu-b',
+        scopeKind: 'component',
+        initialStateId: 'idle',
+        states: { idle: makeState('idle', { 'master-layer-b': { opacity: 0.75 } }) },
+        transitions: {},
+      },
+    },
+  ];
+  return project;
+}
+
+function fileFromText(text: string): File {
+  return { name: 'prototype.flop', size: getUtf8ByteLength(text), text: async () => text } as File;
+}
+
+describe('PrototypeScopeAST Phase 1 document contract', () => {
+  it('keeps page and component scopes isolated and stores only stable-ID deltas', () => {
+    const project = makeFixture();
+    expect(validateProject(project).ok).toBe(true);
+    expect(project.pages[0].prototypeScope?.scopeId).toBe('page:page-home');
+    expect(project.components[0].prototypeScope?.scopeId).toBe('component:component-menu-a');
+    expect(project.components[1].prototypeScope?.scopeId).toBe('component:component-menu-b');
+    expect(project.components[0].prototypeScope?.states.closed.propertyOverrides).toEqual({
+      'master-layer': { visible: false },
+    });
+    expect(project.components[0].prototypeScope?.states.closed).not.toHaveProperty('document');
+    expect(project.components[0].document.nodes.map((node) => node.id)).toEqual(['master-layer']);
+  });
+
+  it('rejects a missing or unknown initialStateId', () => {
+    const project = makeFixture();
+    project.pages[0].prototypeScope = {
+      ...project.pages[0].prototypeScope!,
+      initialStateId: 'missing',
+    };
+    expect(validateProject(project)).toMatchObject({ ok: false });
+    expect(prototypeScopeValidationError(
+      project.pages[0].prototypeScope,
+      'page:page-home',
+      'page',
+      project.pages[0].document.nodes,
+    )).not.toBeNull();
+  });
+
+  it('rejects dangling added-node and transition node references', () => {
+    const project = makeFixture();
+    const scope = project.pages[0].prototypeScope!;
+    const state = scope.states.closed;
+    const danglingAdded: PrototypeScopeAST = {
+      ...scope,
+      states: { ...scope.states, closed: { ...state, addedNodeIds: ['missing-node'] } },
+    };
+    expect(validateProject({ ...project, pages: [{ ...project.pages[0], prototypeScope: danglingAdded }] }).ok).toBe(false);
+
+    const danglingTransition: PrototypeScopeAST = {
+      ...scope,
+      transitions: {
+        bad: {
+          id: 'bad',
+          sourceStateId: 'closed',
+          sourceNodeId: 'missing-node',
+          targetStateId: 'open',
+          trigger: { type: 'click' },
+          action: { type: 'setState', targetStateId: 'open' },
+          motion: { easing: 'linear', durationMs: 100 },
+        },
+      },
+    };
+    expect(validateProject({ ...project, pages: [{ ...project.pages[0], prototypeScope: danglingTransition }] }).ok).toBe(false);
+  });
+
+  it('detects orphan overrides while keeping removed master layers safe to reopen', () => {
+    const project = makeFixture();
+    const scope = project.components[0].prototypeScope!;
+    const withOrphan = {
+      ...scope,
+      states: {
+        ...scope.states,
+        closed: {
+          ...scope.states.closed,
+          propertyOverrides: { ...scope.states.closed.propertyOverrides, 'deleted-master-layer': { fill: '#ff0000' } },
+        },
+      },
+    };
+    expect(validateProject({ ...project, components: [{ ...project.components[0], prototypeScope: withOrphan }, project.components[1]] }).ok).toBe(true);
+    expect(findOrphanPrototypeOverrideNodeIds(withOrphan, new Set(['master-layer']))).toEqual(['deleted-master-layer']);
+  });
+
+  it('rejects deeply nested imported project data beyond MAX_AST_DEPTH without recursive traversal', () => {
+    let nested: Record<string, unknown> = {};
+    const root = nested;
+    for (let index = 0; index <= MAX_AST_DEPTH + 2; index += 1) {
+      const next: Record<string, unknown> = {};
+      nested.child = next;
+      nested = next;
+    }
+    expect(isAstDepthWithinLimit(root)).toBe(false);
+    const project = makeFixture() as FolioProject & Record<string, unknown>;
+    project.futureData = root;
+    expect(validateProject(project).ok).toBe(false);
+  });
+
+  it('round-trips the full PrototypeScopeAST through JSON .flop and ZIP archive project.json', async () => {
+    const project = makeFixture();
+    const expectedPageScope = project.pages[0].prototypeScope;
+    const expectedComponentScope = project.components[0].prototypeScope;
+
+    const json = serializeProjectToFlopJson(project);
+    expect(JSON.parse(json).pages[0].prototypeScope).toEqual(expectedPageScope);
+    const importedJson = await readProjectFile(fileFromText(json));
+    expect(importedJson.pages[0].prototypeScope).toEqual(expectedPageScope);
+    expect(importedJson.components[0].prototypeScope).toEqual(expectedComponentScope);
+
+    const archive = await serializeProjectToFlopZip(project);
+    const importedArchive = await parseFlopZipArchive(archive);
+    expect(importedArchive.pages[0].prototypeScope).toEqual(expectedPageScope);
+    expect(importedArchive.components[0].prototypeScope).toEqual(expectedComponentScope);
+  });
+});

@@ -8,6 +8,12 @@ import type {
 } from '../types';
 import { isFiniteNumber, isRecord, isString } from './primitives';
 
+function hasOnlyKeys(value: Record<string, unknown>, allowed: readonly string[]): boolean {
+  const keys = new Set(allowed);
+  return Object.keys(value).every((key) => keys.has(key));
+}
+
+
 const MAX_PROTOTYPE_STATES = 128;
 const MAX_PROTOTYPE_TRANSITIONS = 512;
 const MAX_PROTOTYPE_NODES_PER_STATE = 512;
@@ -32,12 +38,15 @@ function isSafeJsonValue(value: unknown, depth = 0): boolean {
 }
 
 export function isPrototypeStateDef(value: unknown): value is PrototypeStateDef {
-  if (!isRecord(value) || !isString(value.id) || !value.id.trim() || value.id.length > 128 ||
+  if (!isRecord(value) || !hasOnlyKeys(value, ['id', 'name', 'layer', 'propertyOverrides', 'addedNodeIds', 'linkedClipId', 'graphPosition']) ||
+      !isString(value.id) || !value.id.trim() || value.id.length > 128 ||
       !isString(value.name) || !value.name.trim() || value.name.length > 160 ||
       (value.layer !== 'base' && value.layer !== 'modifier') ||
       !isRecord(value.propertyOverrides) || Object.keys(value.propertyOverrides).length > MAX_PROTOTYPE_NODES_PER_STATE ||
       !Array.isArray(value.addedNodeIds) || value.addedNodeIds.length > MAX_PROTOTYPE_NODES_PER_STATE ||
-      !isRecord(value.graphPosition) || !isFiniteNumber(value.graphPosition.x) || !isFiniteNumber(value.graphPosition.y) ||
+      !isRecord(value.graphPosition) || !hasOnlyKeys(value.graphPosition, ['x', 'y']) ||
+      !isFiniteNumber(value.graphPosition.x) || Math.abs(value.graphPosition.x) > 100000 ||
+      !isFiniteNumber(value.graphPosition.y) || Math.abs(value.graphPosition.y) > 100000 ||
       (value.linkedClipId !== undefined && (!isString(value.linkedClipId) || !value.linkedClipId.trim()))) return false;
   const added = new Set<string>();
   for (const id of value.addedNodeIds) {
@@ -60,21 +69,21 @@ function isPrototypeTrigger(value: unknown): value is PrototypeTrigger {
   switch (value.type) {
     case 'hover':
     case 'focus':
-      return Object.keys(value).length === 2 && value.reversible === true;
+      return hasOnlyKeys(value, ['type', 'reversible']) && Object.keys(value).length === 2 && value.reversible === true;
     case 'pointerDown':
-      return Object.keys(value).length === 2 && typeof value.reversible === 'boolean';
+      return hasOnlyKeys(value, ['type', 'reversible']) && Object.keys(value).length === 2 && typeof value.reversible === 'boolean';
     case 'click':
     case 'doubleClick':
-      return Object.keys(value).length === 1;
+      return hasOnlyKeys(value, ['type']) && Object.keys(value).length === 1;
     case 'idle':
-      return Object.keys(value).length === 2 && isFiniteNumber(value.delayMs) && value.delayMs >= 0 && value.delayMs <= 60000;
+      return hasOnlyKeys(value, ['type', 'delayMs']) && Object.keys(value).length === 2 && isFiniteNumber(value.delayMs) && value.delayMs >= 0 && value.delayMs <= 60000;
     case 'pointerTrack':
-      return Object.keys(value).every((key) => ['type', 'axis', 'hysteresisPx', 'idleMs'].includes(key)) &&
+      return hasOnlyKeys(value, ['type', 'axis', 'hysteresisPx', 'idleMs']) &&
         (value.axis === 'x' || value.axis === 'y' || value.axis === 'radial') &&
         isFiniteNumber(value.hysteresisPx) && value.hysteresisPx >= 0 && value.hysteresisPx <= 10000 &&
         (value.idleMs === undefined || (isFiniteNumber(value.idleMs) && value.idleMs >= 0 && value.idleMs <= 60000));
     case 'scrollTrigger':
-      return Object.keys(value).length === 4 && isString(value.sectionId) && value.sectionId.length > 0 &&
+      return hasOnlyKeys(value, ['type', 'sectionId', 'start', 'end']) && Object.keys(value).length === 4 && isString(value.sectionId) && value.sectionId.length > 0 &&
         isFiniteNumber(value.start) && isFiniteNumber(value.end) && value.start <= value.end;
     default:
       return false;
@@ -85,23 +94,23 @@ function isPrototypeAction(value: unknown): value is PrototypeAction {
   if (!isRecord(value) || !isString(value.type)) return false;
   switch (value.type) {
     case 'setState':
-      return Object.keys(value).every((key) => ['type', 'targetStateId', 'targetInstanceId'].includes(key)) &&
+      return hasOnlyKeys(value, ['type', 'targetStateId', 'targetInstanceId']) &&
         isString(value.targetStateId) && value.targetStateId.length > 0 &&
         (value.targetInstanceId === undefined || (isString(value.targetInstanceId) && value.targetInstanceId.length > 0));
     case 'toggleState':
-      return Object.keys(value).length === 3 && isString(value.stateAId) && isString(value.stateBId) && value.stateAId !== value.stateBId;
+      return hasOnlyKeys(value, ['type', 'stateAId', 'stateBId']) && Object.keys(value).length === 3 && isString(value.stateAId) && isString(value.stateBId) && value.stateAId !== value.stateBId;
     case 'navigatePage':
-      return Object.keys(value).length === 2 && isString(value.targetPageId) && value.targetPageId.length > 0;
+      return hasOnlyKeys(value, ['type', 'targetPageId']) && Object.keys(value).length === 2 && isString(value.targetPageId) && value.targetPageId.length > 0;
     case 'openOverlay':
-      return Object.keys(value).length === 2 && isString(value.overlayNodeId) && value.overlayNodeId.length > 0;
+      return hasOnlyKeys(value, ['type', 'overlayNodeId']) && Object.keys(value).length === 2 && isString(value.overlayNodeId) && value.overlayNodeId.length > 0;
     case 'closeOverlay':
-      return Object.keys(value).every((key) => ['type', 'overlayNodeId'].includes(key)) &&
+      return hasOnlyKeys(value, ['type', 'overlayNodeId']) &&
         (value.overlayNodeId === undefined || (isString(value.overlayNodeId) && value.overlayNodeId.length > 0));
     case 'scrollToSection':
-      return Object.keys(value).length === 3 && isString(value.sectionId) && value.sectionId.length > 0 &&
+      return hasOnlyKeys(value, ['type', 'sectionId', 'behavior']) && Object.keys(value).length === 3 && isString(value.sectionId) && value.sectionId.length > 0 &&
         (value.behavior === 'smooth' || value.behavior === 'instant');
     case 'externalUrl':
-      return Object.keys(value).length === 3 && isString(value.url) && value.url.length <= 2048 &&
+      return hasOnlyKeys(value, ['type', 'url', 'newTab']) && Object.keys(value).length === 3 && isString(value.url) && value.url.length <= 2048 &&
         (value.url.startsWith('https://') || value.url.startsWith('http://')) && typeof value.newTab === 'boolean';
     default:
       return false;
@@ -109,21 +118,24 @@ function isPrototypeAction(value: unknown): value is PrototypeAction {
 }
 
 function isPrototypeTransitionEdge(value: unknown): value is PrototypeTransitionEdge {
-  if (!isRecord(value) || !isString(value.id) || !value.id.trim() ||
+  if (!isRecord(value) || !hasOnlyKeys(value, ['id', 'sourceStateId', 'sourceNodeId', 'targetStateId', 'trigger', 'action', 'motion', 'customLogicPatch']) ||
+      !isString(value.id) || !value.id.trim() ||
       !isString(value.sourceStateId) || !value.sourceStateId.trim() ||
       (value.sourceNodeId !== undefined && (!isString(value.sourceNodeId) || !value.sourceNodeId.trim())) ||
       (value.targetStateId !== undefined && (!isString(value.targetStateId) || !value.targetStateId.trim())) ||
       !isPrototypeTrigger(value.trigger) || !isPrototypeAction(value.action) ||
-      !isRecord(value.motion) || !isString(value.motion.easing) || value.motion.easing.length > 128 ||
+      !isRecord(value.motion) || !hasOnlyKeys(value.motion, ['easing', 'durationMs', 'spring']) || !isString(value.motion.easing) || value.motion.easing.length > 128 ||
       !isFiniteNumber(value.motion.durationMs) || value.motion.durationMs < 0 || value.motion.durationMs > 60000) return false;
   if (value.motion.spring !== undefined &&
-      (!isRecord(value.motion.spring) || !isFiniteNumber(value.motion.spring.stiffness) ||
+      (!isRecord(value.motion.spring) || !hasOnlyKeys(value.motion.spring, ['stiffness', 'damping', 'mass']) || !isFiniteNumber(value.motion.spring.stiffness) ||
        !isFiniteNumber(value.motion.spring.damping) || value.motion.spring.stiffness <= 0 ||
        value.motion.spring.damping < 0 ||
        (value.motion.spring.mass !== undefined && (!isFiniteNumber(value.motion.spring.mass) || value.motion.spring.mass <= 0)))) return false;
   if (value.customLogicPatch !== undefined) {
     const patch = value.customLogicPatch;
-    if (!isRecord(patch) || !Array.isArray(patch.guardNodeIds) || !Array.isArray(patch.sideEffectNodeIds) ||
+    if (!isRecord(patch) || !hasOnlyKeys(patch, ['guardNodeIds', 'sideEffectNodeIds', 'preservedRawGraph']) ||
+        !Array.isArray(patch.guardNodeIds) || patch.guardNodeIds.length > MAX_PROTOTYPE_NODES_PER_STATE ||
+        !Array.isArray(patch.sideEffectNodeIds) || patch.sideEffectNodeIds.length > MAX_PROTOTYPE_NODES_PER_STATE ||
         typeof patch.preservedRawGraph !== 'boolean' ||
         ![...patch.guardNodeIds, ...patch.sideEffectNodeIds].every((id) => isString(id) && id.trim().length > 0)) return false;
   }
@@ -136,8 +148,9 @@ export function isPrototypeScopeAST(
   expectedScopeKind: PrototypeScopeKind,
   nodeIds: ReadonlySet<string>,
 ): value is PrototypeScopeAST {
-  if (!isRecord(value) || value.schemaVersion !== 1 ||
-      value.scopeId !== expectedScopeId || value.scopeKind !== expectedScopeKind ||
+  if (!isRecord(value) || !hasOnlyKeys(value, ['schemaVersion', 'scopeId', 'scopeKind', 'initialStateId', 'states', 'transitions']) ||
+      value.schemaVersion !== 1 ||
+      value.scopeId !== expectedScopeId || value.scopeId !== `${expectedScopeKind}:${expectedScopeId.slice(expectedScopeKind.length + 1)}` || value.scopeKind !== expectedScopeKind ||
       !isString(value.initialStateId) || !isRecord(value.states) ||
       !isRecord(value.transitions)) return false;
   const stateEntries = Object.entries(value.states);
@@ -154,6 +167,9 @@ export function isPrototypeScopeAST(
         (edge.targetStateId !== undefined && !Object.prototype.hasOwnProperty.call(value.states, edge.targetStateId))) return false;
     if (edge.sourceNodeId !== undefined && !nodeIds.has(edge.sourceNodeId)) return false;
     if (edge.action.type === 'setState' && !Object.prototype.hasOwnProperty.call(value.states, edge.action.targetStateId)) return false;
+    if ((edge.action.type === 'openOverlay' && !nodeIds.has(edge.action.overlayNodeId)) ||
+        (edge.action.type === 'closeOverlay' && edge.action.overlayNodeId !== undefined && !nodeIds.has(edge.action.overlayNodeId))) return false;
+    if (edge.customLogicPatch && [...edge.customLogicPatch.guardNodeIds, ...edge.customLogicPatch.sideEffectNodeIds].some((nodeId) => !nodeIds.has(nodeId))) return false;
     if (edge.action.type === 'toggleState' &&
         (!Object.prototype.hasOwnProperty.call(value.states, edge.action.stateAId) ||
          !Object.prototype.hasOwnProperty.call(value.states, edge.action.stateBId))) return false;
