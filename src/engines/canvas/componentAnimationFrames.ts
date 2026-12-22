@@ -161,6 +161,28 @@ export function componentAnimationsNeedPreactFrameFallback(
           ) return true;
           continue;
         }
+        if (track.property === 'layerBlur') {
+          // The renderer only emits the marked SVG filter when the base artwork
+          // already contains exactly one visible, positive-radius layer blur.
+          // Animation keyframes cannot create a missing SVG primitive on the DOM path.
+          const visibleLayerBlurEffects = (target.effects ?? []).filter(
+            (effect) => effect.type === 'layer-blur' && effect.visible !== false,
+          );
+          const initialLayerBlur = visibleLayerBlurEffects[0];
+          const firstKeyframe = [...track.keyframes].sort((a, b) => a.timeMs - b.timeMs)[0];
+          if (
+            clipMaskBaseIds.has(target.id) ||
+            target.type === 'component-instance' ||
+            visibleLayerBlurEffects.length !== 1 ||
+            initialLayerBlur?.type !== 'layer-blur' ||
+            !Number.isFinite(initialLayerBlur.radius) ||
+            initialLayerBlur.radius <= 0 ||
+            typeof firstKeyframe?.value !== 'number' ||
+            !Number.isFinite(firstKeyframe.value) ||
+            firstKeyframe.value <= 0
+          ) return true;
+          continue;
+        }
         if (
           track.property === 'fill' ||
           track.property === 'stroke' ||

@@ -155,6 +155,154 @@ describe('Canvas component animation frame evaluation', () => {
     expect(componentAnimationsNeedPreactFrameFallback([instance], [directComponent])).toBe(false);
   });
 
+  it('keeps layer-blur tracks without an authored base filter on the Preact fallback', () => {
+    const component = createAutoplayComponent();
+    const instance = createComponentInstance(component, 100, 80, 'missing-layer-blur-instance');
+    const target = component.document.nodes[0];
+    const layerBlurClip = createAnimationClip({
+      id: 'missing-layer-blur-clip',
+      name: 'Layer Blur Without Base Effect',
+      pageId: 'component-master',
+      durationMs: 100,
+      loop: true,
+      autoplay: true,
+      tracks: [{
+        id: 'missing-layer-blur-track',
+        targetNodeId: target.id,
+        property: 'layerBlur',
+        keyframes: [
+          { id: 'missing-layer-blur-start', timeMs: 0, value: 8, easing: 'linear' },
+          { id: 'missing-layer-blur-end', timeMs: 100, value: 24, easing: 'linear' },
+        ],
+      }],
+    });
+
+    expect(
+      componentAnimationsNeedPreactFrameFallback([instance], [{ ...component, animations: [layerBlurClip] }]),
+    ).toBe(true);
+  });
+
+  it('keeps layer-blur tracks with exactly one visible positive base effect on the direct DOM path', () => {
+    const sourceComponent = createAutoplayComponent();
+    const sourceNode = sourceComponent.document.nodes[0];
+    const baseNode = {
+      ...sourceNode,
+      effects: [{
+        id: 'initial-layer-blur',
+        type: 'layer-blur' as const,
+        radius: 8,
+        visible: true,
+      }],
+    };
+    const component = {
+      ...sourceComponent,
+      document: { ...sourceComponent.document, nodes: [baseNode] },
+    };
+    const instance = createComponentInstance(component, 100, 80, 'layer-blur-instance');
+    const target = component.document.nodes[0];
+    const layerBlurClip = createAnimationClip({
+      id: 'layer-blur-direct-clip',
+      name: 'Layer Blur',
+      pageId: 'component-master',
+      durationMs: 100,
+      loop: true,
+      autoplay: true,
+      tracks: [{
+        id: 'layer-blur-track',
+        targetNodeId: target.id,
+        property: 'layerBlur',
+        keyframes: [
+          { id: 'layer-blur-start', timeMs: 0, value: 8, easing: 'linear' },
+          { id: 'layer-blur-end', timeMs: 100, value: 24, easing: 'linear' },
+        ],
+      }],
+    });
+
+    expect(
+      componentAnimationsNeedPreactFrameFallback([instance], [{ ...component, animations: [layerBlurClip] }]),
+    ).toBe(false);
+  });
+
+  it('keeps multiple visible layer-blur effects on the Preact fallback', () => {
+    const sourceComponent = createAutoplayComponent();
+    const sourceNode = sourceComponent.document.nodes[0];
+    const baseNode = {
+      ...sourceNode,
+      effects: [
+        { id: 'layer-blur-a', type: 'layer-blur' as const, radius: 8, visible: true },
+        { id: 'layer-blur-b', type: 'layer-blur' as const, radius: 12, visible: true },
+      ],
+    };
+    const component = {
+      ...sourceComponent,
+      document: { ...sourceComponent.document, nodes: [baseNode] },
+    };
+    const instance = createComponentInstance(component, 100, 80, 'multiple-layer-blur-instance');
+    const target = component.document.nodes[0];
+    const layerBlurClip = createAnimationClip({
+      id: 'multiple-layer-blur-clip',
+      name: 'Multiple Layer Blurs',
+      pageId: 'component-master',
+      durationMs: 100,
+      loop: true,
+      autoplay: true,
+      tracks: [{
+        id: 'multiple-layer-blur-track',
+        targetNodeId: target.id,
+        property: 'layerBlur',
+        keyframes: [
+          { id: 'multiple-layer-blur-start', timeMs: 0, value: 8, easing: 'linear' },
+          { id: 'multiple-layer-blur-end', timeMs: 100, value: 24, easing: 'linear' },
+        ],
+      }],
+    });
+
+    expect(
+      componentAnimationsNeedPreactFrameFallback([instance], [{ ...component, animations: [layerBlurClip] }]),
+    ).toBe(true);
+  });
+
+  it('keeps zero-start layer-blur tracks on the Preact fallback even when the base filter exists', () => {
+    const sourceComponent = createAutoplayComponent();
+    const sourceNode = sourceComponent.document.nodes[0];
+    const baseNode = {
+      ...sourceNode,
+      effects: [{
+        id: 'initial-zero-start-layer-blur',
+        type: 'layer-blur' as const,
+        radius: 8,
+        visible: true,
+      }],
+    };
+    const component = {
+      ...sourceComponent,
+      document: { ...sourceComponent.document, nodes: [baseNode] },
+    };
+    const instance = createComponentInstance(component, 100, 80, 'zero-layer-blur-instance');
+    const target = component.document.nodes[0];
+    const layerBlurClip = createAnimationClip({
+      id: 'zero-layer-blur-clip',
+      name: 'Layer Blur From Zero',
+      pageId: 'component-master',
+      durationMs: 100,
+      loop: true,
+      autoplay: true,
+      tracks: [{
+        id: 'zero-layer-blur-track',
+        targetNodeId: target.id,
+        property: 'layerBlur',
+        keyframes: [
+          { id: 'zero-layer-blur-start', timeMs: 0, value: 0, easing: 'linear' },
+          { id: 'zero-layer-blur-end', timeMs: 100, value: 24, easing: 'linear' },
+        ],
+      }],
+    });
+
+    expect(
+      componentAnimationsNeedPreactFrameFallback([instance], [{ ...component, animations: [layerBlurClip] }]),
+    ).toBe(true);
+  });
+
   it('retains the render fallback for radius tracks that require custom corner paths', () => {
     const sourceComponent = createAutoplayComponent();
     const sourceNode = sourceComponent.document.nodes[0];

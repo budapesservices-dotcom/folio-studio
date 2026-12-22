@@ -96,17 +96,27 @@ import {
 } from '../src/engines/canvas/animationFrameBridge';
 import { useAnimatedComponentsClock } from '../src/app/workspace/useAnimatedComponentsClock';
 
-function createProjectWithTrack(property: 'x' | 'radius', unsupportedRadius = false) {
+function createProjectWithTrack(property: 'x' | 'radius' | 'layerBlur', unsupportedRadius = false) {
   const baseNode = { ...createRectNode(), id: 'clock-child', x: 10, y: 20 };
-  const node = unsupportedRadius
+  const node = property === 'layerBlur'
     ? {
         ...baseNode,
-        style: {
-          ...baseNode.style,
-          cornerRadii: { topLeft: 4, topRight: 4, bottomRight: 4, bottomLeft: 4 },
-        },
+        effects: [{
+          id: 'clock-initial-layer-blur',
+          type: 'layer-blur' as const,
+          radius: 8,
+          visible: true,
+        }],
       }
-    : baseNode;
+    : unsupportedRadius
+      ? {
+          ...baseNode,
+          style: {
+            ...baseNode.style,
+            cornerRadii: { topLeft: 4, topRight: 4, bottomRight: 4, bottomLeft: 4 },
+          },
+        }
+      : baseNode;
   const base = buildComponentDefinitionFromNodes(
     [node],
     [node.id],
@@ -126,8 +136,18 @@ function createProjectWithTrack(property: 'x' | 'radius', unsupportedRadius = fa
       targetNodeId: masterNode.id,
       property,
       keyframes: [
-        { id: 'clock-start', timeMs: 0, value: property === 'x' ? 10 : 0, easing: 'linear' },
-        { id: 'clock-end', timeMs: 1000, value: property === 'x' ? 110 : 24, easing: 'linear' },
+        {
+          id: 'clock-start',
+          timeMs: 0,
+          value: property === 'x' ? 10 : property === 'radius' ? 0 : 8,
+          easing: 'linear',
+        },
+        {
+          id: 'clock-end',
+          timeMs: 1000,
+          value: property === 'x' ? 110 : 24,
+          easing: 'linear',
+        },
       ],
     }],
   });
@@ -216,6 +236,48 @@ describe('useAnimatedComponentsClock DOM fast path', () => {
     hookHarness.reset();
     const raf = installRafClock();
     const { document, component } = createProjectWithTrack('radius');
+    const scope = getCanvasAnimationFrameScopeKey('main', document.id);
+    const received: number[] = [];
+    const stop = subscribeCanvasAnimationFrame(scope, (frame) => {
+      if (frame?.animationTimeMs !== undefined) received.push(frame.animationTimeMs);
+    });
+
+    try {
+      const render = () => {
+        hookHarness.beginRender();
+        return useAnimatedComponentsClock({
+          document,
+          nodes: document.nodes,
+          components: [component],
+          activeEditorId: 'main',
+          motionOpen: false,
+          motionPlaying: false,
+          motionPreviewActive: false,
+          motionPlayheadMs: 0,
+        });
+      };
+
+      const controller = render();
+      expect(controller.effectiveMainAnimationTimeMs).toBe(0);
+      const writesBeforeFrames = hookHarness.getStateWriteCount();
+      raf.step(0);
+      raf.step(16);
+      raf.step(32);
+
+      expect(received).toContain(16);
+      expect(received).toContain(32);
+      expect(hookHarness.getStateWriteCount()).toBe(writesBeforeFrames);
+    } finally {
+      stop();
+      hookHarness.reset();
+      raf.restore();
+    }
+  });
+
+  it('publishes simple layer-blur frames without writing Preact state', () => {
+    hookHarness.reset();
+    const raf = installRafClock();
+    const { document, component } = createProjectWithTrack('layerBlur');
     const scope = getCanvasAnimationFrameScopeKey('main', document.id);
     const received: number[] = [];
     const stop = subscribeCanvasAnimationFrame(scope, (frame) => {

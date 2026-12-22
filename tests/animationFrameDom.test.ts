@@ -32,17 +32,26 @@ function createMockElement(
       if (selector === '[data-folio-anim-radius-target="true"]') {
         return descendants.filter((element) => element.getAttribute('data-folio-anim-radius-target') === 'true');
       }
+      if (selector === '[data-folio-anim-layer-blur-target="true"]') {
+        return descendants.filter((element) => element.getAttribute('data-folio-anim-layer-blur-target') === 'true');
+      }
       return [];
     },
   };
 }
 
-function createMockSvg(wrappers: ReadonlyMap<string, MockSvgElement>): SVGSVGElement {
+function createMockSvg(
+  wrappers: ReadonlyMap<string, MockSvgElement>,
+  layerBlurFilters: readonly MockSvgElement[] = [],
+  layerBlurTargets: readonly MockSvgElement[] = [],
+): SVGSVGElement {
   const svg = {
     getAttribute: () => null,
     querySelector: () => null,
     querySelectorAll: (selector: string) => {
       if (selector === '[data-node-id]') return Array.from(wrappers.values());
+      if (selector === '[data-folio-anim-layer-blur-filter="true"]') return [...layerBlurFilters];
+      if (selector === '[data-folio-anim-layer-blur-target="true"]') return [...layerBlurTargets];
       return [];
     },
   };
@@ -114,6 +123,48 @@ describe('Canvas Node Logic sparse frame patching', () => {
     applyCanvasAnimationFrameToSvg(svg, baseDocument, frame);
 
     expect(radiusTarget.getAttribute('rx')).toBe('14');
+  });
+
+  it('patches an animated layer blur primitive and expands the SVG filter region', () => {
+    const baseNode = {
+      ...createNode('layer-blur-target'),
+      effects: [{ id: 'blur-effect', type: 'layer-blur' as const, radius: 8 }],
+    } as DesignNode;
+    const nextNode = {
+      ...baseNode,
+      effects: [{ id: 'blur-effect', type: 'layer-blur' as const, radius: 24 }],
+    } as DesignNode;
+    const baseDocument = createDocument([baseNode]);
+    const nextDocument = { ...baseDocument, nodes: [nextNode] } as FolioDocument;
+    const filterId = 'component-filter-layer-blur';
+    const wrapper = createMockElement(true, baseNode.id);
+    wrapper.setAttribute('data-folio-anim-filter-id', filterId);
+
+    const filter = createMockElement();
+    filter.setAttribute('data-folio-anim-layer-blur-filter', 'true');
+    filter.setAttribute('data-folio-anim-layer-blur-filter-id', filterId);
+    const blurTarget = createMockElement();
+    blurTarget.setAttribute('data-folio-anim-layer-blur-target', 'true');
+    blurTarget.setAttribute('data-folio-anim-layer-blur-filter-id', filterId);
+
+    const svg = createMockSvg(
+      new Map([[baseNode.id, wrapper]]),
+      [filter],
+      [blurTarget],
+    );
+    const frame: CanvasAnimationFrame = {
+      document: nextDocument,
+      rigs: null,
+      animationTimeMs: 48,
+    };
+
+    applyCanvasAnimationFrameToSvg(svg, baseDocument, frame);
+
+    expect(blurTarget.getAttribute('stdDeviation')).toBe('12');
+    expect(Number(filter.getAttribute('width'))).toBeGreaterThan(baseNode.width);
+    expect(Number(filter.getAttribute('height'))).toBeGreaterThan(baseNode.height);
+    expect(filter.getAttribute('x')).not.toBeNull();
+    expect(filter.getAttribute('y')).not.toBeNull();
   });
 
   it('only reads overridden nodes at the base pose', () => {

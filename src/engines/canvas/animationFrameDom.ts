@@ -1,6 +1,7 @@
 import type { ComponentDefinition, DesignNode, DesignTokenCollection, DocumentRigPoseInput, FolioDocument, PathNode } from '../../core/document/types';
 import type { DocumentRigsEvaluationResult } from '../rig';
 import { computeCanvasTiltTransformProps } from '../effects3d';
+import { computeSvgFilterRegion, getVisibleEffects } from '../../core/document/styling';
 import {
   createPathPointsSvgSerializationScratch,
   serializePathPointsToSvgDCompactWithScratch,
@@ -27,6 +28,7 @@ interface CanvasNodeDomTargets {
   hasPatchedTransform: boolean;
   hasPatchedOpacity: boolean;
   hasPatchedStyles: boolean;
+  hasPatchedEffects: boolean;
 }
 
 interface ComponentNodeMapsCache {
@@ -69,6 +71,8 @@ interface CanvasAnimationDomCache {
   baseNodesById: Map<string, DesignNode>;
   pathScratchByElement: WeakMap<SVGPathElement, PathPointsSvgSerializationScratch>;
   nodeTargetsByWrapper: WeakMap<SVGGElement, CanvasNodeDomTargets>;
+  layerBlurFiltersById: Map<string, SVGFilterElement>;
+  layerBlurTargetsByFilterId: Map<string, SVGFEGaussianBlurElement>;
   boneOverlay: SVGGElement | null;
 }
 
@@ -91,6 +95,8 @@ function createDomCache(svg: SVGSVGElement): CanvasAnimationDomCache {
     baseNodesById: new Map(),
     pathScratchByElement: new WeakMap(),
     nodeTargetsByWrapper: new WeakMap(),
+    layerBlurFiltersById: new Map(),
+    layerBlurTargetsByFilterId: new Map(),
     boneOverlay: null,
   };
   if (typeof MutationObserver !== 'undefined') {
@@ -114,6 +120,17 @@ function refreshDomCache(svg: SVGSVGElement, cache: CanvasAnimationDomCache): vo
   cache.componentNodeWrappers.clear();
   cache.boneTargets.clear();
   cache.boneConnectors.clear();
+  cache.layerBlurFiltersById.clear();
+  cache.layerBlurTargetsByFilterId.clear();
+
+  svg.querySelectorAll<SVGFilterElement>('[data-folio-anim-layer-blur-filter="true"]').forEach((element) => {
+    const filterId = element.getAttribute('data-folio-anim-layer-blur-filter-id');
+    if (filterId) cache.layerBlurFiltersById.set(filterId, element);
+  });
+  svg.querySelectorAll<SVGFEGaussianBlurElement>('[data-folio-anim-layer-blur-target="true"]').forEach((element) => {
+    const filterId = element.getAttribute('data-folio-anim-layer-blur-filter-id');
+    if (filterId) cache.layerBlurTargetsByFilterId.set(filterId, element);
+  });
 
   svg.querySelectorAll<SVGGElement>('[data-node-id]').forEach((element) => {
     const id = element.getAttribute('data-node-id');
@@ -246,6 +263,7 @@ function getNodeDomTargets(
     hasPatchedTransform: false,
     hasPatchedOpacity: false,
     hasPatchedStyles: false,
+    hasPatchedEffects: false,
   };
   cache.nodeTargetsByWrapper.set(wrapper, targets);
   return targets;
@@ -348,6 +366,32 @@ function updateNodeStyleTargets(
   }
 }
 
+function updateNodeLayerBlurTargets(
+  cache: CanvasAnimationDomCache,
+  visual: SVGGElement,
+  node: DesignNode,
+): void {
+  const filterId = visual.getAttribute('data-folio-anim-filter-id');
+  if (!filterId) return;
+  const filter = cache.layerBlurFiltersById.get(filterId);
+  const blurTarget = cache.layerBlurTargetsByFilterId.get(filterId);
+  if (!filter || !blurTarget) return;
+
+  const layerBlur = getVisibleEffects(node).find((effect) => effect.type === 'layer-blur');
+  const radius = layerBlur?.type === 'layer-blur'
+    ? Math.max(0, layerBlur.radius)
+    : 0;
+  const region = computeSvgFilterRegion(node);
+
+  // Keep both the primitive and its filter region in sync. The initial region
+  // is based on the authored pose and would otherwise clip larger animated blur.
+  setAttributeIfChanged(blurTarget, 'stdDeviation', formatNumber(radius / 2));
+  setAttributeIfChanged(filter, 'x', formatNumber(region.x));
+  setAttributeIfChanged(filter, 'y', formatNumber(region.y));
+  setAttributeIfChanged(filter, 'width', formatNumber(region.width));
+  setAttributeIfChanged(filter, 'height', formatNumber(region.height));
+}
+
 function updateNodeFrame(
   cache: CanvasAnimationDomCache,
   wrapper: SVGGElement,
@@ -359,8 +403,8 @@ function updateNodeFrame(
 ): void {
   if (baseNode.type !== nextNode.type) return;
   const runtimeOverride = nodeOverrides?.[`${overrideIdPrefix}${baseNode.id}`];
-  if (baseNode === nextNode && !runtimeOverride) return;
   const targets = getNodeDomTargets(cache, wrapper);
+  if (baseNode === nextNode && !runtimeOverride && !targets.hasPatchedEffects) return;
   const visual = targets.visual;
   if (!visual) return;
 
@@ -426,6 +470,12 @@ function updateNodeFrame(
   if (styleObjectChanged || styleOverrideChanged || targets.hasPatchedStyles) {
     updateNodeStyleTargets(cache, wrapper, nextNode, runtimeOverride);
     targets.hasPatchedStyles = styleObjectChanged || styleOverrideChanged;
+  }
+
+  const effectsChanged = baseNode.effects !== nextNode.effects;
+  if (effectsChanged || targets.hasPatchedEffects) {
+    updateNodeLayerBlurTargets(cache, visual, nextNode);
+    targets.hasPatchedEffects = effectsChanged;
   }
 
   if (
