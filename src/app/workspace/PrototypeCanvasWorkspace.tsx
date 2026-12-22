@@ -187,7 +187,21 @@ export function PrototypeCanvasWorkspace({
   }, [activeStateId, selectedNodeId, scope]);
 
   const update = (mutation: Parameters<MainCanvasCommandClient['updatePrototypeScope']>[2], description: string) => {
-    commandClient.updatePrototypeScope(scopeKind, ownerId, mutation, description);
+    const result = commandClient.updatePrototypeScope(scopeKind, ownerId, mutation, description);
+    if (import.meta.env.MODE === 'test' && typeof window !== 'undefined') {
+      const debugWindow = window as Window & {
+        __folioPrototypeCommandDebug?: Array<Readonly<Record<string, unknown>>>;
+      };
+      (debugWindow.__folioPrototypeCommandDebug ??= []).push({
+        scopeId,
+        scopeKind,
+        ownerId,
+        mutation,
+        description,
+        result,
+      });
+    }
+    return result;
   };
 
   const selectState = (stateId: string) => {
