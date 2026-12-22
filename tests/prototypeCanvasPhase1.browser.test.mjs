@@ -558,8 +558,17 @@ describe('Prototype Canvas Phase 1 render gate and state freeze (Chromium)', () 
         '!!document.querySelector("[data-testid=prototype-fill-override-input]")',
         'fill override inspector for the DrawerPanel frame',
       );
-      await browser.focus('[data-testid="prototype-fill-override-input"]');
-      await browser.evaluate(`document.querySelector('[data-testid="prototype-fill-override-input"]')?.select()`);
+      await browser.evaluate(`() => {
+        const input = document.querySelector('[data-testid="prototype-fill-override-input"]');
+        if (!(input instanceof HTMLInputElement)) throw new Error('Fill override input is missing');
+        input.focus();
+        input.select();
+      }`);
+      await waitFor(
+        browser,
+        'document.activeElement?.getAttribute("data-testid") === "prototype-fill-override-input"',
+        'Fill override input receives keyboard focus',
+      );
       await browser.insertText('#ff0000');
       await waitFor(
         browser,
