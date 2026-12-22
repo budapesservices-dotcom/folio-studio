@@ -161,6 +161,20 @@ export function componentAnimationsNeedPreactFrameFallback(
           ) return true;
           continue;
         }
+        if (track.property === 'layerBlur') {
+          // The SVG filter primitive must exist in the initial artwork. A positive
+          // first keyframe guarantees that the initial pose emits the filter even
+          // when the source node has no authored layer-blur effect yet.
+          const firstKeyframe = [...track.keyframes].sort((a, b) => a.timeMs - b.timeMs)[0];
+          if (
+            clipMaskBaseIds.has(target.id) ||
+            target.type === 'component-instance' ||
+            typeof firstKeyframe?.value !== 'number' ||
+            !Number.isFinite(firstKeyframe.value) ||
+            firstKeyframe.value <= 0
+          ) return true;
+          continue;
+        }
         if (
           track.property === 'fill' ||
           track.property === 'stroke' ||
