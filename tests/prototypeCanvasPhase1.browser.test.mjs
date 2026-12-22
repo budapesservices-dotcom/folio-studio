@@ -831,6 +831,18 @@ describe('Prototype Canvas Phase 1 render gate and state freeze (Chromium)', () 
             componentSvgRenderer: document.querySelector('svg.artboard[data-workspace="component"]')?.getAttribute('data-renderer') ?? null,
             componentEventHandler: document.querySelector('svg.artboard[data-workspace="component"]')?.getAttribute('data-prototype-event-handler') ?? null,
             componentLastEvent: document.querySelector('svg.artboard[data-workspace="component"]')?.getAttribute('data-prototype-last-event-type') ?? null,
+            componentDrawer: (() => {
+              const wrapper = document.querySelector('[data-node-id="component-drawer"]');
+              const visual = wrapper?.querySelector('.canvas-node') ?? wrapper;
+              const shape = visual?.querySelector('rect');
+              return {
+                exists: Boolean(wrapper),
+                wrapperHtml: wrapper?.outerHTML.slice(0, 1800) ?? null,
+                visualTransform: visual?.getAttribute('transform') ?? null,
+                shapeX: shape?.getAttribute('x') ?? null,
+                shapeHtml: shape?.outerHTML ?? null,
+              };
+            })(),
             visibleWorkspaceWindows: Array.from(document.querySelectorAll('.workspace')).map((node) => ({
               id: node.id,
               className: typeof node.className === 'string' ? node.className : '',
