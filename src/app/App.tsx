@@ -48,6 +48,18 @@ import type { PrototypeNodeOverride, PrototypeRuntimeSnapshot } from '../engines
 export function App() {
   const [activeEditorId, setActiveEditorId] = useState<EditorTarget>('main');
   const [notice, setNotice] = useState('');
+  const [prototypeVisibilityByScope, setPrototypeVisibilityByScope] = useState<Record<string, boolean>>(() => {
+    try {
+      const raw = localStorage.getItem('folio.prototype-canvas.visibility.v1');
+      if (!raw) return {};
+      const parsed: unknown = JSON.parse(raw);
+      if (parsed === null || typeof parsed !== 'object' || Array.isArray(parsed)) return {};
+      return Object.fromEntries(Object.entries(parsed).filter(([key, value]) =>
+        key.length <= 256 && typeof value === 'boolean'));
+    } catch {
+      return {};
+    }
+  });
   const [logicRuntimeState, setLogicRuntimeState] = useState<{
     readonly scope: 'page' | 'component' | 'project';
     readonly targetId?: string;
@@ -183,7 +195,24 @@ export function App() {
   const pages = state.project.pages;
   const activePageId = state.project.activePageId;
   const activePage = getActivePage(state.project);
+  const prototypeScopeKind = activeEditorId === 'component' && componentMaster.editingComponent ? 'component' as const : 'page' as const;
+  const prototypeScopeOwnerId = prototypeScopeKind === 'component' ? componentMaster.editingComponent!.id : activePage.id;
+  const activePrototypeScopeId = `${prototypeScopeKind}:${prototypeScopeOwnerId}`;
+  const prototypeCanvasVisible = prototypeVisibilityByScope[activePrototypeScopeId] ?? false;
   const projectApplications = getProjectApplications(state.project);
+  useEffect(() => {
+    try {
+      localStorage.setItem('folio.prototype-canvas.visibility.v1', JSON.stringify(prototypeVisibilityByScope));
+    } catch {
+      // Per-scope panel visibility is editor UI memory, not project data.
+    }
+  }, [prototypeVisibilityByScope]);
+  const togglePrototypeCanvas = useCallback(() => {
+    setPrototypeVisibilityByScope((current) => ({
+      ...current,
+      [activePrototypeScopeId]: !(current[activePrototypeScopeId] ?? false),
+    }));
+  }, [activePrototypeScopeId]);
   const activeApplication = getActiveApplication(state.project);
   const ownedComponents = state.project.components;
   const focusedEditor = getActiveEditorContext(activeEditorId, state, componentState);
@@ -1044,6 +1073,8 @@ export function App() {
         componentCanUndo={componentState.past.length > 0}
         componentCanRedo={componentState.future.length > 0}
         componentCanvasVisible={componentCanvasVisible}
+        prototypeCanvasVisible={prototypeCanvasVisible}
+        onTogglePrototypeCanvas={togglePrototypeCanvas}
         nodeLogicVisible={nodeLogicVisible}
         nodeLogicLeftSidebarPortalRef={nodeLogicLeftSidebarPortalRef}
         nodeLogicRightSidebarPortalRef={nodeLogicRightSidebarPortalRef}

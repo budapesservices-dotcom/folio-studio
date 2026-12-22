@@ -1,4 +1,5 @@
 import type { RefObject } from 'preact';
+import { lazy, Suspense } from 'preact/compat';
 import { buildVisualBoundsOptionsFromOverrides, computeResizeArtboardToContent } from './canvasViewState';
 import type { AssetReference, FolioDocument, FolioPage, FolioProject } from '../../core/document/types';
 import type { NativeCommandEnvelope } from '../../core/commands/types';
@@ -8,6 +9,8 @@ import { stripUndefinedEntries, type MainCanvasCommandClient } from '../mainCanv
 import { getWindowZIndex, WINDOW_LAYERING } from '../windowManager';
 import { AnimationWorkspaceWindow } from './AnimationWorkspace';
 import { ComponentCanvasWindow, NodeLogicWindow } from './CanvasWindows';
+
+const LazyPrototypeCanvasWorkspace = lazy(() => import('./PrototypeCanvasWorkspace').then((module) => ({ default: module.PrototypeCanvasWorkspace })));
 import type { NodeLogicOwnerContext } from './nodeLogicGraphHelpers';
 import type { CanvasPathStudioBridge } from './useCanvasPathStudioBridge';
 import type { MotionPlaybackController } from './useMotionPlayback';
@@ -39,6 +42,8 @@ export interface WorkspaceSecondaryWindowsHostProps {
   componentCanUndo: boolean;
   componentCanRedo: boolean;
   componentCanvasVisible: boolean;
+  prototypeCanvasVisible: boolean;
+  onTogglePrototypeCanvas: () => void;
   nodeLogicVisible?: boolean;
   nodeLogicLeftSidebarPortalRef: RefObject<HTMLDivElement>;
   nodeLogicRightSidebarPortalRef: RefObject<HTMLDivElement>;
@@ -95,6 +100,8 @@ export function WorkspaceSecondaryWindowsHost({
   componentCanUndo,
   componentCanRedo,
   componentCanvasVisible,
+  prototypeCanvasVisible,
+  onTogglePrototypeCanvas,
   nodeLogicVisible,
   nodeLogicLeftSidebarPortalRef,
   nodeLogicRightSidebarPortalRef,
@@ -128,6 +135,39 @@ export function WorkspaceSecondaryWindowsHost({
 }: WorkspaceSecondaryWindowsHostProps) {
   return (
     <>
+      <div class="prototype-canvas-host-control">
+        <button
+          type="button"
+          data-testid="prototype-canvas-toggle"
+          aria-pressed={prototypeCanvasVisible}
+          onClick={onTogglePrototypeCanvas}
+        >
+          {prototypeCanvasVisible ? 'Hide' : 'Show'} Prototype Canvas
+        </button>
+      </div>
+      {prototypeCanvasVisible && (() => {
+        const componentOwner = activeEditorId === 'component' && componentMaster.editingComponent
+          ? project.components.find((item) => item.id === componentMaster.editingComponent!.id)
+          : undefined;
+        const pageOwner = project.pages.find((item) => item.id === activePageId);
+        const owner = componentOwner ?? pageOwner;
+        const scopeKind = componentOwner ? 'component' as const : 'page' as const;
+        const ownerId = owner?.id ?? activePageId;
+        const nodes = owner?.document.nodes.map((node) => ({ id: node.id, name: node.name, type: node.type })) ?? [];
+        return (
+          <Suspense fallback={<div class="prototype-canvas-loading" role="status">Loading Prototype Canvas…</div>}>
+            <LazyPrototypeCanvasWorkspace
+              scopeId={`${scopeKind}:${ownerId}`}
+              scopeKind={scopeKind}
+              ownerId={ownerId}
+              scope={owner?.prototypeScope}
+              nodes={nodes}
+              commandClient={mainCommandClient}
+              onClose={onTogglePrototypeCanvas}
+            />
+          </Suspense>
+        );
+      })()}
       <ComponentCanvasWindow
         visible={componentCanvasVisible}
         minimized={windows.componentCanvasMinimized}
