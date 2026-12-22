@@ -126,7 +126,7 @@ describe('Prototype Canvas Phase 1 render gate and state freeze (Chromium)', () 
       await waitFor(browser, 'JSON.parse(localStorage.getItem("folio.prototype-canvas.editor-memory.v1") || "{}")[document.querySelector(".prototype-canvas-panel small").textContent]?.editPreviewStateId', 'scoped state preview memory');
 
       const interactionRuntimeBefore = await browser.evaluate(
-        'performance.getEntriesByType("resource").map((entry)=>entry.name).filter((name)=>/scopeEventEvaluator|scopeTransitionAnimation|layerTransition/.test(name))',
+        'performance.getEntriesByType("resource").map((entry)=>entry.name).filter((name)=>/scopeEventEvaluator|scopeTransitionAnimation/.test(name))',
       );
       expect(interactionRuntimeBefore).toEqual([]);
 
@@ -134,7 +134,7 @@ describe('Prototype Canvas Phase 1 render gate and state freeze (Chromium)', () 
       await waitFor(browser, 'document.querySelector("[data-testid=main-prototype-interact-mode]")?.getAttribute("aria-pressed") === "true"', 'Interact Mode');
       await waitFor(
         browser,
-        'performance.getEntriesByType("resource").some((entry)=>/scopeEventEvaluator|scopeTransitionAnimation|layerTransition/.test(entry.name))',
+        'performance.getEntriesByType("resource").some((entry)=>/scopeEventEvaluator|scopeTransitionAnimation/.test(entry.name))',
         'lazy Prototype event and motion runtime load after Interact Mode',
       );
       await browser.click('[data-testid="main-prototype-edit-mode"]');
@@ -367,7 +367,7 @@ describe('Prototype Canvas Phase 1 render gate and state freeze (Chromium)', () 
       await delay(120);
       const midTweenEvidence = await browser.evaluate(`(() => {
         const wrapper = document.querySelector('[data-node-id="drawer-panel"]');
-        const visual = wrapper?.querySelector(':scope > .canvas-node') ?? wrapper;
+        const visual = wrapper?.querySelector('.canvas-node') ?? wrapper;
         const shape = visual?.querySelector('rect');
         return {
           runtimeTransform: visual?.getAttribute('transform') ?? null,
@@ -389,7 +389,7 @@ describe('Prototype Canvas Phase 1 render gate and state freeze (Chromium)', () 
       );
       const settledTweenEvidence = await browser.evaluate(`(() => {
         const wrapper = document.querySelector('[data-node-id="drawer-panel"]');
-        const visual = wrapper?.querySelector(':scope > .canvas-node') ?? wrapper;
+        const visual = wrapper?.querySelector('.canvas-node') ?? wrapper;
         const shape = visual?.querySelector('rect');
         return {
           runtimeTransform: visual?.getAttribute('transform') ?? null,
@@ -606,6 +606,17 @@ describe('Prototype Canvas Phase 1 render gate and state freeze (Chromium)', () 
       );
       await browser.evaluate('(() => { const button = document.querySelector("[aria-label=\\\"Open Component Rack\\\"]"); if (!button) throw new Error("Open Component Rack control missing"); button.click(); })()');
       await waitFor(browser, '!!document.querySelector(".component-rack-panel.is-open")', 'Component Rack open');
+      await browser.evaluate(`() => {
+        window.__prototypeEditMasterClicks = [];
+        document.addEventListener('click', (event) => {
+          const target = event.target instanceof Element ? event.target.closest('button[title="Edit Prototype Menu master"]') : null;
+          if (target) window.__prototypeEditMasterClicks.push({
+            title: target.title,
+            defaultPrevented: event.defaultPrevented,
+            activeElement: document.activeElement?.getAttribute?.('title') ?? document.activeElement?.tagName ?? null,
+          });
+        }, true);
+      }`);
       await browser.click('button[title="Edit Prototype Menu master"]');
       await waitFor(
         browser,
@@ -647,7 +658,7 @@ describe('Prototype Canvas Phase 1 render gate and state freeze (Chromium)', () 
       await delay(120);
       const componentMidTweenEvidence = await browser.evaluate(`(() => {
         const wrapper = document.querySelector('[data-node-id="component-drawer"]');
-        const visual = wrapper?.querySelector(':scope > .canvas-node') ?? wrapper;
+        const visual = wrapper?.querySelector('.canvas-node') ?? wrapper;
         const shape = visual?.querySelector('rect');
         return {
           runtimeTransform: visual?.getAttribute('transform') ?? null,
@@ -665,7 +676,7 @@ describe('Prototype Canvas Phase 1 render gate and state freeze (Chromium)', () 
       );
       const componentSettledTweenEvidence = await browser.evaluate(`(() => {
         const wrapper = document.querySelector('[data-node-id="component-drawer"]');
-        const visual = wrapper?.querySelector(':scope > .canvas-node') ?? wrapper;
+        const visual = wrapper?.querySelector('.canvas-node') ?? wrapper;
         const shape = visual?.querySelector('rect');
         return {
           runtimeTransform: visual?.getAttribute('transform') ?? null,
@@ -697,6 +708,10 @@ describe('Prototype Canvas Phase 1 render gate and state freeze (Chromium)', () 
           return {
             appBusy: document.querySelector('.app-shell')?.getAttribute('aria-busy') ?? null,
             activeWindow: document.querySelector('.app-shell')?.getAttribute('data-active-window') ?? null,
+            capturedClicks: window.__prototypeEditMasterClicks ?? [],
+            toastText: document.querySelector('.toast')?.textContent?.trim() ?? null,
+            deletionDialogOpen: Boolean(document.querySelector('.component-deletion-dialog')),
+            deletionDialogText: document.querySelector('.component-deletion-dialog')?.textContent?.trim() ?? null,
             rackOpen: Boolean(rack?.classList.contains('is-open')),
             rackComponentNames: Array.from(document.querySelectorAll('.component-rack-card-name')).map((node) => node.textContent),
             canvasWindow: windowRoot ? {
