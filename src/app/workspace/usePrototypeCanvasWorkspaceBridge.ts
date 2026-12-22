@@ -333,6 +333,7 @@ export function usePrototypeCanvasWorkspaceBridge({
       stateName: pageEditingPreviewStateId ? activePage.prototypeScope?.states[pageEditingPreviewStateId]?.name ?? null : null,
       editingStateLabel: pageEditingStateLabel,
       nodeOverrideIds: Object.keys(pageNodeOverrides),
+      nodeOverrides: pageNodeOverrides,
     });
   }
   const componentEditingPreviewStateId = componentScopeId
