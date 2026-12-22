@@ -1202,6 +1202,10 @@ export function Canvas({
 
   const dispatchPrototypeEvent = (type: CanvasPrototypeEvent['type'], nodePath: readonly string[]) => {
     if (prototypeMode !== 'interact' || nodePath.length === 0) return;
+    if (svgRef.current) {
+      svgRef.current.setAttribute('data-prototype-last-event-type', type);
+      svgRef.current.setAttribute('data-prototype-last-node-path', nodePath.join(','));
+    }
     onPrototypeEvent?.({ type, nodePath });
   };
 
@@ -1486,6 +1490,8 @@ export function Canvas({
             class={`artboard${gpuHybridActive ? ' is-gpu-hybrid' : ''}`}
             data-tool={toolId}
             data-prototype-mode={prototypeMode}
+            data-prototype-event-handler={onPrototypeEvent ? 'connected' : 'missing'}
+            data-prototype-last-event-type={undefined}
             data-tool-ready={toolReady ? 'true' : 'false'}
             data-tool-load-error={toolLoadFailed ? 'true' : 'false'}
             data-workspace={workspace}
