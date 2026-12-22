@@ -247,7 +247,7 @@ export function buildComponentStylesheet(
     if (!axis) continue;
     for (const option of axis.options) {
       const attrSelector = `.${rootClass}[${axisMeta.dataAttr}="${escapeCssAttrValue(option.label)}"]`;
-      for (const [targetId, patch] of Object.entries(option.overrides)) {
+      for (const [targetId, patch] of Object.entries(option.overrides).sort(([left], [right]) =>\n        left < right ? -1 : left > right ? 1 : 0,\n      )) {
         const targetNode = nodeById.get(targetId);
         const cls = classByNodeId.get(targetId);
         if (!targetNode || !cls) continue;
