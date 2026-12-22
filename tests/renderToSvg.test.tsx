@@ -423,7 +423,7 @@ describe('Render to SVG (replacing Combine into 1 Object)', () => {
     expect(outcome.svgMarkup).not.toContain('#0F172A');
   });
 
-  it('preserves gradients, opacity, blend mode, SVG effects, clipping masks (including unselected mask base), frame clips, rotations, and warns on backdrop-blur', () => {
+  it('preserves gradients, opacity, blend mode, SVG effects, clipping masks (including unselected mask base), frame clips, rotations, and warns on backdrop-blur', async () => {
     const project = createBlankProject('Visual Fidelity');
     const clipFrame = makeFrame('frame-clip', 50, 50, 260, 220, 'transparent');
     const maskBase = makeEllipse('mask-base', 70, 70, 120, 120, '#FFFFFF', { parentId: clipFrame.id });
@@ -478,7 +478,7 @@ describe('Render to SVG (replacing Combine into 1 Object)', () => {
     project.pages[0].document.nodes = [clipFrame, maskBase, maskedGradientRect, blurAccent];
 
     // Select maskedGradientRect + blurAccent WITHOUT selecting maskBase or clipFrame!
-    const built = buildRenderedSvgFromSelection({
+    const built = await buildRenderedSvgFromSelection({
       doc: project.pages[0].document,
       selectedIds: [maskedGradientRect.id, blurAccent.id],
     });
