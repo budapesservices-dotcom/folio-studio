@@ -350,4 +350,169 @@ describe('Prototype Canvas Phase 1 render gate and state freeze (Chromium)', () 
       await vite.close();
     }
   }, 180000);
+
+  browserIt('runs scoped Open/Freeze/Reset interaction in Component Canvas without changing the saved Initial State', async () => {
+    const vite = await startViteApp();
+    let browser;
+    try {
+      browser = await launchChromiumSession(vite.url, {
+        chromiumBin: chromium,
+        profilePrefix: 'folio-component-prototype-',
+        matchUrlPrefix: vite.url,
+        waitForComplete: true,
+        commandTimeoutMs: 30000,
+      });
+      await browser.navigateToSeedPage();
+      const seed = await browser.evaluate(`(async () => {
+        const factory = await import(new URL('/src/core/document/factory.ts', location.origin).href);
+        const persistence = await import(new URL('/src/core/persistence/indexedDb.ts', location.origin).href);
+        const project = factory.createInitialProject('Component Prototype Browser Fixture');
+        const page = project.pages.find((item) => item.id === project.activePageId) ?? project.pages[0];
+        const trigger = factory.createRectNode();
+        trigger.id = 'component-trigger';
+        trigger.name = 'Component Trigger';
+        trigger.x = 80;
+        trigger.y = 80;
+        trigger.width = 64;
+        trigger.height = 48;
+        const drawer = factory.createFrameNode(80, 150, 260, 210, { name: 'Component Drawer' });
+        drawer.id = 'component-drawer';
+        drawer.visible = false;
+        drawer.overlay = true;
+        const label = factory.createTextNode();
+        label.id = 'component-label';
+        label.name = 'Component Label';
+        label.text = 'Closed component';
+        label.x = 110;
+        label.y = 185;
+        label.parentId = drawer.id;
+        const component = {
+          id: 'component-prototype-menu',
+          name: 'Prototype Menu',
+          createdAt: '2026-12-22T00:00:00.000Z',
+          updatedAt: '2026-12-22T00:00:00.000Z',
+          document: {
+            ...page.document,
+            id: 'component-prototype-menu-document',
+            name: 'Prototype Menu',
+            nodes: [trigger, drawer, label],
+          },
+          prototypeScope: {
+            schemaVersion: 1,
+            scopeId: 'component:component-prototype-menu',
+            scopeKind: 'component',
+            initialStateId: 'closed',
+            states: {
+              closed: {
+                id: 'closed',
+                name: 'Closed',
+                layer: 'base',
+                propertyOverrides: {
+                  [drawer.id]: { visible: false, x: 80, opacity: 0 },
+                },
+                addedNodeIds: [],
+                graphPosition: { x: 40, y: 40 },
+              },
+              open: {
+                id: 'open',
+                name: 'Open',
+                layer: 'modifier',
+                propertyOverrides: {
+                  [drawer.id]: { visible: true, x: 105, opacity: 1 },
+                  [label.id]: { text: 'Component opened' },
+                },
+                addedNodeIds: [],
+                graphPosition: { x: 300, y: 40 },
+              },
+            },
+            transitions: {
+              open: {
+                id: 'open',
+                sourceStateId: 'closed',
+                sourceNodeId: trigger.id,
+                targetStateId: 'open',
+                trigger: { type: 'click' },
+                action: { type: 'setState', targetStateId: 'open' },
+                motion: { easing: 'ease-out', durationMs: 140 },
+              },
+            },
+          },
+        };
+        project.components = [component];
+        await persistence.saveProjectAndActivate(project);
+        return { componentId: component.id, triggerId: trigger.id, drawerId: drawer.id };
+      })()`);
+      expect(seed).toEqual({
+        componentId: 'component-prototype-menu',
+        triggerId: 'component-trigger',
+        drawerId: 'component-drawer',
+      });
+
+      await browser.navigate(vite.url);
+      await waitFor(
+        browser,
+        'document.querySelector(".app-shell") && document.querySelector(".app-shell").getAttribute("aria-busy") === "false"',
+        'Component Prototype fixture hydration',
+        45000,
+      );
+      await browser.click('[aria-label="Open Component Rack"]');
+      await waitFor(browser, '!!document.querySelector(".component-rack-panel.is-open")', 'Component Rack open');
+      await browser.click('button[title="Edit Prototype Menu master"]');
+      await waitFor(
+        browser,
+        '!!document.querySelector(".component-canvas-window") && !!document.querySelector("[data-testid=component-prototype-interact-mode]")',
+        'Prototype Menu Master loaded into Component Canvas',
+        45000,
+      );
+
+      await browser.click('[data-testid="prototype-canvas-toggle"]');
+      await waitFor(
+        browser,
+        'document.querySelector(".prototype-canvas-panel small")?.textContent === "component:component-prototype-menu"',
+        'component-scoped Prototype Canvas mounted',
+      );
+      await browser.click('[data-testid="component-prototype-interact-mode"]');
+      await waitFor(
+        browser,
+        'document.querySelector("[data-testid=component-prototype-interact-mode]")?.getAttribute("aria-pressed") === "true"',
+        'Component Canvas Interact Mode',
+      );
+      await browser.click('[data-node-id="component-trigger"]');
+      const scopeKey = JSON.stringify('component:' + seed.componentId);
+      await waitFor(
+        browser,
+        '!!JSON.parse(localStorage.getItem("folio.prototype-canvas.editor-memory.v1") || "{}")[' + scopeKey + ']?.editPreviewStateId',
+        'component-scoped discrete state target recorded',
+      );
+      await waitFor(
+        browser,
+        '!!document.querySelector("[data-node-id=component-drawer]")',
+        'Component Drawer opened by delegated Canvas input',
+      );
+
+      await browser.click('[data-testid="component-prototype-edit-mode"]');
+      await waitFor(
+        browser,
+        'document.querySelector("[data-testid=component-editing-state]")?.textContent.includes("Open")',
+        'Component state frozen in Edit Mode',
+      );
+      await browser.click('[data-testid="component-reset-prototype-state"]');
+      await waitFor(
+        browser,
+        '!JSON.parse(localStorage.getItem("folio.prototype-canvas.editor-memory.v1") || "{}")[' + scopeKey + ']?.editPreviewStateId',
+        'component preview reset to Initial State',
+      );
+      const persistedInitialState = await browser.evaluate(`(async () => {
+        const persistence = await import(new URL('/src/core/persistence/indexedDb.ts', location.origin).href);
+        const project = await persistence.loadMostRecentProject();
+        const component = project?.components.find((item) => item.id === '${seed.componentId}');
+        return component?.prototypeScope?.initialStateId ?? null;
+      })()`);
+      expect(persistedInitialState).toBe('closed');
+    } finally {
+      await browser?.close();
+      await vite.close();
+    }
+  }, 180000);
+
 });
