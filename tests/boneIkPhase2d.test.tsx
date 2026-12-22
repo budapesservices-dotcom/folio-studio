@@ -61,6 +61,7 @@ import {
 } from '../src/engines/animation/videoExport';
 import { BoneCanvasOverlay } from '../src/engines/canvas/BoneCanvasOverlay';
 import { Canvas } from '../src/engines/canvas/Canvas';
+import { preloadCanvasRigInteractionsRuntime } from '../src/engines/canvas/useCanvasRigInteractions';
 import type { CanvasToolId } from '../src/core/tools/operationContract';
 import {
   ANIMATION_TOOL_GROUPS,
@@ -2027,7 +2028,9 @@ describe('Phase 2D.1 — Component Master E2E Closure: Canvas Preact Effect Timi
     };
   }
 
-  it('26. preserves bone-create and bone-pose drags when input starts immediately after tool switch before Preact deferred useEffect flushes, while synchronously rolling back mid-drag IK tool switch', () => {
+  it('26. preserves bone-create and bone-pose drags when input starts immediately after tool switch before Preact deferred useEffect flushes, while synchronously rolling back mid-drag IK tool switch', async () => {
+    // Warm the optional implementation first; this test isolates the deferred Preact effect race.
+    await preloadCanvasRigInteractionsRuntime();
     const harness = createPreactTimingCanvasHarness();
     try {
       const compDoc = {
