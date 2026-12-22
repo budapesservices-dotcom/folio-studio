@@ -343,10 +343,10 @@ describe('Export Readiness & Clean Developer Handoff', () => {
     expect(report.tokenCoveragePercent).toBeLessThanOrEqual(100);
   });
 
-  it('bundles HANDOFF.md and tokens.json inside both HTML/CSS and React ZIP archives and honors Clean Production', () => {
+  it('bundles HANDOFF.md and tokens.json inside both HTML/CSS and React ZIP archives and honors Clean Production', async () => {
     const { project, staticTextId, interactiveBtnId } = makeRichProjectFixture();
 
-    const htmlZip = buildCompiledProjectBundle(project, {
+    const htmlZip = await buildCompiledProjectBundle(project, {
       target: 'html-css',
       exportProfile: 'clean-production',
     });
@@ -356,7 +356,7 @@ describe('Export Readiness & Clean Developer Handoff', () => {
     expect(zippedHtml).not.toContain(`data-folio-id="${staticTextId}"`);
     expect(zippedHtml).toContain(`data-folio-id="${interactiveBtnId}"`);
 
-    const reactZip = buildCompiledProjectBundle(project, {
+    const reactZip = await buildCompiledProjectBundle(project, {
       target: 'react',
       exportProfile: 'clean-production',
     });
