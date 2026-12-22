@@ -24,6 +24,7 @@ import {
   validatePageAnimationTrackReferences, validateComponentAnimationTrackReferences, validatePageCrossChecks,
 } from './validation/crossChecks';
 import { isDesignTokenCollection } from './validation/layoutAndStyle';
+import { prototypeScopeValidationError } from './validation/prototype';
 import { isLogicFramePreset, isLogicGraph } from './validation/logic';
 import {
   isAstDepthWithinLimit, MAX_AST_DEPTH, isComponentSlotsList, isComponentVariantsList,
@@ -70,6 +71,7 @@ export {
 } from './validation/layoutAndStyle';
 export { isComponentSlotsList, isComponentVariantsList } from './validation/nodesAndDocument';
 export { isBonePathSkinBinding, isRigDefinition, isRigList } from './validation/rig';
+export { isPrototypeScopeAST, isPrototypeStateDef, findOrphanPrototypeOverrideNodeIds, prototypeScopeValidationError } from './validation/prototype';
 export {
   isLogicFrame,
   isLogicFramePreset,

@@ -24,6 +24,8 @@ import type {
   PrototypeScopeMutation,
 } from '../document/types';
 
+export type { PrototypeScopeKind, PrototypeScopeMutation } from '../document/types';
+
 export type NativeWorkspace =
   | 'main'
   | 'component'
