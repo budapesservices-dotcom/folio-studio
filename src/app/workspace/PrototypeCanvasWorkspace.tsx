@@ -77,6 +77,8 @@ export function PrototypeCanvasWorkspace({
   onSelectStatePreview,
 }: PrototypeCanvasWorkspaceProps) {
   const [memory, setMemory] = useState<PrototypeWorkspaceMemory>(() => readMemory(scopeId));
+  const onSelectStatePreviewRef = useRef(onSelectStatePreview);
+  onSelectStatePreviewRef.current = onSelectStatePreview;
   const stateListRef = useRef<HTMLDivElement | null>(null);
   const cardDragRef = useRef<{ stateId: string; pointerId: number; startX: number; startY: number; originX: number; originY: number; moved: boolean } | null>(null);
   const [renameDraft, setRenameDraft] = useState('');
@@ -118,8 +120,8 @@ export function PrototypeCanvasWorkspace({
   const graphHeight = Math.max(240, ...stateEntries.map((state) => state.graphPosition.y + 88)) - graphMinY;
 
   useEffect(() => {
-    if (activeStateId) onSelectStatePreview?.(activeStateId);
-  }, [scopeId, activeStateId, onSelectStatePreview]);
+    if (activeStateId) onSelectStatePreviewRef.current?.(activeStateId);
+  }, [scopeId, activeStateId]);
   const selectedNodeId = nodes.some((node) => node.id === memory.selectedNodeId)
     ? memory.selectedNodeId!
     : (nodes[0]?.id ?? null);

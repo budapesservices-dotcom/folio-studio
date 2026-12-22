@@ -169,6 +169,7 @@ export function WorkspaceSecondaryWindowsHost({
         return (
           <Suspense fallback={<div class="prototype-canvas-loading" role="status">Loading Prototype Canvas…</div>}>
             <LazyPrototypeCanvasWorkspace
+              key={`${scopeKind}:${ownerId}`}
               scopeId={`${scopeKind}:${ownerId}`}
               scopeKind={scopeKind}
               ownerId={ownerId}
