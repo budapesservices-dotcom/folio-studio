@@ -781,7 +781,7 @@ describe('Prototype Canvas Phase 1 render gate and state freeze (Chromium)', () 
       await browser.click('[data-testid="component-reset-prototype-state"]');
       await waitFor(
         browser,
-        '!JSON.parse(localStorage.getItem("folio.prototype-canvas.editor-memory.v1") || "{}")[' + scopeKey + ']?.editPreviewStateId',
+        '!JSON.parse(localStorage.getItem("folio.prototype-canvas.editor-memory.v1") || "{}")["component:" + "component-prototype-menu"]?.editPreviewStateId',
         'component preview reset to Initial State',
       );
       const persistedInitialState = await browser.evaluate(`(async () => {
