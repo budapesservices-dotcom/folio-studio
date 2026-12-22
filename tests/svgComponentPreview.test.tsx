@@ -16,7 +16,7 @@ const hookMocks = vi.hoisted(() => ({
 
 vi.mock('preact/hooks', () => hookMocks);
 
-import { ComponentThumbnail } from '../src/app/ComponentThumbnail';
+import { ComponentThumbnail, preloadComponentThumbnailArtwork } from '../src/app/ComponentThumbnail';
 import { createComponentCanvasBufferProject } from '../src/app/componentCanvasSync';
 import { createEditorState } from '../src/app/editorReducer';
 import { createCanonicalEditorStore } from '../src/app/editorStore';
@@ -270,6 +270,7 @@ describe('Part B — SVG Asset Resolution & Rendering in Component Preview, Canv
     ];
 
     await hydrateProjectAssetsToStore(project);
+    await preloadComponentThumbnailArtwork();
 
     // 1. Main Canvas artwork (direct SVG + Component Instance + Nested Component Instance)
     const mainCanvasTree = expandVNode(
@@ -433,6 +434,7 @@ describe('Part B — SVG Asset Resolution & Rendering in Component Preview, Canv
     const json = serializeProjectToFlopJson(exportReady);
     const reloadedJson = requireValidProject(parseProjectJsonSafe(json));
     await hydrateProjectAssetsToStore(reloadedJson);
+    await preloadComponentThumbnailArtwork();
     expect(reloadedJson.assets).toHaveLength(1);
     expect(resolveAssetDisplayUrl(reloadedJson.assets[0])).toBeTruthy();
 
@@ -519,6 +521,7 @@ describe('Part B — SVG Asset Resolution & Rendering in Component Preview, Canv
     expect(mainAfter.assets.some((a) => a.id === outcome.imageNode.assetId)).toBe(true);
 
     // ComponentThumbnail using mainProject.assets MUST render <image>, NEVER placeholder text
+    await preloadComponentThumbnailArtwork();
     const updatedMaster: ComponentDefinition = {
       ...master,
       document: getActiveDocument(componentStore.getSnapshot().editorState.project),
