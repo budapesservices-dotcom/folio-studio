@@ -8,7 +8,9 @@ import type { CanvasProps } from '../../engines/canvas/canvasTypes';
 import type { EditorTarget } from '../editorContext';
 import { stripUndefinedEntries, type MainCanvasCommandClient } from '../mainCanvasCommandClient';
 import { getWindowZIndex, WINDOW_LAYERING } from '../windowManager';
-import { AnimationWorkspaceWindow } from './AnimationWorkspace';
+const AnimationWorkspaceWindow = lazy(() =>
+  import('./AnimationWorkspace').then((module) => ({ default: module.AnimationWorkspaceWindow })),
+);
 import { ComponentCanvasWindow, NodeLogicWindow } from './CanvasWindows';
 
 const LazyPrototypeCanvasWorkspace = lazy(() => import('./PrototypeCanvasWorkspace').then((module) => ({ default: module.PrototypeCanvasWorkspace })));
@@ -437,6 +439,8 @@ export function WorkspaceSecondaryWindowsHost({
         onRuntimeSnapshotChange={onRuntimeSnapshotChange}
       />
 
+      {!windows.animationWorkspaceClosed && (
+      <Suspense fallback={<div class="panel-loading" role="status" aria-live="polite">Loading Animation Workspace…</div>}>
       <AnimationWorkspaceWindow
         visible={animationWorkspaceVisible}
         minimized={windows.animationWorkspaceMinimized}
@@ -562,6 +566,8 @@ export function WorkspaceSecondaryWindowsHost({
         }}
         onNotice={onNotice}
       />
+      </Suspense>
+      )}
     </>
   );
 }

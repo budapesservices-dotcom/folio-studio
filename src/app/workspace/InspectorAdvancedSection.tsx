@@ -30,7 +30,7 @@ import type {
   SemanticHtmlTag,
 } from '../../core/document/types';
 import { applyA11yQuickFixToNode, auditPageAccessibility } from '../../engines/codegen/a11yAudit';
-import { resolveSemanticTag } from '../../engines/codegen/htmlCssCompiler';
+import { resolveSemanticTag } from '../../engines/codegen/compilerSharedUtils';
 import {
   countActiveBounds,
   detectActivePinPreset,
