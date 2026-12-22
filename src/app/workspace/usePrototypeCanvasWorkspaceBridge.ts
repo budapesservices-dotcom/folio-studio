@@ -203,14 +203,18 @@ export function usePrototypeCanvasWorkspaceBridge({
   }), [componentRuntimeOverrides, componentAutoRevealOverrides]);
 
   const pageNodeOverrides = useMemo(() => ({
-    ...pageAmbientOverrides,
+    ...(pageRuntimeOverrides ?? {}),
     ...resolveStateOverrides(activePage.prototypeScope, pageMemory.editPreviewStateId),
-  }), [pageAmbientOverrides, activePage.prototypeScope, pageMemory.editPreviewStateId]);
+    // A temporary Layer Tree reveal must expose a node even when the current
+    // Initial/preview state carries an explicit visible:false delta.
+    ...pageAutoRevealOverrides,
+  }), [pageRuntimeOverrides, pageAutoRevealOverrides, activePage.prototypeScope, pageMemory.editPreviewStateId]);
 
   const componentNodeOverrides = useMemo(() => ({
-    ...componentAmbientOverrides,
+    ...(componentRuntimeOverrides ?? {}),
     ...resolveStateOverrides(componentOwner?.prototypeScope, componentMemory.editPreviewStateId),
-  }), [componentAmbientOverrides, componentOwner?.prototypeScope, componentMemory.editPreviewStateId]);
+    ...componentAutoRevealOverrides,
+  }), [componentRuntimeOverrides, componentAutoRevealOverrides, componentOwner?.prototypeScope, componentMemory.editPreviewStateId]);
 
   const pageEditingStateLabel = pageMemory.mode === 'edit' && pageMemory.editPreviewStateId
     ? activePage.prototypeScope?.states[pageMemory.editPreviewStateId]?.name ?? null
@@ -413,6 +417,7 @@ export function usePrototypeCanvasWorkspaceBridge({
         activePage.prototypeScope,
         uiMemoryByScopeRef.current[pageScopeId] ?? DEFAULT_PROTOTYPE_SCOPE_UI_MEMORY,
       );
+      cancelScopeAnimation(pageScopeId, 'main', pageDocument);
       updateScopeMemory(pageScopeId, {
         mode,
         editPreviewStateId: currentStateId === activePage.prototypeScope.initialStateId ? null : currentStateId,
@@ -420,7 +425,7 @@ export function usePrototypeCanvasWorkspaceBridge({
       return;
     }
     updateScopeMemory(pageScopeId, { mode });
-  }, [activePage.prototypeScope, currentStateForScope, pageScopeId, updateScopeMemory]);
+  }, [activePage.prototypeScope, cancelScopeAnimation, currentStateForScope, pageDocument, pageScopeId, updateScopeMemory]);
 
   const setComponentMode = useCallback((mode: PrototypeCanvasMode) => {
     if (mode === 'edit' && componentOwner?.prototypeScope && componentScopeId) {
@@ -429,6 +434,7 @@ export function usePrototypeCanvasWorkspaceBridge({
         componentOwner.prototypeScope,
         uiMemoryByScopeRef.current[componentScopeId] ?? DEFAULT_PROTOTYPE_SCOPE_UI_MEMORY,
       );
+      cancelScopeAnimation(componentScopeId, 'component', componentCanvasDocument);
       updateScopeMemory(componentScopeId, {
         mode,
         editPreviewStateId: currentStateId === componentOwner.prototypeScope.initialStateId ? null : currentStateId,
@@ -436,7 +442,7 @@ export function usePrototypeCanvasWorkspaceBridge({
       return;
     }
     if (componentScopeId) updateScopeMemory(componentScopeId, { mode });
-  }, [componentOwner?.prototypeScope, componentScopeId, currentStateForScope, updateScopeMemory]);
+  }, [cancelScopeAnimation, componentCanvasDocument, componentOwner?.prototypeScope, componentScopeId, currentStateForScope, updateScopeMemory]);
 
   const resetPagePreview = useCallback(() => {
     cancelScopeAnimation(pageScopeId, 'main', pageDocument);
