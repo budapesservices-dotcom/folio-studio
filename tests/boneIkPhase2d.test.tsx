@@ -2081,7 +2081,6 @@ describe('Phase 2D.1 — Component Master E2E Closure: Canvas Preact Effect Timi
 
       // Scenario A (CI Run #761 Failure #2): bone-select -> bone-create -> immediate pointerdown -> deferred useEffect flushes mid-drag -> pointermove -> pointerup creates root bone
       harness.render(buildCanvasProps('bone-select', [], null, null));
-      harness.flushDeferredUseEffects();
 
       const createMounted = harness.render(buildCanvasProps('bone-create', [], null, null));
       const pointerDown = makeSyntheticPointerEvent(400, 300, 80, 120);
