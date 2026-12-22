@@ -234,11 +234,12 @@ describe('Prototype Canvas Phase 1 render gate and state freeze (Chromium)', () 
         'Interact Mode for Main Canvas',
       );
       await browser.click('[data-node-id="hamburger-button"]');
+      const pageScopeKeyLiteral = JSON.stringify('page:' + seed.pageId);
       await waitFor(
         browser,
-      const pageScopeKeyLiteral = JSON.stringify('page:' + seed.pageId);
         '!!JSON.parse(localStorage.getItem("folio.prototype-canvas.editor-memory.v1") || "{}")[' + pageScopeKeyLiteral + ']?.editPreviewStateId',
         'discrete Prototype state target recorded',
+      );
       );
       await waitFor(
         browser,
