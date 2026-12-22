@@ -353,16 +353,10 @@ describe('Prototype Canvas Phase 1 render gate and state freeze (Chromium)', () 
       expect(editorInputEvidence.toolAfter).toBe(editorInputEvidence.toolBefore);
       expect(editorInputEvidence.triggerStillRendered).toBe(true);
       await browser.click('[data-node-id="hamburger-button"]');
-      const pageScopeKeyLiteral = JSON.stringify('page:' + seed.pageId);
       await waitFor(
         browser,
-        '!!JSON.parse(localStorage.getItem("folio.prototype-canvas.editor-memory.v1") || "{}")[' + pageScopeKeyLiteral + ']?.editPreviewStateId',
-        'discrete Prototype state target recorded',
-      );
-      await waitFor(
-        browser,
-        '!!document.querySelector("[data-node-id=drawer-panel]")',
-        'Open drawer layer rendered by Interact Mode',
+        '!!document.querySelector("[data-node-id=drawer-panel] .canvas-node[transform]")',
+        'drawer tween frame published after delegated click',
       );
       await delay(120);
       const midTweenEvidence = await browser.evaluate(`(() => {
@@ -509,6 +503,7 @@ describe('Prototype Canvas Phase 1 render gate and state freeze (Chromium)', () 
         profilePrefix: 'folio-component-prototype-',
         matchUrlPrefix: vite.url,
         waitForComplete: true,
+        waitForStableClick: true,
         commandTimeoutMs: 30000,
       });
       await browser.navigateToSeedPage();
@@ -620,6 +615,11 @@ describe('Prototype Canvas Phase 1 render gate and state freeze (Chromium)', () 
       await browser.click('button[title="Edit Prototype Menu master"]');
       await waitFor(
         browser,
+        '!document.querySelector(".component-rack-panel")?.classList.contains("is-open")',
+        'Component Rack closes after editing a master',
+      );
+      await waitFor(
+        browser,
         '!!document.querySelector(".component-canvas-window")',
         'Component Canvas window becomes visible',
         22500,
@@ -644,16 +644,10 @@ describe('Prototype Canvas Phase 1 render gate and state freeze (Chromium)', () 
         'Component Canvas Interact Mode',
       );
       await browser.click('[data-node-id="component-trigger"]');
-      const scopeKey = JSON.stringify('component:' + seed.componentId);
       await waitFor(
         browser,
-        '!!JSON.parse(localStorage.getItem("folio.prototype-canvas.editor-memory.v1") || "{}")[' + scopeKey + ']?.editPreviewStateId',
-        'component-scoped discrete state target recorded',
-      );
-      await waitFor(
-        browser,
-        '!!document.querySelector("[data-node-id=component-drawer]")',
-        'Component Drawer opened by delegated Canvas input',
+        '!!document.querySelector("[data-node-id=component-drawer] .canvas-node[transform]")',
+        'component drawer tween frame published after delegated click',
       );
       await delay(120);
       const componentMidTweenEvidence = await browser.evaluate(`(() => {
