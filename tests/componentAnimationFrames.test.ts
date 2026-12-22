@@ -110,7 +110,7 @@ describe('Canvas component animation frame evaluation', () => {
     expect(frames[1].nodes[0].x).toBeCloseTo(50, 4);
     expect(frames[3].nodes[0].x).toBeCloseTo(50, 4);
   });
-  it('keeps simple transform and color tracks on the direct DOM path', () => {
+  it('keeps simple transform, color, and uniform rect-radius tracks on the direct DOM path', () => {
     const component = createAutoplayComponent();
     const instance = createComponentInstance(component, 100, 80, 'direct-instance');
     const baseNode = component.document.nodes[0];
@@ -140,19 +140,40 @@ describe('Canvas component animation frame evaluation', () => {
             { id: 'stroke-end', timeMs: 100, value: 4, easing: 'linear' },
           ],
         },
+        {
+          id: 'radius-track',
+          targetNodeId: baseNode.id,
+          property: 'radius',
+          keyframes: [
+            { id: 'radius-start', timeMs: 0, value: 0, easing: 'linear' },
+            { id: 'radius-end', timeMs: 100, value: 12, easing: 'linear' },
+          ],
+        },
       ],
     });
     const directComponent = { ...component, animations: [directStyleClip] };
     expect(componentAnimationsNeedPreactFrameFallback([instance], [directComponent])).toBe(false);
   });
 
-  it('retains the render fallback for advanced style and effect channels', () => {
-    const component = createAutoplayComponent();
+  it('retains the render fallback for radius tracks that require custom corner paths', () => {
+    const sourceComponent = createAutoplayComponent();
+    const sourceNode = sourceComponent.document.nodes[0];
+    if (sourceNode.type !== 'rect') throw new Error('Expected a rect component fixture.');
+    const baseNode = {
+      ...sourceNode,
+      style: {
+        ...sourceNode.style,
+        cornerRadii: { topLeft: 4, topRight: 4, bottomRight: 4, bottomLeft: 4 },
+      },
+    };
+    const component = {
+      ...sourceComponent,
+      document: { ...sourceComponent.document, nodes: [baseNode] },
+    };
     const instance = createComponentInstance(component, 100, 80, 'fallback-instance');
-    const baseNode = component.document.nodes[0];
     const advancedClip = createAnimationClip({
       id: 'advanced-style-clip',
-      name: 'Trim and Blur',
+      name: 'Custom Corner Radius',
       pageId: 'component-master',
       durationMs: 100,
       loop: true,
@@ -171,6 +192,42 @@ describe('Canvas component animation frame evaluation', () => {
     });
     expect(
       componentAnimationsNeedPreactFrameFallback([instance], [{ ...component, animations: [advancedClip] }]),
+    ).toBe(true);
+  });
+
+  it('retains the render fallback for uniform radius tracks when backdrop blur is present', () => {
+    const sourceComponent = createAutoplayComponent();
+    const sourceNode = sourceComponent.document.nodes[0];
+    if (sourceNode.type !== 'rect') throw new Error('Expected a rect component fixture.');
+    const backdropBlurNode = {
+      ...sourceNode,
+      effects: [{ id: 'backdrop-blur-effect', type: 'backdrop-blur' as const, radius: 8 }],
+    };
+    const component = {
+      ...sourceComponent,
+      document: { ...sourceComponent.document, nodes: [backdropBlurNode] },
+    };
+    const instance = createComponentInstance(component, 100, 80, 'backdrop-blur-fallback-instance');
+    const radiusClip = createAnimationClip({
+      id: 'backdrop-blur-radius-clip',
+      name: 'Blurred Card Radius',
+      pageId: 'component-master',
+      durationMs: 100,
+      loop: true,
+      autoplay: true,
+      tracks: [{
+        id: 'blurred-radius-track',
+        targetNodeId: backdropBlurNode.id,
+        property: 'radius',
+        keyframes: [
+          { id: 'blurred-radius-start', timeMs: 0, value: 0, easing: 'linear' },
+          { id: 'blurred-radius-end', timeMs: 100, value: 12, easing: 'linear' },
+        ],
+      }],
+    });
+
+    expect(
+      componentAnimationsNeedPreactFrameFallback([instance], [{ ...component, animations: [radiusClip] }]),
     ).toBe(true);
   });
 
