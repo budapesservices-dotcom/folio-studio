@@ -54,6 +54,7 @@ export function App() {
   const nodeLogicLeftSidebarPortalRef = useRef<HTMLDivElement>(null);
   const nodeLogicRightSidebarPortalRef = useRef<HTMLDivElement>(null);
   const selectionSourceRef = useRef<'layers' | 'canvas'>('canvas');
+  const prototypeInteractModeRef = useRef(false);
   const clipboardRef = useRef<StudioClipboardPayload | null>(null);
   const setProjectNameEditingRef = useRef<(editing: boolean) => void>(() => {});
   const chromeActionsRef = useRef<ReturnType<typeof useWorkspaceChromeActions> | null>(null);
@@ -364,6 +365,7 @@ export function App() {
 
   useWorkspaceShortcuts({
     activeEditorId: effectiveToolEditorId,
+    prototypeInteractModeRef,
     workspaceToolMode,
     hasSelectedBoneRef,
     editingComponentId: componentMaster.editingComponentId, state, componentState, isHydrating,
@@ -676,6 +678,7 @@ export function App() {
 
   const prototypeBridge = usePrototypeCanvasWorkspaceBridge({
     activeEditorId,
+    prototypeInteractModeRef,
     activePage,
     components: state.project.components,
     editingComponentId: componentMaster.editingComponent?.id ?? null,

@@ -483,6 +483,31 @@ export function Canvas({
     setPreviewNodes(nodes);
   };
 
+  // Interact Mode is a runtime preview surface, not an editor gesture surface.
+  // End any in-flight edit gesture once when the mode changes; pointer movement
+  // itself remains outside Preact state and outside this effect.
+  useEffect(() => {
+    if (prototypeMode !== 'interact') return;
+    cancelPendingPointerFrames();
+    clearMotionPathDrag();
+    rollbackActiveRigDrag();
+    releaseCapturedPointer();
+    updateToolSession(null);
+    updatePreview(null);
+    setPreviewCreateNodes(null);
+    setGuides([]);
+    setActiveAnchor(null);
+    setHoverPoint(null);
+    setHoverNodeId(null);
+    setHoveredAutoLayoutHandle(null);
+    setContextMenu(null);
+    setIsImageFileDragOver(false);
+    if (prototypeClickTimerRef.current !== null) {
+      window.clearTimeout(prototypeClickTimerRef.current);
+      prototypeClickTimerRef.current = null;
+    }
+  }, [prototypeMode]);
+
   const {
     assetById,
     assetCacheRevision,
@@ -530,7 +555,7 @@ export function Canvas({
     renderedSvgWidth,
     scrollAreaRef,
     svgRef,
-    rendererMode: nodeLogicFrameActive ? 'svg-dom' : rendererMode,
+    rendererMode: prototypeMode === 'interact' || nodeLogicFrameActive ? 'svg-dom' : rendererMode,
     onGpuMetrics,
     nodeOverrides,
   });
@@ -709,6 +734,11 @@ export function Canvas({
   };
 
   const handleLayerDragOver = (event: JSX.TargetedDragEvent<HTMLDivElement>) => {
+    if (prototypeMode === 'interact') {
+      event.preventDefault();
+      event.stopPropagation();
+      return;
+    }
     const types = event.dataTransfer ? Array.from(event.dataTransfer.types) : [];
     if (types.includes('application/x-folio-layer-ids')) {
       event.preventDefault();
@@ -723,6 +753,10 @@ export function Canvas({
   };
 
   const handleLayerDragLeave = (event: JSX.TargetedDragEvent<HTMLDivElement>) => {
+    if (prototypeMode === 'interact') {
+      setIsImageFileDragOver(false);
+      return;
+    }
     if (!isImageFileDragOver) return;
     const related = event.relatedTarget as Node | null;
     if (!related || !event.currentTarget.contains(related)) {
@@ -731,6 +765,12 @@ export function Canvas({
   };
 
   const handleLayerDrop = (event: JSX.TargetedDragEvent<HTMLDivElement>) => {
+    if (prototypeMode === 'interact') {
+      event.preventDefault();
+      event.stopPropagation();
+      setIsImageFileDragOver(false);
+      return;
+    }
     setIsImageFileDragOver(false);
     const payload = event.dataTransfer?.getData('application/x-folio-layer-ids');
     if (payload) {
@@ -829,6 +869,11 @@ export function Canvas({
   };
 
   const handlePasteboardContextMenu = (event: JSX.TargetedMouseEvent<HTMLDivElement>) => {
+    if (prototypeMode === 'interact') {
+      event.preventDefault();
+      event.stopPropagation();
+      return;
+    }
     if (!contextMenuActions) return;
     event.preventDefault();
     setContextMenu({
@@ -1157,6 +1202,7 @@ export function Canvas({
 
   const toolKeyDownRef = useRef<(event: KeyboardEvent) => void>(() => {});
   toolKeyDownRef.current = (event: KeyboardEvent) => {
+    if (prototypeMode === 'interact') return;
     if (inlineTextEdit) return;
     const targetEl = event.target instanceof Element ? event.target : null;
     if (
