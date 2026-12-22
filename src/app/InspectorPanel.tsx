@@ -26,8 +26,7 @@ import {
   InspectorVectorMaskingControl,
 } from './workspace/InspectorComponentLogicSection';
 import {
-  InspectorEmptyStateView,
-  InspectorMultiSelectionView,
+  InspectorFallbackSelectionState,
 } from './workspace/InspectorSelectionStates';
 import { StudioContextMenu } from './workspace/StudioContextMenu';
 import { resolveInspectorContext } from './workspace/inspectorContext';
@@ -622,29 +621,25 @@ export function InspectorPanel(props: InspectorPanelProps) {
           )}
           <InspectorSelectedNodeBody panel={props} selectedNode={selectedNode} />
         </>
-      ) : effectiveSelectedCount > 1 ? (
-        InspectorMultiSelectionView({
-          activeEditorId, selectedNodes: safeSelectedNodes, scopedNodes: props.scopedNodes ?? safeSelectedNodes,
-          effectiveSelectedCount, colorBlendMode: props.colorBlendMode,
-          onChangeColorBlendMode: props.onChangeColorBlendMode,
-          onDuplicateSelection, onCopySelection, onConvertToPath, onSimplifyPath, studioActions,
-        })
       ) : (
-        InspectorEmptyStateView({
-          activeEditorId,
-          editingMasterComponent,
-          renderIcon,
-          onUpdateMasterContract: props.onUpdateMasterContract,
-          onToggleComponentNodeLogic,
-          onQuickAdd,
-          hasImageInsert: Boolean(onInsertImageFiles),
-          onTriggerImagePicker: triggerImagePicker,
-          runtimeNodeOverrides: props.runtimeNodeOverrides,
-          runtimeExplicitNodeOverrides: props.runtimeExplicitNodeOverrides,
-          focusedDocument: props.focusedDocument,
-          onUpdatePageHeight: props.onUpdatePageHeight,
-          onCommitEdit: props.onCommitEdit,
-        })
+        <InspectorFallbackSelectionState
+          effectiveSelectedCount={effectiveSelectedCount}
+          multiSelectionProps={{
+            activeEditorId, selectedNodes: safeSelectedNodes, scopedNodes: props.scopedNodes ?? safeSelectedNodes,
+            effectiveSelectedCount, colorBlendMode: props.colorBlendMode,
+            onChangeColorBlendMode: props.onChangeColorBlendMode,
+            onDuplicateSelection, onCopySelection, onConvertToPath, onSimplifyPath, studioActions,
+          }}
+          emptyStateProps={{
+            activeEditorId, editingMasterComponent, renderIcon,
+            onUpdateMasterContract: props.onUpdateMasterContract, onToggleComponentNodeLogic, onQuickAdd,
+            hasImageInsert: Boolean(onInsertImageFiles), onTriggerImagePicker: triggerImagePicker,
+            runtimeNodeOverrides: props.runtimeNodeOverrides,
+            runtimeExplicitNodeOverrides: props.runtimeExplicitNodeOverrides,
+            focusedDocument: props.focusedDocument,
+            onUpdatePageHeight: props.onUpdatePageHeight, onCommitEdit: props.onCommitEdit,
+          }}
+        />
       )}
         </>
       )}
