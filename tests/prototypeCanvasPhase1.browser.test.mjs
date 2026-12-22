@@ -263,7 +263,7 @@ describe('Prototype Canvas Phase 1 render gate and state freeze (Chromium)', () 
         'document.querySelector("svg.artboard[data-workspace=main]")?.getAttribute("data-renderer") === "svg-dom"',
         'SVG DOM hit targets restored while Interact Mode is active',
       );
-      const editorInputEvidence = await browser.evaluate(`() => {
+      const editorInputEvidence = await browser.evaluate(`(() => {
         const artboard = document.querySelector('svg.artboard[data-workspace="main"]');
         const target = document.querySelector('[data-node-id="hamburger-button"]');
         if (!artboard || !target) throw new Error('Interact Mode did not expose the trigger SVG wrapper');
