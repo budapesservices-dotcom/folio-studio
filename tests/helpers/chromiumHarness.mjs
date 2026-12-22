@@ -612,12 +612,32 @@ async function launchChromiumAttempt(targetUrl, options, attemptNumber) {
               request.onsuccess = () => resolve(request.result || []);
               request.onerror = () => reject(request.error || new Error('IndexedDB read failed'));
             });
-            const root = all.find((item) => item?.metadata?.id &&
-              item.metadata.id !== 'folio-component-canvas' &&
-              !item.metadata.id.startsWith('folio-page-'));
+            const stateTx = db.transaction('app-state', 'readonly');
+            const activePointer = await new Promise((resolve, reject) => {
+              const request = stateTx.objectStore('app-state').get('active-project');
+              request.onsuccess = () => resolve(request.result ?? null);
+              request.onerror = () => reject(request.error || new Error('Active project pointer read failed'));
+            });
+            const roots = all.filter((item) => item?.metadata?.id &&
+              item.metadata.id !== 'folio-component-canvas' && !item.metadata.id.startsWith('folio-page-'));
+            const activeProjectId = activePointer && typeof activePointer.projectId === 'string'
+              ? activePointer.projectId : null;
+            const pointedRoot = activeProjectId ? roots.find((item) => item.metadata.id === activeProjectId) : null;
+            const root = pointedRoot ?? roots.slice().sort((left, right) =>
+              Date.parse(right.metadata.updatedAt || '') - Date.parse(left.metadata.updatedAt || ''),
+            )[0];
             const activePage = root?.pages?.find((item) => item.id === root.activePageId);
             project = {
               recordCount: all.length,
+              activeProjectPointer: activeProjectId,
+              rootProjects: roots.map((item) => ({
+                id: item.metadata.id,
+                name: item.metadata.name ?? null,
+                updatedAt: item.metadata.updatedAt ?? null,
+                activePageId: item.activePageId ?? null,
+                nodeCount: item.pages?.find((page) => page.id === item.activePageId)?.document?.nodes?.length ?? null,
+              })),
+              selectedByBoot: root?.metadata?.id ?? null,
               id: root?.metadata?.id ?? null,
               name: root?.metadata?.name ?? null,
               updatedAt: root?.metadata?.updatedAt ?? null,

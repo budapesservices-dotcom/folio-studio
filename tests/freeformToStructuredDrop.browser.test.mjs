@@ -220,22 +220,35 @@ async function seedMainProject(browser, patch) {
       open.onsuccess = () => resolve(open.result);
       open.onerror = () => reject(open.error || new Error('IDB open failed'));
     });
-    const tx = db.transaction('projects', 'readwrite');
+    const stateTx = db.transaction('app-state', 'readonly');
+    const activePointer = await new Promise((resolve, reject) => {
+      const request = stateTx.objectStore('app-state').get('active-project');
+      request.onsuccess = () => resolve(request.result ?? null);
+      request.onerror = () => reject(request.error || new Error('Active project pointer read failed'));
+    });
+    const tx = db.transaction(['projects', 'app-state'], 'readwrite');
     const store = tx.objectStore('projects');
+    const appStateStore = tx.objectStore('app-state');
     const all = await new Promise((resolve, reject) => {
       const req = store.getAll();
       req.onsuccess = () => resolve(req.result || []);
       req.onerror = () => reject(req.error || new Error('IDB getAll failed'));
     });
-    const root = all.find(
-      (r) =>
-        r &&
-        r.metadata &&
-        typeof r.metadata.id === 'string' &&
-        r.metadata.id !== 'folio-component-canvas' &&
-        !r.metadata.id.startsWith('folio-page-'),
+    const roots = all.filter(
+      (record) =>
+        record &&
+        record.metadata &&
+        typeof record.metadata.id === 'string' &&
+        record.metadata.id !== 'folio-component-canvas' &&
+        !record.metadata.id.startsWith('folio-page-'),
     );
-    if (!root) throw new Error('Main project record missing in IndexedDB');
+    const activeProjectId =
+      activePointer && typeof activePointer.projectId === 'string' ? activePointer.projectId : null;
+    const root = (activeProjectId ? roots.find((record) => record.metadata.id === activeProjectId) : null)
+      ?? roots.sort((left, right) =>
+        Date.parse(right.metadata.updatedAt || '') - Date.parse(left.metadata.updatedAt || ''),
+      )[0];
+    if (!root) throw new Error('No active root project found in IndexedDB');
     const updated = {
       ...root,
       components: patchData.components || [],
@@ -246,6 +259,7 @@ async function seedMainProject(browser, patch) {
       ),
     };
     store.put(updated);
+    appStateStore.put({ key: 'active-project', projectId: root.metadata.id });
     await new Promise((resolve, reject) => {
       tx.oncomplete = resolve;
       tx.onerror = () => reject(tx.error || new Error('IDB put failed'));

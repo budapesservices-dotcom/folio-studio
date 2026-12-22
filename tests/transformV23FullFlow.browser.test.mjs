@@ -617,169 +617,13 @@ describe('FOLIO V2.3 — Real Chromium Full Transform E2E (Composition Scale + C
             req.onerror = () => reject(req.error);
           });
           db.close();
-          const root = all.find((r) => r?.metadata?.id && r.metadata.id !== 'folio-component-canvas' && !r.metadata.id.startsWith('folio-page-'));
-          const page = root?.pages?.find((p) => p.id === root.activePageId);
-          return page?.document?.nodes || [];
-        })()`);
-
-      try {
-        for (let i = 0; i < 100; i += 1) {
-          try {
-            const res = await fetch(origin);
-            if (res.ok) break;
-          } catch {
-            // waiting for Vite
-          }
-          await delay(50);
-        }
-
-        browser = await launchChromiumSession(fixturePath, {
-          chromiumBin: chromium,
-          profilePrefix: 'folio-v23-ui-chromium-',
-          matchUrlPrefix: 'file://',
-          waitForStableClick: true,
-        });
-        await browser.send('Emulation.setDeviceMetricsOverride', {
-          width: 1440,
-          height: 900,
-          deviceScaleFactor: 1,
-          mobile: false,
-        });
-        await browser.send('Storage.clearDataForOrigin', {
-          origin: new URL(origin).origin,
-          storageTypes: 'all',
-        });
-        await browser.navigate(origin);
-        await waitForCondition(
-          () => document.querySelector('.app-shell')?.getAttribute('aria-busy') === 'false',
-          [],
-          'initial FOLIO App hydration',
-        );
-        await waitForCondition(
-          () => Boolean(document.querySelector('.statusbar .status-right')?.classList.contains('save-saved')),
-          [],
-          'initial autosave ready',
-        );
-
-        // Seed an unscaled 640x320 Stack Frame with Rect, nested Frame, and Component instance children
-        const uiBadgeRect = {
-          ...createRectNode(20),
-          id: 'ui-v23-badge-rect',
-          name: 'UI Badge Rect',
-          x: 0,
-          y: 0,
-          width: 120,
-          height: 80,
-          style: { fill: '#10B981', stroke: '#0F172A', strokeWidth: 2, radius: 4 },
-        };
-        const uiBadgeComp = buildComponentDefinitionFromNodes(
-          [uiBadgeRect],
-          [uiBadgeRect.id],
-          'UIV23Badge',
-          { id: 'comp-ui-v23-e2e', now: '2026-01-01T00:00:00.000Z' },
-        );
-        if (!uiBadgeComp) throw new Error('Failed to create UI badge component');
-
-        const uiParentRaw = {
-          ...createFrameNode(21),
-          id: 'ui-v23-parent',
-          name: 'UI V23 Scaled Stack',
-          x: 80,
-          y: 100,
-          width: 640,
-          height: 320,
-          rotation: 0,
-          transformOrigin: 'top-left',
-          opacity: 1,
-          visible: true,
-          locked: false,
-          onCanvas: true,
-          clipContent: true,
-          style: { fill: '#E2E8F0', stroke: '#0F172A', strokeWidth: 2, radius: 8 },
-          layout: {
-            mode: 'flex',
-            direction: 'row',
-            wrap: 'nowrap',
-            justifyContent: 'start',
-            alignItems: 'start',
-            gap: 24,
-            padding: { top: 24, right: 24, bottom: 24, left: 24 },
-          },
-        };
-        const uiChildRectRaw = {
-          ...createRectNode(22),
-          id: 'ui-v23-child',
-          name: 'UI V23 Flow Child',
-          parentId: uiParentRaw.id,
-          x: 0,
-          y: 0,
-          width: 160,
-          height: 120,
-          rotation: 0,
-          visualOffset: { x: 16, y: 8 },
-          opacity: 1,
-          visible: true,
-          locked: false,
-          onCanvas: true,
-          style: { fill: '#2563EB', stroke: '#0F172A', strokeWidth: 2, radius: 6 },
-        };
-        const uiChildFrameRaw = {
-          ...createFrameNode(23),
-          id: 'ui-v23-child-frame',
-          name: 'UI V23 Child Frame',
-          parentId: uiParentRaw.id,
-          x: 0,
-          y: 0,
-          width: 160,
-          height: 120,
-          rotation: 0,
-          opacity: 1,
-          visible: true,
-          locked: false,
-          onCanvas: true,
-          clipContent: true,
-          style: { fill: '#F59E0B', stroke: '#0F172A', strokeWidth: 2, radius: 6 },
-        };
-        const uiChildCompRaw = {
-          ...createComponentInstance(uiBadgeComp, 0, 0, 'ui-v23-child-comp'),
-          name: 'UI V23 Component Child',
-          parentId: uiParentRaw.id,
-          width: 120,
-          height: 80,
-          onCanvas: true,
-        };
-
-        const seededNodes = applyAutoLayoutToNodes([
-          uiParentRaw,
-          uiChildRectRaw,
-          uiChildFrameRaw,
-          uiChildCompRaw,
-        ]);
-        const uiParent = seededNodes.find((n) => n.id === uiParentRaw.id);
-        const trackedUiIds = [
-          uiParentRaw.id,
-          uiChildRectRaw.id,
-          uiChildFrameRaw.id,
-          uiChildCompRaw.id,
-        ];
-
-        await browser.navigateToSeedPage();
-        await browser.evaluate(`(async () => {
-          const nodes = ${JSON.stringify(seededNodes)};
-          const badgeComp = ${JSON.stringify(uiBadgeComp)};
-          const open = indexedDB.open('folio-studio');
-          const db = await new Promise((resolve, reject) => {
-            open.onsuccess = () => resolve(open.result);
-            open.onerror = () => reject(open.error);
-          });
-          const tx = db.transaction('projects', 'readwrite');
-          const store = tx.objectStore('projects');
-          const all = await new Promise((resolve, reject) => {
-            const req = store.getAll();
-            req.onsuccess = () => resolve(req.result || []);
-            req.onerror = () => reject(req.error);
-          });
-          const root = all.find((r) => r?.metadata?.id && r.metadata.id !== 'folio-component-canvas' && !r.metadata.id.startsWith('folio-page-'));
+          const roots = all.filter((record) => record?.metadata?.id &&
+            record.metadata.id !== 'folio-component-canvas' && !record.metadata.id.startsWith('folio-page-'));
+          const activeProjectId = activePointer && typeof activePointer.projectId === 'string'
+            ? activePointer.projectId : null;
+          const root = (activeProjectId ? roots.find((record) => record.metadata.id === activeProjectId) : null)
+            ?? roots.sort((left, right) => Date.parse(right.metadata.updatedAt || '') - Date.parse(left.metadata.updatedAt || ''))[0];
+          if (!root) throw new Error('No active root project found in IndexedDB');
           const existingComps = Array.isArray(root.components) ? root.components.filter((c) => c.id !== badgeComp.id) : [];
           const updated = {
             ...root,
@@ -787,6 +631,7 @@ describe('FOLIO V2.3 — Real Chromium Full Transform E2E (Composition Scale + C
             pages: root.pages.map((p) => (p.id === root.activePageId ? { ...p, document: { ...p.document, nodes } } : p)),
           };
           store.put(updated);
+          appStateStore.put({ key: 'active-project', projectId: root.metadata.id });
           await new Promise((resolve, reject) => { tx.oncomplete = resolve; tx.onerror = () => reject(tx.error); });
           db.close();
         })()`);

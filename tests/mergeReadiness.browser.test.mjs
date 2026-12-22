@@ -2299,23 +2299,34 @@ describe('Folio Merge Readiness browser QA regressions (WEB-01..WEB-14 + SVG)', 
             open.onsuccess = () => resolve(open.result);
             open.onerror = () => reject(open.error);
           });
-          const tx = db.transaction('projects', 'readwrite');
+          const stateTx = db.transaction('app-state', 'readonly');
+          const activePointer = await new Promise((resolve, reject) => {
+            const request = stateTx.objectStore('app-state').get('active-project');
+            request.onsuccess = () => resolve(request.result ?? null);
+            request.onerror = () => reject(request.error || new Error('Active project pointer read failed'));
+          });
+          const tx = db.transaction(['projects', 'app-state'], 'readwrite');
           const store = tx.objectStore('projects');
+          const appStateStore = tx.objectStore('app-state');
           const all = await new Promise((resolve, reject) => {
             const request = store.getAll();
             request.onsuccess = () => resolve(request.result || []);
             request.onerror = () => reject(request.error);
           });
-          const root = all.find((item) => item?.metadata?.id &&
-            item.metadata.id !== 'folio-component-canvas' &&
-            !item.metadata.id.startsWith('folio-page-'));
-          if (!root) throw new Error('No persisted root project found for resize E2E fixture');
+          const roots = all.filter((item) => item?.metadata?.id &&
+            item.metadata.id !== 'folio-component-canvas' && !item.metadata.id.startsWith('folio-page-'));
+          const activeProjectId = activePointer && typeof activePointer.projectId === 'string'
+            ? activePointer.projectId : null;
+          const root = (activeProjectId ? roots.find((item) => item.metadata.id === activeProjectId) : null)
+            ?? roots.sort((left, right) => Date.parse(right.metadata.updatedAt || '') - Date.parse(left.metadata.updatedAt || ''))[0];
+          if (!root) throw new Error('No active root project found for resize E2E fixture');
           store.put({
             ...root,
             pages: root.pages.map((page) => page.id === root.activePageId
               ? { ...page, document: { ...page.document, nodes } }
               : page),
           });
+          appStateStore.put({ key: 'active-project', projectId: root.metadata.id });
           await new Promise((resolve, reject) => {
             tx.oncomplete = resolve;
             tx.onerror = () => reject(tx.error);
