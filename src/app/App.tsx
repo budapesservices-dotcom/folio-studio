@@ -679,6 +679,7 @@ export function App() {
     activePage,
     components: state.project.components,
     editingComponentId: componentMaster.editingComponent?.id ?? null,
+    componentDocument: componentCanvasDocument,
     focusedNodes: focusedDocument.nodes,
     pageRuntimeOverrides: pageLogicRuntime?.nodeOverrides,
     componentRuntimeOverrides: componentLogicRuntime?.nodeOverrides,

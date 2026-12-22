@@ -1,7 +1,15 @@
-import { useCallback, useEffect, useMemo, useState } from 'preact/hooks';
-import type { ComponentDefinition, DesignNode, FolioPage, PrototypeScopeAST } from '../../core/document/types';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'preact/hooks';
+import type { ComponentDefinition, DesignNode, FolioDocument, FolioPage, PrototypeScopeAST, PrototypeTransitionEdge } from '../../core/document/types';
 import type { EditorTarget } from '../editorContext';
-import type { PrototypeNodeOverride } from '../../engines/prototype/runtime';
+import type { CanvasPrototypeEvent } from '../../engines/canvas/canvasTypes';
+import { getCanvasAnimationFrameScopeKey, publishCanvasAnimationFrame } from '../../engines/canvas/animationFrameBridge';
+import { evaluateLayerTransitionProgress } from '../../engines/prototype/layerTransition';
+import type { PrototypeNodeOverride } from '../../engines/prototype/overrideResolution';
+import {
+  createPrototypeScopeAnimationTracks,
+  samplePrototypeScopeAnimationTracks,
+} from '../../engines/prototype/scopeTransitionAnimation';
+import { resolvePrototypeScopeTransition } from '../../engines/prototype/scopeEventEvaluator';
 import {
   DEFAULT_PROTOTYPE_SCOPE_UI_MEMORY,
   readPrototypeScopeUiMemory,
@@ -15,9 +23,16 @@ interface PrototypeCanvasWorkspaceBridgeOptions {
   activePage: FolioPage;
   components: readonly ComponentDefinition[];
   editingComponentId: string | null;
+  componentDocument?: FolioDocument | null;
   focusedNodes: readonly DesignNode[];
   pageRuntimeOverrides?: Readonly<Record<string, PrototypeNodeOverride>>;
   componentRuntimeOverrides?: Readonly<Record<string, PrototypeNodeOverride>>;
+}
+
+interface ReversibleHoverOrigin {
+  readonly fromStateId: string;
+  readonly toStateId: string;
+  readonly transition: PrototypeTransitionEdge;
 }
 
 function readVisibilityByScope(): Record<string, boolean> {
@@ -91,6 +106,7 @@ export interface PrototypeCanvasWorkspaceBridge {
     editingStateLabel: string | null;
     onPrototypeModeChange: (mode: PrototypeCanvasMode) => void;
     onResetPrototypePreview: () => void;
+    onPrototypeEvent: (event: CanvasPrototypeEvent) => void;
   };
   secondaryHostProps: {
     prototypeCanvasVisible: boolean;
@@ -102,6 +118,7 @@ export interface PrototypeCanvasWorkspaceBridge {
     onResetComponentPrototypePreview: () => void;
     onComponentCanvasFocus: () => void;
     onSelectPrototypeStatePreview: (scopeId: string, stateId: string) => void;
+    onComponentPrototypeEvent: (event: CanvasPrototypeEvent) => void;
   };
 }
 
@@ -110,6 +127,7 @@ export function usePrototypeCanvasWorkspaceBridge({
   activePage,
   components,
   editingComponentId,
+  componentDocument,
   focusedNodes,
   pageRuntimeOverrides,
   componentRuntimeOverrides,
@@ -121,6 +139,11 @@ export function usePrototypeCanvasWorkspaceBridge({
   const [uiMemoryByScope, setUiMemoryByScope] = useState<Record<string, PrototypeScopeUiMemory>>(
     readPrototypeScopeUiMemory,
   );
+  const uiMemoryByScopeRef = useRef(uiMemoryByScope);
+  uiMemoryByScopeRef.current = uiMemoryByScope;
+  const currentStateByScopeRef = useRef(new Map<string, string>());
+  const hoverOriginsByScopeRef = useRef(new Map<string, Map<string, ReversibleHoverOrigin>>());
+  const animationFrameIdsByScopeRef = useRef(new Map<string, number>());
 
   useEffect(() => {
     try {
@@ -163,17 +186,30 @@ export function usePrototypeCanvasWorkspaceBridge({
     ? uiMemoryByScope[componentScopeId] ?? DEFAULT_PROTOTYPE_SCOPE_UI_MEMORY
     : DEFAULT_PROTOTYPE_SCOPE_UI_MEMORY;
 
-  const pageNodeOverrides = useMemo(() => ({
+  const pageAutoRevealOverrides = useMemo(() => Object.fromEntries(
+    pageMemory.autoRevealNodeIds.map((nodeId) => [nodeId, { visible: true }]),
+  ), [pageMemory.autoRevealNodeIds]);
+  const componentAutoRevealOverrides = useMemo(() => Object.fromEntries(
+    componentMemory.autoRevealNodeIds.map((nodeId) => [nodeId, { visible: true }]),
+  ), [componentMemory.autoRevealNodeIds]);
+  const pageAmbientOverrides = useMemo(() => ({
     ...(pageRuntimeOverrides ?? {}),
+    ...pageAutoRevealOverrides,
+  }), [pageRuntimeOverrides, pageAutoRevealOverrides]);
+  const componentAmbientOverrides = useMemo(() => ({
+    ...(componentRuntimeOverrides ?? {}),
+    ...componentAutoRevealOverrides,
+  }), [componentRuntimeOverrides, componentAutoRevealOverrides]);
+
+  const pageNodeOverrides = useMemo(() => ({
+    ...pageAmbientOverrides,
     ...resolveStateOverrides(activePage.prototypeScope, pageMemory.editPreviewStateId),
-    ...Object.fromEntries(pageMemory.autoRevealNodeIds.map((nodeId) => [nodeId, { visible: true }])),
-  }), [pageRuntimeOverrides, activePage.prototypeScope, pageMemory]);
+  }), [pageAmbientOverrides, activePage.prototypeScope, pageMemory.editPreviewStateId]);
 
   const componentNodeOverrides = useMemo(() => ({
-    ...(componentRuntimeOverrides ?? {}),
+    ...componentAmbientOverrides,
     ...resolveStateOverrides(componentOwner?.prototypeScope, componentMemory.editPreviewStateId),
-    ...Object.fromEntries(componentMemory.autoRevealNodeIds.map((nodeId) => [nodeId, { visible: true }])),
-  }), [componentRuntimeOverrides, componentOwner?.prototypeScope, componentMemory]);
+  }), [componentAmbientOverrides, componentOwner?.prototypeScope, componentMemory.editPreviewStateId]);
 
   const pageEditingStateLabel = pageMemory.mode === 'edit' && pageMemory.editPreviewStateId
     ? activePage.prototypeScope?.states[pageMemory.editPreviewStateId]?.name ?? null
@@ -182,24 +218,242 @@ export function usePrototypeCanvasWorkspaceBridge({
     ? componentOwner?.prototypeScope?.states[componentMemory.editPreviewStateId]?.name ?? null
     : null;
 
+  const pageDocument = activePage.document;
+  const componentCanvasDocument = componentDocument ?? componentOwner?.document ?? null;
+
+  const cancelScopeAnimation = useCallback((
+    scopeId: string,
+    workspace: 'main' | 'component',
+    document: FolioDocument | null,
+  ) => {
+    const frameId = animationFrameIdsByScopeRef.current.get(scopeId);
+    if (frameId !== undefined) {
+      if (typeof cancelAnimationFrame === 'function') cancelAnimationFrame(frameId);
+      animationFrameIdsByScopeRef.current.delete(scopeId);
+      if (document) {
+        publishCanvasAnimationFrame(
+          getCanvasAnimationFrameScopeKey(workspace, document.id),
+          'prototype',
+          null,
+        );
+      }
+    }
+  }, []);
+
+  const commitPreviewState = useCallback((scopeId: string, stateId: string) => {
+    if (uiMemoryByScopeRef.current[scopeId]?.editPreviewStateId === stateId) return;
+    updateScopeMemory(scopeId, { editPreviewStateId: stateId });
+  }, [updateScopeMemory]);
+
+  const currentStateForScope = useCallback((
+    scopeId: string,
+    scope: PrototypeScopeAST,
+    memory: PrototypeScopeUiMemory,
+  ) => {
+    const runtimeStateId = currentStateByScopeRef.current.get(scopeId);
+    if (runtimeStateId && scope.states[runtimeStateId]) return runtimeStateId;
+    const previewStateId = memory.editPreviewStateId;
+    if (previewStateId && scope.states[previewStateId]) return previewStateId;
+    return scope.initialStateId;
+  }, []);
+
+  const runScopeTransition = useCallback((
+    scopeId: string,
+    scope: PrototypeScopeAST,
+    document: FolioDocument | null,
+    workspace: 'main' | 'component',
+    ambientOverrides: Readonly<Record<string, PrototypeNodeOverride>>,
+    fromStateId: string,
+    toStateId: string,
+    transition: PrototypeTransitionEdge,
+  ) => {
+    currentStateByScopeRef.current.set(scopeId, toStateId);
+    if (!document) {
+      commitPreviewState(scopeId, toStateId);
+      return;
+    }
+    cancelScopeAnimation(scopeId, workspace, document);
+    const fromState = scope.states[fromStateId];
+    const toState = scope.states[toStateId];
+    if (!fromState || !toState) return;
+
+    const tracks = createPrototypeScopeAnimationTracks(document, fromState, toState);
+    const durationMs = Math.max(0, Math.min(60000, transition.motion.durationMs));
+    if (tracks.length === 0 || durationMs <= 0 || typeof requestAnimationFrame !== 'function') {
+      commitPreviewState(scopeId, toStateId);
+      return;
+    }
+
+    const frameScopeKey = getCanvasAnimationFrameScopeKey(workspace, document.id);
+    const targetStateOverrides = resolveStateOverrides(scope, toStateId);
+    const startedAt = typeof performance !== 'undefined' ? performance.now() : Date.now();
+    const tick = (now: number) => {
+      const rawProgress = Math.max(0, Math.min(1, (now - startedAt) / durationMs));
+      const easedProgress = evaluateLayerTransitionProgress(
+        rawProgress,
+        transition.motion.easing,
+        transition.motion.spring,
+        durationMs,
+      );
+      const sampledOverrides = samplePrototypeScopeAnimationTracks(tracks, easedProgress, rawProgress);
+      const frameOverrides: Record<string, PrototypeNodeOverride> = {
+        ...ambientOverrides,
+        ...targetStateOverrides,
+      };
+      for (const [nodeId, override] of Object.entries(sampledOverrides)) {
+        frameOverrides[nodeId] = {
+          ...(frameOverrides[nodeId] ?? {}),
+          ...override,
+        };
+      }
+      publishCanvasAnimationFrame(frameScopeKey, 'prototype', {
+        document,
+        rigs: null,
+        nodeOverrides: frameOverrides,
+      });
+
+      if (rawProgress >= 1) {
+        commitPreviewState(scopeId, toStateId);
+        // Keep the final imperative sample for one paint so the Preact state commit
+        // can land before the frame source is released.
+        const releaseId = requestAnimationFrame(() => {
+          animationFrameIdsByScopeRef.current.delete(scopeId);
+          publishCanvasAnimationFrame(frameScopeKey, 'prototype', null);
+        });
+        animationFrameIdsByScopeRef.current.set(scopeId, releaseId);
+        return;
+      }
+      const nextFrameId = requestAnimationFrame(tick);
+      animationFrameIdsByScopeRef.current.set(scopeId, nextFrameId);
+    };
+
+    const firstFrameId = requestAnimationFrame(tick);
+    animationFrameIdsByScopeRef.current.set(scopeId, firstFrameId);
+  }, [cancelScopeAnimation, commitPreviewState]);
+
+  const handleScopeEvent = useCallback((
+    scopeId: string,
+    scope: PrototypeScopeAST | undefined,
+    document: FolioDocument | null,
+    workspace: 'main' | 'component',
+    ambientOverrides: Readonly<Record<string, PrototypeNodeOverride>>,
+    event: CanvasPrototypeEvent,
+  ) => {
+    if (!scope) return;
+    const memory = uiMemoryByScopeRef.current[scopeId] ?? DEFAULT_PROTOTYPE_SCOPE_UI_MEMORY;
+    if (memory.mode !== 'interact') return;
+
+    const currentStateId = currentStateForScope(scopeId, scope, memory);
+    const hoverMap = hoverOriginsByScopeRef.current.get(scopeId) ?? new Map<string, ReversibleHoverOrigin>();
+    hoverOriginsByScopeRef.current.set(scopeId, hoverMap);
+
+    if (event.type === 'pointerLeave') {
+      for (const nodeId of event.nodePath) {
+        const origin = hoverMap.get(nodeId);
+        if (!origin) continue;
+        hoverMap.delete(nodeId);
+        const activeStateId = currentStateForScope(scopeId, scope, memory);
+        if (activeStateId !== origin.toStateId) continue;
+        runScopeTransition(
+          scopeId,
+          scope,
+          document,
+          workspace,
+          ambientOverrides,
+          activeStateId,
+          origin.fromStateId,
+          origin.transition,
+        );
+        break;
+      }
+      return;
+    }
+
+    const match = resolvePrototypeScopeTransition(scope, currentStateId, event);
+    if (!match) return;
+    if (
+      event.type === 'pointerEnter' &&
+      match.transition.trigger.type === 'hover' &&
+      match.transition.trigger.reversible
+    ) {
+      const nodeId = match.transition.sourceNodeId ?? event.nodePath[0] ?? '__scope__';
+      hoverMap.set(nodeId, {
+        fromStateId: match.fromStateId,
+        toStateId: match.toStateId,
+        transition: match.transition,
+      });
+    } else if (event.type === 'click' || event.type === 'doubleClick') {
+      hoverMap.clear();
+    }
+
+    runScopeTransition(
+      scopeId,
+      scope,
+      document,
+      workspace,
+      ambientOverrides,
+      match.fromStateId,
+      match.toStateId,
+      match.transition,
+    );
+  }, [currentStateForScope, runScopeTransition]);
+
   const setPageMode = useCallback((mode: PrototypeCanvasMode) => {
+    if (mode === 'edit' && activePage.prototypeScope) {
+      const currentStateId = currentStateForScope(
+        pageScopeId,
+        activePage.prototypeScope,
+        uiMemoryByScopeRef.current[pageScopeId] ?? DEFAULT_PROTOTYPE_SCOPE_UI_MEMORY,
+      );
+      updateScopeMemory(pageScopeId, {
+        mode,
+        editPreviewStateId: currentStateId === activePage.prototypeScope.initialStateId ? null : currentStateId,
+      });
+      return;
+    }
     updateScopeMemory(pageScopeId, { mode });
-  }, [pageScopeId, updateScopeMemory]);
+  }, [activePage.prototypeScope, currentStateForScope, pageScopeId, updateScopeMemory]);
+
   const setComponentMode = useCallback((mode: PrototypeCanvasMode) => {
+    if (mode === 'edit' && componentOwner?.prototypeScope && componentScopeId) {
+      const currentStateId = currentStateForScope(
+        componentScopeId,
+        componentOwner.prototypeScope,
+        uiMemoryByScopeRef.current[componentScopeId] ?? DEFAULT_PROTOTYPE_SCOPE_UI_MEMORY,
+      );
+      updateScopeMemory(componentScopeId, {
+        mode,
+        editPreviewStateId: currentStateId === componentOwner.prototypeScope.initialStateId ? null : currentStateId,
+      });
+      return;
+    }
     if (componentScopeId) updateScopeMemory(componentScopeId, { mode });
-  }, [componentScopeId, updateScopeMemory]);
+  }, [componentOwner?.prototypeScope, componentScopeId, currentStateForScope, updateScopeMemory]);
+
   const resetPagePreview = useCallback(() => {
+    cancelScopeAnimation(pageScopeId, 'main', pageDocument);
+    if (activePage.prototypeScope) currentStateByScopeRef.current.set(pageScopeId, activePage.prototypeScope.initialStateId);
+    hoverOriginsByScopeRef.current.delete(pageScopeId);
     updateScopeMemory(pageScopeId, { editPreviewStateId: null });
-  }, [pageScopeId, updateScopeMemory]);
+  }, [activePage.prototypeScope, cancelScopeAnimation, pageDocument, pageScopeId, updateScopeMemory]);
+
   const resetComponentPreview = useCallback(() => {
-    if (componentScopeId) updateScopeMemory(componentScopeId, { editPreviewStateId: null });
-  }, [componentScopeId, updateScopeMemory]);
+    if (!componentScopeId) return;
+    cancelScopeAnimation(componentScopeId, 'component', componentCanvasDocument);
+    if (componentOwner?.prototypeScope) {
+      currentStateByScopeRef.current.set(componentScopeId, componentOwner.prototypeScope.initialStateId);
+    }
+    hoverOriginsByScopeRef.current.delete(componentScopeId);
+    updateScopeMemory(componentScopeId, { editPreviewStateId: null });
+  }, [cancelScopeAnimation, componentCanvasDocument, componentOwner?.prototypeScope, componentScopeId, updateScopeMemory]);
+
   const clearPageAutoReveal = useCallback(() => {
     updateScopeMemory(pageScopeId, { autoRevealNodeIds: [] });
   }, [pageScopeId, updateScopeMemory]);
   const clearComponentAutoReveal = useCallback(() => {
     if (componentScopeId) updateScopeMemory(componentScopeId, { autoRevealNodeIds: [] });
   }, [componentScopeId, updateScopeMemory]);
+
   const handleLayerTreeSelect = useCallback((
     nodeId: string,
     modifiers: LayerTreeModifiers,
@@ -208,9 +462,75 @@ export function usePrototypeCanvasWorkspaceBridge({
     selectLayer(nodeId, modifiers);
     updateScopeMemory(activeScopeId, { autoRevealNodeIds: collectHiddenAncestors(focusedNodes, nodeId) });
   }, [activeScopeId, focusedNodes, updateScopeMemory]);
+
   const selectStatePreview = useCallback((scopeId: string, stateId: string) => {
+    const targetScope = scopeId === pageScopeId
+      ? activePage.prototypeScope
+      : (componentScopeId === scopeId ? componentOwner?.prototypeScope : undefined);
+    const targetDocument = scopeId === pageScopeId
+      ? pageDocument
+      : (componentScopeId === scopeId ? componentCanvasDocument : null);
+    const workspace = scopeId === pageScopeId ? 'main' as const : 'component' as const;
+    if (!targetScope?.states[stateId]) return;
+    cancelScopeAnimation(scopeId, workspace, targetDocument);
+    currentStateByScopeRef.current.set(scopeId, stateId);
+    hoverOriginsByScopeRef.current.delete(scopeId);
     updateScopeMemory(scopeId, { editPreviewStateId: stateId });
-  }, [updateScopeMemory]);
+  }, [
+    activePage.prototypeScope,
+    cancelScopeAnimation,
+    componentCanvasDocument,
+    componentOwner?.prototypeScope,
+    componentScopeId,
+    pageDocument,
+    pageScopeId,
+    updateScopeMemory,
+  ]);
+
+  const onPagePrototypeEvent = useCallback((event: CanvasPrototypeEvent) => {
+    handleScopeEvent(
+      pageScopeId,
+      activePage.prototypeScope,
+      pageDocument,
+      'main',
+      pageAmbientOverrides,
+      event,
+    );
+  }, [activePage.prototypeScope, handleScopeEvent, pageAmbientOverrides, pageDocument, pageScopeId]);
+
+  const onComponentPrototypeEvent = useCallback((event: CanvasPrototypeEvent) => {
+    if (!componentScopeId || !componentOwner?.prototypeScope) return;
+    handleScopeEvent(
+      componentScopeId,
+      componentOwner.prototypeScope,
+      componentCanvasDocument,
+      'component',
+      componentAmbientOverrides,
+      event,
+    );
+  }, [
+    componentAmbientOverrides,
+    componentCanvasDocument,
+    componentOwner?.prototypeScope,
+    componentScopeId,
+    handleScopeEvent,
+  ]);
+
+  useEffect(() => () => {
+    for (const [scopeId, frameId] of animationFrameIdsByScopeRef.current) {
+      if (typeof cancelAnimationFrame === 'function') cancelAnimationFrame(frameId);
+      animationFrameIdsByScopeRef.current.delete(scopeId);
+    }
+    if (pageDocument) {
+      publishCanvasAnimationFrame(getCanvasAnimationFrameScopeKey('main', pageDocument.id), 'prototype', null);
+    }
+    if (componentCanvasDocument) {
+      publishCanvasAnimationFrame(getCanvasAnimationFrameScopeKey('component', componentCanvasDocument.id), 'prototype', null);
+    }
+  }, [componentCanvasDocument, pageDocument]);
+
+  const setPageResetFromScope = resetPagePreview;
+  const setComponentResetFromScope = resetComponentPreview;
 
   return {
     activeScopeId,
@@ -224,8 +544,8 @@ export function usePrototypeCanvasWorkspaceBridge({
     componentEditingStateLabel,
     setPageMode,
     setComponentMode,
-    resetPagePreview,
-    resetComponentPreview,
+    resetPagePreview: setPageResetFromScope,
+    resetComponentPreview: setComponentResetFromScope,
     clearPageAutoReveal,
     clearComponentAutoReveal,
     handleLayerTreeSelect,
@@ -235,6 +555,7 @@ export function usePrototypeCanvasWorkspaceBridge({
       editingStateLabel: pageEditingStateLabel,
       onPrototypeModeChange: setPageMode,
       onResetPrototypePreview: resetPagePreview,
+      onPrototypeEvent: onPagePrototypeEvent,
     },
     secondaryHostProps: {
       prototypeCanvasVisible: visible,
@@ -246,6 +567,7 @@ export function usePrototypeCanvasWorkspaceBridge({
       onResetComponentPrototypePreview: resetComponentPreview,
       onComponentCanvasFocus: clearComponentAutoReveal,
       onSelectPrototypeStatePreview: selectStatePreview,
+      onComponentPrototypeEvent,
     },
   };
 }

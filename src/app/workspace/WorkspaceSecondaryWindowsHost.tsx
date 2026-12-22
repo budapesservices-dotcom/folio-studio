@@ -4,6 +4,7 @@ import { buildVisualBoundsOptionsFromOverrides, computeResizeArtboardToContent }
 import type { AssetReference, FolioDocument, FolioPage, FolioProject } from '../../core/document/types';
 import type { NativeCommandEnvelope } from '../../core/commands/types';
 import type { CanvasContextMenuActions } from '../../engines/canvas/Canvas';
+import type { CanvasProps } from '../../engines/canvas/canvasTypes';
 import type { EditorTarget } from '../editorContext';
 import { stripUndefinedEntries, type MainCanvasCommandClient } from '../mainCanvasCommandClient';
 import { getWindowZIndex, WINDOW_LAYERING } from '../windowManager';
