@@ -129,7 +129,6 @@ export function useCanvasRigInteractions({
   const pendingRigPointerRef = useRef<PendingRigPointerSequence | null>(null);
   const replayPendingRigPointerRef = useRef<(() => void) | null>(null);
   const replayingPendingRigPointerRef = useRef(false);
-  const replayedPointerSequenceHasUpRef = useRef(false);
   const ikScratchRef = useRef<RigFkScratchBuffer | null>(null);
   const rigRuntimeRef = useRef<CanvasRigRuntime | null>(cachedCanvasRigRuntime);
   useEffect(() => {
@@ -246,6 +245,9 @@ export function useCanvasRigInteractions({
           up: null,
           resolveShapeAwareHitNodeId,
         };
+        // Capture immediately: pointermove/up must keep reaching this SVG while
+        // the optional runtime chunk is still loading.
+        capturePointer(event.currentTarget, event.pointerId);
       }
       void preloadCanvasRigRuntime()
         .then((loaded) => {
@@ -278,9 +280,9 @@ export function useCanvasRigInteractions({
       null;
 
     const captureRigPointer = () => {
-      // If a complete pointer sequence arrived while the chunk was loading, replay it
-      // without attempting capture after the browser has already released the pointer.
-      if (replayingPendingRigPointerRef.current && replayedPointerSequenceHasUpRef.current) return;
+      // A pending sequence already captured its pointer before the lazy import began.
+      // Keep that capture rather than trying to capture a pointer a second time.
+      if (replayingPendingRigPointerRef.current) return;
       capturePointer(event.currentTarget, event.pointerId);
     };
 
@@ -779,6 +781,9 @@ export function useCanvasRigInteractions({
   const handleRigLostPointerCapture = (event: JSX.TargetedPointerEvent<SVGSVGElement>) => {
     const pending = pendingRigPointerRef.current;
     if (pending && pending.pointerId === event.pointerId) {
+      // Pointer capture is implicitly released after pointerup. Preserve that queued
+      // sequence until the runtime loads so replay can finish the drag transaction.
+      if (pending.up) return;
       pendingRigPointerRef.current = null;
       return;
     }
@@ -798,7 +803,6 @@ export function useCanvasRigInteractions({
     ) return;
 
     replayingPendingRigPointerRef.current = true;
-    replayedPointerSequenceHasUpRef.current = pending.up !== null;
     try {
       handleRigPointerDown(restoreRigPointerEvent(pending.down), pending.resolveShapeAwareHitNodeId);
       if (pending.move) {
@@ -814,7 +818,6 @@ export function useCanvasRigInteractions({
       }
     } finally {
       replayingPendingRigPointerRef.current = false;
-      replayedPointerSequenceHasUpRef.current = false;
     }
   };
 
