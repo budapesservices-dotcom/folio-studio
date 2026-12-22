@@ -178,8 +178,9 @@ export function usePrototypeCanvasWorkspaceBridge({
   const [animationVisibilityOverridesByScope, setAnimationVisibilityOverridesByScope] = useState<
     Record<string, Readonly<Record<string, PrototypeNodeOverride>>>
   >({});
+  // updateScopeMemory synchronizes this ref before scheduling state updates.
+  // Do not overwrite it from a possibly stale render during batched UI transitions.
   const uiMemoryByScopeRef = useRef(uiMemoryByScope);
-  uiMemoryByScopeRef.current = uiMemoryByScope;
   const currentStateByScopeRef = useRef(new Map<string, string>());
   const hoverOriginsByScopeRef = useRef(new Map<string, Map<string, ReversibleHoverOrigin>>());
   const animationFrameIdsByScopeRef = useRef(new Map<string, number>());
@@ -239,9 +240,9 @@ export function usePrototypeCanvasWorkspaceBridge({
     }));
   }, [activeScopeId]);
 
-  const pageMemory = uiMemoryByScope[pageScopeId] ?? DEFAULT_PROTOTYPE_SCOPE_UI_MEMORY;
+  const pageMemory = uiMemoryByScopeRef.current[pageScopeId] ?? DEFAULT_PROTOTYPE_SCOPE_UI_MEMORY;
   const componentMemory = componentScopeId
-    ? uiMemoryByScope[componentScopeId] ?? DEFAULT_PROTOTYPE_SCOPE_UI_MEMORY
+    ? uiMemoryByScopeRef.current[componentScopeId] ?? DEFAULT_PROTOTYPE_SCOPE_UI_MEMORY
     : DEFAULT_PROTOTYPE_SCOPE_UI_MEMORY;
 
   useLayoutEffect(() => {
