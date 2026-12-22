@@ -352,9 +352,10 @@ describe('Prototype Canvas Phase 1 render gate and state freeze (Chromium)', () 
       );
       const midTweenEvidence = await browser.evaluate(`(() => {
         const wrapper = document.querySelector('[data-node-id="drawer-panel"]');
-        const shape = wrapper?.querySelector('rect');
+        const visual = wrapper?.querySelector(':scope > .canvas-node') ?? wrapper;
+        const shape = visual?.querySelector('rect');
         return {
-          runtimeTransform: wrapper?.getAttribute('transform') ?? null,
+          runtimeTransform: visual?.getAttribute('transform') ?? null,
           shapeX: shape?.getAttribute('x') ?? null,
         };
       })()`);
@@ -373,9 +374,10 @@ describe('Prototype Canvas Phase 1 render gate and state freeze (Chromium)', () 
       );
       const settledTweenEvidence = await browser.evaluate(`(() => {
         const wrapper = document.querySelector('[data-node-id="drawer-panel"]');
-        const shape = wrapper?.querySelector('rect');
+        const visual = wrapper?.querySelector(':scope > .canvas-node') ?? wrapper;
+        const shape = visual?.querySelector('rect');
         return {
-          runtimeTransform: wrapper?.getAttribute('transform') ?? null,
+          runtimeTransform: visual?.getAttribute('transform') ?? null,
           shapeX: shape?.getAttribute('x') ?? null,
         };
       })()`);
@@ -622,9 +624,10 @@ describe('Prototype Canvas Phase 1 render gate and state freeze (Chromium)', () 
       );
       const componentMidTweenEvidence = await browser.evaluate(`(() => {
         const wrapper = document.querySelector('[data-node-id="component-drawer"]');
-        const shape = wrapper?.querySelector('rect');
+        const visual = wrapper?.querySelector(':scope > .canvas-node') ?? wrapper;
+        const shape = visual?.querySelector('rect');
         return {
-          runtimeTransform: wrapper?.getAttribute('transform') ?? null,
+          runtimeTransform: visual?.getAttribute('transform') ?? null,
           shapeX: shape?.getAttribute('x') ?? null,
         };
       })()`);
@@ -639,9 +642,10 @@ describe('Prototype Canvas Phase 1 render gate and state freeze (Chromium)', () 
       );
       const componentSettledTweenEvidence = await browser.evaluate(`(() => {
         const wrapper = document.querySelector('[data-node-id="component-drawer"]');
-        const shape = wrapper?.querySelector('rect');
+        const visual = wrapper?.querySelector(':scope > .canvas-node') ?? wrapper;
+        const shape = visual?.querySelector('rect');
         return {
-          runtimeTransform: wrapper?.getAttribute('transform') ?? null,
+          runtimeTransform: visual?.getAttribute('transform') ?? null,
           shapeX: shape?.getAttribute('x') ?? null,
         };
       })()`);
