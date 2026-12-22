@@ -194,6 +194,9 @@ export default defineConfig(({ command, mode }) => {
     manifest: true,
     rollupOptions: {
       output: {
+        // Manual chunk membership is explicit: do not pull transitive dependencies into
+        // a lazy runtime chunk when those dependencies are also used by the initial graph.
+        onlyExplicitManualChunks: true,
         manualChunks(id) {
           if (id.includes('node_modules/preact')) return 'vendor-preact';
           if (id.includes('/src/core/document/vectorDrawing')) {
