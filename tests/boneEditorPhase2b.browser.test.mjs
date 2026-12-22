@@ -720,8 +720,8 @@ describe('Phase 2B / 2B.1 — Visual Bone Editor, All 9 Canvas Tools & Component
         await browser.evaluate(`document.querySelector('[data-testid="main-canvas-rig-mode-btn"]').click()`);
         await waitForApp(
           browser,
-          `document.querySelector('[data-testid="tool-rack-btn-bone-create"]')`,
-          'Main Page Rig Mode active',
+          `document.querySelector('[data-testid="studio-tool-rail"]')?.getAttribute('data-tool-mode') === 'animation' && document.querySelector('[data-testid="bone-hierarchy-panel"]')`,
+          'Main Page Rig Mode and Bone Hierarchy ready',
         );
         await browser.evaluate(`document.querySelector('[data-testid="tool-rack-btn-bone-create"]').click()`);
         await waitForApp(
