@@ -624,8 +624,13 @@ describe('Prototype Canvas Phase 1 render gate and state freeze (Chromium)', () 
       );
       await waitFor(
         browser,
-        '!!document.querySelector("[data-node-id=drawer-panel]")',
-        'Auto-Revealed hidden layer rendered',
+        'document.querySelector("svg.artboard[data-workspace=main]")?.getAttribute("data-renderer") === "gpu-hybrid"',
+        'GPU hybrid renderer remains active after Auto-Reveal',
+      );
+      await waitFor(
+        browser,
+        'document.querySelector("svg.artboard[data-workspace=main]")?.getAttribute("data-test-visible-override-ids")?.split(",").includes("drawer-panel")',
+        'Auto-Revealed hidden layer is included in the GPU render list',
       );
     } catch (error) {
       await logBrowserFailure(

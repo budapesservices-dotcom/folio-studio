@@ -1497,6 +1497,11 @@ export function Canvas({
             data-workspace={workspace}
             data-breakpoint={activeBreakpoint}
             data-renderer={gpuHybridActive ? 'gpu-hybrid' : 'svg-dom'}
+            data-test-visible-override-ids={import.meta.env.MODE === 'test'
+              ? Object.keys(nodeOverrides ?? {})
+                  .filter((nodeId) => sceneVisibleRenderNodes.some((node) => node.id === nodeId))
+                  .join(',')
+              : undefined}
             data-height-mode={pageHeightMetrics.mode}
             data-tool-session-kind={toolSession?.kind ?? 'idle'}
             data-tool-session-mode={toolSession?.kind === 'select-transform' ? toolSession.mode : undefined}
