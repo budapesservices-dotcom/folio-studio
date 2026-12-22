@@ -223,6 +223,10 @@ async function seedProject(browser, patch) {
     const activePageId = root.activePageId;
     const updated = {
       ...root,
+      // Fixture nodes replace this page's entire node set; discard only clips owned by that page.
+      ...(Array.isArray(root.animations)
+        ? { animations: root.animations.filter((clip) => clip.pageId !== activePageId) }
+        : {}),
       ...(patchData.components !== undefined ? { components: patchData.components } : {}),
       ...(patchData.logicGraphs !== undefined
         ? {
