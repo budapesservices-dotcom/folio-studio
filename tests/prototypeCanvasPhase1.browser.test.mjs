@@ -122,8 +122,6 @@ describe('Prototype Canvas Phase 1 render gate and state freeze (Chromium)', () 
       await vite.close();
     }
   }, 180000);
-});
-
 
   browserIt('opens a hamburger drawer outside a clipped Navbar, edits the frozen Open state and resets to Closed', async () => {
     const vite = await startViteApp();

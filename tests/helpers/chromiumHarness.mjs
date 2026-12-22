@@ -506,7 +506,10 @@ async function launchChromiumAttempt(targetUrl, options, attemptNumber) {
               const pt = { x: left + (right - left) / 2, y: top + (bottom - top) / 2 };
               const hit = document.elementFromPoint(pt.x, pt.y);
               if (!hit || !(hit === element || element.contains(hit))) {
-                reject(new Error(`Click target occluded: ${targetSelector}`));
+                const blocker = hit instanceof Element
+                  ? `${hit.tagName.toLowerCase()}.${typeof hit.className === 'string' ? hit.className.trim().replace(/\\s+/g, '.') : ''} [z=${getComputedStyle(hit).zIndex}] ${hit.outerHTML.slice(0, 220)}`
+                  : 'no element';
+                reject(new Error(`Click target occluded: ${targetSelector}; blocker: ${blocker}`));
                 return;
               }
               resolve(pt);
