@@ -275,7 +275,6 @@ export function App() {
   const prototypeScopeOwnerId = prototypeScopeKind === 'component' ? componentMaster.editingComponent!.id : activePage.id;
   const activePrototypeScopeId = `${prototypeScopeKind}:${prototypeScopeOwnerId}`;
   const prototypeCanvasVisible = prototypeVisibilityByScope[activePrototypeScopeId] ?? false;
-  const activePrototypeUiMemory = prototypeUiMemoryByScope[activePrototypeScopeId] ?? DEFAULT_PROTOTYPE_SCOPE_UI_MEMORY;
   const updatePrototypeScopeUiMemory = useCallback((
     scopeId: string,
     patch: Partial<PrototypeScopeUiMemory>,
