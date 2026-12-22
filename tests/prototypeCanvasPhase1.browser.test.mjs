@@ -619,7 +619,7 @@ describe('Prototype Canvas Phase 1 render gate and state freeze (Chromium)', () 
       await browser.click(drawerLayerSelector);
       await waitFor(
         browser,
-        'JSON.parse(localStorage.getItem("folio.prototype-canvas.editor-memory.v1") || "{}")[' + pageScopeKeyLiteral + ']?.autoRevealNodeIds?.includes("drawer-panel")',
+        'JSON.parse(localStorage.getItem("folio.prototype-canvas.editor-memory.v1") || "{}")[document.querySelector(".prototype-canvas-panel small").textContent]?.autoRevealNodeIds?.includes("drawer-panel")',
         'hidden DrawerPanel Auto-Reveal UI memory',
       );
       await waitFor(
