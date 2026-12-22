@@ -143,6 +143,7 @@ function prototypeEventDiagnosticsExpression(workspace, nodeId) {
         mode: control.querySelector('[aria-pressed="true"]')?.getAttribute('data-testid') ?? null,
         reset: control.querySelector('[data-testid$="reset-prototype-state"]')?.outerHTML ?? null,
       })),
+      bridgeTrace: window.__folioPrototypeBridgeDebug ?? [],
     };
   })()`;
 }
@@ -816,8 +817,11 @@ describe('Prototype Canvas Phase 1 render gate and state freeze (Chromium)', () 
             modeButtonAnywhere: Boolean(document.querySelector('[data-testid="component-prototype-interact-mode"]')),
             notices: Array.from(document.querySelectorAll('[role="alert"], [role="status"]')).map((node) => node.textContent).filter(Boolean).slice(-12),
             prototypeInputTrace: window.__folioPrototypeEventTrace ?? [],
+            prototypeBridgeTrace: window.__folioPrototypeBridgeDebug ?? [],
             componentSvgMode: document.querySelector('svg.artboard[data-workspace="component"]')?.getAttribute('data-prototype-mode') ?? null,
             componentSvgRenderer: document.querySelector('svg.artboard[data-workspace="component"]')?.getAttribute('data-renderer') ?? null,
+            componentEventHandler: document.querySelector('svg.artboard[data-workspace="component"]')?.getAttribute('data-prototype-event-handler') ?? null,
+            componentLastEvent: document.querySelector('svg.artboard[data-workspace="component"]')?.getAttribute('data-prototype-last-event-type') ?? null,
             visibleWorkspaceWindows: Array.from(document.querySelectorAll('.workspace')).map((node) => ({
               id: node.id,
               className: typeof node.className === 'string' ? node.className : '',
