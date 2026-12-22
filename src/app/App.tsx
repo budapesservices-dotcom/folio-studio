@@ -41,87 +41,16 @@ import { WorkspaceSecondaryWindowsHost } from './workspace/WorkspaceSecondaryWin
 import { WorkspaceShellOverlays } from './workspace/WorkspaceShellOverlays';
 import { isNodeLogicWorkspaceActive, shouldShowGlobalToolRail } from './workspace/workspaceWindowVisibility';
 import { useRigEditorController } from './workspace/useRigEditorController';
-import type { DocumentRigPoseInput, PrototypeScopeAST } from '../core/document/types';
+import type { DocumentRigPoseInput } from '../core/document/types';
 import type { WorkspaceToolMode } from '../engines/canvas/tools/types';
 import type { PrototypeNodeOverride, PrototypeRuntimeSnapshot } from '../engines/prototype/runtime';
-import { DEFAULT_PROTOTYPE_SCOPE_UI_MEMORY, readPrototypeScopeUiMemory, updatePrototypeScopeUiMemory as updatePrototypeScopeUiMemoryMap, type PrototypeScopeUiMemory } from './workspace/prototypeScopeUiMemory';
-
-function resolvePrototypeStateOverrides(
-  scope: PrototypeScopeAST | undefined,
-  previewStateId: string | null,
-): Readonly<Record<string, PrototypeNodeOverride>> {
-  if (!scope) return {};
-  const stateId = previewStateId && scope.states[previewStateId]
-    ? previewStateId
-    : scope.initialStateId;
-  const state = scope.states[stateId];
-  if (!state) return {};
-  return Object.fromEntries(Object.entries(state.propertyOverrides).map(([nodeId, properties]) => [
-    nodeId,
-    properties as PrototypeNodeOverride,
-  ]));
-}
-
-function collectHiddenLayerAncestors(
-  nodes: readonly { id: string; parentId?: string | null; visible: boolean }[],
-  nodeId: string,
-): string[] {
-  const nodeById = new Map(nodes.map((node) => [node.id, node]));
-  const result: string[] = [];
-  const visited = new Set<string>();
-  let current = nodeById.get(nodeId);
-  while (current && !visited.has(current.id)) {
-    visited.add(current.id);
-    if (!current.visible) result.push(current.id);
-    current = current.parentId ? nodeById.get(current.parentId) : undefined;
-  }
-  return result;
-}
+import { usePrototypeCanvasWorkspaceBridge } from './workspace/usePrototypeCanvasWorkspaceBridge';
+import { useWorkspaceLogicRuntimeSnapshot } from './workspace/useWorkspaceLogicRuntimeSnapshot';
 
 export function App() {
   const [activeEditorId, setActiveEditorId] = useState<EditorTarget>('main');
   const [notice, setNotice] = useState('');
-  const [prototypeVisibilityByScope, setPrototypeVisibilityByScope] = useState<Record<string, boolean>>(() => {
-    try {
-      const raw = localStorage.getItem('folio.prototype-canvas.visibility.v1');
-      if (!raw) return {};
-      const parsed: unknown = JSON.parse(raw);
-      if (parsed === null || typeof parsed !== 'object' || Array.isArray(parsed)) return {};
-      return Object.fromEntries(Object.entries(parsed).filter(([key, value]) =>
-        key.length <= 256 && typeof value === 'boolean'));
-    } catch {
-      return {};
-    }
-  });
-  // Editor-only prototype state: never part of FolioProject, .flop JSON or export payloads.
-  const [prototypeUiMemoryByScope, setPrototypeUiMemoryByScope] = useState<Record<string, PrototypeScopeUiMemory>>(
-    readPrototypeScopeUiMemory,
-  );
-  const [logicRuntimeState, setLogicRuntimeState] = useState<{
-    readonly scope: 'page' | 'component' | 'project';
-    readonly targetId?: string;
-    readonly nodeOverrides: Readonly<Record<string, PrototypeNodeOverride>>;
-    readonly explicitNodeOverrides?: Readonly<Record<string, PrototypeNodeOverride>>;
-  } | null>(null);
-  const handleLogicRuntimeSnapshotChange = useCallback(
-    (
-      snapshot: PrototypeRuntimeSnapshot | null,
-      scope: 'page' | 'component' | 'project',
-      targetId?: string,
-    ) => {
-      if (!snapshot || Object.keys(snapshot.nodeOverrides).length === 0) {
-        setLogicRuntimeState(null);
-        return;
-      }
-      setLogicRuntimeState({
-        scope,
-        targetId,
-        nodeOverrides: snapshot.nodeOverrides,
-        explicitNodeOverrides: snapshot.explicitNodeOverrides,
-      });
-    },
-    [],
-  );
+  const { logicRuntimeState, handleLogicRuntimeSnapshotChange } = useWorkspaceLogicRuntimeSnapshot();
   const appShellRef = useRef<HTMLDivElement | null>(null);
   const nodeLogicLeftSidebarPortalRef = useRef<HTMLDivElement>(null);
   const nodeLogicRightSidebarPortalRef = useRef<HTMLDivElement>(null);
@@ -232,37 +161,7 @@ export function App() {
   const pages = state.project.pages;
   const activePageId = state.project.activePageId;
   const activePage = getActivePage(state.project);
-  const prototypeScopeKind = activeEditorId === 'component' && componentMaster.editingComponent ? 'component' as const : 'page' as const;
-  const prototypeScopeOwnerId = prototypeScopeKind === 'component' ? componentMaster.editingComponent!.id : activePage.id;
-  const activePrototypeScopeId = `${prototypeScopeKind}:${prototypeScopeOwnerId}`;
-  const prototypeCanvasVisible = prototypeVisibilityByScope[activePrototypeScopeId] ?? false;
-  const updatePrototypeScopeUiMemory = useCallback((
-    scopeId: string,
-    patch: Partial<PrototypeScopeUiMemory>,
-  ) => {
-    setPrototypeUiMemoryByScope((current) => updatePrototypeScopeUiMemoryMap(current, scopeId, patch));
-  }, []);
-  useEffect(() => {
-    try {
-      localStorage.setItem('folio.prototype-canvas.editor-memory.v1', JSON.stringify(prototypeUiMemoryByScope));
-    } catch {
-      // Editor-only scoped preview/mode state is best-effort and is never serialized into the project.
-    }
-  }, [prototypeUiMemoryByScope]);
   const projectApplications = getProjectApplications(state.project);
-  useEffect(() => {
-    try {
-      localStorage.setItem('folio.prototype-canvas.visibility.v1', JSON.stringify(prototypeVisibilityByScope));
-    } catch {
-      // Per-scope panel visibility is editor UI memory, not project data.
-    }
-  }, [prototypeVisibilityByScope]);
-  const togglePrototypeCanvas = useCallback(() => {
-    setPrototypeVisibilityByScope((current) => ({
-      ...current,
-      [activePrototypeScopeId]: !(current[activePrototypeScopeId] ?? false),
-    }));
-  }, [activePrototypeScopeId]);
   const activeApplication = getActiveApplication(state.project);
   const ownedComponents = state.project.components;
   const focusedEditor = getActiveEditorContext(activeEditorId, state, componentState);
@@ -776,47 +675,15 @@ export function App() {
       : null;
   const activeLogicRuntime = activeEditorId === 'component' ? componentLogicRuntime : pageLogicRuntime;
 
-  const activePagePrototypeScopeId = `page:${activePage.id}`;
-  const componentPrototypeOwner = componentMaster.editingComponent
-    ? state.project.components.find((item) => item.id === componentMaster.editingComponent!.id)
-    : undefined;
-  const activeComponentPrototypeScopeId = componentPrototypeOwner
-    ? `component:${componentPrototypeOwner.id}`
-    : null;
-  const pagePrototypeUiMemory = prototypeUiMemoryByScope[activePagePrototypeScopeId] ?? DEFAULT_PROTOTYPE_SCOPE_UI_MEMORY;
-  const componentPrototypeUiMemory = activeComponentPrototypeScopeId
-    ? prototypeUiMemoryByScope[activeComponentPrototypeScopeId] ?? DEFAULT_PROTOTYPE_SCOPE_UI_MEMORY
-    : DEFAULT_PROTOTYPE_SCOPE_UI_MEMORY;
-  const pagePrototypeBaseOverrides = resolvePrototypeStateOverrides(
-    activePage.prototypeScope,
-    pagePrototypeUiMemory.editPreviewStateId,
-  );
-  const componentPrototypeBaseOverrides = resolvePrototypeStateOverrides(
-    componentPrototypeOwner?.prototypeScope,
-    componentPrototypeUiMemory.editPreviewStateId,
-  );
-  const pageAutoRevealOverrides = Object.fromEntries(
-    pagePrototypeUiMemory.autoRevealNodeIds.map((nodeId) => [nodeId, { visible: true }]),
-  ) as Readonly<Record<string, PrototypeNodeOverride>>;
-  const componentAutoRevealOverrides = Object.fromEntries(
-    componentPrototypeUiMemory.autoRevealNodeIds.map((nodeId) => [nodeId, { visible: true }]),
-  ) as Readonly<Record<string, PrototypeNodeOverride>>;
-  const pageCanvasNodeOverrides: Readonly<Record<string, PrototypeNodeOverride>> = {
-    ...(pageLogicRuntime?.nodeOverrides ?? {}),
-    ...pagePrototypeBaseOverrides,
-    ...pageAutoRevealOverrides,
-  };
-  const componentCanvasNodeOverrides: Readonly<Record<string, PrototypeNodeOverride>> = {
-    ...(componentLogicRuntime?.nodeOverrides ?? {}),
-    ...componentPrototypeBaseOverrides,
-    ...componentAutoRevealOverrides,
-  };
-  const pageEditingStateName = pagePrototypeUiMemory.mode === 'edit' && pagePrototypeUiMemory.editPreviewStateId
-    ? activePage.prototypeScope?.states[pagePrototypeUiMemory.editPreviewStateId]?.name ?? null
-    : null;
-  const componentEditingStateName = componentPrototypeUiMemory.mode === 'edit' && componentPrototypeUiMemory.editPreviewStateId
-    ? componentPrototypeOwner?.prototypeScope?.states[componentPrototypeUiMemory.editPreviewStateId]?.name ?? null
-    : null;
+  const prototypeBridge = usePrototypeCanvasWorkspaceBridge({
+    activeEditorId,
+    activePage,
+    components: state.project.components,
+    editingComponentId: componentMaster.editingComponent?.id ?? null,
+    focusedNodes: focusedDocument.nodes,
+    pageRuntimeOverrides: pageLogicRuntime?.nodeOverrides,
+    componentRuntimeOverrides: componentLogicRuntime?.nodeOverrides,
+  });
 
   return (
     <div
@@ -983,11 +850,7 @@ export function App() {
           'Each Layer is one object. Drag an object that is off Canvas to restore it; an object already on Canvas cannot be duplicated by dragging.',
           ['CTRL/CMD + M: MASK', 'CTRL/CMD + SHIFT + M: UNMASK'],
         )}
-        onSelectLayer={(nodeId, modifiers) => {
-          layers.selectLayerFromPanel(nodeId, modifiers);
-          const hiddenIds = collectHiddenLayerAncestors(focusedDocument.nodes, nodeId);
-          updatePrototypeScopeUiMemory(activePrototypeScopeId, { autoRevealNodeIds: hiddenIds });
-        }}
+        onSelectLayer={(nodeId, modifiers) => prototypeBridge.handleLayerTreeSelect(nodeId, modifiers, layers.selectLayerFromPanel)}
         onOpenContextMenu={layers.openLayerContextMenu}
         onStartDrag={layers.startLayerDrag}
         onDragOver={layers.updateLayerDropTarget}
@@ -1060,7 +923,7 @@ export function App() {
         canRedo={focusedEditor.state.future.length > 0}
         onPositionChange={windows.setCanvasPosition}
         onSizeChange={windows.setCanvasSize}
-        onFocus={() => { windows.focusWindow('main-canvas'); setActiveEditorId('main'); selectionSourceRef.current = 'canvas'; updatePrototypeScopeUiMemory(activePagePrototypeScopeId, { autoRevealNodeIds: [] }); }}
+        onFocus={() => { windows.focusWindow('main-canvas'); setActiveEditorId('main'); selectionSourceRef.current = 'canvas'; prototypeBridge.clearPageAutoReveal(); }}
         onFocusMinimized={() => { windows.focusWindow('main-canvas'); setActiveEditorId('main'); }}
         onHoverHint={() => toolShell.updateToolbarHint('CANVAS', 'Scroll to pan vertically; Shift + scroll to pan horizontally; Ctrl/Cmd + scroll to zoom at pointer.', ['SCROLL: PAN Y', 'SHIFT + SCROLL: PAN X', 'CTRL/CMD + SCROLL: ZOOM'])}
         onAlign={(alignment) => selectionActions.alignSelection(alignment, 'main')}
@@ -1110,11 +973,7 @@ export function App() {
         showMorphCorrespondence={false}
         morphCorrespondenceMetaByNodeId={activeEditorId === 'main' ? pathStudio.morphCorrespondenceMetaByNodeId : undefined}
         onPickMorphStartVertex={undefined}
-        nodeOverrides={pageCanvasNodeOverrides}
-        prototypeMode={pagePrototypeUiMemory.mode}
-        editingStateLabel={pageEditingStateName}
-        onPrototypeModeChange={(mode) => updatePrototypeScopeUiMemory(activePagePrototypeScopeId, { mode })}
-        onResetPrototypePreview={() => updatePrototypeScopeUiMemory(activePagePrototypeScopeId, { editPreviewStateId: null })}
+        {...prototypeBridge.mainCanvasProps}
         instanceRigPosesByPath={rigEditor.instanceRigPosesByPath}
         rigEditor={rigEditor.mainCanvasRigEditorProps}
         pageRigModeActive={pageRigModeActive}
@@ -1173,8 +1032,6 @@ export function App() {
         componentCanUndo={componentState.past.length > 0}
         componentCanRedo={componentState.future.length > 0}
         componentCanvasVisible={componentCanvasVisible}
-        prototypeCanvasVisible={prototypeCanvasVisible}
-        onTogglePrototypeCanvas={togglePrototypeCanvas}
         nodeLogicVisible={nodeLogicVisible}
         nodeLogicLeftSidebarPortalRef={nodeLogicLeftSidebarPortalRef}
         nodeLogicRightSidebarPortalRef={nodeLogicRightSidebarPortalRef}
@@ -1205,13 +1062,7 @@ export function App() {
         }}
         onOpenMotionExport={() => toolShell.setMotionExportOpen(true)}
         onNotice={setNotice}
-        componentNodeOverrides={componentCanvasNodeOverrides}
-        componentPrototypeMode={componentPrototypeUiMemory.mode}
-        componentEditingStateLabel={componentEditingStateName}
-        onComponentPrototypeModeChange={(mode) => { if (activeComponentPrototypeScopeId) updatePrototypeScopeUiMemory(activeComponentPrototypeScopeId, { mode }); }}
-        onResetComponentPrototypePreview={() => { if (activeComponentPrototypeScopeId) updatePrototypeScopeUiMemory(activeComponentPrototypeScopeId, { editPreviewStateId: null }); }}
-        onComponentCanvasFocus={() => { if (activeComponentPrototypeScopeId) updatePrototypeScopeUiMemory(activeComponentPrototypeScopeId, { autoRevealNodeIds: [] }); }}
-        onSelectPrototypeStatePreview={(scopeId, stateId) => updatePrototypeScopeUiMemory(scopeId, { editPreviewStateId: stateId })}
+        {...prototypeBridge.secondaryHostProps}
         onRuntimeSnapshotChange={handleLogicRuntimeSnapshotChange}
         rigEditor={rigEditor}
       />

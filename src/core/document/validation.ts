@@ -90,7 +90,6 @@ export {
 export { isScrollPinConfig, isScrollSceneTransitionConfig, isScrollTriggerConfig } from './validation/scroll';
 export { isAnimationStateMachine, isAnimationStateMachineList } from './validation/stateMachine';
 export { validateComponentGraphAcyclic } from './validation/crossChecks';
-
 export interface ValidationResult {
   ok: boolean;
   project?: FolioProject;
