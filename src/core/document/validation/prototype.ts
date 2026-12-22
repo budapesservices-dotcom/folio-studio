@@ -147,6 +147,7 @@ export function isPrototypeScopeAST(
   expectedScopeId: string,
   expectedScopeKind: PrototypeScopeKind,
   nodeIds: ReadonlySet<string>,
+  pageIds?: ReadonlySet<string>,
 ): value is PrototypeScopeAST {
   if (!isRecord(value) || !hasOnlyKeys(value, ['schemaVersion', 'scopeId', 'scopeKind', 'initialStateId', 'states', 'transitions']) ||
       value.schemaVersion !== 1 ||
@@ -166,7 +167,13 @@ export function isPrototypeScopeAST(
         !Object.prototype.hasOwnProperty.call(value.states, edge.sourceStateId) ||
         (edge.targetStateId !== undefined && !Object.prototype.hasOwnProperty.call(value.states, edge.targetStateId))) return false;
     if (edge.sourceNodeId !== undefined && !nodeIds.has(edge.sourceNodeId)) return false;
-    if (edge.action.type === 'setState' && !Object.prototype.hasOwnProperty.call(value.states, edge.action.targetStateId)) return false;
+    if (edge.action.type === 'setState' && (
+      !Object.prototype.hasOwnProperty.call(value.states, edge.action.targetStateId) ||
+      (edge.action.targetInstanceId !== undefined && !nodeIds.has(edge.action.targetInstanceId))
+    )) return false;
+    if (edge.action.type === 'navigatePage' && pageIds && !pageIds.has(edge.action.targetPageId)) return false;
+    if (edge.trigger.type === 'scrollTrigger' && !nodeIds.has(edge.trigger.sectionId)) return false;
+    if (edge.action.type === 'scrollToSection' && !nodeIds.has(edge.action.sectionId)) return false;
     if ((edge.action.type === 'openOverlay' && !nodeIds.has(edge.action.overlayNodeId)) ||
         (edge.action.type === 'closeOverlay' && edge.action.overlayNodeId !== undefined && !nodeIds.has(edge.action.overlayNodeId))) return false;
     if (edge.customLogicPatch && [...edge.customLogicPatch.guardNodeIds, ...edge.customLogicPatch.sideEffectNodeIds].some((nodeId) => !nodeIds.has(nodeId))) return false;
@@ -192,9 +199,10 @@ export function prototypeScopeValidationError(
   expectedScopeId: string,
   expectedScopeKind: PrototypeScopeKind,
   nodes: readonly { id: string }[],
+  pageIds?: ReadonlySet<string>,
 ): string | null {
   const ids = new Set(nodes.map((node) => node.id));
-  if (!isPrototypeScopeAST(value, expectedScopeId, expectedScopeKind, ids)) {
+  if (!isPrototypeScopeAST(value, expectedScopeId, expectedScopeKind, ids, pageIds)) {
     return `Prototype scope "${expectedScopeId}" has an invalid schema, initial state, or dangling node/state reference.`;
   }
   return null;
@@ -203,14 +211,15 @@ export function validatePrototypeScopes(
   pages: readonly { id: string; document: { nodes: readonly { id: string }[] }; prototypeScope?: unknown }[],
   components: readonly { id: string; document: { nodes: readonly { id: string }[] }; prototypeScope?: unknown }[],
 ): string | null {
+  const pageIds = new Set(pages.map((page) => page.id));
   for (const page of pages) {
     if (page.prototypeScope === undefined) continue;
-    const error = prototypeScopeValidationError(page.prototypeScope, `page:${page.id}`, 'page', page.document.nodes);
+    const error = prototypeScopeValidationError(page.prototypeScope, `page:${page.id}`, 'page', page.document.nodes, pageIds);
     if (error) return error;
   }
   for (const component of components) {
     if (component.prototypeScope === undefined) continue;
-    const error = prototypeScopeValidationError(component.prototypeScope, `component:${component.id}`, 'component', component.document.nodes);
+    const error = prototypeScopeValidationError(component.prototypeScope, `component:${component.id}`, 'component', component.document.nodes, pageIds);
     if (error) return error;
   }
   return null;

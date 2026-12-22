@@ -135,6 +135,76 @@ describe('PrototypeScopeAST Phase 1 document contract', () => {
     expect(validateProject({ ...project, pages: [{ ...project.pages[0], prototypeScope: danglingTransition }] }).ok).toBe(false);
   });
 
+  it('rejects dangling page, instance, and section references in prototype transitions', () => {
+    const project = makeFixture();
+    const scope = project.pages[0].prototypeScope!;
+    const navigationScope: PrototypeScopeAST = {
+      ...scope,
+      transitions: {
+        navigate: {
+          id: 'navigate',
+          sourceStateId: 'closed',
+          targetStateId: 'open',
+          trigger: { type: 'click' },
+          action: { type: 'navigatePage', targetPageId: 'page-home' },
+          motion: { easing: 'linear', durationMs: 100 },
+        },
+      },
+    };
+    expect(validateProject({
+      ...project,
+      pages: [{ ...project.pages[0], prototypeScope: navigationScope }],
+    }).ok).toBe(true);
+
+    const danglingPageScope: PrototypeScopeAST = {
+      ...navigationScope,
+      transitions: {
+        navigate: {
+          ...navigationScope.transitions.navigate,
+          action: { type: 'navigatePage', targetPageId: 'missing-page' },
+        },
+      },
+    };
+    expect(validateProject({
+      ...project,
+      pages: [{ ...project.pages[0], prototypeScope: danglingPageScope }],
+    }).ok).toBe(false);
+
+    const danglingInstanceScope: PrototypeScopeAST = {
+      ...scope,
+      transitions: {
+        instance: {
+          id: 'instance',
+          sourceStateId: 'closed',
+          trigger: { type: 'click' },
+          action: { type: 'setState', targetStateId: 'open', targetInstanceId: 'missing-instance' },
+          motion: { easing: 'linear', durationMs: 100 },
+        },
+      },
+    };
+    expect(validateProject({
+      ...project,
+      pages: [{ ...project.pages[0], prototypeScope: danglingInstanceScope }],
+    }).ok).toBe(false);
+
+    const danglingSectionScope: PrototypeScopeAST = {
+      ...scope,
+      transitions: {
+        scroll: {
+          id: 'scroll',
+          sourceStateId: 'closed',
+          trigger: { type: 'click' },
+          action: { type: 'scrollToSection', sectionId: 'missing-section', behavior: 'smooth' },
+          motion: { easing: 'linear', durationMs: 100 },
+        },
+      },
+    };
+    expect(validateProject({
+      ...project,
+      pages: [{ ...project.pages[0], prototypeScope: danglingSectionScope }],
+    }).ok).toBe(false);
+  });
+
   it('detects orphan overrides while keeping removed master layers safe to reopen', () => {
     const project = makeFixture();
     const scope = project.components[0].prototypeScope!;
