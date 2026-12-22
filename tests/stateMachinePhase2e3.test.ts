@@ -138,6 +138,7 @@ function runScriptInMockDom(
   nodeIds: readonly string[],
   trimLengthsByNodeId: Readonly<Record<string, readonly number[]>> = {},
   initialTrimAttributesByNodeId: Readonly<Record<string, readonly Record<string, string>[]>> = {},
+  options: { initialReducedMotion?: boolean; enableAnimationFrame?: boolean } = {},
 ) {
   const elements = new Map<string, MockDomElement>();
   for (const id of nodeIds) {
@@ -145,6 +146,34 @@ function runScriptInMockDom(
   }
   const messageListeners: Array<(evt: { data: unknown }) => void> = [];
   const postedToParent: unknown[] = [];
+  const reducedMotionListeners = new Set<(event: { matches: boolean }) => void>();
+  let reducedMotion = options.initialReducedMotion ?? false;
+  const mediaQuery = {
+    get matches() {
+      return reducedMotion;
+    },
+    addEventListener: (type: string, listener: (event: { matches: boolean }) => void) => {
+      if (type === 'change') reducedMotionListeners.add(listener);
+    },
+    removeEventListener: (type: string, listener: (event: { matches: boolean }) => void) => {
+      if (type === 'change') reducedMotionListeners.delete(listener);
+    },
+  };
+
+  let nextAnimationFrameId = 1;
+  const scheduledAnimationFrames = new Map<number, (timestampMs: number) => void>();
+  const requestAnimationFrameMock = options.enableAnimationFrame
+    ? (callback: (timestampMs: number) => void) => {
+        const id = nextAnimationFrameId++;
+        scheduledAnimationFrames.set(id, callback);
+        return id;
+      }
+    : undefined;
+  const cancelAnimationFrameMock = options.enableAnimationFrame
+    ? (id: number) => {
+        scheduledAnimationFrames.delete(id);
+      }
+    : undefined;
 
   const mockDocument = {
     documentElement: createMockElement('__doc__'),
@@ -180,13 +209,13 @@ function runScriptInMockDom(
         postedToParent.push(msg);
       },
     },
-    matchMedia: () => ({ matches: false }),
+    matchMedia: () => mediaQuery,
   };
   mockWindow.window = mockWindow;
 
-  // Execute the emitted CSP-safe browser script against our isolated mock window/document
-  const runner = new Function('window', 'document', script);
-  runner(mockWindow, mockDocument);
+  // Execute the emitted CSP-safe browser script against its isolated mock browser APIs.
+  const runner = new Function('window', 'document', 'requestAnimationFrame', 'cancelAnimationFrame', script);
+  runner(mockWindow, mockDocument, requestAnimationFrameMock, cancelAnimationFrameMock);
 
   return {
     elements,
@@ -201,6 +230,8 @@ function runScriptInMockDom(
       ) => boolean;
       fireTrigger: (machineId: string, parameterId: string, instanceId?: string) => boolean;
       reset: (machineId?: string, instanceId?: string) => boolean;
+      pause: () => boolean;
+      resume: () => boolean;
       step: (dtMs: number) => void;
       getSnapshots: () => Array<{
         scopeKey: string;
@@ -225,6 +256,11 @@ function runScriptInMockDom(
         fn({ data });
       }
     },
+    setReducedMotion: (nextValue: boolean) => {
+      reducedMotion = nextValue;
+      for (const listener of reducedMotionListeners) listener({ matches: nextValue });
+    },
+    pendingAnimationFrameCount: () => scheduledAnimationFrames.size,
   };
 }
 
@@ -2304,5 +2340,41 @@ describe('Phase 2E.3: End-to-End State Machine Runtime, Codegen & Node Logic Bri
     expect(smParity!.reactCodegen).toBe('full');
     const actionParity = NODE_RUNTIME_PARITY_MATRIX.find((e) => e.type === 'action.media-animation');
     expect(actionParity?.notes).toContain('State Machine');
+  });
+
+  it('pauses and resumes the exported State Machine loop when reduced-motion preference changes', () => {
+    const { project } = buildTestProjectWithPageAndComponentStateMachines();
+    const page = project.pages[0];
+    const script = buildLivePreviewStateMachineScript(project, page);
+
+    expect(script).toBeTruthy();
+    const runtime = runScriptInMockDom(
+      script!,
+      page.document.nodes.map((node) => node.id),
+      {},
+      {},
+      { initialReducedMotion: true, enableAnimationFrame: true },
+    );
+
+    // Initial reduced-motion preference prevents animation frames from being scheduled.
+    expect(runtime.pendingAnimationFrameCount()).toBe(0);
+
+    runtime.setReducedMotion(false);
+    expect(runtime.pendingAnimationFrameCount()).toBe(1);
+
+    // Re-enabling reduced motion cancels the pending frame; clearing it resumes the loop.
+    runtime.setReducedMotion(true);
+    expect(runtime.pendingAnimationFrameCount()).toBe(0);
+    runtime.setReducedMotion(false);
+    expect(runtime.pendingAnimationFrameCount()).toBe(1);
+
+    // Explicit runtime pause remains authoritative while OS preference changes.
+    expect(runtime.api.pause()).toBe(true);
+    expect(runtime.pendingAnimationFrameCount()).toBe(0);
+    runtime.setReducedMotion(true);
+    runtime.setReducedMotion(false);
+    expect(runtime.pendingAnimationFrameCount()).toBe(0);
+    expect(runtime.api.resume()).toBe(true);
+    expect(runtime.pendingAnimationFrameCount()).toBe(1);
   });
 });

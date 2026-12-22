@@ -7,6 +7,7 @@ import {
   documentHasAnyAnimations,
   prefersReducedMotion,
   resolveComponentClipsPlaybackPolicy,
+  subscribePrefersReducedMotionChange,
 } from '../../engines/animation';
 import type { EditorTarget } from '../editorContext';
 
@@ -60,7 +61,13 @@ export function useAnimatedComponentsClock(options: UseAnimatedComponentsClockOp
 
   const [componentAnimPlaying, setComponentAnimPlaying] = useState(true);
   const [componentAnimRenderTimeMs, setComponentAnimRenderTimeMs] = useState(0);
+  const [prefersReducedMotionEnabled, setPrefersReducedMotionEnabled] = useState(prefersReducedMotion());
   const componentAnimTimeMsRef = useRef(0);
+
+  useEffect(
+    () => subscribePrefersReducedMotionChange(setPrefersReducedMotionEnabled),
+    [],
+  );
   const needsPreactFrameFallback = useMemo(
     () => componentAnimationsNeedPreactFrameFallback(nodes, components),
     [nodes, components],
@@ -72,7 +79,7 @@ export function useAnimatedComponentsClock(options: UseAnimatedComponentsClockOp
     animationWorkspaceOpen ||
     activeEditorId !== 'main' ||
     (motionOpen && (motionPlaying || motionPreviewActive)) ||
-    prefersReducedMotion();
+    prefersReducedMotionEnabled;
 
   useEffect(() => {
     if (!hasAnimatedComponentsOnMain || !componentAnimPlaying || isMainCanvasClockSuppressed) {
