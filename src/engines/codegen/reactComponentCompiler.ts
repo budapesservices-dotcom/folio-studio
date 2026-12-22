@@ -462,7 +462,9 @@ export function buildComponentFiles(
     const axis = (component.variants ?? []).find((item) => item.id === axisMeta.id);
     if (!axis) continue;
     for (const option of axis.options) {
-      for (const [targetId, patch] of Object.entries(option.overrides).sort(([left], [right]) =>\n        left < right ? -1 : left > right ? 1 : 0,\n      )) {
+      for (const [targetId, patch] of Object.entries(option.overrides).sort(([left], [right]) =>
+        left < right ? -1 : left > right ? 1 : 0,
+      )) {
         variantTargetedNodes.add(targetId);
         if (patch.visible !== undefined) {
           variantVisibilityNodeIds.add(targetId);
