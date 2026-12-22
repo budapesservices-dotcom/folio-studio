@@ -45,11 +45,8 @@ import {
   type PathMorphPoint,
   type PathMorphSnapshot,
 } from '../../core/document/pathMorph';
-import {
-  applyAnimatedPosesToDocument,
-  evaluateClipAtTime,
-  sortKeyframes,
-} from './evaluator';
+import { applyAnimatedPosesToDocument } from './evaluator/poseApplication';
+import { evaluateClipAtTime, sortKeyframes } from './evaluator/interpolation';
 
 export type ComponentMorphSourceKind = 'static' | 'animated-morph' | 'animated-svg';
 
