@@ -20,7 +20,7 @@ function readBuild(rootArg, auditArg) {
 }
 
 function isJavaScript(file) {
-  return /\\.m?js$/i.test(file);
+  return file.endsWith('.js') || file.endsWith('.mjs');
 }
 
 function staticJavaScriptClosure(manifest) {
@@ -73,7 +73,7 @@ function dynamicEntries(build) {
       byFile.set(entry.file, {
         source: key,
         file: entry.file,
-        name: entry.name ?? basename(entry.file).replace(/-[^/]+\\.js$/, ''),
+        name: entry.name ?? basename(entry.file).split('-').slice(0, -1).join('-'),
       });
     }
   }
@@ -103,18 +103,31 @@ function topContributors(build, name, limit = 10) {
 }
 
 function staticOptionalRuntimeModules(build, staticFiles) {
-  const patterns = [
-    /src\\/engines\\/canvas\\/(?:animationFrameDom|componentAnimationFrames)\\.ts$/,
-    /src\\/engines\\/animation\\/(?:stateMachine|stateMachineEvaluator|characterRuntime|facialAnimation|phonemeTimeline|secondaryMotionBaker|scroll)\\.ts$/,
-    /src\\/engines\\/physics\\/(?:characterPhysics|characterPhysicsKernel|characterPhysicsWorld)\\.ts$/,
-    /src\\/engines\\/rig\\/(?:fkEvaluator|ikSolver|pathSkinningKernel|pathSkinningRuntime|secondaryMotionKernel)\\.ts$/,
+  const optionalSourcePaths = [
+    'src/engines/canvas/animationFrameDom.ts',
+    'src/engines/canvas/componentAnimationFrames.ts',
+    'src/engines/animation/stateMachine.ts',
+    'src/engines/animation/stateMachineEvaluator.ts',
+    'src/engines/animation/characterRuntime.ts',
+    'src/engines/animation/facialAnimation.ts',
+    'src/engines/animation/phonemeTimeline.ts',
+    'src/engines/animation/secondaryMotionBaker.ts',
+    'src/engines/animation/scroll.ts',
+    'src/engines/physics/characterPhysics.ts',
+    'src/engines/physics/characterPhysicsKernel.ts',
+    'src/engines/physics/characterPhysicsWorld.ts',
+    'src/engines/rig/fkEvaluator.ts',
+    'src/engines/rig/ikSolver.ts',
+    'src/engines/rig/pathSkinningKernel.ts',
+    'src/engines/rig/pathSkinningRuntime.ts',
+    'src/engines/rig/secondaryMotionKernel.ts',
   ];
   const staticFileSet = new Set(staticFiles);
   const leaks = [];
   for (const chunk of build.audit.chunks) {
     if (!staticFileSet.has(chunk.fileName)) continue;
     for (const module of chunk.modules) {
-      if (patterns.some((pattern) => pattern.test(module.id))) {
+      if (optionalSourcePaths.some((sourcePath) => module.id.replaceAll(String.fromCharCode(92), '/').endsWith(sourcePath))) {
         leaks.push({ chunk: chunk.fileName, module: module.id, renderedLength: module.renderedLength ?? 0 });
       }
     }
@@ -229,12 +242,12 @@ const report = [
   '',
   '**Candidate static JS files:**',
   ...staticAfter.files.map((file) => '- ' + file),
-].join('\\n');
+].join(String.fromCharCode(10));
 
 console.log(report);
 if (process.env.GITHUB_STEP_SUMMARY) {
   const { appendFileSync } = await import('node:fs');
-  appendFileSync(process.env.GITHUB_STEP_SUMMARY, report + '\\n');
+  appendFileSync(process.env.GITHUB_STEP_SUMMARY, report + String.fromCharCode(10));
 }
 
 if (missingDynamicBoundaries.length > 0) {

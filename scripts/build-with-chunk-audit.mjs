@@ -9,8 +9,8 @@ const configFile = resolve(rootDirectory, 'vite.config.ts');
 function normalizeModuleId(id) {
   const absolute = resolve(id);
   return absolute.startsWith(rootDirectory)
-    ? relative(rootDirectory, absolute).replaceAll('\\\\', '/')
-    : id.replaceAll('\\\\', '/');
+    ? relative(rootDirectory, absolute).replaceAll(String.fromCharCode(92), '/') : id.replaceAll(String.fromCharCode(92), '/');
+    ? relative(rootDirectory, absolute).replaceAll(String.fromCharCode(92), '/') : id.replaceAll(String.fromCharCode(92), '/');
 }
 
 const auditPlugin = {
@@ -36,7 +36,7 @@ const auditPlugin = {
       }));
 
     mkdirSync(dirname(reportPath), { recursive: true });
-    writeFileSync(reportPath, JSON.stringify({ rootDirectory, chunks }, null, 2) + '\\n');
+    writeFileSync(reportPath, JSON.stringify({ rootDirectory, chunks }, null, 2) + String.fromCharCode(10));
   },
 };
 
