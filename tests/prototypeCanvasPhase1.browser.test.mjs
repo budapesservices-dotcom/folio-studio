@@ -240,7 +240,6 @@ describe('Prototype Canvas Phase 1 render gate and state freeze (Chromium)', () 
         '!!JSON.parse(localStorage.getItem("folio.prototype-canvas.editor-memory.v1") || "{}")[' + pageScopeKeyLiteral + ']?.editPreviewStateId',
         'discrete Prototype state target recorded',
       );
-      );
       await waitFor(
         browser,
         '!!document.querySelector("[data-node-id=drawer-panel]")',
