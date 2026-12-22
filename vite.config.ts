@@ -219,14 +219,9 @@ export default defineConfig(({ command, mode }) => {
               ? 'canvas-rig-overlay'
               : 'canvas-motion-path-overlay';
           }
-          if (id.endsWith('/src/engines/canvas/animationFrameDom.ts')) {
-            return 'canvas-animation-runtime';
-          }
-          if (id.endsWith('/src/engines/canvas/componentAnimationFrames.ts')) {
-            return 'canvas-component-animation-runtime';
-          }
-          // Keep the component evaluator in a separate lazy chunk; the generic canvas-engine
-          // rule below would otherwise pull this dynamic dependency into the initial canvas bundle.
+          // Leave animationFrameDom and componentAnimationFrames to Rollup's dynamic
+          // import splitting. Forcing either into a manual chunk can co-locate its transitive
+          // dependencies with statically imported canvas modules and defeat the lazy boundary.
           if (id.includes('/src/engines/canvas/gpu/') && !id.endsWith('/gpu/types.ts')) {
             return 'gpu-engine';
           }

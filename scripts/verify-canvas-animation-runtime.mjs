@@ -236,7 +236,13 @@ const missingDynamicBoundaries = requiredLazySources.filter((source) => {
   const moduleId = [...afterGraph.modules.keys()].find((id) =>
     id.replaceAll(String.fromCharCode(92), '/').endsWith(source),
   );
-  return !moduleId || afterGraph.staticModules.has(moduleId) || !afterGraph.lazyModules.has(moduleId);
+  if (!moduleId || afterGraph.staticModules.has(moduleId) || !afterGraph.lazyModules.has(moduleId)) {
+    return true;
+  }
+  // A dynamic module is not truly lazy if Rollup co-locates it with another module
+  // in an output file already referenced by the initial static import graph.
+  const outputChunk = afterGraph.chunksByModule.get(moduleId);
+  return !outputChunk || staticAfter.files.includes(outputChunk);
 });
 const optionalRuntimeLeaks = staticOptionalRuntimeModules(afterGraph);
 const baselineRuntimeTop = topContributors(before, 'canvas-animation-runtime');
