@@ -110,6 +110,7 @@ export interface PrototypeCanvasWorkspaceBridge {
   };
   secondaryHostProps: {
     prototypeCanvasVisible: boolean;
+    prototypeCanvasPreviewStateId: string | null;
     onTogglePrototypeCanvas: () => void;
     componentNodeOverrides: Readonly<Record<string, PrototypeNodeOverride>>;
     componentPrototypeMode: PrototypeCanvasMode;
@@ -566,6 +567,9 @@ export function usePrototypeCanvasWorkspaceBridge({
     },
     secondaryHostProps: {
       prototypeCanvasVisible: visible,
+      prototypeCanvasPreviewStateId: activeEditorId === 'component' && componentScopeId
+        ? componentMemory.editPreviewStateId
+        : pageMemory.editPreviewStateId,
       onTogglePrototypeCanvas: toggleVisibility,
       componentNodeOverrides,
       componentPrototypeMode: componentMemory.mode,

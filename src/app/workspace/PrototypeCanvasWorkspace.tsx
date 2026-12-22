@@ -15,6 +15,7 @@ interface PrototypeCanvasWorkspaceProps {
   scopeKind: PrototypeScopeKind;
   ownerId: string;
   scope?: PrototypeScopeAST;
+  previewStateId?: string | null;
   nodes: readonly PrototypeNodeOption[];
   commandClient: MainCanvasCommandClient;
   onClose: () => void;
@@ -71,6 +72,7 @@ export function PrototypeCanvasWorkspace({
   scopeKind,
   ownerId,
   scope,
+  previewStateId,
   nodes,
   commandClient,
   onClose,
@@ -96,6 +98,15 @@ export function PrototypeCanvasWorkspace({
       list.scrollLeft = nextMemory.scrollLeft;
     }
   }, [scopeId]);
+
+  useEffect(() => {
+    const nextStateId = previewStateId && scope?.states[previewStateId]
+      ? previewStateId
+      : (scope?.initialStateId ?? null);
+    setMemory((current) => current.selectedStateId === nextStateId
+      ? current
+      : { ...current, selectedStateId: nextStateId });
+  }, [scopeId, scope?.initialStateId, scope?.states, previewStateId]);
 
   useEffect(() => {
     try {
