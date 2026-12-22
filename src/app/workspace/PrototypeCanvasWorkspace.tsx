@@ -17,12 +17,14 @@ interface PrototypeCanvasWorkspaceProps {
   nodes: readonly PrototypeNodeOption[];
   commandClient: MainCanvasCommandClient;
   onClose: () => void;
+  onSelectStatePreview?: (stateId: string) => void;
 }
 
 interface PrototypeWorkspaceMemory {
   selectedStateId: string | null;
   selectedNodeId: string | null;
   scrollTop: number;
+  scrollLeft: number;
   zoom: number;
 }
 
@@ -30,6 +32,7 @@ const DEFAULT_MEMORY: PrototypeWorkspaceMemory = {
   selectedStateId: null,
   selectedNodeId: null,
   scrollTop: 0,
+  scrollLeft: 0,
   zoom: 1,
 };
 
@@ -44,6 +47,7 @@ function readMemory(scopeId: string): PrototypeWorkspaceMemory {
       selectedStateId: typeof record.selectedStateId === 'string' ? record.selectedStateId : null,
       selectedNodeId: typeof record.selectedNodeId === 'string' ? record.selectedNodeId : null,
       scrollTop: typeof record.scrollTop === 'number' && Number.isFinite(record.scrollTop) ? Math.max(0, record.scrollTop) : 0,
+      scrollLeft: typeof record.scrollLeft === 'number' && Number.isFinite(record.scrollLeft) ? Math.max(0, record.scrollLeft) : 0,
       zoom: typeof record.zoom === 'number' && Number.isFinite(record.zoom) ? Math.min(1.5, Math.max(0.65, record.zoom)) : 1,
     };
   } catch {
@@ -69,6 +73,7 @@ export function PrototypeCanvasWorkspace({
   nodes,
   commandClient,
   onClose,
+  onSelectStatePreview,
 }: PrototypeCanvasWorkspaceProps) {
   const [memory, setMemory] = useState<PrototypeWorkspaceMemory>(() => readMemory(scopeId));
   const [renameDraft, setRenameDraft] = useState('');
@@ -96,6 +101,10 @@ export function PrototypeCanvasWorkspace({
     ? memory.selectedStateId!
     : (scope?.initialStateId ?? stateEntries[0]?.id ?? null);
   const activeState = activeStateId ? scope?.states[activeStateId] : undefined;
+
+  useEffect(() => {
+    if (activeStateId) onSelectStatePreview?.(activeStateId);
+  }, [scopeId, activeStateId, onSelectStatePreview]);
   const selectedNodeId = nodes.some((node) => node.id === memory.selectedNodeId)
     ? memory.selectedNodeId!
     : (nodes[0]?.id ?? null);
@@ -211,8 +220,8 @@ export function PrototypeCanvasWorkspace({
       <div
         class="prototype-canvas-state-list"
         data-testid="prototype-state-list"
-        style={{ zoom: memory.zoom, scrollTop: memory.scrollTop } as never}
-        onScroll={(event) => setMemory((current) => ({ ...current, scrollTop: event.currentTarget.scrollTop }))}
+        style={{ zoom: memory.zoom, scrollTop: memory.scrollTop, scrollLeft: memory.scrollLeft } as never}
+        onScroll={(event) => setMemory((current) => ({ ...current, scrollTop: event.currentTarget.scrollTop, scrollLeft: event.currentTarget.scrollLeft }))}
       >
         {stateEntries.length === 0 && (
           <div class="prototype-canvas-empty">

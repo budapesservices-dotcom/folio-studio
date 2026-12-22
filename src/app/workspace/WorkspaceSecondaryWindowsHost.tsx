@@ -44,6 +44,7 @@ export interface WorkspaceSecondaryWindowsHostProps {
   componentCanvasVisible: boolean;
   prototypeCanvasVisible: boolean;
   onTogglePrototypeCanvas: () => void;
+  onSelectPrototypeStatePreview?: (scopeId: string, stateId: string) => void;
   nodeLogicVisible?: boolean;
   nodeLogicLeftSidebarPortalRef: RefObject<HTMLDivElement>;
   nodeLogicRightSidebarPortalRef: RefObject<HTMLDivElement>;
@@ -102,6 +103,7 @@ export function WorkspaceSecondaryWindowsHost({
   componentCanvasVisible,
   prototypeCanvasVisible,
   onTogglePrototypeCanvas,
+  onSelectPrototypeStatePreview,
   nodeLogicVisible,
   nodeLogicLeftSidebarPortalRef,
   nodeLogicRightSidebarPortalRef,
@@ -164,6 +166,7 @@ export function WorkspaceSecondaryWindowsHost({
               nodes={nodes}
               commandClient={mainCommandClient}
               onClose={onTogglePrototypeCanvas}
+              onSelectStatePreview={(stateId) => onSelectPrototypeStatePreview?.(`${scopeKind}:${ownerId}`, stateId)}
             />
           </Suspense>
         );
