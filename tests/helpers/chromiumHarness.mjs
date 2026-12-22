@@ -335,6 +335,39 @@ async function launchChromiumAttempt(targetUrl, options, attemptNumber) {
       }
     });
 
+    const navigateToSeedPage = async () => {
+      // IndexedDB fixtures must be written without the mounted Studio app alive.
+      // Otherwise a queued autosave from the old page can overwrite the fixture
+      // between the test write and the subsequent application reload.
+      const seedPage = await evaluate(`(() => {
+        const html = '<!doctype html><html><head><meta charset="utf-8"></head><body></body></html>';
+        return {
+          url: URL.createObjectURL(new Blob([html], { type: 'text/html' })),
+          origin: location.origin,
+        };
+      })()`);
+      await send('Page.navigate', { url: seedPage.url });
+      const deadline = Date.now() + 10000;
+      while (Date.now() < deadline) {
+        try {
+          const current = await evaluate('({ href: location.href, origin: location.origin, readyState: document.readyState })');
+          if (
+            current.href === seedPage.url &&
+            current.origin === seedPage.origin &&
+            current.readyState === 'complete'
+          ) {
+            return;
+          }
+        } catch (error) {
+          if (!/Execution context was destroyed|Inspected target navigated or closed|Cannot find context with specified id|No frame with given id/i.test(String(error))) {
+            throw error;
+          }
+        }
+        await delay(40);
+      }
+      throw new Error('Same-origin isolated IndexedDB seed page did not finish navigating.');
+    };
+
     const commandTimeoutMs = options.commandTimeoutMs ?? 45000;
     const send = (method, params = {}) =>
       new Promise((resolveResult, reject) => {
@@ -556,9 +589,140 @@ async function launchChromiumAttempt(targetUrl, options, attemptNumber) {
       }
     }
 
+    const diagnostics = async () => {
+      let page = null;
+      let pageReadError = null;
+      try {
+        page = await evaluate(`(async () => {
+          const app = document.querySelector('.app-shell');
+          const overlays = Array.from(document.querySelectorAll('.project-hydration-overlay'))
+            .map((element) => ({ className: element.className, text: element.textContent?.slice(0, 240) ?? '' }));
+          let project = null;
+          let databaseError = null;
+          try {
+            const open = indexedDB.open('folio-studio');
+            const db = await new Promise((resolve, reject) => {
+              open.onsuccess = () => resolve(open.result);
+              open.onerror = () => reject(open.error || new Error('IndexedDB open failed'));
+              open.onblocked = () => reject(new Error('IndexedDB open blocked'));
+            });
+            const tx = db.transaction('projects', 'readonly');
+            const all = await new Promise((resolve, reject) => {
+              const request = tx.objectStore('projects').getAll();
+              request.onsuccess = () => resolve(request.result || []);
+              request.onerror = () => reject(request.error || new Error('IndexedDB read failed'));
+            });
+            const stateTx = db.transaction('app-state', 'readonly');
+            const activePointer = await new Promise((resolve, reject) => {
+              const request = stateTx.objectStore('app-state').get('active-project');
+              request.onsuccess = () => resolve(request.result ?? null);
+              request.onerror = () => reject(request.error || new Error('Active project pointer read failed'));
+            });
+            const roots = all.filter((item) => item?.metadata?.id &&
+              item.metadata.id !== 'folio-component-canvas' && !item.metadata.id.startsWith('folio-page-'));
+            const activeProjectId = activePointer && typeof activePointer.projectId === 'string'
+              ? activePointer.projectId : null;
+            const pointedRoot = activeProjectId ? roots.find((item) => item.metadata.id === activeProjectId) : null;
+            const root = pointedRoot ?? roots.slice().sort((left, right) =>
+              Date.parse(right.metadata.updatedAt || '') - Date.parse(left.metadata.updatedAt || ''),
+            )[0];
+            const activePage = root?.pages?.find((item) => item.id === root.activePageId);
+            const migrationAttempts = [];
+            try {
+              const migrationModuleUrl = new URL('src/core/document/migrations.ts', location.href).href;
+              const { migrateProjectToV2WithReport } = await import(migrationModuleUrl);
+              const orderedCandidates = pointedRoot
+                ? [pointedRoot, ...roots.filter((item) => item !== pointedRoot).sort((left, right) =>
+                    Date.parse(right.metadata.updatedAt || '') - Date.parse(left.metadata.updatedAt || ''),
+                  )]
+                : roots.slice().sort((left, right) =>
+                    Date.parse(right.metadata.updatedAt || '') - Date.parse(left.metadata.updatedAt || ''),
+                  );
+              for (const candidate of orderedCandidates) {
+                const candidateId = candidate?.metadata?.id ?? null;
+                try {
+                  const migrated = migrateProjectToV2WithReport(candidate);
+                  migrationAttempts.push({
+                    id: candidateId,
+                    ok: true,
+                    migratedProjectId: migrated.project.metadata.id,
+                    formatVersion: candidate?.formatVersion ?? null,
+                    mutated: migrated.mutated,
+                    pageCount: migrated.project.pages.length,
+                    activePageId: migrated.project.activePageId,
+                    nodeCount: migrated.project.pages.find((item) =>
+                      item.id === migrated.project.activePageId,
+                    )?.document?.nodes?.length ?? null,
+                  });
+                  break;
+                } catch (error) {
+                  migrationAttempts.push({
+                    id: candidateId,
+                    ok: false,
+                    formatVersion: candidate?.formatVersion ?? null,
+                    error: String(error),
+                  });
+                }
+              }
+            } catch (error) {
+              migrationAttempts.push({ diagnosticImportError: String(error) });
+            }
+            project = {
+              migrationAttempts,
+              recordCount: all.length,
+              activeProjectPointer: activeProjectId,
+              rootProjects: roots.map((item) => ({
+                id: item.metadata.id,
+                name: item.metadata.name ?? null,
+                updatedAt: item.metadata.updatedAt ?? null,
+                activePageId: item.activePageId ?? null,
+                nodeCount: item.pages?.find((page) => page.id === item.activePageId)?.document?.nodes?.length ?? null,
+              })),
+              selectedByBoot: root?.metadata?.id ?? null,
+              id: root?.metadata?.id ?? null,
+              name: root?.metadata?.name ?? null,
+              updatedAt: root?.metadata?.updatedAt ?? null,
+              activePageId: root?.activePageId ?? null,
+              pageCount: root?.pages?.length ?? 0,
+              activePageNodeCount: activePage?.document?.nodes?.length ?? null,
+              activePageNodeIds: (activePage?.document?.nodes ?? []).slice(0, 40).map((node) => node.id),
+            };
+            db.close();
+          } catch (error) {
+            databaseError = String(error);
+          }
+          return {
+            url: location.href,
+            origin: location.origin,
+            readyState: document.readyState,
+            appShell: app ? {
+              className: app.className,
+              ariaBusy: app.getAttribute('aria-busy'),
+              text: app.textContent?.slice(0, 320) ?? '',
+            } : null,
+            hydrationOverlays: overlays,
+            layerRowCount: document.querySelectorAll('.layer-row').length,
+            statusSaved: Boolean(document.querySelector('.statusbar .status-right')?.classList.contains('save-saved')),
+            bodyText: document.body?.innerText?.slice(0, 600) ?? '',
+            project,
+            databaseError,
+          };
+        })()`);
+      } catch (error) {
+        pageReadError = String(error);
+      }
+      return {
+        page,
+        pageReadError,
+        consoleErrors: consoleErrors.slice(-30),
+        pageErrors: pageErrors.slice(-30),
+      };
+    };
+
     return {
       send,
       evaluate,
+      diagnostics,
       evalJs,
       viewport,
       setViewport: viewport,
@@ -569,6 +733,7 @@ async function launchChromiumAttempt(targetUrl, options, attemptNumber) {
       wheel,
       insertText: (text) => send('Input.insertText', { text }),
       navigate: (url) => send('Page.navigate', { url }),
+      navigateToSeedPage,
       reload: () => send('Page.reload', { ignoreCache: true }),
       close: cleanup,
       cleanup,

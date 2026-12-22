@@ -1857,20 +1857,30 @@ describe('Folio Merge Readiness browser QA regressions (WEB-01..WEB-14 + SVG)', 
         const open = indexedDB.open('folio-studio');
         const db = await new Promise((resolve, reject) => {
           open.onsuccess = () => resolve(open.result);
-          open.onerror = () => reject(open.error);
+          open.onerror = () => reject(open.error || new Error('IndexedDB open failed'));
         });
-        const tx = db.transaction('projects', 'readonly');
-        const all = await new Promise((resolve, reject) => {
-          const request = tx.objectStore('projects').getAll();
-          request.onsuccess = () => resolve(request.result || []);
-          request.onerror = () => reject(request.error);
+        const tx = db.transaction(['projects', 'app-state'], 'readonly');
+        const projectsRequest = tx.objectStore('projects').getAll();
+        const activeRequest = tx.objectStore('app-state').get('active-project');
+        let all = [];
+        let activePointer = null;
+        projectsRequest.onsuccess = () => { all = projectsRequest.result || []; };
+        activeRequest.onsuccess = () => { activePointer = activeRequest.result ?? null; };
+        await new Promise((resolve, reject) => {
+          tx.oncomplete = resolve;
+          tx.onerror = () => reject(tx.error || new Error('IndexedDB read failed'));
+          tx.onabort = () => reject(tx.error || new Error('IndexedDB read aborted'));
         });
         db.close();
-        const root = all.find((item) => item?.metadata?.id &&
-          item.metadata.id !== 'folio-component-canvas' &&
-          !item.metadata.id.startsWith('folio-page-'));
+        const roots = all.filter((item) => item?.metadata?.id &&
+          item.metadata.id !== 'folio-component-canvas' && !item.metadata.id.startsWith('folio-page-'));
+        const activeProjectId = activePointer && typeof activePointer.projectId === 'string'
+          ? activePointer.projectId : null;
+        const root = (activeProjectId ? roots.find((item) => item.metadata.id === activeProjectId) : null)
+          ?? roots.sort((left, right) => Date.parse(right.metadata.updatedAt || '') - Date.parse(left.metadata.updatedAt || ''))[0];
         return root?.pages?.find((page) => page.id === root.activePageId)?.document?.nodes ?? [];
       })()`);
+
 
       const waitUntil = async (description, read, predicate, timeoutMs = 12000) => {
         const deadline = Date.now() + timeoutMs;
@@ -1880,7 +1890,12 @@ describe('Folio Merge Readiness browser QA regressions (WEB-01..WEB-14 + SVG)', 
           if (predicate(latest)) return latest;
           await delay(60);
         }
-        throw new Error(`Timed out waiting for ${description}; last value: ${JSON.stringify(latest)}`);
+        const diagnostics = await browser.diagnostics().catch((diagnosticError) => ({
+          diagnosticsError: String(diagnosticError),
+        }));
+        throw new Error(
+          `Timed out waiting for ${description}; last value: ${JSON.stringify(latest)}; diagnostics: ${JSON.stringify(diagnostics)}`,
+        );
       };
 
       const dragEastHandle = async (nodeId, targetWorld) => {
@@ -2286,6 +2301,7 @@ describe('Folio Merge Readiness browser QA regressions (WEB-01..WEB-14 + SVG)', 
           Boolean,
         );
 
+        await browser.navigateToSeedPage();
         await browser.evaluate(`(async () => {
           const nodes = ${JSON.stringify(sceneNodes)};
           const open = indexedDB.open('folio-studio');
@@ -2293,23 +2309,38 @@ describe('Folio Merge Readiness browser QA regressions (WEB-01..WEB-14 + SVG)', 
             open.onsuccess = () => resolve(open.result);
             open.onerror = () => reject(open.error);
           });
-          const tx = db.transaction('projects', 'readwrite');
+          const stateTx = db.transaction('app-state', 'readonly');
+          const activePointer = await new Promise((resolve, reject) => {
+            const request = stateTx.objectStore('app-state').get('active-project');
+            request.onsuccess = () => resolve(request.result ?? null);
+            request.onerror = () => reject(request.error || new Error('Active project pointer read failed'));
+          });
+          const tx = db.transaction(['projects', 'app-state'], 'readwrite');
           const store = tx.objectStore('projects');
+          const appStateStore = tx.objectStore('app-state');
           const all = await new Promise((resolve, reject) => {
             const request = store.getAll();
             request.onsuccess = () => resolve(request.result || []);
             request.onerror = () => reject(request.error);
           });
-          const root = all.find((item) => item?.metadata?.id &&
-            item.metadata.id !== 'folio-component-canvas' &&
-            !item.metadata.id.startsWith('folio-page-'));
-          if (!root) throw new Error('No persisted root project found for resize E2E fixture');
+          const roots = all.filter((item) => item?.metadata?.id &&
+            item.metadata.id !== 'folio-component-canvas' && !item.metadata.id.startsWith('folio-page-'));
+          const activeProjectId = activePointer && typeof activePointer.projectId === 'string'
+            ? activePointer.projectId : null;
+          const root = (activeProjectId ? roots.find((item) => item.metadata.id === activeProjectId) : null)
+            ?? roots.sort((left, right) => Date.parse(right.metadata.updatedAt || '') - Date.parse(left.metadata.updatedAt || ''))[0];
+          if (!root) throw new Error('No active root project found for resize E2E fixture');
           store.put({
             ...root,
+            // The fixture replaces every node on this page, so starter-page clips are no longer valid.
+            ...(Array.isArray(root.animations)
+              ? { animations: root.animations.filter((clip) => clip.pageId !== root.activePageId) }
+              : {}),
             pages: root.pages.map((page) => page.id === root.activePageId
               ? { ...page, document: { ...page.document, nodes } }
               : page),
           });
+          appStateStore.put({ key: 'active-project', projectId: root.metadata.id });
           await new Promise((resolve, reject) => {
             tx.oncomplete = resolve;
             tx.onerror = () => reject(tx.error);

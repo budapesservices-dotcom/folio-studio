@@ -599,19 +599,31 @@ describe('FOLIO V2.3 — Real Chromium Full Transform E2E (Composition Scale + C
           const open = indexedDB.open('folio-studio');
           const db = await new Promise((resolve, reject) => {
             open.onsuccess = () => resolve(open.result);
-            open.onerror = () => reject(open.error);
+            open.onerror = () => reject(open.error || new Error('IndexedDB open failed'));
           });
-          const tx = db.transaction('projects', 'readonly');
-          const all = await new Promise((resolve, reject) => {
-            const req = tx.objectStore('projects').getAll();
-            req.onsuccess = () => resolve(req.result || []);
-            req.onerror = () => reject(req.error);
+          const tx = db.transaction(['projects', 'app-state'], 'readonly');
+          const projectsRequest = tx.objectStore('projects').getAll();
+          const activeRequest = tx.objectStore('app-state').get('active-project');
+          let all = [];
+          let activePointer = null;
+          projectsRequest.onsuccess = () => { all = projectsRequest.result || []; };
+          activeRequest.onsuccess = () => { activePointer = activeRequest.result ?? null; };
+          await new Promise((resolve, reject) => {
+            tx.oncomplete = resolve;
+            tx.onerror = () => reject(tx.error || new Error('IndexedDB read failed'));
+            tx.onabort = () => reject(tx.error || new Error('IndexedDB read aborted'));
           });
           db.close();
-          const root = all.find((r) => r?.metadata?.id && r.metadata.id !== 'folio-component-canvas' && !r.metadata.id.startsWith('folio-page-'));
-          const page = root?.pages?.find((p) => p.id === root.activePageId);
+          const roots = all.filter((record) => record?.metadata?.id &&
+            record.metadata.id !== 'folio-component-canvas' && !record.metadata.id.startsWith('folio-page-'));
+          const activeProjectId = activePointer && typeof activePointer.projectId === 'string'
+            ? activePointer.projectId : null;
+          const root = (activeProjectId ? roots.find((record) => record.metadata.id === activeProjectId) : null)
+            ?? roots.sort((left, right) => Date.parse(right.metadata.updatedAt || '') - Date.parse(left.metadata.updatedAt || ''))[0];
+          const page = root?.pages?.find((item) => item.id === root.activePageId);
           return page?.document?.nodes || [];
         })()`);
+
 
       try {
         for (let i = 0; i < 100; i += 1) {
@@ -754,6 +766,7 @@ describe('FOLIO V2.3 — Real Chromium Full Transform E2E (Composition Scale + C
           uiChildCompRaw.id,
         ];
 
+        await browser.navigateToSeedPage();
         await browser.evaluate(`(async () => {
           const nodes = ${JSON.stringify(seededNodes)};
           const badgeComp = ${JSON.stringify(uiBadgeComp)};
@@ -762,21 +775,39 @@ describe('FOLIO V2.3 — Real Chromium Full Transform E2E (Composition Scale + C
             open.onsuccess = () => resolve(open.result);
             open.onerror = () => reject(open.error);
           });
-          const tx = db.transaction('projects', 'readwrite');
+          const stateTx = db.transaction('app-state', 'readonly');
+          const activePointer = await new Promise((resolve, reject) => {
+            const request = stateTx.objectStore('app-state').get('active-project');
+            request.onsuccess = () => resolve(request.result ?? null);
+            request.onerror = () => reject(request.error || new Error('Active project pointer read failed'));
+          });
+          const tx = db.transaction(['projects', 'app-state'], 'readwrite');
           const store = tx.objectStore('projects');
+          const appStateStore = tx.objectStore('app-state');
           const all = await new Promise((resolve, reject) => {
             const req = store.getAll();
             req.onsuccess = () => resolve(req.result || []);
             req.onerror = () => reject(req.error);
           });
-          const root = all.find((r) => r?.metadata?.id && r.metadata.id !== 'folio-component-canvas' && !r.metadata.id.startsWith('folio-page-'));
+          const roots = all.filter((record) => record?.metadata?.id &&
+            record.metadata.id !== 'folio-component-canvas' && !record.metadata.id.startsWith('folio-page-'));
+          const activeProjectId = activePointer && typeof activePointer.projectId === 'string'
+            ? activePointer.projectId : null;
+          const root = (activeProjectId ? roots.find((record) => record.metadata.id === activeProjectId) : null)
+            ?? roots.sort((left, right) => Date.parse(right.metadata.updatedAt || '') - Date.parse(left.metadata.updatedAt || ''))[0];
+          if (!root) throw new Error('No active root project found in IndexedDB');
           const existingComps = Array.isArray(root.components) ? root.components.filter((c) => c.id !== badgeComp.id) : [];
           const updated = {
             ...root,
+            // The fixture replaces every node on this page, so starter-page clips are no longer valid.
+            ...(Array.isArray(root.animations)
+              ? { animations: root.animations.filter((clip) => clip.pageId !== root.activePageId) }
+              : {}),
             components: [...existingComps, badgeComp],
             pages: root.pages.map((p) => (p.id === root.activePageId ? { ...p, document: { ...p.document, nodes } } : p)),
           };
           store.put(updated);
+          appStateStore.put({ key: 'active-project', projectId: root.metadata.id });
           await new Promise((resolve, reject) => { tx.oncomplete = resolve; tx.onerror = () => reject(tx.error); });
           db.close();
         })()`);
