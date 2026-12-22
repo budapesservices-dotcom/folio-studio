@@ -455,7 +455,7 @@ describe('P1-7: Custom Fonts > 16 KB (folio-asset://) work in Canvas, Live Previ
       // HTML/CSS and React ZIP bundles emit relative/root assets/ paths and package binary .woff2 even after LRU clear
       clearAssetMemoryCache();
 
-      const htmlBundle = buildCompiledProjectBundle(materialized, {
+      const htmlBundle = await buildCompiledProjectBundle(materialized, {
         target: 'html-css',
         pageId: materialized.pages[0].id,
       });
@@ -467,7 +467,7 @@ describe('P1-7: Custom Fonts > 16 KB (folio-asset://) work in Canvas, Live Previ
       expect(htmlFontEntry).toBeDefined();
       expect(htmlFontEntry!.data.byteLength).toBe(fontBytes.byteLength);
 
-      const reactBundle = buildCompiledProjectBundle(materialized, {
+      const reactBundle = await buildCompiledProjectBundle(materialized, {
         target: 'react',
         pageId: materialized.pages[0].id,
       });
