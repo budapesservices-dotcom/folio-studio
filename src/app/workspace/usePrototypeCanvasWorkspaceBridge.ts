@@ -285,11 +285,19 @@ export function usePrototypeCanvasWorkspaceBridge({
     ...(componentScopeId ? animationVisibilityOverridesByScope[componentScopeId] ?? {} : {}),
   }), [componentRuntimeOverrides, componentAutoRevealOverrides, componentOwner?.prototypeScope, componentMemory.editPreviewStateId, animationVisibilityOverridesByScope, componentScopeId]);
 
-  const pageEditingStateLabel = pageMemory.mode === 'edit' && pageMemory.editPreviewStateId
-    ? activePage.prototypeScope?.states[pageMemory.editPreviewStateId]?.name ?? null
+  const pageEditingPreviewStateId = pageMemory.editPreviewStateId
+    ?? currentStateByScopeRef.current.get(pageScopeId)
+    ?? null;
+  const pageEditingStateLabel = pageMemory.mode === 'edit' && pageEditingPreviewStateId
+    && pageEditingPreviewStateId !== activePage.prototypeScope?.initialStateId
+    ? activePage.prototypeScope?.states[pageEditingPreviewStateId]?.name ?? null
     : null;
-  const componentEditingStateLabel = componentMemory.mode === 'edit' && componentMemory.editPreviewStateId
-    ? componentOwner?.prototypeScope?.states[componentMemory.editPreviewStateId]?.name ?? null
+  const componentEditingPreviewStateId = componentScopeId
+    ? componentMemory.editPreviewStateId ?? currentStateByScopeRef.current.get(componentScopeId) ?? null
+    : null;
+  const componentEditingStateLabel = componentMemory.mode === 'edit' && componentEditingPreviewStateId
+    && componentEditingPreviewStateId !== componentOwner?.prototypeScope?.initialStateId
+    ? componentOwner?.prototypeScope?.states[componentEditingPreviewStateId]?.name ?? null
     : null;
 
   const pageDocument = activePage.document;
@@ -347,20 +355,24 @@ export function usePrototypeCanvasWorkspaceBridge({
 
     if (typeof requestAnimationFrame !== 'function') {
       publishCanvasAnimationFrame(frameScopeKey, 'prototype', null);
+      setScopeAnimationVisibilityOverrides(scopeId, null);
       return;
     }
 
     // Preact applies the matching edit-preview state before this two-paint
-    // release. A newer transition cancels this release through the same scope map.
+    // release. Keep the temporary node visibility until the state-driven scene
+    // has committed, then release both the SVG frame and visibility override.
+    // A newer transition cancels this release through the same scope map.
     const releaseId = requestAnimationFrame(() => {
       requestAnimationFrame(() => {
         if (animationFrameIdsByScopeRef.current.get(scopeId) !== releaseId) return;
         animationFrameIdsByScopeRef.current.delete(scopeId);
         publishCanvasAnimationFrame(frameScopeKey, 'prototype', null);
+        setScopeAnimationVisibilityOverrides(scopeId, null);
       });
     });
     animationFrameIdsByScopeRef.current.set(scopeId, releaseId);
-  }, [cancelScopeAnimation]);
+  }, [cancelScopeAnimation, setScopeAnimationVisibilityOverrides]);
 
   const commitPreviewState = useCallback((scopeId: string, stateId: string) => {
     if (uiMemoryByScopeRef.current[scopeId]?.editPreviewStateId === stateId) return;
@@ -655,7 +667,6 @@ export function usePrototypeCanvasWorkspaceBridge({
         mode,
         editPreviewStateId: currentStateId === activePage.prototypeScope.initialStateId ? null : currentStateId,
       });
-      setScopeAnimationVisibilityOverrides(pageScopeId, null);
       return;
     }
     updateScopeMemory(pageScopeId, { mode });
@@ -682,7 +693,6 @@ export function usePrototypeCanvasWorkspaceBridge({
         mode,
         editPreviewStateId: currentStateId === componentOwner.prototypeScope.initialStateId ? null : currentStateId,
       });
-      setScopeAnimationVisibilityOverrides(componentScopeId, null);
       return;
     }
     if (componentScopeId) updateScopeMemory(componentScopeId, { mode });
