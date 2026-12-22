@@ -282,7 +282,7 @@ export function useStateMachinePlayback({
       setActiveMachineId(activeMachine.id);
     }
     if (!runtimeStateRef.current || runtimeStateRef.current.machineId !== activeMachine.id) {
-      const fresh = runtime.stateMachine.runtime.stateMachine.createStateMachineRuntimeState(activeMachine);
+      const fresh = runtime.stateMachine.runtimeRef.current!.stateMachine.createStateMachineRuntimeState(activeMachine);
       runtimeStateRef.current = fresh;
       characterRuntimeRef.current = null;
       secondaryMotionStateRef.current = null;
@@ -290,7 +290,7 @@ export function useStateMachinePlayback({
       setRecentEvents([]);
       setRecoveryWarnings(fresh.recoveryWarnings);
     }
-  }, [activeMachine, activeMachineId, disposeClock]);
+  }, [activeMachine, activeMachineId, disposeClock, runtimeReady]);
 
   // Live deterministic playback loop driven by FOLIO's canonical MotionRuntimeClock
   useEffect(() => {
@@ -303,7 +303,7 @@ export function useStateMachinePlayback({
     const baseState =
       runtimeStateRef.current && runtimeStateRef.current.machineId === activeMachine.id
         ? runtimeStateRef.current
-        : createStateMachineRuntimeState(activeMachine);
+        : runtimeRef.current!.stateMachine.createStateMachineRuntimeState(activeMachine);
     runtimeStateRef.current = baseState;
     characterRuntimeRef.current = null;
     secondaryMotionStateRef.current = null;
@@ -322,7 +322,7 @@ export function useStateMachinePlayback({
     }
 
     // Immediate t=0 evaluation so the Stage reflects the entry pose right away
-    const initialEval = runtime.evaluator.evaluateStateMachineOnDocument(
+    const initialEval = runtime.evaluator.runtimeRef.current!.evaluator.evaluateStateMachineOnDocument(
       latestDocRef.current,
       latestClipsRef.current,
       activeMachine,
@@ -423,6 +423,7 @@ export function useStateMachinePlayback({
     activeMachine?.characterPhysics?.enabled,
     canvasFrameScopeKey,
     disposeClock,
+    runtimeReady,
   ]);
 
   const selectMachine = useCallback(
@@ -434,7 +435,7 @@ export function useStateMachinePlayback({
       setActiveMachineId(machineId);
       const target = scopeMachines.find((m) => m.id === machineId);
       if (target) {
-        const fresh = runtimeRef.current?.stateMachine.createStateMachineRuntimeState(target);
+        const fresh = runtimeRef.current!.stateMachine.createStateMachineRuntimeState(target);
         runtimeStateRef.current = fresh;
         characterRuntimeRef.current = null;
         secondaryMotionStateRef.current = null;
@@ -458,7 +459,7 @@ export function useStateMachinePlayback({
       return null;
     }
     setActiveMachineId(created.id);
-    const fresh = runtimeRef.current?.stateMachine.createStateMachineRuntimeState(created);
+    const fresh = runtimeRef.current!.stateMachine.createStateMachineRuntimeState(created);
     runtimeStateRef.current = fresh;
     characterRuntimeRef.current = null;
     secondaryMotionStateRef.current = null;
@@ -540,13 +541,13 @@ export function useStateMachinePlayback({
     pendingTriggersRef.current = [];
     characterRuntimeRef.current = null;
     secondaryMotionStateRef.current = null;
-    const fresh = runtimeRef.current?.stateMachine.resetStateMachineRuntime(activeMachine);
+    const fresh = runtimeRef.current!.stateMachine.resetStateMachineRuntime(activeMachine);
     runtimeStateRef.current = fresh;
     setRuntimeState(fresh);
     setRecentEvents([]);
     setRecoveryWarnings(fresh.recoveryWarnings);
     if (isLivePlaying) {
-      const evalReset = evaluateStateMachineOnDocument(
+      const evalReset = runtimeRef.current!.evaluator.evaluateStateMachineOnDocument(
         latestDocRef.current,
         latestClipsRef.current,
         activeMachine,
@@ -635,19 +636,19 @@ export function useStateMachinePlayback({
       const timeMs = resolveClipSampleTimeMs(
         clip.durationMs,
         current.activeStateTimeMs,
-        runtimeRef.current?.stateMachine.resolveStateEffectiveLoop(state, clip) ?? clip.loop,
+        runtimeRef.current?.stateMachine.runtimeRef.current!.stateMachine.resolveStateEffectiveLoop(state, clip) ?? clip.loop,
       );
       // Record at the same composition stage as the facial layer: after clip sampling,
       // before secondary motion and IK/constraints. This avoids baking those runtime effects
       // into the clip and applying them a second time during subsequent playback.
-      const sampledClipPoses = runtimeRef.current?.boneAnimation.evaluateClipBonePosesAtTime(clip, timeMs, { exactTime: true }) ?? {};
-      const sampledFacialPoses = runtimeRef.current?.facialRuntime.evaluateFacialAnimationForRigs(
+      const sampledClipPoses = runtimeRef.current!.boneAnimation.evaluateClipBonePosesAtTime(clip, timeMs, { exactTime: true });
+      const sampledFacialPoses = runtimeRef.current!.facialRuntime.evaluateFacialAnimationForRigs(
         [rig],
-        runtimeRef.current?.boneAnimation.mergeDocumentRigPoses(sampledClipPoses, undefined) ?? sampledClipPoses,
+        runtimeRef.current!.boneAnimation.mergeDocumentRigPoses(sampledClipPoses, undefined),
         { [rigId]: latestFacialAnimationInputsRef.current[rigId] ?? {} },
       );
       const input = latestFacialAnimationInputsRef.current[rigId] ?? {};
-      const recorded = runtimeRef.current?.facialRecording.recordFacialPoseKeyframesInClip(
+      const recorded = runtimeRef.current!.facialRecording.recordFacialPoseKeyframesInClip(
         clip,
         rig,
         input,
@@ -679,8 +680,8 @@ export function useStateMachinePlayback({
         pendingParamUpdatesRef.current[parameterId] = value;
       }
       setRuntimeState((prev) => {
-        const base = prev ?? createStateMachineRuntimeState(activeMachine);
-        const updated = runtimeRef.current?.stateMachine.setStateMachineParameter(activeMachine, base, parameterId, value) ?? base;
+        const base = prev ?? runtimeRef.current!.stateMachine.createStateMachineRuntimeState(activeMachine);
+        const updated = runtimeRef.current!.stateMachine.setStateMachineParameter(activeMachine, base, parameterId, value);
         runtimeStateRef.current = updated;
         return updated;
       });
@@ -695,9 +696,9 @@ export function useStateMachinePlayback({
         pendingTriggersRef.current.push(parameterId);
       } else {
         // When paused, immediately perform a single deterministic 16ms preview step so the user sees trigger response
-        const base = runtimeStateRef.current ?? createStateMachineRuntimeState(activeMachine);
-        const triggered = runtimeRef.current?.stateMachine.fireStateMachineTrigger(activeMachine, base, parameterId) ?? base;
-        const evaluated = evaluateStateMachineOnDocument(
+        const base = runtimeStateRef.current ?? runtimeRef.current!.stateMachine.createStateMachineRuntimeState(activeMachine);
+        const triggered = runtimeRef.current!.stateMachine.fireStateMachineTrigger(activeMachine, base, parameterId);
+        const evaluated = runtimeRef.current!.evaluator.evaluateStateMachineOnDocument(
           latestDocRef.current,
           latestClipsRef.current,
           activeMachine,
