@@ -123,3 +123,176 @@ describe('Prototype Canvas Phase 1 render gate and state freeze (Chromium)', () 
     }
   }, 180000);
 });
+
+
+  browserIt('opens a hamburger drawer outside a clipped Navbar, edits the frozen Open state and resets to Closed', async () => {
+    const vite = await startViteApp();
+    let browser;
+    try {
+      browser = await launchChromiumSession(vite.url, {
+        chromiumBin: chromium,
+        profilePrefix: 'folio-hamburger-prototype-',
+        matchUrlPrefix: vite.url,
+        waitForComplete: true,
+        commandTimeoutMs: 30000,
+      });
+      await browser.navigateToSeedPage();
+      const seed = await browser.evaluate(`(async () => {
+        const factoryUrl = new URL('/src/core/document/factory.ts', location.origin).href;
+        const persistenceUrl = new URL('/src/core/persistence/indexedDb.ts', location.origin).href;
+        const factory = await import(factoryUrl);
+        const persistence = await import(persistenceUrl);
+        const project = factory.createInitialProject('Hamburger Prototype Browser Fixture');
+        const page = project.pages.find((item) => item.id === project.activePageId) ?? project.pages[0];
+        const navbar = factory.createFrameNode(80, 70, 560, 82, { name: 'Navbar' });
+        navbar.id = 'navbar-master';
+        navbar.clipContent = true;
+        const drawer = factory.createFrameNode(90, 170, 280, 270, { name: 'DrawerPanel' });
+        drawer.id = 'drawer-panel';
+        drawer.parentId = navbar.id;
+        drawer.visible = false;
+        drawer.overlay = true;
+        const label = factory.createTextNode();
+        label.id = 'drawer-label';
+        label.name = 'Drawer Label';
+        label.text = 'Hamburger menu';
+        label.x = 120;
+        label.y = 196;
+        label.parentId = drawer.id;
+        page.document.nodes = [navbar, drawer, label];
+        page.prototypeScope = {
+          schemaVersion: 1,
+          scopeId: 'page:' + page.id,
+          scopeKind: 'page',
+          initialStateId: 'closed',
+          states: {
+            closed: {
+              id: 'closed',
+              name: 'Closed',
+              layer: 'base',
+              propertyOverrides: {},
+              addedNodeIds: [],
+              graphPosition: { x: 40, y: 42 },
+            },
+            open: {
+              id: 'open',
+              name: 'Open',
+              layer: 'modifier',
+              propertyOverrides: {
+                [drawer.id]: { visible: true },
+                [label.id]: { text: 'Hamburger opened', fill: '#333333' },
+              },
+              addedNodeIds: [],
+              graphPosition: { x: 300, y: 42 },
+            },
+          },
+          transitions: {},
+        };
+        await persistence.saveProjectAndActivate(project);
+        return { pageId: page.id, navbarId: navbar.id, drawerId: drawer.id, labelId: label.id };
+      })()`);
+      expect(seed).toMatchObject({
+        pageId: expect.any(String),
+        navbarId: 'navbar-master',
+        drawerId: 'drawer-panel',
+        labelId: 'drawer-label',
+      });
+
+      await browser.navigate(vite.url);
+      await waitFor(
+        browser,
+        'document.querySelector(".app-shell") && document.querySelector(".app-shell").getAttribute("aria-busy") === "false"',
+        'seeded hamburger project hydration',
+        45000,
+      );
+      await browser.click('[data-testid="prototype-canvas-toggle"]');
+      await waitFor(browser, '!!document.querySelector("[data-state-id=open]")', 'seeded prototype states');
+
+      await browser.click('[data-state-id="open"]');
+      await waitFor(browser, '!!document.querySelector("[data-node-id=drawer-panel]")', 'Open drawer layer rendered');
+      await browser.click('[data-testid="main-prototype-interact-mode"]');
+      await browser.click('[data-testid="main-prototype-edit-mode"]');
+      await waitFor(
+        browser,
+        'document.querySelector("[data-testid=main-editing-state]")?.textContent.includes("Open")',
+        'Open state frozen in Edit Mode',
+      );
+
+      const overlayEvidence = await browser.evaluate(`() => {
+        const drawer = document.querySelector('[data-node-id="drawer-panel"]');
+        const navbar = document.querySelector('[data-node-id="navbar-master"]');
+        if (!drawer || !navbar) return { drawer: Boolean(drawer), navbar: Boolean(navbar), clipAncestors: ['missing'] };
+        const clipAncestors = [];
+        for (let current = drawer; current && current.tagName?.toLowerCase() !== 'svg'; current = current.parentElement) {
+          if (current.hasAttribute?.('clip-path')) clipAncestors.push(current.getAttribute('clip-path'));
+        }
+        return {
+          drawer: true,
+          navbar: true,
+          clipAncestors,
+          drawerBox: (() => { const box = drawer.getBoundingClientRect(); return { width: box.width, height: box.height }; })(),
+          navbarBox: (() => { const box = navbar.getBoundingClientRect(); return { width: box.width, height: box.height }; })(),
+        };
+      })()`);
+      expect(overlayEvidence.drawer).toBe(true);
+      expect(overlayEvidence.navbar).toBe(true);
+      expect(overlayEvidence.clipAncestors).toEqual([]);
+      expect(overlayEvidence.drawerBox.width).toBeGreaterThan(0);
+      expect(overlayEvidence.navbarBox.width).toBeGreaterThan(0);
+
+      await browser.evaluate(`(() => {
+        const select = document.querySelector('.prototype-state-inspector select');
+        select.value = 'drawer-label';
+        select.dispatchEvent(new Event('change', { bubbles: true }));
+      })()`);
+      await waitFor(
+        browser,
+        'Array.from(document.querySelectorAll(".prototype-field span")).some((node)=>node.textContent === "Text override")',
+        'text override inspector',
+      );
+      await browser.evaluate(`(() => {
+        const field = Array.from(document.querySelectorAll('.prototype-field')).find((node)=>node.querySelector('span')?.textContent === 'Text override');
+        const input = field.querySelector('input');
+        input.value = 'Hamburger text edited';
+        input.dispatchEvent(new Event('input', { bubbles: true }));
+        field.querySelector('button').click();
+      })()`);
+      await waitFor(
+        browser,
+        'document.querySelector("[data-node-id=drawer-label]")?.textContent.includes("Hamburger text edited")',
+        'edited label text rendered',
+      );
+
+      await browser.evaluate(`() => {
+        const field = Array.from(document.querySelectorAll('.prototype-field')).find((node)=>node.querySelector('span')?.textContent === 'Fill override');
+        const input = field.querySelector('input');
+        input.value = '#ff0000';
+        input.dispatchEvent(new Event('input', { bubbles: true }));
+        field.querySelector('button').click();
+      }`);
+      await waitFor(
+        browser,
+        'document.querySelector("[data-node-id=drawer-label] text")?.getAttribute("fill") === "#ff0000"',
+        'edited label fill rendered',
+      );
+
+      const initialMarkerBeforeReset = await browser.evaluate(
+        'Array.from(document.querySelectorAll(".prototype-state-card em")).map((node)=>node.textContent)',
+      );
+      expect(initialMarkerBeforeReset).toEqual(['Initial']);
+      await browser.click('[data-testid="main-reset-prototype-state"]');
+      await waitFor(browser, '!document.querySelector("[data-node-id=drawer-panel]")', 'reset to Closed initial state');
+      const resetEvidence = await browser.evaluate(`() => ({
+        editingState: !!document.querySelector('[data-testid="main-editing-state"]'),
+        initialState: Array.from(document.querySelectorAll('.prototype-state-card em')).map((node)=>node.textContent),
+        closedOverrideMemory: JSON.parse(localStorage.getItem('folio.prototype-canvas.editor-memory.v1') || '{}')
+          [document.querySelector('.prototype-canvas-panel small').textContent]?.editPreviewStateId ?? null,
+      })`);
+      expect(resetEvidence.editingState).toBe(false);
+      expect(resetEvidence.initialState).toEqual(['Initial']);
+      expect(resetEvidence.closedOverrideMemory).toBeNull();
+    } finally {
+      await browser?.close();
+      await vite.close();
+    }
+  }, 180000);
