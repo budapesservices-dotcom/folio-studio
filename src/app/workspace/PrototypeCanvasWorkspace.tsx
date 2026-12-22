@@ -446,7 +446,7 @@ export function PrototypeCanvasWorkspace({
                 <label class="prototype-field">
                   <span>Text override</span>
                   <div class="prototype-inline-field">
-                    <input value={overrideTextDraft} placeholder="Inherit from Master" onInput={(event) => setOverrideTextDraft(event.currentTarget.value)} />
+                    <input data-testid="prototype-text-override-input" value={overrideTextDraft} placeholder="Inherit from Master" onInput={(event) => setOverrideTextDraft(event.currentTarget.value)} />
                     <button type="button" data-testid="prototype-text-override-apply" onClick={saveTextOverride}>Apply</button>
                   </div>
                 </label>
@@ -455,7 +455,7 @@ export function PrototypeCanvasWorkspace({
                 <label class="prototype-field">
                   <span>Fill override</span>
                   <div class="prototype-inline-field">
-                    <input value={overrideFillDraft} placeholder="Inherit from Master" onInput={(event) => setOverrideFillDraft(event.currentTarget.value)} />
+                    <input data-testid="prototype-fill-override-input" value={overrideFillDraft} placeholder="Inherit from Master" onInput={(event) => setOverrideFillDraft(event.currentTarget.value)} />
                     <button type="button" data-testid="prototype-fill-override-apply" disabled={!overrideFillDraft.trim()} onClick={saveFillOverride}>Apply</button>
                   </div>
                 </label>
