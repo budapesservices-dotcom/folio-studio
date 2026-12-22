@@ -1,9 +1,10 @@
-import { useLayoutEffect, useRef, useState } from 'preact/hooks';
+import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks';
 import type { JSX } from 'preact';
 import type { BonePose } from '../../core/document/types';
 import { toCanvasPoint } from './canvasHelpers';
 import type { CanvasRigEditorProps, DraftCreateBonePreview } from './BoneCanvasOverlay';
-import type { BonePoseDragMode, RigFkScratchBuffer } from '../rig/fkEvaluator';
+import type { RigFkScratchBuffer } from '../rig/fkEvaluator';
+import type { BonePoseDragMode } from '../rig/rigAuthoring';
 
 type CanvasRigRuntime = {
   readonly authoring: typeof import('../rig/rigAuthoring');
