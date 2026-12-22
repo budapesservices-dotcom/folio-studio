@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
+import type { JSX } from 'preact';
 import type { PrototypeScopeAST, PrototypeScopeKind, PrototypeStateDef } from '../../core/document/types';
 import type { MainCanvasCommandClient } from '../mainCanvasCommandClient';
 import './PrototypeCanvasWorkspace.css';
