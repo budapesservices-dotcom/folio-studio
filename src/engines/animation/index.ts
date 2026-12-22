@@ -188,6 +188,7 @@ export {
 export {
   createMotionRuntimeClock,
   prefersReducedMotion,
+  subscribePrefersReducedMotionChange,
   type MotionClockHost,
   type MotionRuntimeClock,
   type MotionRuntimeClockOptions,
