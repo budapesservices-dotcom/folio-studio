@@ -567,7 +567,12 @@ export function Canvas({
     renderedSvgWidth,
     scrollAreaRef,
     svgRef,
-    rendererMode: prototypeMode === 'interact' || nodeLogicFrameActive ? 'svg-dom' : rendererMode,
+    // GPU hybrid does not expose per-node SVG wrappers for edit-preview states.
+    // Keep the SVG DOM renderer while a non-initial Prototype state is frozen in
+    // Edit Mode so the preview remains inspectable and can transition back cleanly.
+    rendererMode: prototypeMode === 'interact' || Boolean(editingStateLabel) || nodeLogicFrameActive
+      ? 'svg-dom'
+      : rendererMode,
     onGpuMetrics,
     nodeOverrides,
   });
