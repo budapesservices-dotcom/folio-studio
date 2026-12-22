@@ -53,5 +53,17 @@ jobs:
         run: npm run benchmark:character-rig -- --scale=all --samples=100
       - name: Build production bundle
         run: npm run build
+      - name: Build Phase 1 baseline and compare raw/gzip chunks
+        env:
+          BASELINE_SHA: ab45d1036670785bab46a63f4a86477d018668f5
+        run: |
+          git fetch --no-tags --depth=1 origin "$BASELINE_SHA"
+          BASELINE_DIR="$RUNNER_TEMP/folio-phase1-baseline"
+          git worktree add --detach "$BASELINE_DIR" "$BASELINE_SHA"
+          npm --prefix "$BASELINE_DIR" ci --no-audit --no-fund
+          npm --prefix "$BASELINE_DIR" run build
+          node scripts/measure-production-chunks.mjs "$BASELINE_DIR/dist" "$RUNNER_TEMP/folio-chunks-before.json"
+          node scripts/measure-production-chunks.mjs dist "$RUNNER_TEMP/folio-chunks-after.json"
+          node scripts/compare-production-chunks.mjs "$RUNNER_TEMP/folio-chunks-before.json" "$RUNNER_TEMP/folio-chunks-after.json"
       - name: Verify production dependency graph and bundle leakage
         run: npm run verify:production-bundle
