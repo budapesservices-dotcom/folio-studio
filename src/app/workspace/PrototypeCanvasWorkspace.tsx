@@ -286,6 +286,7 @@ export function PrototypeCanvasWorkspace({
               key={state.id}
               type="button"
               class={`prototype-state-card ${selected ? 'is-selected' : ''}`}
+              data-testid="prototype-state-card"
               data-state-id={state.id}
               aria-pressed={selected}
               onPointerDown={(event) => beginCardDrag(state, event)}

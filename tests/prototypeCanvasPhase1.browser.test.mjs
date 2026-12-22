@@ -81,9 +81,9 @@ describe('Prototype Canvas Phase 1 render gate and state freeze (Chromium)', () 
       expect(chunksAfter.length).toBeGreaterThan(0);
 
       await browser.click('.prototype-canvas-toolbar button');
-      await waitFor(browser, 'document.querySelectorAll("[data-testid=prototype-state-card]").length === 1', 'first state creation');
+      await waitFor(browser, 'document.querySelectorAll("[data-state-id]").length === 1', 'first state creation');
       await browser.click('.prototype-canvas-toolbar button');
-      await waitFor(browser, 'document.querySelectorAll("[data-testid=prototype-state-card]").length === 2', 'second state creation');
+      await waitFor(browser, 'document.querySelectorAll("[data-state-id]").length === 2', 'second state creation');
       await waitFor(browser, 'JSON.parse(localStorage.getItem("folio.prototype-canvas.editor-memory.v1") || "{}")[document.querySelector(".prototype-canvas-panel small").textContent]?.editPreviewStateId', 'scoped state preview memory');
 
       await browser.click('[data-testid="main-prototype-interact-mode"]');
@@ -106,13 +106,13 @@ describe('Prototype Canvas Phase 1 render gate and state freeze (Chromium)', () 
       await browser.click('[data-testid="prototype-canvas-toggle"]');
       await waitFor(browser, '!document.querySelector("[data-testid=prototype-canvas-panel]")', 'Prototype Canvas unmount on hide');
       const hiddenState = await browser.evaluate(
-        '({panel:!!document.querySelector("[data-testid=prototype-canvas-panel]"),cards:document.querySelectorAll("[data-testid=prototype-state-card]").length,' +
+        '({panel:!!document.querySelector("[data-testid=prototype-canvas-panel]"),cards:document.querySelectorAll("[data-state-id]").length,' +
         'toggle:document.querySelector("[data-testid=prototype-canvas-toggle]")?.getAttribute("aria-pressed")})',
       );
       expect(hiddenState).toEqual({ panel: false, cards: 0, toggle: 'false' });
 
       await browser.click('[data-testid="prototype-canvas-toggle"]');
-      await waitFor(browser, 'document.querySelectorAll("[data-testid=prototype-state-card]").length === 2', 'scoped card memory restore');
+      await waitFor(browser, 'document.querySelectorAll("[data-state-id]").length === 2', 'scoped card memory restore');
       const memoryAfterRemount = await browser.evaluate(
         'JSON.parse(localStorage.getItem("folio.prototype-canvas.v1:" + document.querySelector(".prototype-canvas-panel small").textContent) || "{}")',
       );
