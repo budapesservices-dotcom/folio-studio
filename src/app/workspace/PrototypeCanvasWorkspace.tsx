@@ -141,7 +141,10 @@ export function PrototypeCanvasWorkspace({
     () => Object.values(scope?.states ?? {}).sort((a, b) => a.graphPosition.y - b.graphPosition.y || a.graphPosition.x - b.graphPosition.x || a.name.localeCompare(b.name)),
     [scope?.states],
   );
-  const activeStateId = stateEntries.some((state) => state.id === memory.selectedStateId)
+  const hasValidLocalSelection = Boolean(
+    memory.selectedStateId && stateEntries.some((state) => state.id === memory.selectedStateId),
+  );
+  const activeStateId = hasValidLocalSelection
     ? memory.selectedStateId!
     : (scope?.initialStateId ?? stateEntries[0]?.id ?? null);
   const activeState = activeStateId ? scope?.states[activeStateId] : undefined;
@@ -156,15 +159,19 @@ export function PrototypeCanvasWorkspace({
       skipPreviewEchoRef.current = false;
       return;
     }
-    if (!activeStateId) return;
+    // The displayed card may temporarily fall back to Initial while the owner
+    // publishes a new scope snapshot (for example immediately after state.create).
+    // That fallback is presentation-only; never echo it into the authoritative
+    // bridge or it can erase a valid preview selection during the AST update.
+    if (!memory.selectedStateId || !hasValidLocalSelection || !activeStateId) return;
     const effectivePreviewStateId = previewStateId && scope?.states[previewStateId]
       ? previewStateId
       : (scope?.initialStateId ?? null);
     // Parent-driven synchronization is already reflected by the local selection.
-    // Only a local selection that differs from the bridge's preview is user input.
+    // Only a valid local selection that differs from the bridge's preview is user input.
     if (activeStateId === effectivePreviewStateId) return;
     onSelectStatePreviewRef.current?.(activeStateId);
-  }, [scopeId, activeStateId, previewStateId, scope?.initialStateId, scope?.states]);
+  }, [scopeId, activeStateId, memory.selectedStateId, hasValidLocalSelection, previewStateId, scope?.initialStateId, scope?.states]);
   const selectedNodeId = nodes.some((node) => node.id === memory.selectedNodeId)
     ? memory.selectedNodeId!
     : (nodes[0]?.id ?? null);
