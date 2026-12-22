@@ -444,6 +444,10 @@ function AlignmentTools({ selectedCount, onAlign, onDistribute }: AlignmentTools
 }
 
 export interface MainCanvasWindowProps {
+  prototypeMode?: 'edit' | 'interact';
+  editingStateLabel?: string | null;
+  onPrototypeModeChange?: (mode: 'edit' | 'interact') => void;
+  onResetPrototypePreview?: () => void;
   visible: boolean;
   minimized: boolean;
   closed: boolean;
@@ -523,6 +527,10 @@ export interface MainCanvasWindowProps {
 }
 
 export function MainCanvasWindow({
+  prototypeMode = 'edit',
+  editingStateLabel = null,
+  onPrototypeModeChange,
+  onResetPrototypePreview,
   visible,
   minimized,
   closed,
@@ -744,6 +752,18 @@ export function MainCanvasWindow({
                 gpuMetrics={gpuMetrics}
                 onChangeMode={setRendererMode}
               />
+              {onPrototypeModeChange && (
+                <div class="prototype-mode-controls" role="group" aria-label="Prototype canvas mode">
+                  <button type="button" class={prototypeMode === 'edit' ? 'is-active' : ''} aria-pressed={prototypeMode === 'edit'} data-testid="main-prototype-edit-mode" onClick={() => onPrototypeModeChange('edit')}>Edit Mode</button>
+                  <button type="button" class={prototypeMode === 'interact' ? 'is-active' : ''} aria-pressed={prototypeMode === 'interact'} data-testid="main-prototype-interact-mode" onClick={() => onPrototypeModeChange('interact')}>Interact Mode</button>
+                  {prototypeMode === 'edit' && editingStateLabel && (
+                    <span class="prototype-editing-state" data-testid="main-editing-state">Editing State: {editingStateLabel}</span>
+                  )}
+                  {prototypeMode === 'edit' && editingStateLabel && onResetPrototypePreview && (
+                    <button type="button" data-testid="main-reset-prototype-state" onClick={onResetPrototypePreview}>Reset</button>
+                  )}
+                </div>
+              )}
             </div>
             <div class="canvas-window-tools">
               {selectedNodeIds.length > 1 && (
@@ -1112,6 +1132,10 @@ export function normalizeCanvasDocument(document: FolioDocument | null | undefin
 }
 
 export interface ComponentCanvasWindowProps {
+  prototypeMode?: 'edit' | 'interact';
+  editingStateLabel?: string | null;
+  onPrototypeModeChange?: (mode: 'edit' | 'interact') => void;
+  onResetPrototypePreview?: () => void;
   visible: boolean;
   minimized: boolean;
   closed: boolean;
@@ -1195,6 +1219,10 @@ export interface ComponentCanvasWindowProps {
 }
 
 export function ComponentCanvasWindow({
+  prototypeMode = 'edit',
+  editingStateLabel = null,
+  onPrototypeModeChange,
+  onResetPrototypePreview,
   visible,
   minimized,
   closed,
@@ -1313,6 +1341,18 @@ export function ComponentCanvasWindow({
               <StudioIcon name="componentCanvas" />
               <strong>{editingComponent ? editingComponent.name + ' · Master' : 'Component Canvas'}</strong>
             </div>
+            {onPrototypeModeChange && (
+              <div class="prototype-mode-controls component-prototype-mode-controls" role="group" aria-label="Prototype canvas mode">
+                <button type="button" class={prototypeMode === 'edit' ? 'is-active' : ''} aria-pressed={prototypeMode === 'edit'} data-testid="component-prototype-edit-mode" onClick={() => onPrototypeModeChange('edit')}>Edit Mode</button>
+                <button type="button" class={prototypeMode === 'interact' ? 'is-active' : ''} aria-pressed={prototypeMode === 'interact'} data-testid="component-prototype-interact-mode" onClick={() => onPrototypeModeChange('interact')}>Interact Mode</button>
+                {prototypeMode === 'edit' && editingStateLabel && (
+                  <span class="prototype-editing-state" data-testid="component-editing-state">Editing State: {editingStateLabel}</span>
+                )}
+                {prototypeMode === 'edit' && editingStateLabel && onResetPrototypePreview && (
+                  <button type="button" data-testid="component-reset-prototype-state" onClick={onResetPrototypePreview}>Reset</button>
+                )}
+              </div>
+            )}
             {recoveryStatus === 'missing' && (
               <span class="component-recovery-status" role="status">
                 Master temporarily missing · local buffer preserved
