@@ -64,9 +64,10 @@ interface PendingRigPointerSequence {
 
 function bufferRigPointerEvent(
   event: JSX.TargetedPointerEvent<SVGSVGElement>,
+  currentTarget: SVGSVGElement = event.currentTarget,
 ): BufferedRigPointerEvent {
   return {
-    currentTarget: event.currentTarget,
+    currentTarget,
     target: event.target,
     pointerId: event.pointerId,
     button: event.button,
@@ -601,10 +602,7 @@ export function useCanvasRigInteractions({
   ): boolean => {
     const pending = pendingRigPointerRef.current;
     if (pending && pending.pointerId === pointerId) {
-      pending.move = bufferRigPointerEvent({
-        ...event,
-        currentTarget: svg,
-      } as JSX.TargetedPointerEvent<SVGSVGElement>);
+      pending.move = bufferRigPointerEvent(event, svg);
       event.preventDefault();
       event.stopPropagation();
       return true;
