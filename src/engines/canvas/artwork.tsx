@@ -310,6 +310,10 @@ function NodeStyleDefs({
       const filterId = buildSvgFilterId(maskPrefix, node.id);
       const region = computeSvgFilterRegion(node);
       const effects = getVisibleEffects(node);
+      const layerBlurEffects = effects.filter((effect) => effect.type === 'layer-blur');
+      const animatedLayerBlurEffectId = layerBlurEffects.length === 1
+        ? layerBlurEffects[0].id
+        : undefined;
       const primitives: JSX.Element[] = [];
       let currentSource = 'SourceGraphic';
 
@@ -383,6 +387,8 @@ function NodeStyleDefs({
               in={currentSource}
               stdDeviation={Math.max(0, effect.radius / 2)}
               result={out}
+              data-folio-anim-layer-blur-target={effect.id === animatedLayerBlurEffectId ? 'true' : undefined}
+              data-folio-anim-layer-blur-filter-id={effect.id === animatedLayerBlurEffectId ? filterId : undefined}
             />,
           );
           currentSource = out;
@@ -416,6 +422,8 @@ function NodeStyleDefs({
             width={region.width}
             height={region.height}
             color-interpolation-filters="sRGB"
+            data-folio-anim-layer-blur-filter={animatedLayerBlurEffectId ? 'true' : undefined}
+            data-folio-anim-layer-blur-filter-id={animatedLayerBlurEffectId ? filterId : undefined}
           >
             {primitives}
           </filter>,
@@ -577,6 +585,12 @@ export function NodeShape({
   const filterAttr = !mask && hasSvgFilterEffects(node)
     ? `url(#${buildSvgFilterId(maskPrefix, node.id)})`
     : undefined;
+  const layerBlurEffectCount = !mask
+    ? getVisibleEffects(node).filter((effect) => effect.type === 'layer-blur').length
+    : 0;
+  const animatedLayerBlurFilterId = filterAttr && layerBlurEffectCount === 1
+    ? buildSvgFilterId(maskPrefix, node.id)
+    : undefined;
   const cssFilterStr = !mask ? buildCssFilterString(node.cssFilters) : '';
   const hasBlend = !mask && node.blendMode && node.blendMode !== 'normal';
   const combinedCssFilter = filterAttr && cssFilterStr
@@ -594,6 +608,7 @@ export function NodeShape({
     <g
       data-mask-base-id={scopedMaskBaseId}
       data-disabled={activeOverride?.disabled ? 'true' : undefined}
+      data-folio-anim-filter-id={animatedLayerBlurFilterId}
       transform={combinedTransform}
       opacity={node.opacity}
       filter={combinedCssFilter ? undefined : filterAttr}
