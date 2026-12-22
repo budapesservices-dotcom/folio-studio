@@ -39,7 +39,7 @@ function createDeterministicFixture() {
         '// A developer-authored script is preserved as a package file.',
         'window.FOLIO_EXPORT_FIXTURE = "stable";',
         '',
-      ].join('\\n'),
+      ].join('\n'),
       description: 'Determinism test fixture.',
       updatedAt: '2026-12-22T00:00:00.000Z',
     },
