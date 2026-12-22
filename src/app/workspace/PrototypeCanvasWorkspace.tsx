@@ -8,6 +8,7 @@ interface PrototypeNodeOption {
   id: string;
   name: string;
   type: string;
+  supportsFill: boolean;
 }
 
 interface PrototypeCanvasWorkspaceProps {
@@ -451,7 +452,7 @@ export function PrototypeCanvasWorkspace({
                   </div>
                 </label>
               )}
-              {'style' in selectedNode && (
+              {selectedNode.supportsFill && (
                 <label class="prototype-field">
                   <span>Fill override</span>
                   <div class="prototype-inline-field">
