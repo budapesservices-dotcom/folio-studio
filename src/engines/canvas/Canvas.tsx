@@ -1491,7 +1491,7 @@ export function Canvas({
           />
           )}
 
-          {((motionPaths?.length ?? 0) > 0 || showMorphCorrespondence || selectedMotionPathPoint) && (
+          {prototypeMode === 'edit' && ((motionPaths?.length ?? 0) > 0 || showMorphCorrespondence || selectedMotionPathPoint) && (
             <Suspense fallback={null}>
               <LazyMotionPathOverlay
                 motionPaths={motionPaths}
@@ -1508,7 +1508,7 @@ export function Canvas({
             </Suspense>
           )}
 
-          {rigEditor?.active && (
+          {prototypeMode === 'edit' && rigEditor?.active && (
             <Suspense fallback={null}>
               <LazyBoneCanvasOverlay
                 rigs={rigEditor.rigs}
@@ -1529,7 +1529,7 @@ export function Canvas({
             </Suspense>
           )}
 
-          {inlineEditNode && inlineTextEdit && (() => {
+          {prototypeMode === 'edit' && inlineEditNode && inlineTextEdit && (() => {
             const draftLines = wrapTextLines(inlineTextEdit.draft, {
               maxWidth: inlineEditNode.width,
               fontSize: inlineEditNode.style.fontSize,
