@@ -282,7 +282,7 @@ export function useStateMachinePlayback({
       setActiveMachineId(activeMachine.id);
     }
     if (!runtimeStateRef.current || runtimeStateRef.current.machineId !== activeMachine.id) {
-      const fresh = runtime.stateMachine.runtimeRef.current!.stateMachine.createStateMachineRuntimeState(activeMachine);
+      const fresh = runtime.stateMachine.createStateMachineRuntimeState(activeMachine);
       runtimeStateRef.current = fresh;
       characterRuntimeRef.current = null;
       secondaryMotionStateRef.current = null;
@@ -322,7 +322,7 @@ export function useStateMachinePlayback({
     }
 
     // Immediate t=0 evaluation so the Stage reflects the entry pose right away
-    const initialEval = runtime.evaluator.runtimeRef.current!.evaluator.evaluateStateMachineOnDocument(
+    const initialEval = runtime.evaluator.evaluateStateMachineOnDocument(
       latestDocRef.current,
       latestClipsRef.current,
       activeMachine,
