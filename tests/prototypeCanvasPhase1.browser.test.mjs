@@ -43,7 +43,7 @@ async function waitFor(browser, expression, description, timeout = 30000) {
 async function dispatchInputValue(browser, selector, value, description) {
   const selectorLiteral = JSON.stringify(selector);
   const valueLiteral = JSON.stringify(value);
-  await browser.evaluate(`() => {
+  await browser.evaluate(`(() => {
     const input = document.querySelector(${selectorLiteral});
     if (!(input instanceof HTMLInputElement)) {
       throw new Error('Expected input was not found: ' + ${selectorLiteral});
@@ -55,7 +55,7 @@ async function dispatchInputValue(browser, selector, value, description) {
       inputType: 'insertText',
       data: ${valueLiteral},
     }));
-  }`);
+  })()`);
   await waitFor(
     browser,
     `document.querySelector(${selectorLiteral})?.value === ${valueLiteral}`,
