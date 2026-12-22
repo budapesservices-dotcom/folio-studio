@@ -3,13 +3,53 @@ import type { AssetReference, ComponentDefinition, DesignTokenCollection } from 
 import { resolveComponentDefaultNodes } from '../core/document/components';
 import { getEffectiveLayerStates } from '../core/document/layers';
 import { getAssetCacheRevision, subscribeAssetCacheUpdates } from '../core/persistence/assetStore';
-import { lazy, Suspense } from 'preact/compat';
 import { sanitizeMaskIdSegment } from '../engines/canvas/svgIds';
 import { computeAutoLayoutNodes } from '../engines/layout/autoLayout';
 
-const LazyDocumentArtworkContent = lazy(() =>
-  import('../engines/canvas/artwork').then((module) => ({ default: module.DocumentArtworkContent })),
-);
+type ComponentThumbnailArtworkModule = typeof import('../engines/canvas/artwork');
+
+let componentThumbnailArtworkModule: ComponentThumbnailArtworkModule | null = null;
+let componentThumbnailArtworkPromise: Promise<ComponentThumbnailArtworkModule> | null = null;
+
+/** Load the full SVG artwork renderer only when a component preview is mounted. */
+export function preloadComponentThumbnailArtwork(): Promise<ComponentThumbnailArtworkModule> {
+  if (componentThumbnailArtworkModule) return Promise.resolve(componentThumbnailArtworkModule);
+  if (!componentThumbnailArtworkPromise) {
+    componentThumbnailArtworkPromise = import('../engines/canvas/artwork')
+      .then((module) => {
+        componentThumbnailArtworkModule = module;
+        return module;
+      })
+      .catch((error: unknown) => {
+        componentThumbnailArtworkPromise = null;
+        throw error;
+      });
+  }
+  return componentThumbnailArtworkPromise;
+}
+
+function componentTreeHasAnimatedWorkload(
+  nodes: readonly import('../core/document/types').DesignNode[],
+  components: readonly ComponentDefinition[],
+  visitedComponentIds: ReadonlySet<string> = new Set(),
+): boolean {
+  const componentById = new Map(components.map((entry) => [entry.id, entry]));
+  for (const node of nodes) {
+    if (node.type !== 'component-instance' || visitedComponentIds.has(node.componentId)) continue;
+    const nested = componentById.get(node.componentId);
+    if (!nested) continue;
+    if (
+      Boolean(nested.document.rigs?.length) ||
+      Boolean(nested.animations?.some((clip) =>
+        clip.tracks.length > 0 || (clip.boneTracks?.length ?? 0) > 0,
+      ))
+    ) return true;
+    const nextVisited = new Set(visitedComponentIds);
+    nextVisited.add(nested.id);
+    if (componentTreeHasAnimatedWorkload(nested.document.nodes, components, nextVisited)) return true;
+  }
+  return false;
+}
 
 /**
  * Renders a live, proportional SVG preview of a ComponentDefinition's document.
@@ -31,26 +71,36 @@ export function ComponentThumbnail({
   const doc = component.document;
   const [, setAssetCacheRevision] = useState(() => getAssetCacheRevision());
   const [, setRigRuntimeRevision] = useState(0);
+  const hasAnimatedWorkload =
+    Boolean(doc.rigs?.length) ||
+    Boolean(component.animations?.some((clip) =>
+      clip.tracks.length > 0 || (clip.boneTracks?.length ?? 0) > 0,
+    )) ||
+    componentTreeHasAnimatedWorkload(doc.nodes, components);
 
   useEffect(() => subscribeAssetCacheUpdates(() => {
     setAssetCacheRevision(getAssetCacheRevision());
   }), []);
 
   useEffect(() => {
-    if (!doc.rigs?.length) return;
     let cancelled = false;
-    void import('../engines/canvas/animationFrameDom')
-      .then((module) => module.preloadCanvasAnimationFrameRuntime({ componentWorkload: true }))
+    void (async () => {
+      await preloadComponentThumbnailArtwork();
+      if (hasAnimatedWorkload) {
+        const animationRuntime = await import('../engines/canvas/animationFrameDom');
+        await animationRuntime.preloadCanvasAnimationFrameRuntime({ componentWorkload: true });
+      }
+    })()
       .then(() => {
         if (!cancelled) setRigRuntimeRevision((revision) => revision + 1);
       })
       .catch((error: unknown) => {
-        if (!cancelled) console.error('[FOLIO] Component thumbnail rig runtime preload failed.', error);
+        if (!cancelled) console.error('[FOLIO] Component thumbnail runtime preload failed.', error);
       });
     return () => {
       cancelled = true;
     };
-  }, [component.id, doc.rigs]);
+  }, [component.id, doc.rigs, component.animations, hasAnimatedWorkload]);
 
   const resolvedDoc = useMemo(() => {
     const resolvedNodes = resolveComponentDefaultNodes(component, designTokens);
@@ -102,6 +152,8 @@ export function ComponentThumbnail({
     );
   }
 
+  const ArtworkContent = componentThumbnailArtworkModule?.DocumentArtworkContent;
+
   return (
     <span class="component-rack-thumbnail" aria-hidden="true">
       <svg
@@ -110,15 +162,15 @@ export function ComponentThumbnail({
         preserveAspectRatio="xMidYMid meet"
         role="presentation"
       >
-        <Suspense fallback={null}>
-          <LazyDocumentArtworkContent
+        {ArtworkContent && (
+          <ArtworkContent
             document={resolvedDoc}
             components={components}
             maskPrefix={thumbnailGeometry.maskPrefix}
             tokens={designTokens}
             assets={assets}
           />
-        </Suspense>
+        )}
       </svg>
     </span>
   );
