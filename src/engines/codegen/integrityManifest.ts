@@ -113,7 +113,7 @@ export async function createFolioIntegrityManifest(
     rootHash: await computeRootHash(files),
     files,
   };
-  const content = `${JSON.stringify(manifest, null, 2)}\\n`;
+  const content = `${JSON.stringify(manifest, null, 2)}\n`;
 
   return {
     manifest,
