@@ -342,7 +342,9 @@ export function parseSafeRuntimeHeaders(
     const parsed = JSON.parse(sanitized) as unknown;
     if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return undefined;
     const out: Record<string, string> = {};
-    for (const [key, val] of Object.entries(parsed as Record<string, unknown>).sort(([left], [right]) =>\n      left < right ? -1 : left > right ? 1 : 0,\n    )) {
+    for (const [key, val] of Object.entries(parsed as Record<string, unknown>).sort(([left], [right]) =>
+      left < right ? -1 : left > right ? 1 : 0,
+    )) {
       const trimmedKey = key.trim();
       if (!trimmedKey || trimmedKey === '__proto__' || trimmedKey === 'constructor' || trimmedKey === 'prototype') {
         continue;
