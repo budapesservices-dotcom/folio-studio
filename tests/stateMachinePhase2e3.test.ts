@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { ModuleKind, ScriptTarget, transpileModule } from 'typescript';
 import {
   buildLivePreviewStateMachineScript,
   buildReactStateMachineHookSource,
@@ -554,6 +555,121 @@ function buildTestProjectWithPageAndComponentStateMachines(): {
     instAId: instA.id,
     instBId: instB.id,
     compChildId: badgeRect.id,
+  };
+}
+
+function runReactStateMachineHookInMockDom(
+  source: string,
+  machines: readonly unknown[],
+  initialReducedMotion: boolean,
+) {
+  let reducedMotion = initialReducedMotion;
+  const reducedMotionListeners = new Set<(event: { matches: boolean }) => void>();
+  const mediaQuery = {
+    get matches() { return reducedMotion; },
+    addEventListener: (type: string, listener: (event: { matches: boolean }) => void) => {
+      if (type === 'change') reducedMotionListeners.add(listener);
+    },
+    removeEventListener: (type: string, listener: (event: { matches: boolean }) => void) => {
+      if (type === 'change') reducedMotionListeners.delete(listener);
+    },
+  };
+
+  const scheduledFrames = new Map<number, (timestampMs: number) => void>();
+  let nextFrameId = 1;
+  const requestFrame = (callback: (timestampMs: number) => void): number => {
+    const id = nextFrameId++;
+    scheduledFrames.set(id, callback);
+    return id;
+  };
+  const cancelFrame = (id: number): void => {
+    scheduledFrames.delete(id);
+  };
+
+  const windowListeners = new Map<string, Set<(...args: unknown[]) => void>>();
+  const mockWindow: Record<string, unknown> = {
+    matchMedia: () => mediaQuery,
+    addEventListener: (type: string, listener: (...args: unknown[]) => void) => {
+      let listeners = windowListeners.get(type);
+      if (!listeners) {
+        listeners = new Set();
+        windowListeners.set(type, listeners);
+      }
+      listeners.add(listener);
+    },
+    removeEventListener: (type: string, listener: (...args: unknown[]) => void) => {
+      windowListeners.get(type)?.delete(listener);
+    },
+  };
+  mockWindow.window = mockWindow;
+
+  const documentListeners = new Map<string, Set<(...args: unknown[]) => void>>();
+  const mockDocument = {
+    addEventListener: (type: string, listener: (...args: unknown[]) => void) => {
+      let listeners = documentListeners.get(type);
+      if (!listeners) {
+        listeners = new Set();
+        documentListeners.set(type, listeners);
+      }
+      listeners.add(listener);
+    },
+    removeEventListener: (type: string, listener: (...args: unknown[]) => void) => {
+      documentListeners.get(type)?.delete(listener);
+    },
+    querySelector: () => null,
+    querySelectorAll: () => [],
+  };
+
+  const js = transpileModule(source, {
+    compilerOptions: {
+      module: ModuleKind.CommonJS,
+      target: ScriptTarget.ES2020,
+    },
+  }).outputText;
+  const moduleExports: Record<string, unknown> = {};
+  let effectCleanup: (() => void) | undefined;
+  const mockRequire = (id: string) => {
+    if (id === 'react') {
+      return {
+        useEffect: (effect: () => void | (() => void)) => {
+          effectCleanup = effect() || undefined;
+        },
+      };
+    }
+    throw new Error(`Unexpected generated runtime import: ${id}`);
+  };
+
+  new Function(
+    'exports',
+    'require',
+    'window',
+    'document',
+    'requestAnimationFrame',
+    'cancelAnimationFrame',
+    js,
+  )(
+    moduleExports,
+    mockRequire,
+    mockWindow,
+    mockDocument,
+    requestFrame,
+    cancelFrame,
+  );
+
+  const runtimeModule = moduleExports as {
+    useFolioStateMachine: (compiledMachines: readonly unknown[]) => void;
+  };
+  runtimeModule.useFolioStateMachine(machines);
+
+  return {
+    api: mockWindow.__FOLIO_SM__ as { pause: () => boolean; resume: () => boolean },
+    pendingAnimationFrameCount: () => scheduledFrames.size,
+    setReducedMotion: (nextValue: boolean) => {
+      reducedMotion = nextValue;
+      for (const listener of reducedMotionListeners) listener({ matches: nextValue });
+    },
+    dispose: () => effectCleanup?.(),
+    reducedMotionListenerCount: () => reducedMotionListeners.size,
   };
 }
 
@@ -2376,5 +2492,39 @@ describe('Phase 2E.3: End-to-End State Machine Runtime, Codegen & Node Logic Bri
     expect(runtime.pendingAnimationFrameCount()).toBe(0);
     expect(runtime.api.resume()).toBe(true);
     expect(runtime.pendingAnimationFrameCount()).toBe(1);
+  });
+
+  it('pauses and resumes the React State Machine export when reduced-motion changes at runtime', () => {
+    const { project } = buildTestProjectWithPageAndComponentStateMachines();
+    const page = project.pages[0];
+    const machines = compilePageStateMachinesPayload(project, page);
+    const source = buildReactStateMachineHookSource();
+    const runtime = runReactStateMachineHookInMockDom(source, machines, true);
+
+    // Initial reduced-motion preference prevents non-physics animation scheduling.
+    expect(runtime.pendingAnimationFrameCount()).toBe(0);
+    expect(runtime.reducedMotionListenerCount()).toBe(1);
+
+    runtime.setReducedMotion(false);
+    expect(runtime.pendingAnimationFrameCount()).toBe(1);
+
+    // Re-enabling reduced motion cancels the frame; clearing it resumes the loop.
+    runtime.setReducedMotion(true);
+    expect(runtime.pendingAnimationFrameCount()).toBe(0);
+    runtime.setReducedMotion(false);
+    expect(runtime.pendingAnimationFrameCount()).toBe(1);
+
+    // Explicit pause remains authoritative while the OS preference changes.
+    expect(runtime.api.pause()).toBe(true);
+    expect(runtime.pendingAnimationFrameCount()).toBe(0);
+    runtime.setReducedMotion(true);
+    runtime.setReducedMotion(false);
+    expect(runtime.pendingAnimationFrameCount()).toBe(0);
+    expect(runtime.api.resume()).toBe(true);
+    expect(runtime.pendingAnimationFrameCount()).toBe(1);
+
+    runtime.dispose();
+    expect(runtime.pendingAnimationFrameCount()).toBe(0);
+    expect(runtime.reducedMotionListenerCount()).toBe(0);
   });
 });
