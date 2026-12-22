@@ -577,7 +577,9 @@ export function compilePageLogicRuntimeConfig(
       const optLabels: Record<string, string> = {};
       for (const opt of axis.options) {
         const cleanedOverrides: Record<string, CompiledVariantPatch> = {};
-        for (const [childId, patch] of Object.entries(opt.overrides).sort(([left], [right]) =>\n          left < right ? -1 : left > right ? 1 : 0,\n        )) {
+        for (const [childId, patch] of Object.entries(opt.overrides).sort(([left], [right]) =>
+          left < right ? -1 : left > right ? 1 : 0,
+        )) {
           cleanedOverrides[childId] = {
             ...(patch.fill !== undefined ? { fill: patch.fill } : {}),
             ...(patch.stroke !== undefined ? { stroke: patch.stroke } : {}),
