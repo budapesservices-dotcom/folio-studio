@@ -122,6 +122,12 @@ export function useWorkspaceShortcuts({
         return;
       }
 
+      const inMainOnlyOverlay = Boolean(
+        target?.closest('.node-logic-window, .code-workspace-overlay, .code-studio-overlay'),
+      );
+      const inMotionTimeline = Boolean(target?.closest('.motion-timeline-dock'));
+      const inSecondaryStudioSurface = inMainOnlyOverlay || inMotionTimeline;
+
       // Prototype Interact is a read-only runtime surface for the active Canvas.
       // Keep keyboard editing/history/tool shortcuts out of it, while preserving
       // independent Node Logic and Motion Timeline keyboard workflows.
@@ -141,12 +147,6 @@ export function useWorkspaceShortcuts({
       const ids = context.state.selectedNodeIds;
       const modifier = event.ctrlKey || event.metaKey;
       const key = event.key.toLowerCase();
-      const inMainOnlyOverlay = Boolean(
-        target?.closest('.node-logic-window, .code-workspace-overlay, .code-studio-overlay'),
-      );
-      const inMotionTimeline = Boolean(target?.closest('.motion-timeline-dock'));
-      const inSecondaryStudioSurface = inMainOnlyOverlay || inMotionTimeline;
-
       // Undo / Redo always work across every studio window (Main Canvas, Component Canvas,
       // Node Logic, Motion Timeline, and Code & Preview Studio).
       // Motion Timeline uses the active editor (Main or Component) so Component Motion undo works cleanly.
