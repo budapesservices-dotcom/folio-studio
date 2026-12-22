@@ -27,6 +27,7 @@ interface PrototypeCanvasWorkspaceBridgeOptions {
   focusedNodes: readonly DesignNode[];
   pageRuntimeOverrides?: Readonly<Record<string, PrototypeNodeOverride>>;
   componentRuntimeOverrides?: Readonly<Record<string, PrototypeNodeOverride>>;
+  prototypeInteractModeRef?: { current: boolean };
 }
 
 interface ReversibleHoverOrigin {
@@ -132,6 +133,7 @@ export function usePrototypeCanvasWorkspaceBridge({
   focusedNodes,
   pageRuntimeOverrides,
   componentRuntimeOverrides,
+  prototypeInteractModeRef,
 }: PrototypeCanvasWorkspaceBridgeOptions): PrototypeCanvasWorkspaceBridge {
   const componentOwner = editingComponentId
     ? components.find((component) => component.id === editingComponentId) ?? null
@@ -186,6 +188,12 @@ export function usePrototypeCanvasWorkspaceBridge({
   const componentMemory = componentScopeId
     ? uiMemoryByScope[componentScopeId] ?? DEFAULT_PROTOTYPE_SCOPE_UI_MEMORY
     : DEFAULT_PROTOTYPE_SCOPE_UI_MEMORY;
+
+  if (prototypeInteractModeRef) {
+    prototypeInteractModeRef.current = activeEditorId === 'component' && componentScopeId
+      ? componentMemory.mode === 'interact'
+      : pageMemory.mode === 'interact';
+  }
 
   const pageAutoRevealOverrides = useMemo(() => Object.fromEntries(
     pageMemory.autoRevealNodeIds.map((nodeId) => [nodeId, { visible: true }]),
