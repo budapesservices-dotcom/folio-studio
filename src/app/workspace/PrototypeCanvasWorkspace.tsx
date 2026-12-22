@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'preact/hooks';
+import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
 import type { PrototypeScopeAST, PrototypeScopeKind, PrototypeStateDef } from '../../core/document/types';
 import type { MainCanvasCommandClient } from '../mainCanvasCommandClient';
 import './PrototypeCanvasWorkspace.css';
@@ -76,13 +76,21 @@ export function PrototypeCanvasWorkspace({
   onSelectStatePreview,
 }: PrototypeCanvasWorkspaceProps) {
   const [memory, setMemory] = useState<PrototypeWorkspaceMemory>(() => readMemory(scopeId));
+  const stateListRef = useRef<HTMLDivElement | null>(null);
+  const cardDragRef = useRef<{ stateId: string; pointerId: number; startX: number; startY: number; originX: number; originY: number; moved: boolean } | null>(null);
   const [renameDraft, setRenameDraft] = useState('');
   const [overrideTextDraft, setOverrideTextDraft] = useState('');
   const [overrideVisible, setOverrideVisible] = useState(true);
 
   useEffect(() => {
-    setMemory(readMemory(scopeId));
+    const nextMemory = readMemory(scopeId);
+    setMemory(nextMemory);
     setRenameDraft('');
+    const list = stateListRef.current;
+    if (list) {
+      list.scrollTop = nextMemory.scrollTop;
+      list.scrollLeft = nextMemory.scrollLeft;
+    }
   }, [scopeId]);
 
   useEffect(() => {
@@ -189,16 +197,55 @@ export function PrototypeCanvasWorkspace({
     update({ type: 'initial.set', stateId: activeState.id }, 'Set prototype initial state');
   };
 
+  const saveGraphPosition = (state: PrototypeStateDef, position: { x: number; y: number }) => {
+    update({
+      type: 'graph.position',
+      stateId: state.id,
+      position,
+      coalesceKey: `prototype-graph-position:${scopeId}:${state.id}`,
+    }, 'Move prototype state card');
+  };
+
+  const beginCardDrag = (state: PrototypeStateDef, event: JSX.TargetedPointerEvent<HTMLButtonElement>) => {
+    if (event.button !== 0) return;
+    event.preventDefault();
+    cardDragRef.current = {
+      stateId: state.id,
+      pointerId: event.pointerId,
+      startX: event.clientX,
+      startY: event.clientY,
+      originX: state.graphPosition.x,
+      originY: state.graphPosition.y,
+      moved: false,
+    };
+    try { event.currentTarget.setPointerCapture(event.pointerId); } catch { /* Pointer capture is optional in older embedded browsers. */ }
+  };
+
+  const moveCardDrag = (event: JSX.TargetedPointerEvent<HTMLButtonElement>) => {
+    const drag = cardDragRef.current;
+    if (!drag || drag.pointerId !== event.pointerId) return;
+    const deltaX = (event.clientX - drag.startX) / memory.zoom;
+    const deltaY = (event.clientY - drag.startY) / memory.zoom;
+    if (!drag.moved && Math.hypot(deltaX, deltaY) < 3) return;
+    drag.moved = true;
+    const state = scope?.states[drag.stateId];
+    if (!state) return;
+    saveGraphPosition(state, {
+      x: Math.max(-100000, Math.min(100000, drag.originX + deltaX)),
+      y: Math.max(-100000, Math.min(100000, drag.originY + deltaY)),
+    });
+  };
+
+  const finishCardDrag = (event: JSX.TargetedPointerEvent<HTMLButtonElement>) => {
+    if (cardDragRef.current?.pointerId !== event.pointerId) return;
+    cardDragRef.current = null;
+  };
+
   const updateGraphPosition = (axis: 'x' | 'y', raw: string) => {
     if (!activeState || !/^-?\d{1,6}(?:\.\d{1,3})?$/.test(raw)) return;
     const value = Number(raw);
     if (!Number.isFinite(value) || Math.abs(value) > 100000) return;
-    update({
-      type: 'graph.position',
-      stateId: activeState.id,
-      position: { ...activeState.graphPosition, [axis]: value },
-      coalesceKey: `prototype-graph-position:${scopeId}:${activeState.id}`,
-    }, 'Move prototype state card');
+    saveGraphPosition(activeState, { ...activeState.graphPosition, [axis]: value });
   };
 
   return (
@@ -218,9 +265,10 @@ export function PrototypeCanvasWorkspace({
       </div>
 
       <div
+        ref={stateListRef}
         class="prototype-canvas-state-list"
         data-testid="prototype-state-list"
-        style={{ zoom: memory.zoom, scrollTop: memory.scrollTop, scrollLeft: memory.scrollLeft } as never}
+        style={{ zoom: memory.zoom } as never}
         onScroll={(event) => setMemory((current) => ({ ...current, scrollTop: event.currentTarget.scrollTop, scrollLeft: event.currentTarget.scrollLeft }))}
       >
         {stateEntries.length === 0 && (
@@ -239,6 +287,10 @@ export function PrototypeCanvasWorkspace({
               class={`prototype-state-card ${selected ? 'is-selected' : ''}`}
               data-state-id={state.id}
               aria-pressed={selected}
+              onPointerDown={(event) => beginCardDrag(state, event)}
+              onPointerMove={moveCardDrag}
+              onPointerUp={finishCardDrag}
+              onPointerCancel={finishCardDrag}
               onClick={() => selectState(state.id)}
             >
               <span class="prototype-state-card-top">
