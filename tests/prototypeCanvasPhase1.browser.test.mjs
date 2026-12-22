@@ -252,6 +252,11 @@ describe('Prototype Canvas Phase 1 render gate and state freeze (Chromium)', () 
         'document.querySelector("[data-testid=main-editing-state]")?.textContent.includes("Open")',
         'Open state frozen in Edit Mode',
       );
+      await waitFor(
+        browser,
+        'document.querySelector(".prototype-state-inspector h3")?.textContent === "Open"',
+        'Prototype inspector follows the frozen Open state',
+      );
 
       const overlayEvidence = await browser.evaluate(`(() => {
         const drawer = document.querySelector('[data-node-id="drawer-panel"]');
@@ -289,7 +294,7 @@ describe('Prototype Canvas Phase 1 render gate and state freeze (Chromium)', () 
         const field = Array.from(document.querySelectorAll('.prototype-field')).find((node)=>node.querySelector('span')?.textContent === 'Text override');
         const input = field.querySelector('input');
         input.value = 'Hamburger text edited';
-        input.dispatchEvent(new Event('input', { bubbles: true }));
+        input.dispatchEvent(new InputEvent('input', { bubbles: true, inputType: 'insertText', data: 'Hamburger text edited' }));
         field.querySelector('button').click();
       })()`);
       await waitFor(
@@ -455,7 +460,7 @@ describe('Prototype Canvas Phase 1 render gate and state freeze (Chromium)', () 
         'Component Prototype fixture hydration',
         45000,
       );
-      await browser.click('[aria-label="Open Component Rack"]');
+      await browser.evaluate('(() => { const button = document.querySelector("[aria-label=\\\"Open Component Rack\\\"]"); if (!button) throw new Error("Open Component Rack control missing"); button.click(); })()');
       await waitFor(browser, '!!document.querySelector(".component-rack-panel.is-open")', 'Component Rack open');
       await browser.click('button[title="Edit Prototype Menu master"]');
       await waitFor(

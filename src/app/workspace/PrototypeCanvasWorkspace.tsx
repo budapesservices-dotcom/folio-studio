@@ -131,8 +131,12 @@ export function PrototypeCanvasWorkspace({
   const graphHeight = Math.max(240, ...stateEntries.map((state) => state.graphPosition.y + 88)) - graphMinY;
 
   useEffect(() => {
-    if (activeStateId) onSelectStatePreviewRef.current?.(activeStateId);
-  }, [scopeId, activeStateId]);
+    if (!activeStateId) return;
+    // Clearing Edit Preview State is an explicit Reset to Initial, not a new
+    // preview selection from the panel's local selection mirror.
+    if (previewStateId === null && activeStateId === scope?.initialStateId) return;
+    onSelectStatePreviewRef.current?.(activeStateId);
+  }, [scopeId, activeStateId, previewStateId, scope?.initialStateId]);
   const selectedNodeId = nodes.some((node) => node.id === memory.selectedNodeId)
     ? memory.selectedNodeId!
     : (nodes[0]?.id ?? null);

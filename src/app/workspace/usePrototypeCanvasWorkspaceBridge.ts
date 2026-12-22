@@ -483,7 +483,9 @@ export function usePrototypeCanvasWorkspaceBridge({
     cancelScopeAnimation(scopeId, workspace, targetDocument);
     currentStateByScopeRef.current.set(scopeId, stateId);
     hoverOriginsByScopeRef.current.delete(scopeId);
-    updateScopeMemory(scopeId, { editPreviewStateId: stateId });
+    updateScopeMemory(scopeId, {
+      editPreviewStateId: stateId === targetScope.initialStateId ? null : stateId,
+    });
   }, [
     activePage.prototypeScope,
     cancelScopeAnimation,
