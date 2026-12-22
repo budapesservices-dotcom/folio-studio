@@ -1857,20 +1857,30 @@ describe('Folio Merge Readiness browser QA regressions (WEB-01..WEB-14 + SVG)', 
         const open = indexedDB.open('folio-studio');
         const db = await new Promise((resolve, reject) => {
           open.onsuccess = () => resolve(open.result);
-          open.onerror = () => reject(open.error);
+          open.onerror = () => reject(open.error || new Error('IndexedDB open failed'));
         });
-        const tx = db.transaction('projects', 'readonly');
-        const all = await new Promise((resolve, reject) => {
-          const request = tx.objectStore('projects').getAll();
-          request.onsuccess = () => resolve(request.result || []);
-          request.onerror = () => reject(request.error);
+        const tx = db.transaction(['projects', 'app-state'], 'readonly');
+        const projectsRequest = tx.objectStore('projects').getAll();
+        const activeRequest = tx.objectStore('app-state').get('active-project');
+        let all = [];
+        let activePointer = null;
+        projectsRequest.onsuccess = () => { all = projectsRequest.result || []; };
+        activeRequest.onsuccess = () => { activePointer = activeRequest.result ?? null; };
+        await new Promise((resolve, reject) => {
+          tx.oncomplete = resolve;
+          tx.onerror = () => reject(tx.error || new Error('IndexedDB read failed'));
+          tx.onabort = () => reject(tx.error || new Error('IndexedDB read aborted'));
         });
         db.close();
-        const root = all.find((item) => item?.metadata?.id &&
-          item.metadata.id !== 'folio-component-canvas' &&
-          !item.metadata.id.startsWith('folio-page-'));
+        const roots = all.filter((item) => item?.metadata?.id &&
+          item.metadata.id !== 'folio-component-canvas' && !item.metadata.id.startsWith('folio-page-'));
+        const activeProjectId = activePointer && typeof activePointer.projectId === 'string'
+          ? activePointer.projectId : null;
+        const root = (activeProjectId ? roots.find((item) => item.metadata.id === activeProjectId) : null)
+          ?? roots.sort((left, right) => Date.parse(right.metadata.updatedAt || '') - Date.parse(left.metadata.updatedAt || ''))[0];
         return root?.pages?.find((page) => page.id === root.activePageId)?.document?.nodes ?? [];
       })()`);
+
 
       const waitUntil = async (description, read, predicate, timeoutMs = 12000) => {
         const deadline = Date.now() + timeoutMs;

@@ -253,27 +253,29 @@ async function readMainNodes(browser) {
     const open = indexedDB.open('folio-studio');
     const db = await new Promise((resolve, reject) => {
       open.onsuccess = () => resolve(open.result);
-      open.onerror = () => reject(open.error || new Error('IDB open failed'));
+      open.onerror = () => reject(open.error || new Error('IndexedDB open failed'));
     });
-    const tx = db.transaction('projects', 'readonly');
-    const req = tx.objectStore('projects').getAll();
+    const tx = db.transaction(['projects', 'app-state'], 'readonly');
+    const projectsRequest = tx.objectStore('projects').getAll();
+    const activeRequest = tx.objectStore('app-state').get('active-project');
     let records = [];
-    req.onsuccess = () => { records = req.result || []; };
+    let activePointer = null;
+    projectsRequest.onsuccess = () => { records = projectsRequest.result || []; };
+    activeRequest.onsuccess = () => { activePointer = activeRequest.result ?? null; };
     await new Promise((resolve, reject) => {
       tx.oncomplete = resolve;
-      tx.onerror = () => reject(tx.error || new Error('IDB read failed'));
+      tx.onerror = () => reject(tx.error || new Error('IndexedDB read failed'));
+      tx.onabort = () => reject(tx.error || new Error('IndexedDB read aborted'));
     });
     db.close();
-    const root = records.find(
-      (r) =>
-        r &&
-        r.metadata &&
-        typeof r.metadata.id === 'string' &&
-        r.metadata.id !== 'folio-component-canvas' &&
-        !r.metadata.id.startsWith('folio-page-'),
-    );
-    const page = root?.pages?.find((p) => p.id === root.activePageId);
-    return page?.document?.nodes || [];
+    const roots = records.filter((record) => record?.metadata?.id &&
+      record.metadata.id !== 'folio-component-canvas' && !record.metadata.id.startsWith('folio-page-'));
+    const activeProjectId = activePointer && typeof activePointer.projectId === 'string'
+      ? activePointer.projectId : null;
+    const root = (activeProjectId ? roots.find((record) => record.metadata.id === activeProjectId) : null)
+      ?? roots.sort((left, right) => Date.parse(right.metadata.updatedAt || '') - Date.parse(left.metadata.updatedAt || ''))[0];
+    const page = root?.pages?.find((item) => item.id === root.activePageId) ?? root?.pages?.[0];
+    return Array.isArray(page?.document?.nodes) ? page.document.nodes : [];
   })()`);
 }
 
