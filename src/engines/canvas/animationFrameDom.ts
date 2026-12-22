@@ -643,7 +643,7 @@ export async function applyCanvasAnimationFrameToSvg(
   components: readonly ComponentDefinition[] = [],
   tokens?: DesignTokenCollection,
   instanceRigPosesByPath?: Readonly<Record<string, Readonly<DocumentRigPoseInput>>>,
-): void {
+): Promise<void> {
   if (!svg || frame.document.id !== baseDocument.id) return;
   const framePatchSequence = (framePatchSequenceBySvg.get(svg) ?? 0) + 1;
   framePatchSequenceBySvg.set(svg, framePatchSequence);

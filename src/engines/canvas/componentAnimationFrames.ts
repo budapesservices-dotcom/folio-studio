@@ -11,6 +11,8 @@ import { getBackdropBlurRadius } from '../../core/document/styling';
 // Rig/path-skinning evaluation is loaded only for documents that actually contain
 // animated or rigged component instances; the ordinary DOM patcher stays lightweight.
 import { computeAutoLayoutNodes } from '../layout/autoLayout';
+import { resolveComponentClipsPlaybackPolicy } from '../animation/clipResolver';
+import { evaluateComponentInstanceWithRigsAtTime } from '../animation/evaluator';
 import {
   applyPrototypeOverrideToNode,
   applyPrototypeOverridesToNodes,
@@ -228,20 +230,20 @@ const MAX_COMPONENT_RECURSION_DEPTH = 16;
 const EMPTY_RIG_POSES: Readonly<DocumentRigPoseInput> = Object.freeze({});
 
 export async function preloadCanvasComponentAnimationFramesRuntime(): Promise<void> {
-  await import('../animation/evaluator');
+  // Importing this module has already loaded the component evaluator dependencies.
 }
 
 /**
  * Resolve/evaluate one Component Instance using the same precedence and runtime
  * evaluator as Canvas artwork. Layout is applied after motion, matching NodeArtwork.
  */
-async function evaluateInstanceNodesAtTime(
+function evaluateInstanceNodesAtTime(
   instance: ComponentInstanceNode,
   instancePath: string,
   timeMs: number,
   options: EvaluateCanvasComponentAnimationFramesOptions,
   componentById: ReadonlyMap<string, ComponentDefinition>,
-): Promise<readonly DesignNode[] | null> {
+): readonly DesignNode[] | null {
   const component = componentById.get(instance.componentId);
   if (!component) return null;
 
@@ -263,7 +265,6 @@ async function evaluateInstanceNodesAtTime(
       ...component,
       document: { ...component.document, nodes: [...resolvedBase] },
     };
-    const { evaluateComponentInstanceWithRigsAtTime } = await import('../animation/evaluator');
     resolvedRaw = evaluateComponentInstanceWithRigsAtTime(
       instanceComponent,
       instancePath,
@@ -301,18 +302,18 @@ async function evaluateInstanceNodesAtTime(
  * completely isolated. Base nodes are cached at t=0 until Canvas inputs invalidate
  * the cache.
  */
-export async function evaluateCanvasComponentAnimationFrames(
+export function evaluateCanvasComponentAnimationFrames(
   options: EvaluateCanvasComponentAnimationFramesOptions,
-): Promise<CanvasComponentAnimationFrameTarget[]> {
+): CanvasComponentAnimationFrameTarget[] {
   const componentById = new Map(options.components.map((component) => [component.id, component]));
   const result: CanvasComponentAnimationFrameTarget[] = [];
 
-  const visit = async (
+  const visit = (
     instance: ComponentInstanceNode,
     instancePath: string,
     depth: number,
     visitedComponentIds: ReadonlySet<string>,
-  ): Promise<void> => {
+  ): void => {
     if (depth >= MAX_COMPONENT_RECURSION_DEPTH || visitedComponentIds.has(instance.componentId)) {
       return;
     }
@@ -321,13 +322,13 @@ export async function evaluateCanvasComponentAnimationFrames(
 
     let baseNodes = options.baseNodesByPath.get(instancePath);
     if (!baseNodes) {
-      baseNodes = (await evaluateInstanceNodesAtTime(instance, instancePath, 0, options, componentById)) ?? [];
+      baseNodes = evaluateInstanceNodesAtTime(instance, instancePath, 0, options, componentById) ?? [];
       options.baseNodesByPath.set(instancePath, baseNodes);
     }
     const hasTimeBasedAnimations = Boolean(component.animations && component.animations.length > 0);
     const nodes = options.timeMs === 0 || !hasTimeBasedAnimations
       ? baseNodes
-: (await evaluateInstanceNodesAtTime(instance, instancePath, options.timeMs, options, componentById)) ?? baseNodes;
+: (evaluateInstanceNodesAtTime(instance, instancePath, options.timeMs, options, componentById) ?? baseNodes);
 
     result.push({ instancePath, baseNodes, nodes });
 
@@ -341,7 +342,7 @@ export async function evaluateCanvasComponentAnimationFrames(
           baseChild.componentId !== child.componentId) {
         continue;
       }
-      await visit(
+      visit(
         child,
         `${instancePath}__${child.id}`,
         depth + 1,
@@ -352,7 +353,7 @@ export async function evaluateCanvasComponentAnimationFrames(
 
   for (const node of options.document.nodes) {
     if (node.type === 'component-instance') {
-      await visit(node, node.id, 0, new Set());
+      visit(node, node.id, 0, new Set());
     }
   }
 
