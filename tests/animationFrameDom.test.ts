@@ -11,10 +11,14 @@ interface MockSvgElement {
   hasAttribute(name: string): boolean;
   setAttribute(name: string, value: string): void;
   removeAttribute(name: string): void;
-  querySelectorAll(): MockSvgElement[];
+  querySelectorAll(selector?: string): MockSvgElement[];
 }
 
-function createMockElement(isCanvasNode = false, nodeId?: string): MockSvgElement {
+function createMockElement(
+  isCanvasNode = false,
+  nodeId?: string,
+  descendants: readonly MockSvgElement[] = [],
+): MockSvgElement {
   const attributes = new Map<string, string>();
   if (nodeId) attributes.set('data-node-id', nodeId);
   return {
@@ -24,7 +28,12 @@ function createMockElement(isCanvasNode = false, nodeId?: string): MockSvgElemen
     hasAttribute: (name) => attributes.has(name),
     setAttribute: (name, value) => { attributes.set(name, value); },
     removeAttribute: (name) => { attributes.delete(name); },
-    querySelectorAll: () => [],
+    querySelectorAll: (selector = '') => {
+      if (selector === '[data-folio-anim-radius-target="true"]') {
+        return descendants.filter((element) => element.getAttribute('data-folio-anim-radius-target') === 'true');
+      }
+      return [];
+    },
   };
 }
 
@@ -55,6 +64,7 @@ function createNode(id: string): DesignNode {
       fill: '#FFFFFF',
       stroke: '#111111',
       strokeWidth: 1,
+      radius: 4,
     },
   } as unknown as DesignNode;
 }
@@ -82,6 +92,30 @@ function createTrackedOverrides(
 }
 
 describe('Canvas Node Logic sparse frame patching', () => {
+  it('patches a simple animated rect radius through the SVG rx attribute', () => {
+    const baseNode = createNode('rounded-target');
+    if (baseNode.type !== 'rect') throw new Error('Expected a rect animation fixture.');
+    const nextNode = {
+      ...baseNode,
+      style: { ...baseNode.style, radius: 14 },
+    } as DesignNode;
+    const baseDocument = createDocument([baseNode]);
+    const nextDocument = { ...baseDocument, nodes: [nextNode] } as FolioDocument;
+    const radiusTarget = createMockElement();
+    radiusTarget.setAttribute('data-folio-anim-radius-target', 'true');
+    const wrapper = createMockElement(true, baseNode.id, [radiusTarget]);
+    const svg = createMockSvg(new Map([[baseNode.id, wrapper]]));
+    const frame: CanvasAnimationFrame = {
+      document: nextDocument,
+      rigs: null,
+      animationTimeMs: 48,
+    };
+
+    applyCanvasAnimationFrameToSvg(svg, baseDocument, frame);
+
+    expect(radiusTarget.getAttribute('rx')).toBe('14');
+  });
+
   it('only reads overridden nodes at the base pose', () => {
     const target = createNode('target');
     const untouched = createNode('untouched');

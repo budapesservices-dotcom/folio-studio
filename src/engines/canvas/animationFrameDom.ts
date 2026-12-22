@@ -23,6 +23,7 @@ interface CanvasNodeDomTargets {
   hitPaths: SVGPathElement[];
   fillTargets: SVGElement[];
   strokeTargets: SVGElement[];
+  radiusTargets: SVGRectElement[];
   hasPatchedTransform: boolean;
   hasPatchedOpacity: boolean;
   hasPatchedStyles: boolean;
@@ -241,6 +242,7 @@ function getNodeDomTargets(
     hitPaths: Array.from(wrapper.querySelectorAll<SVGPathElement>('[data-folio-path-hit-geometry="true"]')),
     fillTargets: Array.from(wrapper.querySelectorAll<SVGElement>('[data-folio-anim-fill-target="true"]')),
     strokeTargets: Array.from(wrapper.querySelectorAll<SVGElement>('[data-folio-anim-stroke-target="true"]')),
+    radiusTargets: Array.from(wrapper.querySelectorAll<SVGRectElement>('[data-folio-anim-radius-target="true"]')),
     hasPatchedTransform: false,
     hasPatchedOpacity: false,
     hasPatchedStyles: false,
@@ -339,6 +341,10 @@ function updateNodeStyleTargets(
   if (typeof style.strokeWidth === 'number' && Number.isFinite(style.strokeWidth)) {
     const width = formatNumber(style.strokeWidth);
     for (const target of targets.strokeTargets) setAttributeIfChanged(target, 'stroke-width', width);
+  }
+  if (typeof style.radius === 'number' && Number.isFinite(style.radius)) {
+    const radius = formatNumber(Math.max(0, style.radius));
+    for (const target of targets.radiusTargets) setAttributeIfChanged(target, 'rx', radius);
   }
 }
 

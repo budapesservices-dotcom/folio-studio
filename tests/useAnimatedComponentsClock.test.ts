@@ -96,8 +96,17 @@ import {
 } from '../src/engines/canvas/animationFrameBridge';
 import { useAnimatedComponentsClock } from '../src/app/workspace/useAnimatedComponentsClock';
 
-function createProjectWithTrack(property: 'x' | 'radius') {
-  const node = { ...createRectNode(), id: 'clock-child', x: 10, y: 20 };
+function createProjectWithTrack(property: 'x' | 'radius', unsupportedRadius = false) {
+  const baseNode = { ...createRectNode(), id: 'clock-child', x: 10, y: 20 };
+  const node = unsupportedRadius
+    ? {
+        ...baseNode,
+        style: {
+          ...baseNode.style,
+          cornerRadii: { topLeft: 4, topRight: 4, bottomRight: 4, bottomLeft: 4 },
+        },
+      }
+    : baseNode;
   const base = buildComponentDefinitionFromNodes(
     [node],
     [node.id],
@@ -203,10 +212,52 @@ describe('useAnimatedComponentsClock DOM fast path', () => {
     }
   });
 
-  it('keeps unsupported radius animation on the Preact fallback', () => {
+  it('publishes simple rect radius frames without writing Preact state', () => {
     hookHarness.reset();
     const raf = installRafClock();
     const { document, component } = createProjectWithTrack('radius');
+    const scope = getCanvasAnimationFrameScopeKey('main', document.id);
+    const received: number[] = [];
+    const stop = subscribeCanvasAnimationFrame(scope, (frame) => {
+      if (frame?.animationTimeMs !== undefined) received.push(frame.animationTimeMs);
+    });
+
+    try {
+      const render = () => {
+        hookHarness.beginRender();
+        return useAnimatedComponentsClock({
+          document,
+          nodes: document.nodes,
+          components: [component],
+          activeEditorId: 'main',
+          motionOpen: false,
+          motionPlaying: false,
+          motionPreviewActive: false,
+          motionPlayheadMs: 0,
+        });
+      };
+
+      const controller = render();
+      expect(controller.effectiveMainAnimationTimeMs).toBe(0);
+      const writesBeforeFrames = hookHarness.getStateWriteCount();
+      raf.step(0);
+      raf.step(16);
+      raf.step(32);
+
+      expect(received).toContain(16);
+      expect(received).toContain(32);
+      expect(hookHarness.getStateWriteCount()).toBe(writesBeforeFrames);
+    } finally {
+      stop();
+      hookHarness.reset();
+      raf.restore();
+    }
+  });
+
+  it('keeps custom-corner radius animation on the Preact fallback', () => {
+    hookHarness.reset();
+    const raf = installRafClock();
+    const { document, component } = createProjectWithTrack('radius', true);
 
     try {
       const render = () => {
