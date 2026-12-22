@@ -124,8 +124,18 @@ function prototypeEventDiagnosticsExpression(workspace, nodeId) {
     const target = document.querySelector('[data-node-id="${nodeId}"]');
     return {
       trace: window.__folioPrototypeEventTrace ?? [],
+      bridgeTrace: window.__folioPrototypeBridgeDebug ?? [],
       prototypeMode: svg?.getAttribute('data-prototype-mode') ?? null,
       renderer: svg?.getAttribute('data-renderer') ?? null,
+      eventHandler: svg?.getAttribute('data-prototype-event-handler') ?? null,
+      lastEventType: svg?.getAttribute('data-prototype-last-event-type') ?? null,
+      lastNodePath: svg?.getAttribute('data-prototype-last-node-path') ?? null,
+      storageMemory: (() => {
+        const scopeId = document.querySelector('.prototype-canvas-panel small')?.textContent;
+        return scopeId
+          ? JSON.parse(localStorage.getItem('folio.prototype-canvas.editor-memory.v1') || '{}')[scopeId] ?? null
+          : null;
+      })(),
       targetSvgWorkspace: target?.closest('svg')?.getAttribute('data-workspace') ?? null,
       targetPath: target ? target.closest('svg')?.contains(target) : null,
       controls: Array.from(document.querySelectorAll('.prototype-mode-controls')).map((control) => ({
@@ -206,6 +216,9 @@ describe('Prototype Canvas Phase 1 render gate and state freeze (Chromium)', () 
 
       const resetControlEvidence = await browser.evaluate(`(() => ({
         controls: Array.from(document.querySelectorAll('.prototype-mode-controls')).map((control) => control.outerHTML),
+        bridgeTrace: window.__folioPrototypeBridgeDebug ?? [],
+        storageMemory: JSON.parse(localStorage.getItem('folio.prototype-canvas.editor-memory.v1') || '{}')
+          [document.querySelector('.prototype-canvas-panel small')?.textContent ?? ''] ?? null,
         editingLabel: document.querySelector('[data-testid="main-editing-state"]')?.textContent ?? null,
         editModePressed: document.querySelector('[data-testid="main-prototype-edit-mode"]')?.getAttribute('aria-pressed') ?? null,
         resetButton: document.querySelector('[data-testid="main-reset-prototype-state"]')?.outerHTML ?? null,
