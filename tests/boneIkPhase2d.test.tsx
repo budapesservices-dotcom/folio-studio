@@ -2029,8 +2029,6 @@ describe('Phase 2D.1 — Component Master E2E Closure: Canvas Preact Effect Timi
   }
 
   it('26. preserves bone-create and bone-pose drags when input starts immediately after tool switch before Preact deferred useEffect flushes, while synchronously rolling back mid-drag IK tool switch', async () => {
-    // Warm the optional implementation first; this test isolates the deferred Preact effect race.
-    await preloadCanvasRigInteractionsRuntime();
     const harness = createPreactTimingCanvasHarness();
     try {
       const compDoc = {
@@ -2090,6 +2088,9 @@ describe('Phase 2D.1 — Component Master E2E Closure: Canvas Preact Effect Timi
       harness.flushDeferredUseEffects();
       createMounted.onPointerMove(makeSyntheticPointerEvent(400, 300, 180, 120));
       createMounted.onPointerUp(makeSyntheticPointerEvent(400, 300, 180, 120));
+      // The first input sequence is buffered while the optional runtime chunk loads,
+      // then replayed once the lazy bridge is ready.
+      await preloadCanvasRigInteractionsRuntime();
       expect(onCreateBoneFromDrag).toHaveBeenCalledTimes(1);
 
       // Scenario B (CI Run #761 Failure #1): bone-bind -> bone-pose -> immediate pointerdown on rotate handle -> deferred useEffect flushes mid-drag -> pointermove updates live pose
