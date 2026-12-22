@@ -660,7 +660,7 @@ export function useCodeWorkspace({
     void (async () => {
       try {
         const portableProject = await materializeProjectAssetsForExport(project);
-        const bundle = buildCompiledProjectBundle(portableProject, {
+        const bundle = await buildCompiledProjectBundle(portableProject, {
           target: outputTarget,
           pageId: previewPage.id,
           themeId: previewThemeId,
