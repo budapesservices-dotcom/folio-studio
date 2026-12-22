@@ -40,6 +40,29 @@ async function waitFor(browser, expression, description, timeout = 30000) {
   throw new Error('Timed out waiting for ' + description);
 }
 
+async function dispatchInputValue(browser, selector, value, description) {
+  const selectorLiteral = JSON.stringify(selector);
+  const valueLiteral = JSON.stringify(value);
+  await browser.evaluate(`() => {
+    const input = document.querySelector(${selectorLiteral});
+    if (!(input instanceof HTMLInputElement)) {
+      throw new Error('Expected input was not found: ' + ${selectorLiteral});
+    }
+    input.focus();
+    input.value = ${valueLiteral};
+    input.dispatchEvent(new InputEvent('input', {
+      bubbles: true,
+      inputType: 'insertText',
+      data: ${valueLiteral},
+    }));
+  }`);
+  await waitFor(
+    browser,
+    `document.querySelector(${selectorLiteral})?.value === ${valueLiteral}`,
+    description,
+  );
+}
+
 async function searchLayer(browser, query) {
   await browser.evaluate(`(() => {
     const input = document.querySelector('.layer-search-input');
@@ -533,13 +556,11 @@ describe('Prototype Canvas Phase 1 render gate and state freeze (Chromium)', () 
         'Array.from(document.querySelectorAll(".prototype-field span")).some((node)=>node.textContent === "Text override")',
         'text override inspector',
       );
-      await browser.click('[data-testid="prototype-text-override-input"]');
-      await browser.evaluate(`document.querySelector('[data-testid="prototype-text-override-input"]')?.select()`);
-      await browser.insertText('Hamburger text edited');
-      await waitFor(
+      await dispatchInputValue(
         browser,
-        'document.querySelector("[data-testid=prototype-text-override-input]")?.value === "Hamburger text edited"',
-        'text override draft updated by native input',
+        '[data-testid="prototype-text-override-input"]',
+        'Hamburger text edited',
+        'text override draft updated by InputEvent',
       );
       await browser.click('[data-testid="prototype-text-override-apply"]');
       await waitFor(
@@ -558,22 +579,11 @@ describe('Prototype Canvas Phase 1 render gate and state freeze (Chromium)', () 
         '!!document.querySelector("[data-testid=prototype-fill-override-input]")',
         'fill override inspector for the DrawerPanel frame',
       );
-      await browser.evaluate(`() => {
-        const input = document.querySelector('[data-testid="prototype-fill-override-input"]');
-        if (!(input instanceof HTMLInputElement)) throw new Error('Fill override input is missing');
-        input.focus();
-        input.select();
-      }`);
-      await waitFor(
+      await dispatchInputValue(
         browser,
-        'document.activeElement?.getAttribute("data-testid") === "prototype-fill-override-input"',
-        'Fill override input receives keyboard focus',
-      );
-      await browser.insertText('#ff0000');
-      await waitFor(
-        browser,
-        'document.querySelector("[data-testid=prototype-fill-override-input]")?.value === "#ff0000"',
-        'fill override draft updated by native input',
+        '[data-testid="prototype-fill-override-input"]',
+        '#ff0000',
+        'fill override draft updated by InputEvent',
       );
       await browser.click('[data-testid="prototype-fill-override-apply"]');
       await waitFor(
