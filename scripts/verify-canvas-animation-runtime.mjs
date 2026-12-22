@@ -130,13 +130,49 @@ function visitModuleGraph(build) {
 
 function measureGroup(build, name) {
   const chunks = build.audit.chunks.filter((chunk) =>
-    chunk.name === name || basename(chunk.fileName).startsWith(name + '-'),
+    chunk.name === name ||
+    chunk.name.startsWith(name + '-') ||
+    chunk.name.startsWith(name + '~') ||
+    basename(chunk.fileName).startsWith(name + '-'),
   );
   const files = [...new Set(chunks.map((chunk) => chunk.fileName))].sort();
   return {
     files,
     rawBytes: measureFiles(build.dist, files).rawBytes,
     gzipBytes: measureFiles(build.dist, files).gzipBytes,
+  };
+}
+
+
+function measureModuleClosure(build, analysis, sourcePath) {
+  const rootId = [...analysis.modules.keys()].find((id) =>
+    id.replaceAll(String.fromCharCode(92), '/').endsWith(sourcePath),
+  );
+  if (!rootId) throw new Error('Missing runtime entry module: ' + sourcePath);
+
+  const visited = new Set();
+  const queue = [rootId];
+  while (queue.length > 0) {
+    const id = queue.shift();
+    if (!id || visited.has(id) || analysis.staticModules.has(id)) continue;
+    visited.add(id);
+    const module = analysis.modules.get(id);
+    if (!module) continue;
+    for (const dependency of module.importedIds ?? []) {
+      if (!visited.has(dependency) && !analysis.staticModules.has(dependency)) queue.push(dependency);
+    }
+    for (const dependency of module.dynamicallyImportedIds ?? []) {
+      if (!visited.has(dependency) && !analysis.staticModules.has(dependency)) queue.push(dependency);
+    }
+  }
+
+  const files = [...new Set([...visited]
+    .map((id) => analysis.chunksByModule.get(id))
+    .filter((file) => Boolean(file) && !analysis.staticFiles.includes(file)))].sort();
+
+  return {
+    ...measureFiles(build.dist, files),
+    moduleCount: visited.size,
   };
 }
 
@@ -222,9 +258,18 @@ const afterGraph = visitModuleGraph(after);
 const staticBefore = measureFiles(before.dist, beforeGraph.staticFiles);
 const staticAfter = measureFiles(after.dist, afterGraph.staticFiles);
 const groups = ['index', 'canvas-engine', 'canvas-animation-runtime', 'canvas-component-animation-runtime'];
+const runtimeEntrySources = {
+  'canvas-animation-runtime': 'src/engines/canvas/animationFrameDom.ts',
+  'canvas-component-animation-runtime': 'src/engines/canvas/componentAnimationFrames.ts',
+};
 const groupReports = Object.fromEntries(groups.map((name) => [
   name,
-  { before: measureGroup(before, name), after: measureGroup(after, name) },
+  {
+    before: measureGroup(before, name),
+    after: runtimeEntrySources[name]
+      ? measureModuleClosure(after, afterGraph, runtimeEntrySources[name])
+      : measureGroup(after, name),
+  },
 ]));
 const lazyBefore = lazyChunks(before, beforeGraph);
 const lazyAfter = lazyChunks(after, afterGraph);
