@@ -142,12 +142,6 @@ describe('Prototype Canvas Phase 1 render gate and state freeze (Chromium)', () 
     } catch (error) {
       logBrowserFailure(browser, "lazy-load/state creation", error);
       throw error;
-    } catch (error) {
-      logBrowserFailure(browser, "GPU Hamburger / Main Canvas", error);
-      throw error;
-    } catch (error) {
-      logBrowserFailure(browser, "Component Canvas scope switch", error);
-      throw error;
     } finally {
       await browser?.close();
       await vite.close();
@@ -479,6 +473,9 @@ describe('Prototype Canvas Phase 1 render gate and state freeze (Chromium)', () 
         '!!document.querySelector("[data-node-id=drawer-panel]")',
         'Auto-Revealed hidden layer rendered',
       );
+    } catch (error) {
+      logBrowserFailure(browser, "GPU Hamburger / Main Canvas", error);
+      throw error;
     } finally {
       await browser?.close();
       await vite.close();
@@ -662,6 +659,9 @@ describe('Prototype Canvas Phase 1 render gate and state freeze (Chromium)', () 
         return component?.prototypeScope?.initialStateId ?? null;
       })()`);
       expect(persistedInitialState).toBe('closed');
+    } catch (error) {
+      logBrowserFailure(browser, "Component Canvas scope switch", error);
+      throw error;
     } finally {
       await browser?.close();
       await vite.close();
