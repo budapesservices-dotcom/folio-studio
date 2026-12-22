@@ -14,6 +14,7 @@ import { compileFolioProject } from './index';
 import { escapeAttr, escapeHtml, toKebabCase, toPageFileSlug } from './sanitize';
 import type { CodeOutputTarget, ExportCodeProfile } from './types';
 import { buildZipArchive, type ZipArchiveEntry } from './zipArchive';
+import { createFolioIntegrityManifest, type FolioIntegrityManifest } from './integrityManifest';
 
 export type FreeStaticDeployTarget = 'cloudflare-pages' | 'netlify' | 'github-pages';
 
@@ -32,6 +33,7 @@ export interface CompiledProjectBundle {
   readonly target: CodeOutputTarget;
   readonly entries: readonly ZipArchiveEntry[];
   readonly zipBytes: Uint8Array;
+  readonly integrity: FolioIntegrityManifest;
   readonly optimization: BundleOptimizationSummary;
 }
 
@@ -709,7 +711,7 @@ function buildHtmlCssScaffoldEntries(
  * deploy-ready, asset-optimized ZIP archive pre-configured for Cloudflare Pages,
  * Netlify, and GitHub Pages.
  */
-export function buildCompiledProjectBundle(
+export async function buildCompiledProjectBundle(
   inputProject: FolioProject,
   options: {
     target: CodeOutputTarget;
@@ -717,7 +719,7 @@ export function buildCompiledProjectBundle(
     themeId?: string;
     exportProfile?: ExportCodeProfile;
   },
-): CompiledProjectBundle {
+): Promise<CompiledProjectBundle> {
   const project = sanitizeProjectNetworkSecrets(inputProject);
   const compiled = compileFolioProject(project, {
     target: options.target,
@@ -802,7 +804,15 @@ export function buildCompiledProjectBundle(
     }
   }
 
-  const entries = Array.from(entryMap.values());
+  // Hash the final content after SVG optimization, asset deduplication, and path rewrites.
+  // Archive order is canonical so the ZIP bytes are reproducible as well.
+  const contentEntries = Array.from(entryMap.values()).sort((left, right) =>
+    left.path < right.path ? -1 : left.path > right.path ? 1 : 0,
+  );
+  const integrityResult = await createFolioIntegrityManifest(contentEntries);
+  const entries = [...contentEntries, integrityResult.entry].sort((left, right) =>
+    left.path < right.path ? -1 : left.path > right.path ? 1 : 0,
+  );
   const zipBytes = buildZipArchive(entries);
   const targetSuffix = options.target === 'react' ? 'react-ts' : 'html-css';
 
@@ -811,6 +821,7 @@ export function buildCompiledProjectBundle(
     target: options.target,
     entries,
     zipBytes,
+    integrity: integrityResult.manifest,
     optimization: {
       assetCount,
       optimizedSvgCount,

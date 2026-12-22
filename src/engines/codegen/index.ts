@@ -158,6 +158,17 @@ export {
  * - `custom` (Developer-authored CSS/JS/TS modules never overwritten by Canvas edits)
  * - `extension` (Per-node or per-page CSS overrides anchored by stable node/page IDs)
  */
+export {
+  createFolioIntegrityManifest,
+  verifyFolioIntegrityManifest,
+  FOLIO_INTEGRITY_MANIFEST_PATH,
+} from './integrityManifest';
+export type {
+  FolioIntegrityManifest,
+  IntegrityFileEntry,
+  IntegrityVerificationResult,
+} from './integrityManifest';
+
 export function compileFolioProject(
   inputProject: FolioProject,
   options: CodegenOptions = {},

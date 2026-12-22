@@ -173,7 +173,7 @@ describe('P0-1 & P0-2: Portable Asset Exports (SVG/PNG/HTML/ZIP) & Hydration Rea
 
       // 5. ZIP bundle packages the materialized binary even if memory LRU was evicted!
       clearAssetMemoryCache();
-      const bundle = buildCompiledProjectBundle(materialized, {
+      const bundle = await buildCompiledProjectBundle(materialized, {
         target: 'html-css',
         pageId: materialized.pages[0].id,
       });

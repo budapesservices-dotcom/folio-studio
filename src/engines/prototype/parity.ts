@@ -342,7 +342,9 @@ export function parseSafeRuntimeHeaders(
     const parsed = JSON.parse(sanitized) as unknown;
     if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return undefined;
     const out: Record<string, string> = {};
-    for (const [key, val] of Object.entries(parsed as Record<string, unknown>)) {
+    for (const [key, val] of Object.entries(parsed as Record<string, unknown>).sort(([left], [right]) =>
+      left < right ? -1 : left > right ? 1 : 0,
+    )) {
       const trimmedKey = key.trim();
       if (!trimmedKey || trimmedKey === '__proto__' || trimmedKey === 'constructor' || trimmedKey === 'prototype') {
         continue;
@@ -575,7 +577,9 @@ export function compilePageLogicRuntimeConfig(
       const optLabels: Record<string, string> = {};
       for (const opt of axis.options) {
         const cleanedOverrides: Record<string, CompiledVariantPatch> = {};
-        for (const [childId, patch] of Object.entries(opt.overrides)) {
+        for (const [childId, patch] of Object.entries(opt.overrides).sort(([left], [right]) =>
+          left < right ? -1 : left > right ? 1 : 0,
+        )) {
           cleanedOverrides[childId] = {
             ...(patch.fill !== undefined ? { fill: patch.fill } : {}),
             ...(patch.stroke !== undefined ? { stroke: patch.stroke } : {}),

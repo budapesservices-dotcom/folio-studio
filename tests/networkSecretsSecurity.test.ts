@@ -470,7 +470,7 @@ describe('P0 Security Hardening — Centralized globalHeaders & Network Secret S
     assertContainsZeroSecrets(previewScript, 'Live Preview Logic Script');
   });
 
-  it('never leaks raw credentials into HTML/CSS export, React TSX export, ZIP bundles, or export snapshots', () => {
+  it('never leaks raw credentials into HTML/CSS export, React TSX export, ZIP bundles, or export snapshots', async () => {
     const { project } = buildSecretLadenProject();
     const activePage = project.pages[0];
 
@@ -506,7 +506,7 @@ describe('P0 Security Hardening — Centralized globalHeaders & Network Secret S
     // 4. ZIP bundles (both HTML/CSS and React TSX)
     const decoder = new TextDecoder();
     for (const target of ['html-css', 'react'] as const) {
-      const bundle = buildCompiledProjectBundle(project, { target });
+      const bundle = await buildCompiledProjectBundle(project, { target });
       const parsedEntries = parseZipArchive(bundle.zipBytes);
       const bundleText = parsedEntries
         .map((entry) => `${entry.path}\n${decoder.decode(entry.data)}`)

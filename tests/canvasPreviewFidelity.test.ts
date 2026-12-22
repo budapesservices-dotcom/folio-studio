@@ -767,7 +767,7 @@ describe('Canvas ↔ Live Preview & Codegen Layout Fidelity', () => {
 
     // 6. Exported React ZIP index.html includes clean margin:0 body reset
     const cleanForZip = { ...project, codeModules: [project.codeModules![2]] };
-    const reactBundle = buildCompiledProjectBundle(cleanForZip, { target: 'react' });
+    const reactBundle = await buildCompiledProjectBundle(cleanForZip, { target: 'react' });
     const indexEntry = reactBundle.entries.find((e) => e.path === 'index.html');
     expect(typeof indexEntry?.content === 'string' && indexEntry.content).toContain('html, body { margin: 0; padding: 0;');
 

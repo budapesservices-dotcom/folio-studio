@@ -649,7 +649,7 @@ describe('Bone Rig FK — Web & React Runtime Export (v1)', () => {
     expect(Math.abs(Number(rotMatch![1]) - -7.5)).toBeLessThanOrEqual(0.2);
   });
 
-  it('4. emits CSP-safe HTML5, Static HTML/CSS ZIP bundle scripts, and strict-TS React hooks (`useFolioBoneRig.ts` & `useFolioStateMachine.ts`) with 0 compiler diagnostics', () => {
+  it('4. emits CSP-safe HTML5, Static HTML/CSS ZIP bundle scripts, and strict-TS React hooks (`useFolioBoneRig.ts` & `useFolioStateMachine.ts`) with 0 compiler diagnostics', async () => {
     // A. Strict TypeScript compilation check on BOTH generated hooks
     const boneHookSource = buildReactBoneRigHookSource();
     const smHookSource = buildReactStateMachineHookSource();
@@ -724,7 +724,7 @@ describe('Bone Rig FK — Web & React Runtime Export (v1)', () => {
     const htmlFile = htmlCssOutput.files.find((f) => f.path.startsWith('pages/') && f.path.endsWith('.html'));
     expect(htmlFile?.content).toContain(`<script src="../${scriptFile!.path}" defer></script>`);
 
-    const zipBundle = buildCompiledProjectBundle(riggedProject, { target: 'html-css' });
+    const zipBundle = await buildCompiledProjectBundle(riggedProject, { target: 'html-css' });
     expect(zipBundle.entries.some((e) => e.path === scriptFile!.path)).toBe(true);
 
     // Standalone bone rig live script executes cleanly in mock DOM and drives element transform

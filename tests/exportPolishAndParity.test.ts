@@ -299,8 +299,8 @@ describe('Export Polish & Parity (React Wave 1 + HTML/CSS Parity + Vanilla Stora
     // - Never emits legacy `let variantHidden_N = false; if (...) variantHidden_N = false;`
     expect(tsx).not.toContain('variantHidden_');
     // - Only 2 nodes (sun, moon) can actually be hidden -> emits concise `const isHidden_1` & `const isHidden_2` (NOT a 3rd for bg!)
-    expect(tsx).toContain('const isHidden_1 = variant === "Night";');
-    expect(tsx).toContain('const isHidden_2 = variant === "Default";');
+    expect(tsx).toContain('const isHidden_1 = variant === "Default";');
+    expect(tsx).toContain('const isHidden_2 = variant === "Night";');
     expect(tsx).not.toContain('isHidden_3');
 
     // 3. Strict TypeScript transpilation with zero diagnostics
@@ -369,9 +369,9 @@ describe('Export Polish & Parity (React Wave 1 + HTML/CSS Parity + Vanilla Stora
     expect(compMatches.length).toBe(2);
   });
 
-  it('A.5 & A.6: emits clean direct-render single-route App.tsx (keeping FOLIO_APP_ROUTES) and theme-aware body in React index.html', () => {
+  it('A.5 & A.6: emits clean direct-render single-route App.tsx (keeping FOLIO_APP_ROUTES) and theme-aware body in React index.html', async () => {
     const fx = makeToggleComponentFixture();
-    const reactBundle = buildCompiledProjectBundle(fx.project, { target: 'react' });
+    const reactBundle = await buildCompiledProjectBundle(fx.project, { target: 'react' });
     const appTsx = readZipEntryText(reactBundle.entries, 'src/App.tsx');
     const indexHtml = readZipEntryText(reactBundle.entries, 'index.html');
 
@@ -517,9 +517,9 @@ describe('Export Polish & Parity (React Wave 1 + HTML/CSS Parity + Vanilla Stora
     expect(outEl.textContent).toBe('midnight');
   });
 
-  it('B.2, B.3, B.4: HTML/CSS ZIP wires Node Logic <script> + theme-aware body + SVG fill-rule="evenodd" + merged @media across both exports', () => {
+  it('B.2, B.3, B.4: HTML/CSS ZIP wires Node Logic <script> + theme-aware body + SVG fill-rule="evenodd" + merged @media across both exports', async () => {
     const fx = makeToggleComponentFixture();
-    const htmlBundle = buildCompiledProjectBundle(fx.project, { target: 'html-css' });
+    const htmlBundle = await buildCompiledProjectBundle(fx.project, { target: 'html-css' });
     const pageHtml = readZipEntryText(htmlBundle.entries, 'pages/index.html');
     const pageCss = readZipEntryText(htmlBundle.entries, 'styles/index.css');
 
@@ -577,7 +577,7 @@ describe('Export Polish & Parity (React Wave 1 + HTML/CSS Parity + Vanilla Stora
     };
     compoundPage.document.nodes = [donut];
 
-    const staticHtmlBundle = buildCompiledProjectBundle(compoundProject, { target: 'html-css' });
+    const staticHtmlBundle = await buildCompiledProjectBundle(compoundProject, { target: 'html-css' });
     const staticPageHtml = readZipEntryText(staticHtmlBundle.entries, 'pages/index.html');
     const staticPageCss = readZipEntryText(staticHtmlBundle.entries, 'styles/index.css');
 

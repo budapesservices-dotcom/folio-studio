@@ -145,7 +145,9 @@ export function collectDynamicVisibilityTargets(
           for (const comp of components) {
             for (const axis of comp.variants ?? []) {
               for (const opt of axis.options ?? []) {
-                for (const [childId, ov] of Object.entries(opt.overrides ?? {})) {
+                for (const [childId, ov] of Object.entries(opt.overrides ?? {}).sort(([left], [right]) =>
+                  left < right ? -1 : left > right ? 1 : 0,
+                )) {
                   if (ov && typeof ov.visible === 'boolean') {
                     ids.add(childId);
                   }

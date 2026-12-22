@@ -363,7 +363,9 @@ function buildNestedInstancePropsList(
     }
   }
   const cleanedOverrides: Record<string, { fill?: string; text?: string }> = {};
-  for (const [childId, ov] of Object.entries(node.overrides)) {
+  for (const [childId, ov] of Object.entries(node.overrides).sort(([left], [right]) =>
+      left < right ? -1 : left > right ? 1 : 0,
+    )) {
     const entry: { fill?: string; text?: string } = {};
     if (ov.fill !== undefined) entry.fill = sanitizeCssValue(ov.fill, 'transparent');
     if (ov.text !== undefined) entry.text = ov.text;
@@ -460,7 +462,9 @@ export function buildComponentFiles(
     const axis = (component.variants ?? []).find((item) => item.id === axisMeta.id);
     if (!axis) continue;
     for (const option of axis.options) {
-      for (const [targetId, patch] of Object.entries(option.overrides)) {
+      for (const [targetId, patch] of Object.entries(option.overrides).sort(([left], [right]) =>
+        left < right ? -1 : left > right ? 1 : 0,
+      )) {
         variantTargetedNodes.add(targetId);
         if (patch.visible !== undefined) {
           variantVisibilityNodeIds.add(targetId);

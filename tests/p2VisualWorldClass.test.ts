@@ -344,14 +344,14 @@ describe('Prioritas 2 — Pillar 2: ImageNode & Binary Asset Pipeline (Deduplica
     expect(liveHtml).toContain('data:image/png;base64,');
 
     // 3. HTML/CSS ZIP bundle packs the real binary PNG bytes at assets/...
-    const htmlZip = buildCompiledProjectBundle(updatedProject, { target: 'html-css' });
+    const htmlZip = await buildCompiledProjectBundle(updatedProject, { target: 'html-css' });
     const parsedHtmlZip = parseZipArchive(htmlZip.zipBytes);
     const htmlAssetEntry = parsedHtmlZip.find((entry) => entry.path === bundlePath);
     expect(htmlAssetEntry).toBeDefined();
     expect(htmlAssetEntry!.data).toEqual(SAMPLE_PNG_BYTES);
 
     // 4. React/Vite ZIP bundle packs the real binary PNG bytes at public/assets/... and references /assets/...
-    const reactZip = buildCompiledProjectBundle(updatedProject, { target: 'react' });
+    const reactZip = await buildCompiledProjectBundle(updatedProject, { target: 'react' });
     const parsedReactZip = parseZipArchive(reactZip.zipBytes);
     const reactAssetEntry = parsedReactZip.find((entry) => entry.path === `public/${bundlePath}`);
     expect(reactAssetEntry).toBeDefined();

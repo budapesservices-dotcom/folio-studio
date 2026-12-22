@@ -484,7 +484,9 @@ export function emitLogicLayerTimingFnsLines(
   timingFnMap: Readonly<Record<string, string>>,
   indent = '  ',
 ): string[] {
-  const entries = Object.entries(timingFnMap);
+  const entries = Object.entries(timingFnMap).sort(([left], [right]) =>
+    left < right ? -1 : left > right ? 1 : 0,
+  );
   if (entries.length === 0) {
     return [`${indent}const logicLayerTimingFns: Record<string, string> = {};`];
   }
@@ -509,7 +511,7 @@ export function emitLogicLayerTimingFnsLines(
   }
 
   if (hoistedByValue.size === 0) {
-    return [`${indent}const logicLayerTimingFns: Record<string, string> = ${JSON.stringify(timingFnMap)};`];
+    return [`${indent}const logicLayerTimingFns: Record<string, string> = ${JSON.stringify(Object.fromEntries(entries))};`];
   }
 
   const pairs = entries.map(([key, value]) => {
