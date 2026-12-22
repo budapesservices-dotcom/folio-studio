@@ -210,6 +210,20 @@ export default defineConfig(({ command, mode }) => {
           ) {
             return 'core-engine';
           }
+          if (
+            id.endsWith('/src/engines/canvas/BoneCanvasOverlay.tsx')
+            || id.endsWith('/src/engines/canvas/MotionPathOverlay.tsx')
+          ) {
+            return id.endsWith('/BoneCanvasOverlay.tsx')
+              ? 'canvas-rig-overlay'
+              : 'canvas-motion-path-overlay';
+          }
+          if (
+            id.endsWith('/src/engines/canvas/animationFrameDom.ts')
+            || id.endsWith('/src/engines/canvas/componentAnimationFrames.ts')
+          ) {
+            return 'canvas-animation-runtime';
+          }
           if (id.includes('/src/engines/canvas/gpu/') && !id.endsWith('/gpu/types.ts')) {
             return 'gpu-engine';
           }

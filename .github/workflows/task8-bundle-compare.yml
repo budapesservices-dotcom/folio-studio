@@ -1,0 +1,96 @@
+name: Task 8 production bundle comparison
+
+on:
+  push:
+    branches:
+      - refactor/state-machine-codegen-canvas-lazyload
+
+permissions:
+  contents: read
+
+jobs:
+  compare-production-bundle:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Set up Node.js
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+      - name: Use npm 10.9.9
+        run: npm install -g npm@10.9.9 --no-audit --no-fund
+      - name: Install dependencies
+        run: npm ci --no-audit --no-fund
+      - name: Create chunk size reporter
+        run: |
+          cat > "$RUNNER_TEMP/report-bundle.mjs" <<'NODE'
+          import { readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
+          import { gzipSync } from 'node:zlib';
+          import { join } from 'node:path';
+
+          const dir = 'dist/assets';
+          const files = readdirSync(dir).filter((name) => name.endsWith('.js'));
+          const measure = (prefix) => {
+            const matches = files.filter((name) => name.startsWith(prefix));
+            if (matches.length === 0) throw new Error(`Missing ${prefix} JS asset in ${dir}`);
+            return {
+              files: matches,
+              rawBytes: matches.reduce((total, name) => total + statSync(join(dir, name)).size, 0),
+              gzipBytes: matches.reduce((total, name) => total + gzipSync(readFileSync(join(dir, name))).length, 0),
+            };
+          };
+          const report = {
+            canvasEngine: measure('canvas-engine-'),
+            index: measure('index-'),
+          };
+          console.log(JSON.stringify(report, null, 2));
+          writeFileSync(process.env.REPORT_PATH, JSON.stringify(report));
+          NODE
+      - name: Build baseline main
+        env:
+          BASE_SHA: 697841399899dcf83fe7cf1f2067064bc7aa1aff
+        run: |
+          git fetch --no-tags --depth=1 origin "$BASE_SHA"
+          git checkout "$BASE_SHA"
+          npm run build
+          REPORT_PATH="$RUNNER_TEMP/folio-bundle-before.json" node "$RUNNER_TEMP/report-bundle.mjs"
+      - name: Build refactored branch and verify bundle
+        env:
+          HEAD_SHA: ${{ github.sha }}
+        run: |
+          git checkout "$HEAD_SHA"
+          npm run build
+          npm run verify:production-bundle
+          REPORT_PATH="$RUNNER_TEMP/folio-bundle-after.json" node "$RUNNER_TEMP/report-bundle.mjs"
+      - name: Compare raw and gzip sizes
+        run: |
+          node --input-type=module <<'NODE'
+          import { readFileSync, appendFileSync } from 'node:fs';
+          const before = JSON.parse(readFileSync(process.env.RUNNER_TEMP + '/folio-bundle-before.json', 'utf8'));
+          const after = JSON.parse(readFileSync(process.env.RUNNER_TEMP + '/folio-bundle-after.json', 'utf8'));
+          const rows = [
+            ['canvas-engine', before.canvasEngine, after.canvasEngine],
+            ['index', before.index, after.index],
+          ];
+          const fmt = (n) => `${(n / 1024 / 1024).toFixed(3)} MB / ${(n / 1024).toFixed(1)} KB`;
+          const delta = (a, b) => {
+            const d = b - a;
+            return `${d > 0 ? '+' : ''}${(d / 1024).toFixed(1)} KB (${((d / a) * 100).toFixed(1)}%)`;
+          };
+          const report = [
+            '| Chunk | Before raw / gzip | After raw / gzip | Raw delta | Gzip delta |',
+            '|---|---:|---:|---:|---:|',
+            ...rows.map(([name, old, next]) => `| ${name} | ${fmt(old.rawBytes)} / ${(old.gzipBytes / 1024).toFixed(1)} KB | ${fmt(next.rawBytes)} / ${(next.gzipBytes / 1024).toFixed(1)} KB | ${delta(old.rawBytes, next.rawBytes)} | ${delta(old.gzipBytes, next.gzipBytes)} |`),
+            '',
+            '**Assets included**',
+            ...rows.flatMap(([name, old, next]) => [
+              `- ${name} before: ${old.files.join(', ')}`,
+              `- ${name} after: ${next.files.join(', ')}`,
+            ]),
+          ].join('\n');
+          console.log(report);
+          appendFileSync(process.env.GITHUB_STEP_SUMMARY, report + '\n');
+          NODE
