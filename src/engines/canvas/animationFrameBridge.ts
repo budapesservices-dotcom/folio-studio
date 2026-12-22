@@ -1,7 +1,7 @@
 import type { FolioDocument } from '../../core/document/types';
 import type { DocumentRigsEvaluationResult } from '../rig';
 import type { PrototypeNodeOverride } from '../prototype/overrideResolution';
-export type CanvasAnimationFrameSource = 'component' | 'motion' | 'state-machine' | 'node-logic';
+export type CanvasAnimationFrameSource = 'component' | 'motion' | 'state-machine' | 'node-logic' | 'prototype';
 export interface CanvasAnimationFrame {
   readonly document: FolioDocument;
   readonly rigs: DocumentRigsEvaluationResult | null;
@@ -15,6 +15,7 @@ const SOURCE_PRIORITY: Readonly<Record<CanvasAnimationFrameSource, number>> = {
   component: 0,
   motion: 1,
   'state-machine': 2,
+  prototype: 3,
 };
 const framesByScope = new Map<string, Map<CanvasAnimationFrameSource, CanvasAnimationFrame>>();
 const listenersByScope = new Map<string, Set<FrameListener>>();
@@ -24,7 +25,7 @@ function getActiveFrame(frames: Map<CanvasAnimationFrameSource, CanvasAnimationF
   if (!frames) return null;
   let winner: CanvasAnimationFrame | null = null, winnerPriority = -1;
   for (const [source, frame] of frames) {
-    if (source === 'node-logic') continue;
+    if (source === 'node-logic' || source === 'prototype') continue;
     const priority = SOURCE_PRIORITY[source];
     if (priority > winnerPriority) {
       winner = frame;
@@ -44,6 +45,21 @@ function getActiveFrame(frames: Map<CanvasAnimationFrameSource, CanvasAnimationF
       nodeOverrides: nodeLogicFrame.nodeOverrides,
       nodeLogicActive: nodeLogicFrame.nodeLogicActive,
       ...(animationTimeMs !== undefined ? { animationTimeMs } : {}),
+    };
+  }
+  const prototypeFrame = frames.get('prototype');
+  if (prototypeFrame) {
+    const baseFrame = winner ?? nodeLogicFrame ?? prototypeFrame;
+    const mergedOverrides: Record<string, PrototypeNodeOverride> = {
+      ...(baseFrame.nodeOverrides ?? {}),
+      ...(prototypeFrame.nodeOverrides ?? {}),
+    };
+    winner = {
+      ...baseFrame,
+      nodeOverrides: mergedOverrides,
+      ...(nodeLogicFrame?.nodeLogicActive !== undefined
+        ? { nodeLogicActive: nodeLogicFrame.nodeLogicActive }
+        : {}),
     };
   }
   if (winner && winner.animationTimeMs === undefined && componentTimeMs !== undefined) {
