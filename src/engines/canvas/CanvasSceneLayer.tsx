@@ -1,5 +1,5 @@
 import { memo } from 'preact/compat';
-import { useLayoutEffect, useRef } from 'preact/hooks';
+import { useLayoutEffect, useMemo, useRef } from 'preact/hooks';
 import { isTransparentColor } from '../../core/document/styling';
 import {
   createPathPointsSvgSerializationScratch,
@@ -23,6 +23,45 @@ const EMPTY_STRING_ARRAY: readonly string[] = Object.freeze([]);
 const EMPTY_NODES: DesignNode[] = [];
 const EMPTY_COMPONENTS: ComponentDefinition[] = [];
 const EMPTY_COMPONENT_MAP: ReadonlyMap<string, ComponentDefinition> = new Map();
+
+function findOverlayRootId(
+  node: DesignNode,
+  nodeById: ReadonlyMap<string, DesignNode>,
+): string | null {
+  const visited = new Set<string>();
+  let current: DesignNode | undefined = node;
+  while (current && !visited.has(current.id)) {
+    visited.add(current.id);
+    if (current.overlay === true) return current.id;
+    current = current.parentId ? nodeById.get(current.parentId) : undefined;
+  }
+  return null;
+}
+
+function getOverlaySafeFrameClipIds(
+  node: DesignNode,
+  overlayRootId: string,
+  nodeById: ReadonlyMap<string, DesignNode>,
+  frameClipIds: readonly string[],
+): readonly string[] {
+  if (node.id === overlayRootId) return EMPTY_STRING_ARRAY;
+  const allowedAncestors = new Set<string>([overlayRootId]);
+  const visited = new Set<string>([node.id]);
+  let current = node.parentId ? nodeById.get(node.parentId) : undefined;
+  let reachedOverlayRoot = false;
+  while (current && !visited.has(current.id)) {
+    visited.add(current.id);
+    allowedAncestors.add(current.id);
+    if (current.id === overlayRootId) {
+      reachedOverlayRoot = true;
+      break;
+    }
+    current = current.parentId ? nodeById.get(current.parentId) : undefined;
+  }
+  if (!reachedOverlayRoot) return EMPTY_STRING_ARRAY;
+  const clipped = frameClipIds.filter((id) => allowedAncestors.has(id));
+  return clipped.length > 0 ? clipped : EMPTY_STRING_ARRAY;
+}
 
 function reuseStableNodeIdList(
   previous: readonly string[] | undefined,
@@ -253,6 +292,15 @@ export const CanvasSceneLayer = memo(function CanvasSceneLayer({
   nodeOverrides,
   instanceRigPosesByPath,
 }: CanvasSceneLayerProps) {
+  const orderedRenderNodes = useMemo(() => {
+    const regular: DesignNode[] = [];
+    const floating: DesignNode[] = [];
+    for (const node of renderNodes) {
+      if (findOverlayRootId(node, nodeById)) floating.push(node);
+      else regular.push(node);
+    }
+    return floating.length === 0 ? renderNodes : [...regular, ...floating];
+  }, [renderNodes, nodeById]);
   const pathGeometryLayerRef = useRef<SVGGElement | null>(null);
   const pathGeometryWrappersByNodeId = useRef(new Map<string, SVGGElement>());
   const pathGeometryDomVersion = useRef(0);
@@ -456,7 +504,7 @@ export const CanvasSceneLayer = memo(function CanvasSceneLayer({
         data-artboard-background={isTransparentBg ? 'transparent' : background}
       />
       <g ref={pathGeometryLayerRef}>
-        {renderNodes.map((node) => {
+        {orderedRenderNodes.map((node) => {
           if (inlineEditNodeId === node.id || hiddenNodeIds?.has(node.id)) return null;
           const isEraserTarget = Boolean(liveEraserPreview?.targetNodeIds.has(node.id));
           const eraserMode: 'none' | 'slice' | 'object' =
@@ -472,7 +520,13 @@ export const CanvasSceneLayer = memo(function CanvasSceneLayer({
           );
           const frameIds = reuseStableNodeIdList(
             previousClipIds?.frameIds,
-            frameClipMap.get(node.id) ?? EMPTY_STRING_ARRAY,
+            (() => {
+              const sourceFrameIds = frameClipMap.get(node.id) ?? EMPTY_STRING_ARRAY;
+              const overlayRootId = findOverlayRootId(node, nodeById);
+              return overlayRootId
+                ? getOverlaySafeFrameClipIds(node, overlayRootId, nodeById, sourceFrameIds)
+                : sourceFrameIds;
+            })(),
           );
           if (
             !previousClipIds ||

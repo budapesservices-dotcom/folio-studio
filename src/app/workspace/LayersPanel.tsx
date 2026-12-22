@@ -68,7 +68,7 @@ export interface LayersPanelProps {
   onUpdateRenameDraft: (value: string) => void;
   onFinishRename: (save: boolean) => void;
   onToggleColorPicker: (nodeId: string, anchor: HTMLButtonElement) => void;
-  onToggleLayerProperty: (nodeId: string, property: 'visible' | 'locked') => void;
+  onToggleLayerProperty: (nodeId: string, property: 'visible' | 'locked' | 'overlay') => void;
   components?: readonly ComponentDefinition[];
   onUnpackComponentInstance?: (nodeId: string) => void;
   canPaste?: boolean;
@@ -189,7 +189,7 @@ const LayersPanelInner = memo(function LayersPanelInner({
   const onFinishRename = (save: boolean) => propsRef.current.onFinishRename(save);
   const onToggleColorPicker = (nodeId: string, anchor: HTMLButtonElement) =>
     propsRef.current.onToggleColorPicker(nodeId, anchor);
-  const onToggleLayerProperty = (nodeId: string, property: 'visible' | 'locked') =>
+  const onToggleLayerProperty = (nodeId: string, property: 'visible' | 'locked' | 'overlay') =>
     propsRef.current.onToggleLayerProperty(nodeId, property);
   const onUnpackComponentInstance = hasUnpackComponentInstance
     ? (nodeId: string) => propsRef.current.onUnpackComponentInstance?.(nodeId)
@@ -759,6 +759,19 @@ const LayersPanelInner = memo(function LayersPanelInner({
                     }}
                   >
                     <StudioIcon name={node.locked ? 'lock' : 'unlock'} />
+                  </button>
+                  <button
+                    type="button"
+                    class={'layer-control layer-overlay-control ' + (node.overlay ? 'active' : '')}
+                    title={node.overlay ? 'Remove Overlay / Floating layer' : 'Make Overlay / Floating layer'}
+                    aria-label={node.overlay ? ('Remove Overlay / Floating from ' + node.name) : ('Make ' + node.name + ' Overlay / Floating')}
+                    aria-pressed={node.overlay === true}
+                    onClick={(event) => {
+                      event.stopPropagation();
+                      onToggleLayerProperty(node.id, 'overlay');
+                    }}
+                  >
+                    <span aria-hidden="true">↗</span>
                   </button>
                 </div>
                 )}

@@ -109,6 +109,7 @@ export function useLayerPanelController({
           a.locked !== b.locked ||
           a.onCanvas !== b.onCanvas ||
           a.layerColor !== b.layerColor ||
+          a.overlay !== b.overlay ||
           a.clipMaskBaseId !== b.clipMaskBaseId ||
           a.clipMaskMode !== b.clipMaskMode ||
           ('clipContent' in a ? a.clipContent : undefined) !== ('clipContent' in b ? b.clipContent : undefined) ||
@@ -325,7 +326,7 @@ export function useLayerPanelController({
     setLayerColorPickerKey(null);
   };
 
-  const toggleLayerPropertyFromRow = (nodeId: string, property: 'visible' | 'locked') => {
+  const toggleLayerPropertyFromRow = (nodeId: string, property: 'visible' | 'locked' | 'overlay') => {
     const selectedIds = focusedSelectedNodeIds;
     const targetIds = selectedIds.includes(nodeId) ? selectedIds : [nodeId];
     const targets = layerSourceNodes.filter((node) => targetIds.includes(node.id));
@@ -334,7 +335,7 @@ export function useLayerPanelController({
     focusedCommandClient.setNodesProperties(
       targets.map((node) => node.id),
       { [property]: shouldEnable },
-      property === 'visible' ? 'Toggle layer visibility' : 'Toggle layer lock',
+      property === 'visible' ? 'Toggle layer visibility' : property === 'locked' ? 'Toggle layer lock' : 'Toggle Overlay / Floating layer',
     );
   };
 
