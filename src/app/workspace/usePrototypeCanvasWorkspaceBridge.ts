@@ -322,6 +322,23 @@ export function usePrototypeCanvasWorkspaceBridge({
     && componentEditingPreviewStateId !== componentOwner?.prototypeScope?.initialStateId
     ? componentOwner?.prototypeScope?.states[componentEditingPreviewStateId]?.name ?? null
     : null;
+  if (import.meta.env.MODE === 'test' && componentScopeId && componentMemory.mode === 'edit') {
+    recordPrototypeBridgeDebug({
+      stage: 'component-render-snapshot',
+      scopeId: componentScopeId,
+      memory: componentMemory,
+      previewStateId: componentEditingPreviewStateId,
+      hasPreviewState: Boolean(componentEditingPreviewStateId && componentOwner?.prototypeScope?.states[componentEditingPreviewStateId]),
+      stateName: componentEditingPreviewStateId
+        ? componentOwner?.prototypeScope?.states[componentEditingPreviewStateId]?.name ?? null
+        : null,
+      editingStateLabel: componentEditingStateLabel,
+      nodeOverrideIds: Object.keys(componentNodeOverrides),
+      nodeOverrides: componentNodeOverrides,
+      ownerId: componentOwner?.id ?? null,
+      documentId: componentOwner?.document.id ?? null,
+    });
+  }
 
   const pageDocument = activePage.document;
   const componentCanvasDocument = componentDocument ?? componentOwner?.document ?? null;
