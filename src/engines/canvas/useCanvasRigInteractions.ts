@@ -3,18 +3,35 @@ import type { JSX } from 'preact';
 import type { BonePose } from '../../core/document/types';
 import { toCanvasPoint } from './canvasHelpers';
 import type { CanvasRigEditorProps, DraftCreateBonePreview } from './BoneCanvasOverlay';
-import {
-  computeLiveBonePoseFromDrag,
-  createRigFkScratchBuffer,
-  evaluateRigFk,
-  solveRigIk,
-  updateBoneFromEndpointDrag,
-  updateBoneFromHeadDrag,
-  updateBoneFromRotationDrag,
-  updateRigRootAnchor,
-  type BonePoseDragMode,
-  type RigFkScratchBuffer,
-} from '../rig';
+import type { BonePoseDragMode, RigFkScratchBuffer } from '../rig/fkEvaluator';
+
+type CanvasRigRuntime = {
+  readonly authoring: typeof import('../rig/rigAuthoring');
+  readonly fk: typeof import('../rig/fkEvaluator');
+  readonly ik: typeof import('../rig/ikSolver');
+};
+
+let cachedCanvasRigRuntime: CanvasRigRuntime | null = null;
+let canvasRigRuntimePromise: Promise<CanvasRigRuntime> | null = null;
+
+function preloadCanvasRigRuntime(): Promise<CanvasRigRuntime> {
+  if (cachedCanvasRigRuntime) return Promise.resolve(cachedCanvasRigRuntime);
+  if (!canvasRigRuntimePromise) {
+    canvasRigRuntimePromise = Promise.all([
+      import('../rig/rigAuthoring'),
+      import('../rig/fkEvaluator'),
+      import('../rig/ikSolver'),
+    ]).then(([authoring, fk, ik]) => {
+      const runtime = { authoring, fk, ik };
+      cachedCanvasRigRuntime = runtime;
+      return runtime;
+    }).catch((error: unknown) => {
+      canvasRigRuntimePromise = null;
+      throw error;
+    });
+  }
+  return canvasRigRuntimePromise;
+}
 import { isAnimationCanvasToolId, type CanvasToolId } from './tools/types';
 import type { RigDragState } from './canvasTypes';
 
@@ -50,6 +67,27 @@ export function useCanvasRigInteractions({
   const rigEditorRef = useRef(rigEditor);
   rigEditorRef.current = rigEditor;
   const ikScratchRef = useRef<RigFkScratchBuffer | null>(null);
+  const [rigRuntimeReady, setRigRuntimeReady] = useState(Boolean(cachedCanvasRigRuntime));
+  const rigRuntimeRef = useRef<CanvasRigRuntime | null>(cachedCanvasRigRuntime);
+  useEffect(() => {
+    if (!rigEditor?.active && !(rigEditor?.rigs.length)) return;
+    let cancelled = false;
+    void preloadCanvasRigRuntime()
+      .then((runtime) => {
+        if (cancelled) return;
+        rigRuntimeRef.current = runtime;
+        setRigRuntimeReady(true);
+      })
+      .catch((error: unknown) => {
+        if (cancelled) return;
+        rigEditorRef.current?.onNotice?.(
+          error instanceof Error ? error.message : 'Rig interaction runtime could not be loaded.',
+        );
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [rigEditor?.active, rigEditor?.rigs.length]);
   const [draftCreateBone, setDraftCreateBone] = useState<DraftCreateBonePreview | null>(null);
   const [hoveredBoneId, setHoveredBoneId] = useState<string | null>(null);
   const [hoveredRigNodeId, setHoveredRigNodeId] = useState<string | null>(null);
@@ -121,6 +159,22 @@ export function useCanvasRigInteractions({
     if (event.button !== 0 || !rigEditor?.active || !isAnimationCanvasToolId(toolId)) {
       return false;
     }
+    const runtime = rigRuntimeRef.current;
+    if (!rigRuntimeReady || !runtime) {
+      void preloadCanvasRigRuntime()
+        .then((loaded) => {
+          rigRuntimeRef.current = loaded;
+          setRigRuntimeReady(true);
+        })
+        .catch((error: unknown) => {
+          rigEditorRef.current?.onNotice?.(
+            error instanceof Error ? error.message : 'Rig interaction runtime could not be loaded.',
+          );
+        });
+      event.preventDefault();
+      event.stopPropagation();
+      return true;
+    }
 
     const targetEl = event.target as Element | null;
     const canvasPt = toCanvasPoint(event.currentTarget, event.clientX, event.clientY);
@@ -185,7 +239,7 @@ export function useCanvasRigInteractions({
         const rig = rigEditor.rigs.find((entry) => entry.id === rigEditor.selectedRigId);
         if (rig) {
           rigEditor.onUpdateRig(
-            updateRigRootAnchor(rig, canvasPt),
+            runtime.authoring.updateRigRootAnchor(rig, canvasPt),
             `Move root anchor for "${rig.name}"`,
           );
         }
@@ -296,9 +350,9 @@ export function useCanvasRigInteractions({
         const rig = rigEditor.rigs.find((entry) => entry.id === rigId);
         if (!rig) return false;
         if (!ikScratchRef.current || ikScratchRef.current.capacity < rig.bones.length) {
-          ikScratchRef.current = createRigFkScratchBuffer(Math.max(16, rig.bones.length));
+          ikScratchRef.current = runtime.fk.createRigFkScratchBuffer(Math.max(16, rig.bones.length));
         }
-        const result = solveRigIk(rig, {
+        const result = runtime.ik.solveRigIk(rig, {
           endEffectorBoneId,
           target: targetPoint,
           initialPoses: basePoses,
@@ -472,7 +526,7 @@ export function useCanvasRigInteractions({
           }
           if (drag.moved) {
             rigEditor.onUpdateRig(
-              updateRigRootAnchor(rig, canvasPt),
+              runtime.authoring.updateRigRootAnchor(rig, canvasPt),
               `Move root anchor for "${rig.name}"`,
               drag.coalesceKey,
             );
@@ -487,10 +541,10 @@ export function useCanvasRigInteractions({
         if (rig) {
           const nextRig =
             drag.kind === 'edit-tail'
-              ? updateBoneFromEndpointDrag(rig, drag.boneId, canvasPt)
+              ? runtime.authoring.updateBoneFromEndpointDrag(rig, drag.boneId, canvasPt)
               : drag.kind === 'edit-rotate'
-                ? updateBoneFromRotationDrag(rig, drag.boneId, canvasPt)
-                : updateBoneFromHeadDrag(rig, drag.boneId, canvasPt);
+                ? runtime.authoring.updateBoneFromRotationDrag(rig, drag.boneId, canvasPt)
+                : runtime.authoring.updateBoneFromHeadDrag(rig, drag.boneId, canvasPt);
           rigEditor.onUpdateRig(
             nextRig,
             drag.kind === 'edit-tail'
@@ -507,8 +561,8 @@ export function useCanvasRigInteractions({
           const rigPoses = rigEditor.activePosesByRigId[rig.id];
           const evaluatedRig =
             rigEditor.evaluatedRigs?.results.find((entry) => entry.rigId === rig.id) ??
-            evaluateRigFk(rig, rigPoses);
-          const nextPose = computeLiveBonePoseFromDrag(
+            runtime.fk.evaluateRigFk(rig, rigPoses);
+          const nextPose = runtime.authoring.computeLiveBonePoseFromDrag(
             rig,
             evaluatedRig,
             drag.boneId,
@@ -525,10 +579,10 @@ export function useCanvasRigInteractions({
         const rig = rigEditor.rigs.find((entry) => entry.id === drag.rigId);
         if (rig) {
           if (!ikScratchRef.current || ikScratchRef.current.capacity < rig.bones.length) {
-            ikScratchRef.current = createRigFkScratchBuffer(Math.max(16, rig.bones.length));
+            ikScratchRef.current = runtime.fk.createRigFkScratchBuffer(Math.max(16, rig.bones.length));
           }
           const currentPoses = rigEditor.activePosesByRigId[rig.id] ?? drag.basePoses;
-          const result = solveRigIk(rig, {
+          const result = runtime.ik.solveRigIk(rig, {
             endEffectorBoneId: drag.endEffectorBoneId,
             target: canvasPt,
             initialPoses: currentPoses,

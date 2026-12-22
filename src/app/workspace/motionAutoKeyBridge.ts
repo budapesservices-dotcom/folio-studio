@@ -1,5 +1,5 @@
 import type { DesignNode, PathNode } from '../../core/document/types';
-import { hasActiveMotionPathForNode } from '../../engines/animation';
+import { hasActiveMotionPathForNode } from '../../engines/animation/evaluator/interpolation';
 import type { ValidatedToolOperation } from '../../engines/canvas/geometryEngine';
 import type { ToolOperationExecutor } from '../toolOperationExecutor';
 import type { MotionPlaybackController } from './useMotionPlayback';
