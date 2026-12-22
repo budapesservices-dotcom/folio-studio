@@ -14,6 +14,7 @@ import {
 import type { PrototypeNodeOverride } from '../prototype/runtime';
 import type { CanvasAnimationFrame } from './animationFrameBridge';
 type ComponentAnimationFramesModule = typeof import('./componentAnimationFrames');
+type CanvasComponentAnimationFrameTarget = import('./componentAnimationFrames').CanvasComponentAnimationFrameTarget;
 
 let componentAnimationFramesModule: ComponentAnimationFramesModule | null = null;
 let componentAnimationFramesPromise: Promise<ComponentAnimationFramesModule> | null = null;
