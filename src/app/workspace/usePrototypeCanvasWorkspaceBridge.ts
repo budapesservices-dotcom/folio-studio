@@ -85,6 +85,26 @@ function resolveStateOverrides(
   ]));
 }
 
+/**
+ * Merge override patches at the property level so a visibility-only patch does
+ * not discard state geometry, opacity, text, or style values for the same node.
+ */
+function mergeNodeOverrides(
+  ...sources: Array<Readonly<Record<string, PrototypeNodeOverride>> | undefined>
+): Record<string, PrototypeNodeOverride> {
+  const merged: Record<string, PrototypeNodeOverride> = {};
+  for (const source of sources) {
+    if (!source) continue;
+    for (const [nodeId, patch] of Object.entries(source)) {
+      merged[nodeId] = {
+        ...(merged[nodeId] ?? {}),
+        ...patch,
+      };
+    }
+  }
+  return merged;
+}
+
 function collectHiddenAncestors(nodes: readonly DesignNode[], nodeId: string): string[] {
   const nodeById = new Map(nodes.map((node) => [node.id, node]));
   const hiddenIds: string[] = [];
@@ -267,32 +287,32 @@ export function usePrototypeCanvasWorkspaceBridge({
   const componentAutoRevealOverrides = useMemo(() => Object.fromEntries(
     componentMemory.autoRevealNodeIds.map((nodeId) => [nodeId, { visible: true }]),
   ), [componentMemory.autoRevealNodeIds]);
-  const pageAmbientOverrides = useMemo(() => ({
-    ...(pageRuntimeOverrides ?? {}),
-    ...pageAutoRevealOverrides,
-  }), [pageRuntimeOverrides, pageAutoRevealOverrides]);
-  const componentAmbientOverrides = useMemo(() => ({
-    ...(componentRuntimeOverrides ?? {}),
-    ...componentAutoRevealOverrides,
-  }), [componentRuntimeOverrides, componentAutoRevealOverrides]);
+  const pageAmbientOverrides = useMemo(
+    () => mergeNodeOverrides(pageRuntimeOverrides, pageAutoRevealOverrides),
+    [pageRuntimeOverrides, pageAutoRevealOverrides],
+  );
+  const componentAmbientOverrides = useMemo(
+    () => mergeNodeOverrides(componentRuntimeOverrides, componentAutoRevealOverrides),
+    [componentRuntimeOverrides, componentAutoRevealOverrides],
+  );
 
-  const pageNodeOverrides = useMemo(() => ({
-    ...(pageRuntimeOverrides ?? {}),
-    ...resolveStateOverrides(activePage.prototypeScope, pageMemory.editPreviewStateId),
-    // A temporary Layer Tree reveal must expose a node even when the current
-    // Initial/preview state carries an explicit visible:false delta.
-    ...pageAutoRevealOverrides,
-    // During a tween, mount target-visible nodes without applying the target
-    // geometry/style early; the imperative frame owns interpolation.
-    ...(animationVisibilityOverridesByScope[pageScopeId] ?? {}),
-  }), [pageRuntimeOverrides, pageAutoRevealOverrides, activePage.prototypeScope, pageMemory.editPreviewStateId, animationVisibilityOverridesByScope, pageScopeId]);
+  const pageNodeOverrides = useMemo(() => mergeNodeOverrides(
+    pageRuntimeOverrides,
+    resolveStateOverrides(activePage.prototypeScope, pageMemory.editPreviewStateId),
+    // A temporary Layer Tree reveal changes only visibility; retain any state
+    // geometry/style properties attached to the same node.
+    pageAutoRevealOverrides,
+    // During a tween, mount target-visible nodes without applying the target pose;
+    // the imperative frame continues to own interpolation.
+    animationVisibilityOverridesByScope[pageScopeId],
+  ), [pageRuntimeOverrides, pageAutoRevealOverrides, activePage.prototypeScope, pageMemory.editPreviewStateId, animationVisibilityOverridesByScope, pageScopeId]);
 
-  const componentNodeOverrides = useMemo(() => ({
-    ...(componentRuntimeOverrides ?? {}),
-    ...resolveStateOverrides(componentOwner?.prototypeScope, componentMemory.editPreviewStateId),
-    ...componentAutoRevealOverrides,
-    ...(componentScopeId ? animationVisibilityOverridesByScope[componentScopeId] ?? {} : {}),
-  }), [componentRuntimeOverrides, componentAutoRevealOverrides, componentOwner?.prototypeScope, componentMemory.editPreviewStateId, animationVisibilityOverridesByScope, componentScopeId]);
+  const componentNodeOverrides = useMemo(() => mergeNodeOverrides(
+    componentRuntimeOverrides,
+    resolveStateOverrides(componentOwner?.prototypeScope, componentMemory.editPreviewStateId),
+    componentAutoRevealOverrides,
+    componentScopeId ? animationVisibilityOverridesByScope[componentScopeId] : undefined,
+  ), [componentRuntimeOverrides, componentAutoRevealOverrides, componentOwner?.prototypeScope, componentMemory.editPreviewStateId, animationVisibilityOverridesByScope, componentScopeId]);
 
   const pageEditingPreviewStateId = pageMemory.editPreviewStateId
     ?? currentStateByScopeRef.current.get(pageScopeId)
@@ -511,10 +531,7 @@ export function usePrototypeCanvasWorkspaceBridge({
         durationMs,
       );
       const sampledOverrides = runtime.samplePrototypeScopeAnimationTracks(tracks, easedProgress, rawProgress);
-      const frameOverrides: Record<string, PrototypeNodeOverride> = {
-        ...ambientOverrides,
-        ...targetStateOverrides,
-      };
+      const frameOverrides = mergeNodeOverrides(ambientOverrides, targetStateOverrides);
       for (const [nodeId, override] of Object.entries(sampledOverrides)) {
         frameOverrides[nodeId] = {
           ...(frameOverrides[nodeId] ?? {}),
@@ -698,11 +715,11 @@ export function usePrototypeCanvasWorkspaceBridge({
         availableStateIds: Object.keys(activePage.prototypeScope.states),
         memoryBefore,
       });
-      settleScopeAnimation(pageScopeId, 'main', pageDocument, {
-        ...(pageRuntimeOverrides ?? {}),
-        ...resolveStateOverrides(activePage.prototypeScope, currentStateId),
-        ...pageAutoRevealOverrides,
-      });
+      settleScopeAnimation(pageScopeId, 'main', pageDocument, mergeNodeOverrides(
+        pageRuntimeOverrides,
+        resolveStateOverrides(activePage.prototypeScope, currentStateId),
+        pageAutoRevealOverrides,
+      ));
       updateScopeMemory(pageScopeId, {
         mode,
         editPreviewStateId: currentStateId === activePage.prototypeScope.initialStateId ? null : currentStateId,
@@ -724,11 +741,11 @@ export function usePrototypeCanvasWorkspaceBridge({
         componentOwner.prototypeScope,
         uiMemoryByScopeRef.current[componentScopeId] ?? DEFAULT_PROTOTYPE_SCOPE_UI_MEMORY,
       );
-      settleScopeAnimation(componentScopeId, 'component', componentCanvasDocument, {
-        ...(componentRuntimeOverrides ?? {}),
-        ...resolveStateOverrides(componentOwner.prototypeScope, currentStateId),
-        ...componentAutoRevealOverrides,
-      });
+      settleScopeAnimation(componentScopeId, 'component', componentCanvasDocument, mergeNodeOverrides(
+        componentRuntimeOverrides,
+        resolveStateOverrides(componentOwner.prototypeScope, currentStateId),
+        componentAutoRevealOverrides,
+      ));
       updateScopeMemory(componentScopeId, {
         mode,
         editPreviewStateId: currentStateId === componentOwner.prototypeScope.initialStateId ? null : currentStateId,
