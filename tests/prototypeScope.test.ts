@@ -4,6 +4,7 @@ import type { FolioProject, PrototypeScopeAST, PrototypeStateDef } from '../src/
 import { validateProject } from '../src/core/document/validation';
 import { findOrphanPrototypeOverrideNodeIds, prototypeScopeValidationError } from '../src/core/document/validation/prototype';
 import { MAX_AST_DEPTH, isAstDepthWithinLimit } from '../src/core/document/validation/nodesAndDocument';
+import { applyPrototypeOverridesToNodes } from '../src/engines/prototype/overrideResolution';
 import { serializeProjectToFlopJson, readProjectFile, getUtf8ByteLength } from '../src/core/persistence/projectFile';
 import { serializeProjectToFlopZip, parseFlopZipArchive } from '../src/core/persistence/flopArchive';
 
@@ -163,6 +164,36 @@ describe('PrototypeScopeAST Phase 1 document contract', () => {
     const project = makeFixture() as FolioProject & Record<string, unknown>;
     project.futureData = root;
     expect(validateProject(project).ok).toBe(false);
+  });
+
+  it('inherits current Master changes unless the selected state contains a property delta', () => {
+    const project = makeFixture();
+    const master = project.components[0].document.nodes[0];
+    const changedMaster = { ...master, name: 'Updated Master', opacity: 0.8 };
+    const inherited = applyPrototypeOverridesToNodes([changedMaster], {});
+    expect(inherited[0].name).toBe('Updated Master');
+    expect(inherited[0].opacity).toBe(0.8);
+
+    const overridden = applyPrototypeOverridesToNodes([changedMaster], {
+      [master.id]: { visible: false, opacity: 0.25 },
+    });
+    expect(overridden[0].visible).toBe(false);
+    expect(overridden[0].opacity).toBe(0.25);
+    expect(overridden[0].name).toBe('Updated Master');
+  });
+
+  it('ignores an orphan override safely after its Master layer is deleted', () => {
+    const project = makeFixture();
+    const master = { ...project.components[0].document.nodes[0], opacity: 0.9 };
+    expect(() => applyPrototypeOverridesToNodes([master], {
+      'deleted-master-layer': { visible: false, opacity: 0.1 },
+    })).not.toThrow();
+    const resolved = applyPrototypeOverridesToNodes([master], {
+      'deleted-master-layer': { visible: false, opacity: 0.1 },
+    });
+    expect(resolved).toHaveLength(1);
+    expect(resolved[0]).toBe(master);
+    expect(resolved[0].opacity).toBe(0.9);
   });
 
   it('round-trips the full PrototypeScopeAST through JSON .flop and ZIP archive project.json', async () => {
