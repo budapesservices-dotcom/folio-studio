@@ -43,6 +43,7 @@ import {
 import { resolveAssetDisplayUrl } from '../../core/persistence/assetStore';
 import { evaluateComponentInstanceWithRigsAtTime } from '../animation/evaluator';
 import { computeAutoLayoutNodes } from '../layout/autoLayout';
+import { sanitizeMaskIdSegment } from './svgIds';
 import {
   buildFrameClipAncestorMap,
   buildLayerClipMaskMap,
@@ -101,9 +102,7 @@ function evaluateCanvasComponentInstanceNodes(
   ).document.nodes;
 }
 
-export function sanitizeMaskIdSegment(raw: string): string {
-  return raw.replace(/[^a-zA-Z0-9_-]/g, '_');
-}
+export { sanitizeMaskIdSegment };
 
 export function buildMaskElementId(scopePrefix: string, baseId: string): string {
   return `${scopePrefix}--${sanitizeMaskIdSegment(baseId)}`;
