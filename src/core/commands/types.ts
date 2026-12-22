@@ -20,6 +20,8 @@ import type {
   FolioProject,
   LogicGraph,
   RigDefinition,
+  PrototypeScopeKind,
+  PrototypeScopeMutation,
 } from '../document/types';
 
 export type NativeWorkspace =
@@ -65,6 +67,7 @@ export type NativePermission =
   | 'logic.update'
   | 'animation.update'
   | 'rig.update'
+  | 'prototype.update'
   | 'asset.update'
   | 'selection.update'
   | 'history.execute';
@@ -248,6 +251,13 @@ export interface StateMachineDeletePayload {
   stateMachineId: string;
 }
 
+export interface PrototypeScopeUpdatePayload {
+  scopeId: string;
+  scopeKind: PrototypeScopeKind;
+  ownerId: string;
+  mutation: PrototypeScopeMutation;
+}
+
 export interface RigCreatePayload {
   rig: RigDefinition;
 }
@@ -331,6 +341,7 @@ export interface NodeSetPropertiesPayload {
     visible?: boolean;
     locked?: boolean;
     layerColor?: string | null;
+    overlay?: boolean;
   };
 }
 
@@ -405,6 +416,7 @@ export type RigCreateCommand = NativeCommandEnvelope<'rig.create', RigCreatePayl
 export type RigUpdateCommand = NativeCommandEnvelope<'rig.update', RigUpdatePayload>;
 export type RigDeleteCommand = NativeCommandEnvelope<'rig.delete', RigDeletePayload>;
 export type AssetUpsertCommand = NativeCommandEnvelope<'asset.upsert', AssetUpsertPayload>;
+export type PrototypeScopeUpdateCommand = NativeCommandEnvelope<'prototype.scope.update', PrototypeScopeUpdatePayload>;
 export type NodeCreateCommand = NativeCommandEnvelope<'node.create', NodeCreatePayload>;
 export type NodeReplaceCommand = NativeCommandEnvelope<'node.replace', NodeReplacePayload>;
 export type NodeReplaceManyCommand = NativeCommandEnvelope<'node.replace-many', NodeReplaceManyPayload>;
@@ -477,6 +489,7 @@ export type ExtendedNativeCommand =
   | RigUpdateCommand
   | RigDeleteCommand
   | AssetUpsertCommand
+  | PrototypeScopeUpdateCommand
   | NodeReplaceManyCommand
   | NodeSplitCommand
   | NodeUpdateManyCommand
@@ -521,6 +534,7 @@ export type NativeCommandPayload =
   | RigUpdatePayload
   | RigDeletePayload
   | AssetUpsertPayload
+  | PrototypeScopeUpdatePayload
   | NodeCreatePayload
   | NodeReplacePayload
   | NodeReplaceManyPayload

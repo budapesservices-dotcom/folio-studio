@@ -43,6 +43,7 @@ import {
   validatePageSetActivePayload,
   validateProjectRenamePayload,
   validateProjectReplacePayload,
+  validatePrototypeScopeUpdatePayload,
   validateRigCreatePayload,
   validateRigDeletePayload,
   validateRigUpdatePayload,
@@ -698,6 +699,18 @@ export const EXTENDED_NATIVE_COMMAND_REGISTRY = Object.freeze({
         address: command.target.address,
         rigId: command.payload.rigId,
       }];
+    },
+  }),
+  'prototype.scope.update': Object.freeze({
+    type: 'prototype.scope.update' as const,
+    commandVersion: 1 as const,
+    allowedTargets: Object.freeze(['project'] as const),
+    requiredPermission: 'prototype.update',
+    validatePayload: validatePrototypeScopeUpdatePayload,
+    toEditorActions(command: NativeCommand): readonly EditorAction[] {
+      if (command.type !== 'prototype.scope.update') return [];
+      return [{ type: 'update-prototype-scope', scopeId: command.payload.scopeId,
+        scopeKind: command.payload.scopeKind, ownerId: command.payload.ownerId, mutation: command.payload.mutation }];
     },
   }),
   'asset.upsert': Object.freeze({
