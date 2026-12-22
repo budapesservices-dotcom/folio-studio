@@ -955,16 +955,56 @@ export function Canvas({
     return path;
   };
 
+  // Capture input before a child SVG layer can stop bubbling. The Canvas's
+  // nested shape renderers own hit geometry, but Interact Mode owns activation.
+  const handlePrototypePointerDownCapture = (event: JSX.TargetedPointerEvent<SVGSVGElement>) => {
+    if (prototypeMode !== 'interact') return;
+    if (event.button !== 0 || !event.isPrimary) {
+      prototypePointerDownRef.current = null;
+      return;
+    }
+    prototypePointerDownRef.current = {
+      pointerId: event.pointerId,
+      clientX: event.clientX,
+      clientY: event.clientY,
+      nodePath: getPrototypeNodePathForPointer(event.target),
+    };
+  };
+
+  const handlePrototypePointerUpCapture = (event: JSX.TargetedPointerEvent<SVGSVGElement>) => {
+    if (prototypeMode !== 'interact') return;
+    const pointerDown = prototypePointerDownRef.current;
+    prototypePointerDownRef.current = null;
+    if (!pointerDown || pointerDown.pointerId !== event.pointerId || event.button !== 0 || !event.isPrimary) return;
+    const moved = Math.hypot(
+      event.clientX - pointerDown.clientX,
+      event.clientY - pointerDown.clientY,
+    );
+    const nodePath = getPrototypeNodePathForPointer(event.target);
+    const sameNode = pointerDown.nodePath[0] !== undefined && pointerDown.nodePath[0] === nodePath[0];
+    if (moved > 5 || !sameNode || nodePath.length === 0) return;
+    if (prototypePointerClickFallbackTimerRef.current !== null) {
+      window.clearTimeout(prototypePointerClickFallbackTimerRef.current);
+    }
+    // Native click is preferred and cancels this fallback in capture phase. The
+    // fallback covers browsers/input bridges that dispatch pointerup without click.
+    prototypePointerClickFallbackTimerRef.current = window.setTimeout(() => {
+      prototypePointerClickFallbackTimerRef.current = null;
+      if (prototypeMode !== 'interact') return;
+      onPrototypeEvent?.({ type: 'click', nodePath });
+    }, 0);
+  };
+
+  const handlePrototypePointerCancelCapture = () => {
+    prototypePointerDownRef.current = null;
+    if (prototypePointerClickFallbackTimerRef.current !== null) {
+      window.clearTimeout(prototypePointerClickFallbackTimerRef.current);
+      prototypePointerClickFallbackTimerRef.current = null;
+    }
+  };
+
   const handlePointerDown = (event: JSX.TargetedPointerEvent<SVGSVGElement>) => {
     if (prototypeMode === 'interact') {
-      // Remember the actual pointer target so click input remains reliable even
-      // in browsers that omit the compatibility click after a stopped pointer.
-      prototypePointerDownRef.current = {
-        pointerId: event.pointerId,
-        clientX: event.clientX,
-        clientY: event.clientY,
-        nodePath: getPrototypeNodePathForPointer(event.target),
-      };
       event.stopPropagation();
       return;
     }
@@ -1098,29 +1138,6 @@ export function Canvas({
   const finishPointer = (event: JSX.TargetedPointerEvent<SVGSVGElement>) => {
     if (prototypeMode === 'interact') {
       event.stopPropagation();
-      const pointerDown = prototypePointerDownRef.current;
-      prototypePointerDownRef.current = null;
-      if (pointerDown && pointerDown.pointerId === event.pointerId) {
-        const moved = Math.hypot(
-          event.clientX - pointerDown.clientX,
-          event.clientY - pointerDown.clientY,
-        );
-        const nodePath = getPrototypeNodePathForPointer(event.target);
-        const sameNode = pointerDown.nodePath.some((nodeId) => nodePath.includes(nodeId));
-        if (moved <= 5 && sameNode && nodePath.length > 0) {
-          if (prototypePointerClickFallbackTimerRef.current !== null) {
-            window.clearTimeout(prototypePointerClickFallbackTimerRef.current);
-          }
-          // A normal compatibility click runs before this zero-delay fallback
-          // and cancels it in handlePrototypeClick. If the browser omits click,
-          // pointerup still delivers one scoped Prototype activation.
-          prototypePointerClickFallbackTimerRef.current = window.setTimeout(() => {
-            prototypePointerClickFallbackTimerRef.current = null;
-            if (prototypeMode !== 'interact') return;
-            onPrototypeEvent?.({ type: 'click', nodePath });
-          }, 0);
-        }
-      }
       return;
     }
     if (handleRigPointerUp(event)) return;
@@ -1493,16 +1510,19 @@ export function Canvas({
             role="application"
             aria-busy={!toolReady}
             aria-label="Folio design artboard. Use the active Tool Rack tool to select, draw, edit vector paths, navigate, or inspect artwork."
+            onPointerDownCapture={handlePrototypePointerDownCapture}
             onPointerDown={handlePointerDown}
             onPointerMove={handlePointerMove}
             onPointerOver={handlePrototypePointerOver}
             onPointerOut={handlePrototypePointerOut}
             onPointerLeave={handlePointerLeave}
+            onPointerUpCapture={handlePrototypePointerUpCapture}
             onPointerUp={finishPointer}
+            onPointerCancelCapture={handlePrototypePointerCancelCapture}
             onPointerCancel={cancelPointer}
             onLostPointerCapture={handleRigLostPointerCapture}
-            onClick={handlePrototypeClick}
-            onDblClick={handleDoubleClick}
+            onClickCapture={handlePrototypeClick}
+            onDblClickCapture={handleDoubleClick}
             onContextMenu={(event) => {
               if (prototypeMode === 'interact') {
                 event.preventDefault();
