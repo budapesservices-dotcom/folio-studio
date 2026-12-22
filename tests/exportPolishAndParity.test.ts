@@ -299,8 +299,8 @@ describe('Export Polish & Parity (React Wave 1 + HTML/CSS Parity + Vanilla Stora
     // - Never emits legacy `let variantHidden_N = false; if (...) variantHidden_N = false;`
     expect(tsx).not.toContain('variantHidden_');
     // - Only 2 nodes (sun, moon) can actually be hidden -> emits concise `const isHidden_1` & `const isHidden_2` (NOT a 3rd for bg!)
-    expect(tsx).toContain('const isHidden_1 = variant === "Night";');
-    expect(tsx).toContain('const isHidden_2 = variant === "Default";');
+    expect(tsx).toContain('const isHidden_1 = variant === "Default";');
+    expect(tsx).toContain('const isHidden_2 = variant === "Night";');
     expect(tsx).not.toContain('isHidden_3');
 
     // 3. Strict TypeScript transpilation with zero diagnostics
