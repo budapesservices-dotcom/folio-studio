@@ -26,6 +26,7 @@ export type StudioPanelShortcutTarget =
 export interface UseWorkspaceShortcutsOptions {
   activeEditorId: EditorTarget;
   workspaceToolMode?: WorkspaceToolMode;
+  prototypeInteractModeRef?: RefObject<boolean>;
   hasSelectedBone?: boolean;
   hasSelectedBoneRef?: RefObject<boolean>;
   editingComponentId: string | null;
@@ -61,6 +62,7 @@ export interface UseWorkspaceShortcutsOptions {
 export function useWorkspaceShortcuts({
   activeEditorId,
   workspaceToolMode = 'design',
+  prototypeInteractModeRef,
   hasSelectedBone = false,
   hasSelectedBoneRef,
   state,
@@ -119,6 +121,11 @@ export function useWorkspaceShortcuts({
         openShortcutsModal();
         return;
       }
+
+      // Prototype Interact is a read-only runtime surface for the active Canvas.
+      // Keep keyboard editing/history/tool shortcuts out of it, while preserving
+      // independent Node Logic and Motion Timeline keyboard workflows.
+      if (prototypeInteractModeRef?.current && !inSecondaryStudioSurface) return;
 
       const context = getActiveEditorContext(activeEditorId, state, componentState);
       const activeClient = getCommandClient(activeEditorId);
