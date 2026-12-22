@@ -78,6 +78,65 @@ async function logBrowserFailure(browser, label, error, diagnosticsExpression = 
   );
 }
 
+async function installPrototypeEventTrace(browser, workspace, nodeId) {
+  return browser.evaluate(`(() => {
+    const svg = document.querySelector('svg.artboard[data-workspace="' + ${JSON.stringify(workspace)} + '"]');
+    window.__folioPrototypeEventTrace = [];
+    const describe = (event, phase) => {
+      const path = event.composedPath();
+      const nodePath = path
+        .filter((entry) => entry instanceof Element)
+        .map((entry) => entry.getAttribute('data-node-id'))
+        .filter(Boolean);
+      if (!nodePath.includes(${JSON.stringify(nodeId)})) return;
+      window.__folioPrototypeEventTrace.push({
+        type: event.type,
+        phase,
+        target: event.target instanceof Element ? event.target.outerHTML.slice(0, 220) : String(event.target),
+        nodePath,
+        detail: 'detail' in event ? event.detail : null,
+        pointerId: 'pointerId' in event ? event.pointerId : null,
+        pointerType: 'pointerType' in event ? event.pointerType : null,
+        button: 'button' in event ? event.button : null,
+        isPrimary: 'isPrimary' in event ? event.isPrimary : null,
+        defaultPrevented: event.defaultPrevented,
+      });
+    };
+    for (const type of ['pointerdown', 'pointerup', 'pointercancel', 'click', 'dblclick']) {
+      document.addEventListener(type, (event) => describe(event, 'document-capture'), true);
+      svg?.addEventListener(type, (event) => describe(event, 'svg-capture'), true);
+      svg?.addEventListener(type, (event) => describe(event, 'svg-bubble'));
+    }
+    const target = document.querySelector('[data-node-id="' + ${JSON.stringify(nodeId)} + '"]');
+    return {
+      svgFound: Boolean(svg),
+      prototypeMode: svg?.getAttribute('data-prototype-mode') ?? null,
+      renderer: svg?.getAttribute('data-renderer') ?? null,
+      targetSvgWorkspace: target?.closest('svg')?.getAttribute('data-workspace') ?? null,
+      targetRect: target?.getBoundingClientRect().toJSON() ?? null,
+    };
+  })()`);
+}
+
+function prototypeEventDiagnosticsExpression(workspace, nodeId) {
+  return `(() => {
+    const svg = document.querySelector('svg.artboard[data-workspace="${workspace}"]');
+    const target = document.querySelector('[data-node-id="${nodeId}"]');
+    return {
+      trace: window.__folioPrototypeEventTrace ?? [],
+      prototypeMode: svg?.getAttribute('data-prototype-mode') ?? null,
+      renderer: svg?.getAttribute('data-renderer') ?? null,
+      targetSvgWorkspace: target?.closest('svg')?.getAttribute('data-workspace') ?? null,
+      targetPath: target ? target.closest('svg')?.contains(target) : null,
+      controls: Array.from(document.querySelectorAll('.prototype-mode-controls')).map((control) => ({
+        html: control.outerHTML,
+        mode: control.querySelector('[aria-pressed="true"]')?.getAttribute('data-testid') ?? null,
+        reset: control.querySelector('[data-testid$="reset-prototype-state"]')?.outerHTML ?? null,
+      })),
+    };
+  })()`;
+}
+
 describe('Prototype Canvas Phase 1 render gate and state freeze (Chromium)', () => {
   browserIt('lazy-loads, unmounts, restores scoped memory and freezes a selected state in Edit Mode', async () => {
     const vite = await startViteApp();
@@ -145,6 +204,13 @@ describe('Prototype Canvas Phase 1 render gate and state freeze (Chromium)', () 
       );
       expect(initialMarkers).toEqual(['Initial']);
 
+      const resetControlEvidence = await browser.evaluate(`(() => ({
+        controls: Array.from(document.querySelectorAll('.prototype-mode-controls')).map((control) => control.outerHTML),
+        editingLabel: document.querySelector('[data-testid="main-editing-state"]')?.textContent ?? null,
+        editModePressed: document.querySelector('[data-testid="main-prototype-edit-mode"]')?.getAttribute('aria-pressed') ?? null,
+        resetButton: document.querySelector('[data-testid="main-reset-prototype-state"]')?.outerHTML ?? null,
+      }))()`);
+      expect(resetControlEvidence.resetButton).not.toBeNull();
       await browser.click('[data-testid="main-reset-prototype-state"]');
       await waitFor(browser, '!document.querySelector("[data-testid=main-editing-state]")', 'reset to initial preview');
       const initialAfterReset = await browser.evaluate(
@@ -167,7 +233,12 @@ describe('Prototype Canvas Phase 1 render gate and state freeze (Chromium)', () 
       );
       expect(memoryAfterRemount.selectedStateId).toBeTruthy();
     } catch (error) {
-      await logBrowserFailure(browser, "lazy-load/state creation", error);
+      await logBrowserFailure(
+        browser,
+        "lazy-load/state creation",
+        error,
+        prototypeEventDiagnosticsExpression('main', 'hamburger-button'),
+      );
       throw error;
     } finally {
       await browser?.close();
@@ -352,6 +423,7 @@ describe('Prototype Canvas Phase 1 render gate and state freeze (Chromium)', () 
       expect(editorInputEvidence.selectedAfter).toBe(editorInputEvidence.selectedBefore);
       expect(editorInputEvidence.toolAfter).toBe(editorInputEvidence.toolBefore);
       expect(editorInputEvidence.triggerStillRendered).toBe(true);
+      await installPrototypeEventTrace(browser, 'main', 'hamburger-button');
       await browser.click('[data-node-id="hamburger-button"]');
       await waitFor(
         browser,
@@ -486,7 +558,12 @@ describe('Prototype Canvas Phase 1 render gate and state freeze (Chromium)', () 
         'Auto-Revealed hidden layer rendered',
       );
     } catch (error) {
-      await logBrowserFailure(browser, "GPU Hamburger / Main Canvas", error);
+      await logBrowserFailure(
+        browser,
+        "GPU Hamburger / Main Canvas",
+        error,
+        prototypeEventDiagnosticsExpression('main', 'hamburger-button'),
+      );
       throw error;
     } finally {
       await browser?.close();
@@ -651,6 +728,7 @@ describe('Prototype Canvas Phase 1 render gate and state freeze (Chromium)', () 
         'document.querySelector("[data-testid=component-prototype-interact-mode]")?.getAttribute("aria-pressed") === "true"',
         'Component Canvas Interact Mode',
       );
+      await installPrototypeEventTrace(browser, 'component', 'component-trigger');
       await browser.click('[data-node-id="component-trigger"]');
       await waitFor(
         browser,
@@ -724,6 +802,9 @@ describe('Prototype Canvas Phase 1 render gate and state freeze (Chromium)', () 
             } : null,
             modeButtonAnywhere: Boolean(document.querySelector('[data-testid="component-prototype-interact-mode"]')),
             notices: Array.from(document.querySelectorAll('[role="alert"], [role="status"]')).map((node) => node.textContent).filter(Boolean).slice(-12),
+            prototypeInputTrace: window.__folioPrototypeEventTrace ?? [],
+            componentSvgMode: document.querySelector('svg.artboard[data-workspace="component"]')?.getAttribute('data-prototype-mode') ?? null,
+            componentSvgRenderer: document.querySelector('svg.artboard[data-workspace="component"]')?.getAttribute('data-renderer') ?? null,
             visibleWorkspaceWindows: Array.from(document.querySelectorAll('.workspace')).map((node) => ({
               id: node.id,
               className: typeof node.className === 'string' ? node.className : '',
