@@ -220,6 +220,7 @@ async function seedProject(browser, patch) {
         Date.parse(right.metadata.updatedAt || '') - Date.parse(left.metadata.updatedAt || ''),
       )[0];
     if (!root) throw new Error('No active root project found in IndexedDB');
+    const activePageId = root.activePageId;
     const updated = {
       ...root,
       ...(patchData.components !== undefined ? { components: patchData.components } : {}),
