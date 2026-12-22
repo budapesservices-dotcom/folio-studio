@@ -25,6 +25,12 @@ describe('Main Canvas responsive toolbar', () => {
     expect(windowsSource).toContain('main-canvas-view-menu');
     expect(windowsSource).toContain('main-canvas-menu-action');
     expect(windowsSource).toContain('canvas-bg-compact-trigger');
+    expect(windowsSource).toContain('main-prototype-edit-mode');
+    expect(windowsSource).toContain('main-prototype-interact-mode');
+    expect(windowsSource).toContain('component-prototype-edit-mode');
+    expect(windowsSource).toContain('component-prototype-interact-mode');
+    expect(windowsSource).toContain('main-reset-prototype-state');
+    expect(windowsSource).toContain('component-reset-prototype-state');
 
     expect(themeSource).toContain('container-name: main-canvas-window');
     expect(themeSource).toContain('@container main-canvas-window (max-width: 940px)');
