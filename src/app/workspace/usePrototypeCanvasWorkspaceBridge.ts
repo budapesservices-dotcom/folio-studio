@@ -400,6 +400,20 @@ export function usePrototypeCanvasWorkspaceBridge({
 
     const frameScopeKey = getCanvasAnimationFrameScopeKey(workspace, document.id);
     const targetStateOverrides = resolveStateOverrides(scope, toStateId);
+    // Imperative SVG frame patches can only update nodes already mounted in the
+    // Canvas tree. Commit the target state's visibility now so nodes hidden in the
+    // source state (for example a closed drawer) are mounted before the first RAF.
+    // The per-frame numeric overrides below still interpolate from the source pose.
+    commitPreviewState(scopeId, toStateId);
+    recordPrototypeBridgeDebug({
+      stage: 'target-state-committed-for-animation',
+      scopeId,
+      fromStateId,
+      toStateId,
+      targetVisibleNodeIds: Object.entries(targetStateOverrides)
+        .filter(([, override]) => override.visible === true)
+        .map(([nodeId]) => nodeId),
+    });
     const startedAt = typeof performance !== 'undefined' ? performance.now() : Date.now();
     const tick = (now: number) => {
       const rawProgress = Math.max(0, Math.min(1, (now - startedAt) / durationMs));
@@ -594,8 +608,13 @@ export function usePrototypeCanvasWorkspaceBridge({
       recordPrototypeBridgeDebug({
         stage: 'page-mode-edit',
         scopeId: pageScopeId,
+        pageId: activePage.id,
+        prototypeScopeId: activePage.prototypeScope.scopeId,
         currentStateId,
         initialStateId: activePage.prototypeScope.initialStateId,
+        hasSelectedState: Boolean(activePage.prototypeScope.states[currentStateId]),
+        selectedStateName: activePage.prototypeScope.states[currentStateId]?.name ?? null,
+        availableStateIds: Object.keys(activePage.prototypeScope.states),
         memoryBefore,
       });
       settleScopeAnimation(pageScopeId, 'main', pageDocument, {
