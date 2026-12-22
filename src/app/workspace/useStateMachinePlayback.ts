@@ -7,32 +7,63 @@ import type {
   FolioPage,
   FolioProjectV2,
 } from '../../core/document/types';
-import {
-  createMotionRuntimeClock,
-  createStateMachineRuntimeState,
-  evaluateClipBonePosesAtTime,
-  evaluateFacialAnimationForRigs,
-  evaluateStateMachineOnDocument,
-  mergeDocumentRigPoses,
-  fireStateMachineTrigger,
-  resetStateMachineRuntime,
-  resolveClipSampleTimeMs,
-  resolveStateEffectiveLoop,
-  recordFacialPoseKeyframesInClip,
-  setStateMachineParameter,
-  stepCharacterRuntimePlayback,
-  type CharacterRuntimePlaybackState,
-  type FacialAnimationInput,
-  type FacialAnimationInputsByRigId,
-  type StateMachineRecoveryWarning,
-  type StateMachineRuntimeState,
-  type StateMachineStepEvent,
-} from '../../engines/animation';
-import type { DocumentRigsEvaluationResult, RigSecondaryMotionState } from '../../engines/rig';
+import { createMotionRuntimeClock } from '../../engines/animation/runtimeClock';
+import { resolveClipSampleTimeMs } from '../../engines/animation/clipResolver';
+import type { CharacterRuntimePlaybackState } from '../../engines/animation/characterRuntime';
+import type { FacialAnimationInput } from '../../engines/animation/facialAnimation';
+import type { FacialAnimationInputsByRigId } from '../../engines/animation/evaluator/facialAnimationRuntime';
+import type {
+  StateMachineRecoveryWarning,
+  StateMachineRuntimeState,
+  StateMachineStepEvent,
+} from '../../engines/animation/stateMachine';
+import type { DocumentRigsEvaluationResult } from '../../engines/rig/fkEvaluator';
+import type { RigSecondaryMotionState } from '../../engines/rig/secondaryMotionKernel';
 import { getCanvasAnimationFrameScopeKey, publishCanvasAnimationFrame } from '../../engines/canvas/animationFrameBridge';
 import type { WorkspaceCommandClient } from '../mainCanvasCommandClient';
 import { createBrowserCharacterInputAdapter } from './characterInputAdapter';
 import { createDefaultStateMachineForScope } from './stateMachineEditorModel';
+
+type StateMachineRuntimeModules = {
+  stateMachine: typeof import('../../engines/animation/stateMachine');
+  evaluator: typeof import('../../engines/animation/stateMachineEvaluator');
+  boneAnimation: typeof import('../../engines/animation/boneAnimation');
+  facialRuntime: typeof import('../../engines/animation/evaluator/facialAnimationRuntime');
+  facialRecording: typeof import('../../engines/animation/facialAnimationRecording');
+  characterRuntime: typeof import('../../engines/animation/characterRuntime');
+};
+
+let cachedStateMachineRuntime: StateMachineRuntimeModules | null = null;
+let stateMachineRuntimePromise: Promise<StateMachineRuntimeModules> | null = null;
+
+function preloadStateMachineRuntime(): Promise<StateMachineRuntimeModules> {
+  if (cachedStateMachineRuntime) return Promise.resolve(cachedStateMachineRuntime);
+  if (!stateMachineRuntimePromise) {
+    stateMachineRuntimePromise = Promise.all([
+      import('../../engines/animation/stateMachine'),
+      import('../../engines/animation/stateMachineEvaluator'),
+      import('../../engines/animation/boneAnimation'),
+      import('../../engines/animation/evaluator/facialAnimationRuntime'),
+      import('../../engines/animation/facialAnimationRecording'),
+      import('../../engines/animation/characterRuntime'),
+    ]).then(([stateMachine, evaluator, boneAnimation, facialRuntime, facialRecording, characterRuntime]) => {
+      const runtime = {
+        stateMachine,
+        evaluator,
+        boneAnimation,
+        facialRuntime,
+        facialRecording,
+        characterRuntime,
+      };
+      cachedStateMachineRuntime = runtime;
+      return runtime;
+    }).catch((error: unknown) => {
+      stateMachineRuntimePromise = null;
+      throw error;
+    });
+  }
+  return stateMachineRuntimePromise;
+}
 
 const EMPTY_RIG_POSES: Readonly<DocumentRigPoseInput> = Object.freeze({});
 
@@ -130,6 +161,8 @@ export function useStateMachinePlayback({
   const [facialInputsByRigId, setFacialInputsByRigId] = useState<FacialAnimationInputsByRigId>(
     () => normalizeFacialAnimationInputs(facialAnimationInputsByRigId),
   );
+  const [runtimeReady, setRuntimeReady] = useState(Boolean(cachedStateMachineRuntime));
+  const runtimeRef = useRef<StateMachineRuntimeModules | null>(cachedStateMachineRuntime);
 
   useEffect(() => {
     if (facialAnimationInputsByRigId !== undefined) {
@@ -166,6 +199,25 @@ export function useStateMachinePlayback({
   const secondaryMotionStateRef = useRef<RigSecondaryMotionState | null>(null);
   const latestNoticeRef = useRef(onNotice);
   latestNoticeRef.current = onNotice;
+
+  useEffect(() => {
+    if (!surfaceActive && scopeMachines.length === 0) return;
+    let cancelled = false;
+    void preloadStateMachineRuntime()
+      .then((runtime) => {
+        if (cancelled) return;
+        runtimeRef.current = runtime;
+        setRuntimeReady(true);
+      })
+      .catch((error: unknown) => {
+        if (cancelled) return;
+        const detail = error instanceof Error ? error.message : 'Unknown State Machine runtime loading error.';
+        latestNoticeRef.current(`State Machine runtime could not be preloaded. ${detail}`);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [surfaceActive, scopeMachines.length]);
   const scopeKey = `${workspaceScope}:${scopeContextId ?? ''}:${activePage.id}:${activePage.document.id}`;
   const canvasFrameScopeKey = getCanvasAnimationFrameScopeKey(workspaceScope, activePage.document.id);
   const uiSnapshotElapsedMsRef = useRef(0);
@@ -216,6 +268,8 @@ export function useStateMachinePlayback({
 
   // Keep runtimeState initialized/aligned with the activeMachine ID
   useEffect(() => {
+    const runtime = runtimeRef.current;
+    if (!runtimeReady || !runtime) return;
     if (!activeMachine) {
       disposeClock();
       setIsLivePlaying(false);
@@ -228,7 +282,7 @@ export function useStateMachinePlayback({
       setActiveMachineId(activeMachine.id);
     }
     if (!runtimeStateRef.current || runtimeStateRef.current.machineId !== activeMachine.id) {
-      const fresh = createStateMachineRuntimeState(activeMachine);
+      const fresh = runtime.stateMachine.runtime.stateMachine.createStateMachineRuntimeState(activeMachine);
       runtimeStateRef.current = fresh;
       characterRuntimeRef.current = null;
       secondaryMotionStateRef.current = null;
@@ -240,7 +294,8 @@ export function useStateMachinePlayback({
 
   // Live deterministic playback loop driven by FOLIO's canonical MotionRuntimeClock
   useEffect(() => {
-    if (!surfaceActive || !isLivePlaying || !activeMachine) {
+    const runtime = runtimeRef.current;
+    if (!surfaceActive || !isLivePlaying || !activeMachine || !runtimeReady || !runtime) {
       disposeClock();
       return;
     }
@@ -267,7 +322,7 @@ export function useStateMachinePlayback({
     }
 
     // Immediate t=0 evaluation so the Stage reflects the entry pose right away
-    const initialEval = evaluateStateMachineOnDocument(
+    const initialEval = runtime.evaluator.evaluateStateMachineOnDocument(
       latestDocRef.current,
       latestClipsRef.current,
       activeMachine,
@@ -302,7 +357,7 @@ export function useStateMachinePlayback({
         const queuedParams = pendingParamUpdatesRef.current;
         const queuedTriggers = pendingTriggersRef.current;
 
-        const characterStep = stepCharacterRuntimePlayback({
+        const characterStep = runtime.characterRuntime.stepCharacterRuntimePlayback({
           document: latestDocRef.current,
           clips: latestClipsRef.current,
           machine,
@@ -379,7 +434,7 @@ export function useStateMachinePlayback({
       setActiveMachineId(machineId);
       const target = scopeMachines.find((m) => m.id === machineId);
       if (target) {
-        const fresh = createStateMachineRuntimeState(target);
+        const fresh = runtimeRef.current?.stateMachine.createStateMachineRuntimeState(target);
         runtimeStateRef.current = fresh;
         characterRuntimeRef.current = null;
         secondaryMotionStateRef.current = null;
@@ -403,7 +458,7 @@ export function useStateMachinePlayback({
       return null;
     }
     setActiveMachineId(created.id);
-    const fresh = createStateMachineRuntimeState(created);
+    const fresh = runtimeRef.current?.stateMachine.createStateMachineRuntimeState(created);
     runtimeStateRef.current = fresh;
     characterRuntimeRef.current = null;
     secondaryMotionStateRef.current = null;
@@ -485,7 +540,7 @@ export function useStateMachinePlayback({
     pendingTriggersRef.current = [];
     characterRuntimeRef.current = null;
     secondaryMotionStateRef.current = null;
-    const fresh = resetStateMachineRuntime(activeMachine);
+    const fresh = runtimeRef.current?.stateMachine.resetStateMachineRuntime(activeMachine);
     runtimeStateRef.current = fresh;
     setRuntimeState(fresh);
     setRecentEvents([]);
@@ -580,19 +635,19 @@ export function useStateMachinePlayback({
       const timeMs = resolveClipSampleTimeMs(
         clip.durationMs,
         current.activeStateTimeMs,
-        resolveStateEffectiveLoop(state, clip),
+        runtimeRef.current?.stateMachine.resolveStateEffectiveLoop(state, clip) ?? clip.loop,
       );
       // Record at the same composition stage as the facial layer: after clip sampling,
       // before secondary motion and IK/constraints. This avoids baking those runtime effects
       // into the clip and applying them a second time during subsequent playback.
-      const sampledClipPoses = evaluateClipBonePosesAtTime(clip, timeMs, { exactTime: true });
-      const sampledFacialPoses = evaluateFacialAnimationForRigs(
+      const sampledClipPoses = runtimeRef.current?.boneAnimation.evaluateClipBonePosesAtTime(clip, timeMs, { exactTime: true }) ?? {};
+      const sampledFacialPoses = runtimeRef.current?.facialRuntime.evaluateFacialAnimationForRigs(
         [rig],
-        mergeDocumentRigPoses(sampledClipPoses, undefined),
+        runtimeRef.current?.boneAnimation.mergeDocumentRigPoses(sampledClipPoses, undefined) ?? sampledClipPoses,
         { [rigId]: latestFacialAnimationInputsRef.current[rigId] ?? {} },
       );
       const input = latestFacialAnimationInputsRef.current[rigId] ?? {};
-      const recorded = recordFacialPoseKeyframesInClip(
+      const recorded = runtimeRef.current?.facialRecording.recordFacialPoseKeyframesInClip(
         clip,
         rig,
         input,
@@ -625,7 +680,7 @@ export function useStateMachinePlayback({
       }
       setRuntimeState((prev) => {
         const base = prev ?? createStateMachineRuntimeState(activeMachine);
-        const updated = setStateMachineParameter(activeMachine, base, parameterId, value);
+        const updated = runtimeRef.current?.stateMachine.setStateMachineParameter(activeMachine, base, parameterId, value) ?? base;
         runtimeStateRef.current = updated;
         return updated;
       });
@@ -641,7 +696,7 @@ export function useStateMachinePlayback({
       } else {
         // When paused, immediately perform a single deterministic 16ms preview step so the user sees trigger response
         const base = runtimeStateRef.current ?? createStateMachineRuntimeState(activeMachine);
-        const triggered = fireStateMachineTrigger(activeMachine, base, parameterId);
+        const triggered = runtimeRef.current?.stateMachine.fireStateMachineTrigger(activeMachine, base, parameterId) ?? base;
         const evaluated = evaluateStateMachineOnDocument(
           latestDocRef.current,
           latestClipsRef.current,
