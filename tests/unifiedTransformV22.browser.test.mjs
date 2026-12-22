@@ -178,6 +178,7 @@ function makeFreeformFrame(id, name, x, y, width, height) {
 }
 
 async function seedProject(browser, patch) {
+  await browser.navigateToSeedPage();
   await browser.evaluate(`(async () => {
     const patchData = ${JSON.stringify(patch)};
     const open = indexedDB.open('folio-studio');

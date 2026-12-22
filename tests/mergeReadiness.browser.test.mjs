@@ -2286,6 +2286,7 @@ describe('Folio Merge Readiness browser QA regressions (WEB-01..WEB-14 + SVG)', 
           Boolean,
         );
 
+        await browser.navigateToSeedPage();
         await browser.evaluate(`(async () => {
           const nodes = ${JSON.stringify(sceneNodes)};
           const open = indexedDB.open('folio-studio');

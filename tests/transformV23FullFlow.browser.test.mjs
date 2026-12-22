@@ -754,6 +754,7 @@ describe('FOLIO V2.3 — Real Chromium Full Transform E2E (Composition Scale + C
           uiChildCompRaw.id,
         ];
 
+        await browser.navigateToSeedPage();
         await browser.evaluate(`(async () => {
           const nodes = ${JSON.stringify(seededNodes)};
           const badgeComp = ${JSON.stringify(uiBadgeComp)};

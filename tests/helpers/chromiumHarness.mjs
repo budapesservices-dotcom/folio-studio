@@ -335,6 +335,39 @@ async function launchChromiumAttempt(targetUrl, options, attemptNumber) {
       }
     });
 
+    const navigateToSeedPage = async () => {
+      // IndexedDB fixtures must be written without the mounted Studio app alive.
+      // Otherwise a queued autosave from the old page can overwrite the fixture
+      // between the test write and the subsequent application reload.
+      const seedPage = await evaluate(`(() => {
+        const html = '<!doctype html><html><head><meta charset="utf-8"></head><body></body></html>';
+        return {
+          url: URL.createObjectURL(new Blob([html], { type: 'text/html' })),
+          origin: location.origin,
+        };
+      })()`);
+      await send('Page.navigate', { url: seedPage.url });
+      const deadline = Date.now() + 10000;
+      while (Date.now() < deadline) {
+        try {
+          const current = await evaluate('({ href: location.href, origin: location.origin, readyState: document.readyState })');
+          if (
+            current.href === seedPage.url &&
+            current.origin === seedPage.origin &&
+            current.readyState === 'complete'
+          ) {
+            return;
+          }
+        } catch (error) {
+          if (!/Execution context was destroyed|Inspected target navigated or closed|Cannot find context with specified id|No frame with given id/i.test(String(error))) {
+            throw error;
+          }
+        }
+        await delay(40);
+      }
+      throw new Error('Same-origin isolated IndexedDB seed page did not finish navigating.');
+    };
+
     const commandTimeoutMs = options.commandTimeoutMs ?? 45000;
     const send = (method, params = {}) =>
       new Promise((resolveResult, reject) => {
@@ -569,6 +602,7 @@ async function launchChromiumAttempt(targetUrl, options, attemptNumber) {
       wheel,
       insertText: (text) => send('Input.insertText', { text }),
       navigate: (url) => send('Page.navigate', { url }),
+      navigateToSeedPage,
       reload: () => send('Page.reload', { ignoreCache: true }),
       close: cleanup,
       cleanup,
