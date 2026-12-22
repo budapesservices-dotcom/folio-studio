@@ -589,9 +589,79 @@ async function launchChromiumAttempt(targetUrl, options, attemptNumber) {
       }
     }
 
+    const diagnostics = async () => {
+      let page = null;
+      let pageReadError = null;
+      try {
+        page = await evaluate(`(async () => {
+          const app = document.querySelector('.app-shell');
+          const overlays = Array.from(document.querySelectorAll('.project-hydration-overlay'))
+            .map((element) => ({ className: element.className, text: element.textContent?.slice(0, 240) ?? '' }));
+          let project = null;
+          let databaseError = null;
+          try {
+            const open = indexedDB.open('folio-studio');
+            const db = await new Promise((resolve, reject) => {
+              open.onsuccess = () => resolve(open.result);
+              open.onerror = () => reject(open.error || new Error('IndexedDB open failed'));
+              open.onblocked = () => reject(new Error('IndexedDB open blocked'));
+            });
+            const tx = db.transaction('projects', 'readonly');
+            const all = await new Promise((resolve, reject) => {
+              const request = tx.objectStore('projects').getAll();
+              request.onsuccess = () => resolve(request.result || []);
+              request.onerror = () => reject(request.error || new Error('IndexedDB read failed'));
+            });
+            const root = all.find((item) => item?.metadata?.id &&
+              item.metadata.id !== 'folio-component-canvas' &&
+              !item.metadata.id.startsWith('folio-page-'));
+            const activePage = root?.pages?.find((item) => item.id === root.activePageId);
+            project = {
+              recordCount: all.length,
+              id: root?.metadata?.id ?? null,
+              name: root?.metadata?.name ?? null,
+              updatedAt: root?.metadata?.updatedAt ?? null,
+              activePageId: root?.activePageId ?? null,
+              pageCount: root?.pages?.length ?? 0,
+              activePageNodeCount: activePage?.document?.nodes?.length ?? null,
+              activePageNodeIds: (activePage?.document?.nodes ?? []).slice(0, 40).map((node) => node.id),
+            };
+            db.close();
+          } catch (error) {
+            databaseError = String(error);
+          }
+          return {
+            url: location.href,
+            origin: location.origin,
+            readyState: document.readyState,
+            appShell: app ? {
+              className: app.className,
+              ariaBusy: app.getAttribute('aria-busy'),
+              text: app.textContent?.slice(0, 320) ?? '',
+            } : null,
+            hydrationOverlays: overlays,
+            layerRowCount: document.querySelectorAll('.layer-row').length,
+            statusSaved: Boolean(document.querySelector('.statusbar .status-right')?.classList.contains('save-saved')),
+            bodyText: document.body?.innerText?.slice(0, 600) ?? '',
+            project,
+            databaseError,
+          };
+        })()`);
+      } catch (error) {
+        pageReadError = String(error);
+      }
+      return {
+        page,
+        pageReadError,
+        consoleErrors: consoleErrors.slice(-30),
+        pageErrors: pageErrors.slice(-30),
+      };
+    };
+
     return {
       send,
       evaluate,
+      diagnostics,
       evalJs,
       viewport,
       setViewport: viewport,

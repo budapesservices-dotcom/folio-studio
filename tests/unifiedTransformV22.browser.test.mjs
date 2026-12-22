@@ -64,7 +64,12 @@ async function waitForApp(browser, expression, description, timeout = 30000) {
         '));else setTimeout(check,40);};check();})',
     );
   } catch (error) {
-    throw new Error(`Browser wait failed (${description}): ${String(error)}`);
+    const diagnostics = await browser.diagnostics().catch((diagnosticError) => ({
+      diagnosticsError: String(diagnosticError),
+    }));
+    throw new Error(
+      `Browser wait failed (${description}): ${String(error)}; diagnostics: ${JSON.stringify(diagnostics)}`,
+    );
   }
 }
 

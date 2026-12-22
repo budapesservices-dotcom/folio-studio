@@ -567,7 +567,16 @@ describe('FOLIO V2.3 — Real Chromium Full Transform E2E (Composition Scale + C
           };
           check();
         })`;
-        await browser.evaluate(expr);
+        try {
+          await browser.evaluate(expr);
+        } catch (error) {
+          const diagnostics = await browser.diagnostics().catch((diagnosticError) => ({
+            diagnosticsError: String(diagnosticError),
+          }));
+          throw new Error(
+            `Browser wait failed (${desc}): ${String(error)}; diagnostics: ${JSON.stringify(diagnostics)}`,
+          );
+        }
       };
 
       const waitForSelector = (selector, desc, timeout = 30000) =>

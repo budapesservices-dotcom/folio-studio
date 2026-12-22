@@ -1880,7 +1880,12 @@ describe('Folio Merge Readiness browser QA regressions (WEB-01..WEB-14 + SVG)', 
           if (predicate(latest)) return latest;
           await delay(60);
         }
-        throw new Error(`Timed out waiting for ${description}; last value: ${JSON.stringify(latest)}`);
+        const diagnostics = await browser.diagnostics().catch((diagnosticError) => ({
+          diagnosticsError: String(diagnosticError),
+        }));
+        throw new Error(
+          `Timed out waiting for ${description}; last value: ${JSON.stringify(latest)}; diagnostics: ${JSON.stringify(diagnostics)}`,
+        );
       };
 
       const dragEastHandle = async (nodeId, targetWorld) => {
