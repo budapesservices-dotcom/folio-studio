@@ -26,6 +26,7 @@ export type StudioPanelShortcutTarget =
 export interface UseWorkspaceShortcutsOptions {
   activeEditorId: EditorTarget;
   workspaceToolMode?: WorkspaceToolMode;
+  prototypeInteractModeRef?: RefObject<boolean>;
   hasSelectedBone?: boolean;
   hasSelectedBoneRef?: RefObject<boolean>;
   editingComponentId: string | null;
@@ -61,6 +62,7 @@ export interface UseWorkspaceShortcutsOptions {
 export function useWorkspaceShortcuts({
   activeEditorId,
   workspaceToolMode = 'design',
+  prototypeInteractModeRef,
   hasSelectedBone = false,
   hasSelectedBoneRef,
   state,
@@ -120,6 +122,17 @@ export function useWorkspaceShortcuts({
         return;
       }
 
+      const inMainOnlyOverlay = Boolean(
+        target?.closest('.node-logic-window, .code-workspace-overlay, .code-studio-overlay'),
+      );
+      const inMotionTimeline = Boolean(target?.closest('.motion-timeline-dock'));
+      const inSecondaryStudioSurface = inMainOnlyOverlay || inMotionTimeline;
+
+      // Prototype Interact is a read-only runtime surface for the active Canvas.
+      // Keep keyboard editing/history/tool shortcuts out of it while preserving
+      // independent Node Logic and Motion Timeline keyboard workflows.
+      if (prototypeInteractModeRef?.current && !inSecondaryStudioSurface) return;
+
       const context = getActiveEditorContext(activeEditorId, state, componentState);
       const activeClient = getCommandClient(activeEditorId);
       const layerStates = getEffectiveLayerStates(context.document.nodes);
@@ -134,12 +147,6 @@ export function useWorkspaceShortcuts({
       const ids = context.state.selectedNodeIds;
       const modifier = event.ctrlKey || event.metaKey;
       const key = event.key.toLowerCase();
-      const inMainOnlyOverlay = Boolean(
-        target?.closest('.node-logic-window, .code-workspace-overlay, .code-studio-overlay'),
-      );
-      const inMotionTimeline = Boolean(target?.closest('.motion-timeline-dock'));
-      const inSecondaryStudioSurface = inMainOnlyOverlay || inMotionTimeline;
-
       // Undo / Redo always work across every studio window (Main Canvas, Component Canvas,
       // Node Logic, Motion Timeline, and Code & Preview Studio).
       // Motion Timeline uses the active editor (Main or Component) so Component Motion undo works cleanly.

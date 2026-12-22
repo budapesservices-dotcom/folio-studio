@@ -170,7 +170,12 @@ export function WorkspaceSecondaryWindowsHost({
         const owner = componentOwner ?? pageOwner;
         const scopeKind = componentOwner ? 'component' as const : 'page' as const;
         const ownerId = owner?.id ?? activePageId;
-        const nodes = owner?.document.nodes.map((node) => ({ id: node.id, name: node.name, type: node.type })) ?? [];
+        const nodes = owner?.document.nodes.map((node) => ({
+          id: node.id,
+          name: node.name,
+          type: node.type,
+          supportsFill: 'style' in node && 'fill' in node.style,
+        })) ?? [];
         return (
           <Suspense fallback={<div class="prototype-canvas-loading" role="status">Loading Prototype Canvas…</div>}>
             <LazyPrototypeCanvasWorkspace

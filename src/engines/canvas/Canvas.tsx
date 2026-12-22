@@ -146,6 +146,13 @@ export function Canvas({
 }: CanvasProps) {
   const svgRef = useRef<SVGSVGElement | null>(null);
   const prototypeClickTimerRef = useRef<number | null>(null);
+  const prototypePointerClickFallbackTimerRef = useRef<number | null>(null);
+  const prototypePointerDownRef = useRef<{
+    pointerId: number;
+    clientX: number;
+    clientY: number;
+    nodePath: string[];
+  } | null>(null);
   const [nodeLogicFrameActive, setNodeLogicFrameActive] = useState(false);
   const nodeLogicFrameActiveRef = useRef(false);
   const animationDocumentRef = useRef(document);
@@ -167,6 +174,11 @@ export function Canvas({
       window.clearTimeout(prototypeClickTimerRef.current);
       prototypeClickTimerRef.current = null;
     }
+    if (prototypePointerClickFallbackTimerRef.current !== null) {
+      window.clearTimeout(prototypePointerClickFallbackTimerRef.current);
+      prototypePointerClickFallbackTimerRef.current = null;
+    }
+    prototypePointerDownRef.current = null;
   }, []);
 
   useLayoutEffect(() => {
@@ -483,6 +495,31 @@ export function Canvas({
     setPreviewNodes(nodes);
   };
 
+  // Interact Mode is a runtime preview surface, not an editor gesture surface.
+  // End any in-flight edit gesture once when the mode changes; pointer movement
+  // itself remains outside Preact state and outside this effect.
+  useEffect(() => {
+    if (prototypeMode !== 'interact') return;
+    cancelPendingPointerFrames();
+    clearMotionPathDrag();
+    rollbackActiveRigDrag();
+    releaseCapturedPointer();
+    updateToolSession(null);
+    updatePreview(null);
+    setPreviewCreateNodes(null);
+    setGuides([]);
+    setActiveAnchor(null);
+    setHoverPoint(null);
+    setHoverNodeId(null);
+    setHoveredAutoLayoutHandle(null);
+    setContextMenu(null);
+    setIsImageFileDragOver(false);
+    if (prototypeClickTimerRef.current !== null) {
+      window.clearTimeout(prototypeClickTimerRef.current);
+      prototypeClickTimerRef.current = null;
+    }
+  }, [prototypeMode]);
+
   const {
     assetById,
     assetCacheRevision,
@@ -530,7 +567,7 @@ export function Canvas({
     renderedSvgWidth,
     scrollAreaRef,
     svgRef,
-    rendererMode: nodeLogicFrameActive ? 'svg-dom' : rendererMode,
+    rendererMode: prototypeMode === 'interact' || nodeLogicFrameActive ? 'svg-dom' : rendererMode,
     onGpuMetrics,
     nodeOverrides,
   });
@@ -709,6 +746,11 @@ export function Canvas({
   };
 
   const handleLayerDragOver = (event: JSX.TargetedDragEvent<HTMLDivElement>) => {
+    if (prototypeMode === 'interact') {
+      event.preventDefault();
+      event.stopPropagation();
+      return;
+    }
     const types = event.dataTransfer ? Array.from(event.dataTransfer.types) : [];
     if (types.includes('application/x-folio-layer-ids')) {
       event.preventDefault();
@@ -723,6 +765,10 @@ export function Canvas({
   };
 
   const handleLayerDragLeave = (event: JSX.TargetedDragEvent<HTMLDivElement>) => {
+    if (prototypeMode === 'interact') {
+      setIsImageFileDragOver(false);
+      return;
+    }
     if (!isImageFileDragOver) return;
     const related = event.relatedTarget as Node | null;
     if (!related || !event.currentTarget.contains(related)) {
@@ -731,6 +777,12 @@ export function Canvas({
   };
 
   const handleLayerDrop = (event: JSX.TargetedDragEvent<HTMLDivElement>) => {
+    if (prototypeMode === 'interact') {
+      event.preventDefault();
+      event.stopPropagation();
+      setIsImageFileDragOver(false);
+      return;
+    }
     setIsImageFileDragOver(false);
     const payload = event.dataTransfer?.getData('application/x-folio-layer-ids');
     if (payload) {
@@ -829,6 +881,11 @@ export function Canvas({
   };
 
   const handlePasteboardContextMenu = (event: JSX.TargetedMouseEvent<HTMLDivElement>) => {
+    if (prototypeMode === 'interact') {
+      event.preventDefault();
+      event.stopPropagation();
+      return;
+    }
     if (!contextMenuActions) return;
     event.preventDefault();
     setContextMenu({
@@ -885,9 +942,69 @@ export function Canvas({
     }
   };
 
+  const getPrototypeNodePathForPointer = (target: EventTarget | null): string[] => {
+    const root = svgRef.current;
+    const element = target instanceof Element ? target : null;
+    const path: string[] = [];
+    let current: Element | null = element;
+    while (current && current !== root) {
+      const nodeId = current.getAttribute('data-node-id');
+      if (nodeId && !path.includes(nodeId)) path.push(nodeId);
+      current = current.parentElement;
+    }
+    return path;
+  };
+
+  // Capture input before a child SVG layer can stop bubbling. The Canvas's
+  // nested shape renderers own hit geometry, but Interact Mode owns activation.
+  const handlePrototypePointerDownCapture = (event: JSX.TargetedPointerEvent<SVGSVGElement>) => {
+    if (prototypeMode !== 'interact') return;
+    if (event.button !== 0 || !event.isPrimary) {
+      prototypePointerDownRef.current = null;
+      return;
+    }
+    prototypePointerDownRef.current = {
+      pointerId: event.pointerId,
+      clientX: event.clientX,
+      clientY: event.clientY,
+      nodePath: getPrototypeNodePathForPointer(event.target),
+    };
+  };
+
+  const handlePrototypePointerUpCapture = (event: JSX.TargetedPointerEvent<SVGSVGElement>) => {
+    if (prototypeMode !== 'interact') return;
+    const pointerDown = prototypePointerDownRef.current;
+    prototypePointerDownRef.current = null;
+    if (!pointerDown || pointerDown.pointerId !== event.pointerId || event.button !== 0 || !event.isPrimary) return;
+    const moved = Math.hypot(
+      event.clientX - pointerDown.clientX,
+      event.clientY - pointerDown.clientY,
+    );
+    const nodePath = getPrototypeNodePathForPointer(event.target);
+    const sameNode = pointerDown.nodePath[0] !== undefined && pointerDown.nodePath[0] === nodePath[0];
+    if (moved > 5 || !sameNode || nodePath.length === 0) return;
+    if (prototypePointerClickFallbackTimerRef.current !== null) {
+      window.clearTimeout(prototypePointerClickFallbackTimerRef.current);
+    }
+    // Native click is preferred and cancels this fallback in capture phase. The
+    // fallback covers browsers/input bridges that dispatch pointerup without click.
+    prototypePointerClickFallbackTimerRef.current = window.setTimeout(() => {
+      prototypePointerClickFallbackTimerRef.current = null;
+      if (prototypeMode !== 'interact') return;
+      onPrototypeEvent?.({ type: 'click', nodePath });
+    }, 0);
+  };
+
+  const handlePrototypePointerCancelCapture = () => {
+    prototypePointerDownRef.current = null;
+    if (prototypePointerClickFallbackTimerRef.current !== null) {
+      window.clearTimeout(prototypePointerClickFallbackTimerRef.current);
+      prototypePointerClickFallbackTimerRef.current = null;
+    }
+  };
+
   const handlePointerDown = (event: JSX.TargetedPointerEvent<SVGSVGElement>) => {
     if (prototypeMode === 'interact') {
-      event.preventDefault();
       event.stopPropagation();
       return;
     }
@@ -1020,7 +1137,6 @@ export function Canvas({
 
   const finishPointer = (event: JSX.TargetedPointerEvent<SVGSVGElement>) => {
     if (prototypeMode === 'interact') {
-      event.preventDefault();
       event.stopPropagation();
       return;
     }
@@ -1042,6 +1158,11 @@ export function Canvas({
 
   const cancelPointer = (event: JSX.TargetedPointerEvent<SVGSVGElement>) => {
     if (prototypeMode === 'interact') {
+      prototypePointerDownRef.current = null;
+      if (prototypePointerClickFallbackTimerRef.current !== null) {
+        window.clearTimeout(prototypePointerClickFallbackTimerRef.current);
+        prototypePointerClickFallbackTimerRef.current = null;
+      }
       event.preventDefault();
       event.stopPropagation();
       return;
@@ -1076,26 +1197,24 @@ export function Canvas({
     applyToolTransition(transition);
   };
 
-  const resolvePrototypeNodePath = (target: EventTarget | null): string[] => {
-    const root = svgRef.current;
-    const element = target instanceof Element ? target : null;
-    const path: string[] = [];
-    let current: Element | null = element;
-    while (current && current !== root) {
-      const nodeId = current.getAttribute('data-node-id');
-      if (nodeId && !path.includes(nodeId)) path.push(nodeId);
-      current = current.parentElement;
-    }
-    return path;
-  };
+  const resolvePrototypeNodePath = (target: EventTarget | null): string[] =>
+    getPrototypeNodePathForPointer(target);
 
   const dispatchPrototypeEvent = (type: CanvasPrototypeEvent['type'], nodePath: readonly string[]) => {
     if (prototypeMode !== 'interact' || nodePath.length === 0) return;
+    if (import.meta.env.MODE === 'test' && svgRef.current) {
+      svgRef.current.setAttribute('data-prototype-last-event-type', type);
+      svgRef.current.setAttribute('data-prototype-last-node-path', nodePath.join(','));
+    }
     onPrototypeEvent?.({ type, nodePath });
   };
 
   const handlePrototypeClick = (event: JSX.TargetedMouseEvent<SVGSVGElement>) => {
     if (prototypeMode !== 'interact') return;
+    if (prototypePointerClickFallbackTimerRef.current !== null) {
+      window.clearTimeout(prototypePointerClickFallbackTimerRef.current);
+      prototypePointerClickFallbackTimerRef.current = null;
+    }
     event.preventDefault();
     event.stopPropagation();
     // Delay the single click long enough to distinguish the browser's native
@@ -1127,6 +1246,10 @@ export function Canvas({
 
   const handleDoubleClick = (event: JSX.TargetedMouseEvent<SVGSVGElement>) => {
     if (prototypeMode === 'interact') {
+      if (prototypePointerClickFallbackTimerRef.current !== null) {
+        window.clearTimeout(prototypePointerClickFallbackTimerRef.current);
+        prototypePointerClickFallbackTimerRef.current = null;
+      }
       event.preventDefault();
       event.stopPropagation();
       if (prototypeClickTimerRef.current !== null) {
@@ -1157,6 +1280,7 @@ export function Canvas({
 
   const toolKeyDownRef = useRef<(event: KeyboardEvent) => void>(() => {});
   toolKeyDownRef.current = (event: KeyboardEvent) => {
+    if (prototypeMode === 'interact') return;
     if (inlineTextEdit) return;
     const targetEl = event.target instanceof Element ? event.target : null;
     if (
@@ -1366,11 +1490,18 @@ export function Canvas({
             class={`artboard${gpuHybridActive ? ' is-gpu-hybrid' : ''}`}
             data-tool={toolId}
             data-prototype-mode={prototypeMode}
+            data-prototype-event-handler={import.meta.env.MODE === 'test' ? (onPrototypeEvent ? 'connected' : 'missing') : undefined}
+            data-prototype-last-event-type={undefined}
             data-tool-ready={toolReady ? 'true' : 'false'}
             data-tool-load-error={toolLoadFailed ? 'true' : 'false'}
             data-workspace={workspace}
             data-breakpoint={activeBreakpoint}
             data-renderer={gpuHybridActive ? 'gpu-hybrid' : 'svg-dom'}
+            data-test-visible-override-ids={import.meta.env.MODE === 'test'
+              ? Object.keys(nodeOverrides ?? {})
+                  .filter((nodeId) => sceneVisibleRenderNodes.some((node) => node.id === nodeId))
+                  .join(',')
+              : undefined}
             data-height-mode={pageHeightMetrics.mode}
             data-tool-session-kind={toolSession?.kind ?? 'idle'}
             data-tool-session-mode={toolSession?.kind === 'select-transform' ? toolSession.mode : undefined}
@@ -1390,16 +1521,19 @@ export function Canvas({
             role="application"
             aria-busy={!toolReady}
             aria-label="Folio design artboard. Use the active Tool Rack tool to select, draw, edit vector paths, navigate, or inspect artwork."
+            onPointerDownCapture={handlePrototypePointerDownCapture}
             onPointerDown={handlePointerDown}
             onPointerMove={handlePointerMove}
             onPointerOver={handlePrototypePointerOver}
             onPointerOut={handlePrototypePointerOut}
             onPointerLeave={handlePointerLeave}
+            onPointerUpCapture={handlePrototypePointerUpCapture}
             onPointerUp={finishPointer}
+            onPointerCancelCapture={handlePrototypePointerCancelCapture}
             onPointerCancel={cancelPointer}
             onLostPointerCapture={handleRigLostPointerCapture}
-            onClick={handlePrototypeClick}
-            onDblClick={handleDoubleClick}
+            onClickCapture={handlePrototypeClick}
+            onDblClickCapture={handleDoubleClick}
             onContextMenu={(event) => {
               if (prototypeMode === 'interact') {
                 event.preventDefault();

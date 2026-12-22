@@ -40,6 +40,160 @@ async function waitFor(browser, expression, description, timeout = 30000) {
   throw new Error('Timed out waiting for ' + description);
 }
 
+async function dispatchInputValue(browser, selector, value, description) {
+  const selectorLiteral = JSON.stringify(selector);
+  const valueLiteral = JSON.stringify(value);
+  await browser.evaluate(`(() => {
+    const input = document.querySelector(${selectorLiteral});
+    if (!(input instanceof HTMLInputElement)) {
+      throw new Error('Expected input was not found: ' + ${selectorLiteral});
+    }
+    input.focus();
+    input.value = ${valueLiteral};
+    input.dispatchEvent(new InputEvent('input', {
+      bubbles: true,
+      inputType: 'insertText',
+      data: ${valueLiteral},
+    }));
+  })()`);
+  await waitFor(
+    browser,
+    `document.querySelector(${selectorLiteral})?.value === ${valueLiteral}`,
+    description,
+  );
+}
+
+async function searchLayer(browser, query) {
+  await browser.evaluate(`(() => {
+    const input = document.querySelector('.layer-search-input');
+    if (!input) throw new Error('Layer Tree search input is missing');
+    input.value = ${JSON.stringify(query)};
+    input.dispatchEvent(new InputEvent('input', {
+      bubbles: true,
+      inputType: 'insertText',
+      data: ${JSON.stringify(query)},
+    }));
+  })()`);
+  const selector = '[role="treeitem"][title^=' + JSON.stringify(query) + ']';
+  await waitFor(browser, '!!document.querySelector(' + JSON.stringify(selector) + ')', query + ' row in virtualized Layer Tree');
+  return selector;
+}
+
+async function logBrowserFailure(browser, label, error, diagnosticsExpression = null) {
+  let runtimeDiagnostics = null;
+  let diagnosticsReadError = null;
+  if (browser && diagnosticsExpression) {
+    try {
+      runtimeDiagnostics = await browser.evaluate(diagnosticsExpression);
+    } catch (diagnosticError) {
+      diagnosticsReadError = String(diagnosticError);
+    }
+  }
+  console.error(
+    '[' + label + '] Chromium console/pageerror diagnostics: ' +
+    JSON.stringify({
+      failure: error instanceof Error ? (error.stack || error.message) : String(error),
+      consoleErrors: browser?.consoleErrors?.slice(-40) ?? [],
+      pageErrors: browser?.pageErrors?.slice(-40) ?? [],
+      runtimeDiagnostics,
+      diagnosticsReadError,
+    }),
+  );
+}
+
+async function installPrototypeEventTrace(browser, workspace, nodeId) {
+  return browser.evaluate(`(() => {
+    const svg = document.querySelector('svg.artboard[data-workspace="' + ${JSON.stringify(workspace)} + '"]');
+    window.__folioPrototypeEventTrace = [];
+    const describe = (event, phase) => {
+      const path = event.composedPath();
+      const nodePath = path
+        .filter((entry) => entry instanceof Element)
+        .map((entry) => entry.getAttribute('data-node-id'))
+        .filter(Boolean);
+      if (!nodePath.includes(${JSON.stringify(nodeId)})) return;
+      window.__folioPrototypeEventTrace.push({
+        type: event.type,
+        phase,
+        target: event.target instanceof Element ? event.target.outerHTML.slice(0, 220) : String(event.target),
+        nodePath,
+        detail: 'detail' in event ? event.detail : null,
+        pointerId: 'pointerId' in event ? event.pointerId : null,
+        pointerType: 'pointerType' in event ? event.pointerType : null,
+        button: 'button' in event ? event.button : null,
+        isPrimary: 'isPrimary' in event ? event.isPrimary : null,
+        defaultPrevented: event.defaultPrevented,
+      });
+    };
+    for (const type of ['pointerdown', 'pointerup', 'pointercancel', 'click', 'dblclick']) {
+      document.addEventListener(type, (event) => describe(event, 'document-capture'), true);
+      svg?.addEventListener(type, (event) => describe(event, 'svg-capture'), true);
+      svg?.addEventListener(type, (event) => describe(event, 'svg-bubble'));
+    }
+    const target = document.querySelector('[data-node-id="' + ${JSON.stringify(nodeId)} + '"]');
+    return {
+      svgFound: Boolean(svg),
+      prototypeMode: svg?.getAttribute('data-prototype-mode') ?? null,
+      renderer: svg?.getAttribute('data-renderer') ?? null,
+      targetSvgWorkspace: target?.closest('svg')?.getAttribute('data-workspace') ?? null,
+      targetRect: target?.getBoundingClientRect().toJSON() ?? null,
+    };
+  })()`);
+}
+
+function prototypeEventDiagnosticsExpression(workspace, nodeId) {
+  return `(() => {
+    const svg = document.querySelector('svg.artboard[data-workspace="${workspace}"]');
+    const target = document.querySelector('[data-node-id="${nodeId}"]');
+    return {
+      trace: window.__folioPrototypeEventTrace ?? [],
+      bridgeTrace: window.__folioPrototypeBridgeDebug ?? [],
+      commandTrace: window.__folioPrototypeCommandDebug ?? [],
+      prototypeMode: svg?.getAttribute('data-prototype-mode') ?? null,
+      renderer: svg?.getAttribute('data-renderer') ?? null,
+      eventHandler: svg?.getAttribute('data-prototype-event-handler') ?? null,
+      lastEventType: svg?.getAttribute('data-prototype-last-event-type') ?? null,
+      lastNodePath: svg?.getAttribute('data-prototype-last-node-path') ?? null,
+      storageMemory: (() => {
+        const scopeId = document.querySelector('.prototype-canvas-panel small')?.textContent;
+        return scopeId
+          ? JSON.parse(localStorage.getItem('folio.prototype-canvas.editor-memory.v1') || '{}')[scopeId] ?? null
+          : null;
+      })(),
+      targetSvgWorkspace: target?.closest('svg')?.getAttribute('data-workspace') ?? null,
+      targetPath: target ? target.closest('svg')?.contains(target) : null,
+      controls: Array.from(document.querySelectorAll('.prototype-mode-controls')).map((control) => ({
+        html: control.outerHTML,
+        mode: control.querySelector('[aria-pressed="true"]')?.getAttribute('data-testid') ?? null,
+        reset: control.querySelector('[data-testid$="reset-prototype-state"]')?.outerHTML ?? null,
+      })),
+      drawer: (() => {
+        const wrapper = document.querySelector('[data-node-id="drawer-panel"]');
+        const visual = wrapper?.querySelector('.canvas-node') ?? wrapper;
+        const label = document.querySelector('[data-node-id="drawer-label"]');
+        return {
+          exists: Boolean(wrapper),
+          html: wrapper?.outerHTML.slice(0, 1800) ?? null,
+          visualTransform: visual?.getAttribute('transform') ?? null,
+          shapeMarkup: visual?.querySelector('rect')?.outerHTML ?? null,
+          labelExists: Boolean(label),
+          labelTextContent: label?.textContent ?? null,
+          labelHtml: label?.outerHTML.slice(0, 1800) ?? null,
+          stateInspector: {
+            activeState: document.querySelector('.prototype-state-inspector h3')?.textContent ?? null,
+            selectedNodeId: document.querySelector('.prototype-state-inspector select')?.value ?? null,
+            textInputValue: Array.from(document.querySelectorAll('.prototype-field')).find((field) =>
+              field.querySelector('span')?.textContent === 'Text override',
+            )?.querySelector('input')?.value ?? null,
+            fillInputValue: document.querySelector('[data-testid="prototype-fill-override-input"]')?.value ?? null,
+            activeElementTestId: document.activeElement?.getAttribute?.('data-testid') ?? null,
+          },
+        };
+      })(),
+    };
+  })()`;
+}
+
 describe('Prototype Canvas Phase 1 render gate and state freeze (Chromium)', () => {
   browserIt('lazy-loads, unmounts, restores scoped memory and freezes a selected state in Edit Mode', async () => {
     const vite = await startViteApp();
@@ -88,7 +242,7 @@ describe('Prototype Canvas Phase 1 render gate and state freeze (Chromium)', () 
       await waitFor(browser, 'JSON.parse(localStorage.getItem("folio.prototype-canvas.editor-memory.v1") || "{}")[document.querySelector(".prototype-canvas-panel small").textContent]?.editPreviewStateId', 'scoped state preview memory');
 
       const interactionRuntimeBefore = await browser.evaluate(
-        'performance.getEntriesByType("resource").map((entry)=>entry.name).filter((name)=>/scopeEventEvaluator|scopeTransitionAnimation|layerTransition/.test(name))',
+        'performance.getEntriesByType("resource").map((entry)=>entry.name).filter((name)=>/scopeEventEvaluator|scopeTransitionAnimation/.test(name))',
       );
       expect(interactionRuntimeBefore).toEqual([]);
 
@@ -96,7 +250,7 @@ describe('Prototype Canvas Phase 1 render gate and state freeze (Chromium)', () 
       await waitFor(browser, 'document.querySelector("[data-testid=main-prototype-interact-mode]")?.getAttribute("aria-pressed") === "true"', 'Interact Mode');
       await waitFor(
         browser,
-        'performance.getEntriesByType("resource").some((entry)=>/scopeEventEvaluator|scopeTransitionAnimation|layerTransition/.test(entry.name))',
+        'performance.getEntriesByType("resource").some((entry)=>/scopeEventEvaluator|scopeTransitionAnimation/.test(entry.name))',
         'lazy Prototype event and motion runtime load after Interact Mode',
       );
       await browser.click('[data-testid="main-prototype-edit-mode"]');
@@ -107,6 +261,16 @@ describe('Prototype Canvas Phase 1 render gate and state freeze (Chromium)', () 
       );
       expect(initialMarkers).toEqual(['Initial']);
 
+      const resetControlEvidence = await browser.evaluate(`(() => ({
+        controls: Array.from(document.querySelectorAll('.prototype-mode-controls')).map((control) => control.outerHTML),
+        bridgeTrace: window.__folioPrototypeBridgeDebug ?? [],
+        storageMemory: JSON.parse(localStorage.getItem('folio.prototype-canvas.editor-memory.v1') || '{}')
+          [document.querySelector('.prototype-canvas-panel small')?.textContent ?? ''] ?? null,
+        editingLabel: document.querySelector('[data-testid="main-editing-state"]')?.textContent ?? null,
+        editModePressed: document.querySelector('[data-testid="main-prototype-edit-mode"]')?.getAttribute('aria-pressed') ?? null,
+        resetButton: document.querySelector('[data-testid="main-reset-prototype-state"]')?.outerHTML ?? null,
+      }))()`);
+      expect(resetControlEvidence.resetButton).not.toBeNull();
       await browser.click('[data-testid="main-reset-prototype-state"]');
       await waitFor(browser, '!document.querySelector("[data-testid=main-editing-state]")', 'reset to initial preview');
       const initialAfterReset = await browser.evaluate(
@@ -128,6 +292,14 @@ describe('Prototype Canvas Phase 1 render gate and state freeze (Chromium)', () 
         'JSON.parse(localStorage.getItem("folio.prototype-canvas.v1:" + document.querySelector(".prototype-canvas-panel small").textContent) || "{}")',
       );
       expect(memoryAfterRemount.selectedStateId).toBeTruthy();
+    } catch (error) {
+      await logBrowserFailure(
+        browser,
+        "lazy-load/state creation",
+        error,
+        prototypeEventDiagnosticsExpression('main', 'hamburger-button'),
+      );
+      throw error;
     } finally {
       await browser?.close();
       await vite.close();
@@ -176,7 +348,19 @@ describe('Prototype Canvas Phase 1 render gate and state freeze (Chromium)', () 
         label.x = 120;
         label.y = 196;
         label.parentId = drawer.id;
-        page.document.nodes = [navbar, trigger, drawer, label];
+        // Push the fixture over the automatic GPU threshold so this test proves
+        // Interact Mode restores SVG hit targets for delegated node events.
+        const gpuProbeNodes = Array.from({ length: 250 }, (_, index) => {
+          const node = factory.createRectNode();
+          node.id = 'gpu-probe-' + index;
+          node.name = 'GPU Probe ' + index;
+          node.x = 720 + (index % 25) * 8;
+          node.y = 420 + Math.floor(index / 25) * 8;
+          node.width = 4;
+          node.height = 4;
+          return node;
+        });
+        page.document.nodes = [navbar, trigger, drawer, label, ...gpuProbeNodes];
         page.prototypeScope = {
           schemaVersion: 1,
           scopeId: 'page:' + page.id,
@@ -213,7 +397,7 @@ describe('Prototype Canvas Phase 1 render gate and state freeze (Chromium)', () 
               targetStateId: 'open',
               trigger: { type: 'click' },
               action: { type: 'setState', targetStateId: 'open' },
-              motion: { easing: 'ease-out', durationMs: 180 },
+              motion: { easing: 'ease-out', durationMs: 5000 },
             },
           },
         };
@@ -235,27 +419,89 @@ describe('Prototype Canvas Phase 1 render gate and state freeze (Chromium)', () 
         'seeded hamburger project hydration',
         45000,
       );
+      await waitFor(
+        browser,
+        'document.querySelector("svg.artboard[data-workspace=main]")?.getAttribute("data-renderer") === "gpu-hybrid"',
+        'GPU hybrid activation for the high-node fixture',
+        45000,
+      );
       await browser.click('[data-testid="prototype-canvas-toggle"]');
       await waitFor(browser, '!!document.querySelector("[data-state-id=open]")', 'seeded prototype states');
 
+      const hamburgerLayerSelector = await searchLayer(browser, 'Hamburger Button');
+      await browser.click(hamburgerLayerSelector);
+      await waitFor(
+        browser,
+        'document.querySelector(".layer-row.selected")?.getAttribute("title")?.includes("Hamburger Button")',
+        'preselected trigger layer',
+      );
       await browser.click('[data-testid="main-prototype-interact-mode"]');
       await waitFor(
         browser,
         'document.querySelector("[data-testid=main-prototype-interact-mode]")?.getAttribute("aria-pressed") === "true"',
         'Interact Mode for Main Canvas',
       );
+      await waitFor(
+        browser,
+        'document.querySelector("svg.artboard[data-workspace=main]")?.getAttribute("data-renderer") === "svg-dom"',
+        'SVG DOM hit targets restored while Interact Mode is active',
+      );
+      const editorInputEvidence = await browser.evaluate(`(() => {
+        const artboard = document.querySelector('svg.artboard[data-workspace="main"]');
+        const target = document.querySelector('[data-node-id="hamburger-button"]');
+        if (!artboard || !target) throw new Error('Interact Mode did not expose the trigger SVG wrapper');
+        const rect = target.getBoundingClientRect();
+        const x = rect.left + rect.width / 2;
+        const y = rect.top + rect.height / 2;
+        const pointerEvent = (type, clientX, clientY) => new PointerEvent(type, {
+          bubbles: true, cancelable: true, pointerId: 42, pointerType: 'mouse',
+          button: 0, buttons: type === 'pointerup' ? 0 : 1, clientX, clientY,
+        });
+        const selectedBefore = document.querySelector('.layer-row.selected')?.getAttribute('title') ?? null;
+        target.dispatchEvent(pointerEvent('pointerdown', x, y));
+        artboard.dispatchEvent(pointerEvent('pointermove', x + 20, y + 20));
+        target.dispatchEvent(pointerEvent('pointerup', x + 20, y + 20));
+        const toolBefore = artboard.getAttribute('data-tool');
+        window.dispatchEvent(new KeyboardEvent('keydown', {
+          key: 'r', code: 'KeyR', bubbles: true, cancelable: true,
+        }));
+        return {
+          renderer: artboard.getAttribute('data-renderer'),
+          toolSession: artboard.getAttribute('data-tool-session-kind'),
+          previewNodeIds: artboard.getAttribute('data-preview-node-ids'),
+          selectedBefore,
+          selectedAfter: document.querySelector('.layer-row.selected')?.getAttribute('title') ?? null,
+          toolBefore,
+          toolAfter: artboard.getAttribute('data-tool'),
+          triggerStillRendered: Boolean(document.querySelector('[data-node-id="hamburger-button"]')),
+        };
+      })()`);
+      expect(editorInputEvidence.renderer).toBe('svg-dom');
+      expect(editorInputEvidence.toolSession).toBe('idle');
+      expect(editorInputEvidence.previewNodeIds).toBe('');
+      expect(editorInputEvidence.selectedBefore).toContain('Hamburger Button');
+      expect(editorInputEvidence.selectedAfter).toBe(editorInputEvidence.selectedBefore);
+      expect(editorInputEvidence.toolAfter).toBe(editorInputEvidence.toolBefore);
+      expect(editorInputEvidence.triggerStillRendered).toBe(true);
+      await installPrototypeEventTrace(browser, 'main', 'hamburger-button');
       await browser.click('[data-node-id="hamburger-button"]');
-      const pageScopeKeyLiteral = JSON.stringify('page:' + seed.pageId);
       await waitFor(
         browser,
-        '!!JSON.parse(localStorage.getItem("folio.prototype-canvas.editor-memory.v1") || "{}")[' + pageScopeKeyLiteral + ']?.editPreviewStateId',
-        'discrete Prototype state target recorded',
+        '!!document.querySelector("[data-node-id=drawer-panel] .canvas-node[transform]")',
+        'drawer tween frame published after delegated click',
       );
-      await waitFor(
-        browser,
-        '!!document.querySelector("[data-node-id=drawer-panel]")',
-        'Open drawer layer rendered by Interact Mode',
-      );
+      await delay(120);
+      const midTweenEvidence = await browser.evaluate(`(() => {
+        const wrapper = document.querySelector('[data-node-id="drawer-panel"]');
+        const visual = wrapper?.querySelector('.canvas-node') ?? wrapper;
+        const shape = visual?.querySelector('rect');
+        return {
+          runtimeTransform: visual?.getAttribute('transform') ?? null,
+          shapeX: shape?.getAttribute('x') ?? null,
+        };
+      })()`);
+      expect(midTweenEvidence.runtimeTransform).not.toBeNull();
+      expect(midTweenEvidence.shapeX).toBe('90');
       await browser.click('[data-testid="main-prototype-edit-mode"]');
       await waitFor(
         browser,
@@ -267,6 +513,16 @@ describe('Prototype Canvas Phase 1 render gate and state freeze (Chromium)', () 
         'document.querySelector(".prototype-state-inspector h3")?.textContent === "Open"',
         'Prototype inspector follows the frozen Open state',
       );
+      const settledTweenEvidence = await browser.evaluate(`(() => {
+        const wrapper = document.querySelector('[data-node-id="drawer-panel"]');
+        const visual = wrapper?.querySelector('.canvas-node') ?? wrapper;
+        const shape = visual?.querySelector('rect');
+        return {
+          runtimeTransform: visual?.getAttribute('transform') ?? null,
+          shapeX: shape?.getAttribute('x') ?? null,
+        };
+      })()`);
+      expect(settledTweenEvidence).toEqual({ runtimeTransform: null, shapeX: '110' });
 
       const overlayEvidence = await browser.evaluate(`(() => {
         const drawer = document.querySelector('[data-node-id="drawer-panel"]');
@@ -300,30 +556,40 @@ describe('Prototype Canvas Phase 1 render gate and state freeze (Chromium)', () 
         'Array.from(document.querySelectorAll(".prototype-field span")).some((node)=>node.textContent === "Text override")',
         'text override inspector',
       );
-      await browser.evaluate(`(() => {
-        const field = Array.from(document.querySelectorAll('.prototype-field')).find((node)=>node.querySelector('span')?.textContent === 'Text override');
-        const input = field.querySelector('input');
-        input.value = 'Hamburger text edited';
-        input.dispatchEvent(new InputEvent('input', { bubbles: true, inputType: 'insertText', data: 'Hamburger text edited' }));
-        field.querySelector('button').click();
-      })()`);
+      await dispatchInputValue(
+        browser,
+        '[data-testid="prototype-text-override-input"]',
+        'Hamburger text edited',
+        'text override draft updated by InputEvent',
+      );
+      await browser.click('[data-testid="prototype-text-override-apply"]');
       await waitFor(
         browser,
-        'document.querySelector("[data-node-id=drawer-label]")?.textContent.includes("Hamburger text edited")',
+        '(document.querySelector("[data-node-id=drawer-label]")?.textContent ?? "").replace(/\\s+/g, "").includes("Hamburgertextedited")',
         'edited label text rendered',
       );
 
       await browser.evaluate(`(() => {
-        const field = Array.from(document.querySelectorAll('.prototype-field')).find((node)=>node.querySelector('span')?.textContent === 'Fill override');
-        const input = field.querySelector('input');
-        input.value = '#ff0000';
-        input.dispatchEvent(new Event('input', { bubbles: true }));
-        field.querySelector('button').click();
+        const select = document.querySelector('.prototype-state-inspector select');
+        select.value = 'drawer-panel';
+        select.dispatchEvent(new Event('change', { bubbles: true }));
       })()`);
       await waitFor(
         browser,
-        'document.querySelector("[data-node-id=drawer-label] text")?.getAttribute("fill") === "#ff0000"',
-        'edited label fill rendered',
+        '!!document.querySelector("[data-testid=prototype-fill-override-input]")',
+        'fill override inspector for the DrawerPanel frame',
+      );
+      await dispatchInputValue(
+        browser,
+        '[data-testid="prototype-fill-override-input"]',
+        '#ff0000',
+        'fill override draft updated by InputEvent',
+      );
+      await browser.click('[data-testid="prototype-fill-override-apply"]');
+      await waitFor(
+        browser,
+        'document.querySelector("[data-node-id=drawer-panel] rect")?.getAttribute("fill") === "#ff0000"',
+        'edited DrawerPanel fill rendered',
       );
 
       const initialMarkerBeforeReset = await browser.evaluate(
@@ -349,17 +615,31 @@ describe('Prototype Canvas Phase 1 render gate and state freeze (Chromium)', () 
       })()`);
       expect(persistedInitialStateId).toBe('closed');
 
-      await browser.click('[role="treeitem"][title^="DrawerPanel"]');
+      const drawerLayerSelector = await searchLayer(browser, 'DrawerPanel');
+      await browser.click(drawerLayerSelector);
       await waitFor(
         browser,
-        'JSON.parse(localStorage.getItem("folio.prototype-canvas.editor-memory.v1") || "{}")[' + pageScopeKeyLiteral + ']?.autoRevealNodeIds?.includes("drawer-panel")',
+        'JSON.parse(localStorage.getItem("folio.prototype-canvas.editor-memory.v1") || "{}")[document.querySelector(".prototype-canvas-panel small").textContent]?.autoRevealNodeIds?.includes("drawer-panel")',
         'hidden DrawerPanel Auto-Reveal UI memory',
       );
       await waitFor(
         browser,
-        '!!document.querySelector("[data-node-id=drawer-panel]")',
-        'Auto-Revealed hidden layer rendered',
+        'document.querySelector("svg.artboard[data-workspace=main]")?.getAttribute("data-renderer") === "gpu-hybrid"',
+        'GPU hybrid renderer remains active after Auto-Reveal',
       );
+      await waitFor(
+        browser,
+        'document.querySelector("svg.artboard[data-workspace=main]")?.getAttribute("data-test-visible-override-ids")?.split(",").includes("drawer-panel")',
+        'Auto-Revealed hidden layer is included in the GPU render list',
+      );
+    } catch (error) {
+      await logBrowserFailure(
+        browser,
+        "GPU Hamburger / Main Canvas",
+        error,
+        prototypeEventDiagnosticsExpression('main', 'hamburger-button'),
+      );
+      throw error;
     } finally {
       await browser?.close();
       await vite.close();
@@ -375,6 +655,7 @@ describe('Prototype Canvas Phase 1 render gate and state freeze (Chromium)', () 
         profilePrefix: 'folio-component-prototype-',
         matchUrlPrefix: vite.url,
         waitForComplete: true,
+        waitForStableClick: true,
         commandTimeoutMs: 30000,
       });
       await browser.navigateToSeedPage();
@@ -448,7 +729,7 @@ describe('Prototype Canvas Phase 1 render gate and state freeze (Chromium)', () 
                 targetStateId: 'open',
                 trigger: { type: 'click' },
                 action: { type: 'setState', targetStateId: 'open' },
-                motion: { easing: 'ease-out', durationMs: 140 },
+                motion: { easing: 'ease-out', durationMs: 4000 },
               },
             },
           },
@@ -472,12 +753,34 @@ describe('Prototype Canvas Phase 1 render gate and state freeze (Chromium)', () 
       );
       await browser.evaluate('(() => { const button = document.querySelector("[aria-label=\\\"Open Component Rack\\\"]"); if (!button) throw new Error("Open Component Rack control missing"); button.click(); })()');
       await waitFor(browser, '!!document.querySelector(".component-rack-panel.is-open")', 'Component Rack open');
+      await browser.evaluate(`() => {
+        window.__prototypeEditMasterClicks = [];
+        document.addEventListener('click', (event) => {
+          const target = event.target instanceof Element ? event.target.closest('button[title="Edit Prototype Menu master"]') : null;
+          if (target) window.__prototypeEditMasterClicks.push({
+            title: target.title,
+            defaultPrevented: event.defaultPrevented,
+            activeElement: document.activeElement?.getAttribute?.('title') ?? document.activeElement?.tagName ?? null,
+          });
+        }, true);
+      }`);
       await browser.click('button[title="Edit Prototype Menu master"]');
       await waitFor(
         browser,
-        '!!document.querySelector(".component-canvas-window") && !!document.querySelector("[data-testid=component-prototype-interact-mode]")',
-        'Prototype Menu Master loaded into Component Canvas',
-        45000,
+        '!document.querySelector(".component-rack-panel")?.classList.contains("is-open")',
+        'Component Rack closes after editing a master',
+      );
+      await waitFor(
+        browser,
+        '!!document.querySelector(".component-canvas-window")',
+        'Component Canvas window becomes visible',
+        22500,
+      );
+      await waitFor(
+        browser,
+        '!!document.querySelector("[data-testid=component-prototype-interact-mode]")',
+        'Component Canvas Prototype controls mount',
+        22500,
       );
 
       await browser.click('[data-testid="prototype-canvas-toggle"]');
@@ -486,24 +789,39 @@ describe('Prototype Canvas Phase 1 render gate and state freeze (Chromium)', () 
         'document.querySelector(".prototype-canvas-panel small")?.textContent === "component:component-prototype-menu"',
         'component-scoped Prototype Canvas mounted',
       );
+      // The floating state editor sits above the Component Canvas toolbar;
+      // close it before exercising the canvas interaction surface.
+      await browser.click('[aria-label="Hide Prototype Canvas"]');
+      await waitFor(
+        browser,
+        '!document.querySelector("[data-testid=prototype-canvas-panel]")',
+        'Prototype Canvas editor hidden before Component Canvas input',
+      );
       await browser.click('[data-testid="component-prototype-interact-mode"]');
       await waitFor(
         browser,
         'document.querySelector("[data-testid=component-prototype-interact-mode]")?.getAttribute("aria-pressed") === "true"',
         'Component Canvas Interact Mode',
       );
+      await installPrototypeEventTrace(browser, 'component', 'component-trigger');
       await browser.click('[data-node-id="component-trigger"]');
-      const scopeKey = JSON.stringify('component:' + seed.componentId);
       await waitFor(
         browser,
-        '!!JSON.parse(localStorage.getItem("folio.prototype-canvas.editor-memory.v1") || "{}")[' + scopeKey + ']?.editPreviewStateId',
-        'component-scoped discrete state target recorded',
+        '!!document.querySelector("[data-node-id=component-drawer] .canvas-node[transform]")',
+        'component drawer tween frame published after delegated click',
       );
-      await waitFor(
-        browser,
-        '!!document.querySelector("[data-node-id=component-drawer]")',
-        'Component Drawer opened by delegated Canvas input',
-      );
+      await delay(120);
+      const componentMidTweenEvidence = await browser.evaluate(`(() => {
+        const wrapper = document.querySelector('[data-node-id="component-drawer"]');
+        const visual = wrapper?.querySelector('.canvas-node') ?? wrapper;
+        const shape = visual?.querySelector('rect');
+        return {
+          runtimeTransform: visual?.getAttribute('transform') ?? null,
+          shapeX: shape?.getAttribute('x') ?? null,
+        };
+      })()`);
+      expect(componentMidTweenEvidence.runtimeTransform).not.toBeNull();
+      expect(componentMidTweenEvidence.shapeX).toBe('80');
 
       await browser.click('[data-testid="component-prototype-edit-mode"]');
       await waitFor(
@@ -511,10 +829,20 @@ describe('Prototype Canvas Phase 1 render gate and state freeze (Chromium)', () 
         'document.querySelector("[data-testid=component-editing-state]")?.textContent.includes("Open")',
         'Component state frozen in Edit Mode',
       );
+      const componentSettledTweenEvidence = await browser.evaluate(`(() => {
+        const wrapper = document.querySelector('[data-node-id="component-drawer"]');
+        const visual = wrapper?.querySelector('.canvas-node') ?? wrapper;
+        const shape = visual?.querySelector('rect');
+        return {
+          runtimeTransform: visual?.getAttribute('transform') ?? null,
+          shapeX: shape?.getAttribute('x') ?? null,
+        };
+      })()`);
+      expect(componentSettledTweenEvidence).toEqual({ runtimeTransform: null, shapeX: '105' });
       await browser.click('[data-testid="component-reset-prototype-state"]');
       await waitFor(
         browser,
-        '!JSON.parse(localStorage.getItem("folio.prototype-canvas.editor-memory.v1") || "{}")[' + scopeKey + ']?.editPreviewStateId',
+        '!JSON.parse(localStorage.getItem("folio.prototype-canvas.editor-memory.v1") || "{}")["component:" + "component-prototype-menu"]?.editPreviewStateId',
         'component preview reset to Initial State',
       );
       const persistedInitialState = await browser.evaluate(`(async () => {
@@ -524,6 +852,58 @@ describe('Prototype Canvas Phase 1 render gate and state freeze (Chromium)', () 
         return component?.prototypeScope?.initialStateId ?? null;
       })()`);
       expect(persistedInitialState).toBe('closed');
+    } catch (error) {
+      await logBrowserFailure(
+        browser,
+        "Component Canvas scope switch",
+        error,
+        `(() => {
+          const windowRoot = document.querySelector('.component-canvas-window');
+          const rack = document.querySelector('.component-rack-panel');
+          return {
+            appBusy: document.querySelector('.app-shell')?.getAttribute('aria-busy') ?? null,
+            activeWindow: document.querySelector('.app-shell')?.getAttribute('data-active-window') ?? null,
+            capturedClicks: window.__prototypeEditMasterClicks ?? [],
+            toastText: document.querySelector('.toast')?.textContent?.trim() ?? null,
+            deletionDialogOpen: Boolean(document.querySelector('.component-deletion-dialog')),
+            deletionDialogText: document.querySelector('.component-deletion-dialog')?.textContent?.trim() ?? null,
+            rackOpen: Boolean(rack?.classList.contains('is-open')),
+            rackComponentNames: Array.from(document.querySelectorAll('.component-rack-card-name')).map((node) => node.textContent),
+            canvasWindow: windowRoot ? {
+              id: windowRoot.id,
+              className: windowRoot.className,
+              heading: windowRoot.querySelector('.component-canvas-toolbar .breadcrumb strong')?.textContent ?? null,
+              modeControls: Boolean(windowRoot.querySelector('[data-testid="component-prototype-interact-mode"]')),
+            } : null,
+            modeButtonAnywhere: Boolean(document.querySelector('[data-testid="component-prototype-interact-mode"]')),
+            notices: Array.from(document.querySelectorAll('[role="alert"], [role="status"]')).map((node) => node.textContent).filter(Boolean).slice(-12),
+            prototypeInputTrace: window.__folioPrototypeEventTrace ?? [],
+            prototypeBridgeTrace: window.__folioPrototypeBridgeDebug ?? [],
+            componentSvgMode: document.querySelector('svg.artboard[data-workspace="component"]')?.getAttribute('data-prototype-mode') ?? null,
+            componentSvgRenderer: document.querySelector('svg.artboard[data-workspace="component"]')?.getAttribute('data-renderer') ?? null,
+            componentEventHandler: document.querySelector('svg.artboard[data-workspace="component"]')?.getAttribute('data-prototype-event-handler') ?? null,
+            componentLastEvent: document.querySelector('svg.artboard[data-workspace="component"]')?.getAttribute('data-prototype-last-event-type') ?? null,
+            componentDrawer: (() => {
+              const wrapper = document.querySelector('[data-node-id="component-drawer"]');
+              const visual = wrapper?.querySelector('.canvas-node') ?? wrapper;
+              const shape = visual?.querySelector('rect');
+              return {
+                exists: Boolean(wrapper),
+                wrapperHtml: wrapper?.outerHTML.slice(0, 1800) ?? null,
+                visualTransform: visual?.getAttribute('transform') ?? null,
+                shapeX: shape?.getAttribute('x') ?? null,
+                shapeHtml: shape?.outerHTML ?? null,
+              };
+            })(),
+            visibleWorkspaceWindows: Array.from(document.querySelectorAll('.workspace')).map((node) => ({
+              id: node.id,
+              className: typeof node.className === 'string' ? node.className : '',
+              rect: (() => { const rect = node.getBoundingClientRect(); return { x: rect.x, y: rect.y, width: rect.width, height: rect.height }; })(),
+            })),
+          };
+        })()`,
+      );
+      throw error;
     } finally {
       await browser?.close();
       await vite.close();

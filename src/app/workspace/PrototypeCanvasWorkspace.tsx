@@ -8,6 +8,7 @@ interface PrototypeNodeOption {
   id: string;
   name: string;
   type: string;
+  supportsFill: boolean;
 }
 
 interface PrototypeCanvasWorkspaceProps {
@@ -81,6 +82,12 @@ export function PrototypeCanvasWorkspace({
   const [memory, setMemory] = useState<PrototypeWorkspaceMemory>(() => readMemory(scopeId));
   const onSelectStatePreviewRef = useRef(onSelectStatePreview);
   onSelectStatePreviewRef.current = onSelectStatePreview;
+  const previewSyncIdentityRef = useRef<{
+    scopeId: string;
+    previewStateId: string | null | undefined;
+    initialStateId: string | undefined;
+  } | null>(null);
+  const skipPreviewEchoRef = useRef(false);
   const stateListRef = useRef<HTMLDivElement | null>(null);
   const cardDragRef = useRef<{ stateId: string; pointerId: number; startX: number; startY: number; originX: number; originY: number; moved: boolean } | null>(null);
   const [renameDraft, setRenameDraft] = useState('');
@@ -100,13 +107,28 @@ export function PrototypeCanvasWorkspace({
   }, [scopeId]);
 
   useEffect(() => {
+    const previous = previewSyncIdentityRef.current;
+    const externalPreviewChanged = !previous
+      || previous.scopeId !== scopeId
+      || previous.previewStateId !== previewStateId
+      || previous.initialStateId !== scope?.initialStateId;
+    previewSyncIdentityRef.current = {
+      scopeId,
+      previewStateId,
+      initialStateId: scope?.initialStateId,
+    };
+    if (!externalPreviewChanged) return;
+
+    // The parent is authoritative for the active preview. Synchronize the local
+    // card selection without echoing the old local selection back into the bridge.
+    skipPreviewEchoRef.current = true;
     const nextStateId = previewStateId && scope?.states[previewStateId]
       ? previewStateId
       : (scope?.initialStateId ?? null);
     setMemory((current) => current.selectedStateId === nextStateId
       ? current
       : { ...current, selectedStateId: nextStateId });
-  }, [scopeId, scope?.initialStateId, scope?.states, previewStateId]);
+  }, [scopeId, scope?.initialStateId, previewStateId]);
 
   useEffect(() => {
     try {
@@ -120,7 +142,10 @@ export function PrototypeCanvasWorkspace({
     () => Object.values(scope?.states ?? {}).sort((a, b) => a.graphPosition.y - b.graphPosition.y || a.graphPosition.x - b.graphPosition.x || a.name.localeCompare(b.name)),
     [scope?.states],
   );
-  const activeStateId = stateEntries.some((state) => state.id === memory.selectedStateId)
+  const hasValidLocalSelection = Boolean(
+    memory.selectedStateId && stateEntries.some((state) => state.id === memory.selectedStateId),
+  );
+  const activeStateId = hasValidLocalSelection
     ? memory.selectedStateId!
     : (scope?.initialStateId ?? stateEntries[0]?.id ?? null);
   const activeState = activeStateId ? scope?.states[activeStateId] : undefined;
@@ -131,12 +156,23 @@ export function PrototypeCanvasWorkspace({
   const graphHeight = Math.max(240, ...stateEntries.map((state) => state.graphPosition.y + 88)) - graphMinY;
 
   useEffect(() => {
-    if (!activeStateId) return;
-    // Clearing Edit Preview State is an explicit Reset to Initial, not a new
-    // preview selection from the panel's local selection mirror.
-    if (previewStateId === null && activeStateId === scope?.initialStateId) return;
+    if (skipPreviewEchoRef.current) {
+      skipPreviewEchoRef.current = false;
+      return;
+    }
+    // The displayed card may temporarily fall back to Initial while the owner
+    // publishes a new scope snapshot (for example immediately after state.create).
+    // That fallback is presentation-only; never echo it into the authoritative
+    // bridge or it can erase a valid preview selection during the AST update.
+    if (!memory.selectedStateId || !hasValidLocalSelection || !activeStateId) return;
+    const effectivePreviewStateId = previewStateId && scope?.states[previewStateId]
+      ? previewStateId
+      : (scope?.initialStateId ?? null);
+    // Parent-driven synchronization is already reflected by the local selection.
+    // Only a valid local selection that differs from the bridge's preview is user input.
+    if (activeStateId === effectivePreviewStateId) return;
     onSelectStatePreviewRef.current?.(activeStateId);
-  }, [scopeId, activeStateId, previewStateId, scope?.initialStateId]);
+  }, [scopeId, activeStateId, memory.selectedStateId, hasValidLocalSelection, previewStateId, scope?.initialStateId, scope?.states]);
   const selectedNodeId = nodes.some((node) => node.id === memory.selectedNodeId)
     ? memory.selectedNodeId!
     : (nodes[0]?.id ?? null);
@@ -152,7 +188,21 @@ export function PrototypeCanvasWorkspace({
   }, [activeStateId, selectedNodeId, scope]);
 
   const update = (mutation: Parameters<MainCanvasCommandClient['updatePrototypeScope']>[2], description: string) => {
-    commandClient.updatePrototypeScope(scopeKind, ownerId, mutation, description);
+    const result = commandClient.updatePrototypeScope(scopeKind, ownerId, mutation, description);
+    if (import.meta.env.MODE === 'test' && typeof window !== 'undefined') {
+      const debugWindow = window as Window & {
+        __folioPrototypeCommandDebug?: Array<Readonly<Record<string, unknown>>>;
+      };
+      (debugWindow.__folioPrototypeCommandDebug ??= []).push({
+        scopeId,
+        scopeKind,
+        ownerId,
+        mutation,
+        description,
+        result,
+      });
+    }
+    return result;
   };
 
   const selectState = (stateId: string) => {
@@ -397,17 +447,17 @@ export function PrototypeCanvasWorkspace({
                 <label class="prototype-field">
                   <span>Text override</span>
                   <div class="prototype-inline-field">
-                    <input value={overrideTextDraft} placeholder="Inherit from Master" onInput={(event) => setOverrideTextDraft(event.currentTarget.value)} />
-                    <button type="button" onClick={saveTextOverride}>Apply</button>
+                    <input data-testid="prototype-text-override-input" value={overrideTextDraft} placeholder="Inherit from Master" onInput={(event) => setOverrideTextDraft(event.currentTarget.value)} />
+                    <button type="button" data-testid="prototype-text-override-apply" onClick={saveTextOverride}>Apply</button>
                   </div>
                 </label>
               )}
-              {'style' in selectedNode && (
+              {selectedNode.supportsFill && (
                 <label class="prototype-field">
                   <span>Fill override</span>
                   <div class="prototype-inline-field">
-                    <input value={overrideFillDraft} placeholder="Inherit from Master" onInput={(event) => setOverrideFillDraft(event.currentTarget.value)} />
-                    <button type="button" disabled={!overrideFillDraft.trim()} onClick={saveFillOverride}>Apply</button>
+                    <input data-testid="prototype-fill-override-input" value={overrideFillDraft} placeholder="Inherit from Master" onInput={(event) => setOverrideFillDraft(event.currentTarget.value)} />
+                    <button type="button" data-testid="prototype-fill-override-apply" disabled={!overrideFillDraft.trim()} onClick={saveFillOverride}>Apply</button>
                   </div>
                 </label>
               )}

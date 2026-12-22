@@ -988,7 +988,7 @@ export function MainCanvasWindow({
                     onDropImageFiles={onDropImageFiles}
                     onUpdateDocumentHeight={onUpdateDocumentHeight}
                     onCommitDocumentHeight={onCommitDocumentHeight}
-                    rendererMode={rendererMode}
+                    rendererMode={editingStateLabel ? 'svg-dom' : rendererMode}
                     onGpuMetrics={handleGpuMetrics}
                     animationTimeMs={animationTimeMs}
                     contextMenuActions={mergedContextMenuActions}
@@ -1084,7 +1084,7 @@ export function MainCanvasWindow({
                 onDropImageFiles={onDropImageFiles}
                 onUpdateDocumentHeight={onUpdateDocumentHeight}
                 onCommitDocumentHeight={onCommitDocumentHeight}
-                rendererMode={rendererMode}
+                rendererMode={editingStateLabel ? 'svg-dom' : rendererMode}
                 onGpuMetrics={handleGpuMetrics}
                 animationTimeMs={animationTimeMs}
                 contextMenuActions={mergedContextMenuActions}

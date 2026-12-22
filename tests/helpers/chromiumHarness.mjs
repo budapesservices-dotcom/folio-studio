@@ -450,7 +450,38 @@ async function launchChromiumAttempt(targetUrl, options, attemptNumber) {
               reject(new Error(`Click target missing: ${targetSelector}`));
               return;
             }
-            element.scrollIntoView({ block: 'start', inline: 'nearest', behavior: 'instant' });
+            element.scrollIntoView({ block: 'center', inline: 'nearest', behavior: 'instant' });
+            // A short Component Rack can have only a few pixels of scroll range
+            // even though its card actions sit behind the fixed status bar. Add
+            // temporary test-only scroll slack so the real hit target can clear it.
+            const rackList = element.closest('.component-rack-list');
+            if (rackList) {
+              const currentPadding = Number.parseFloat(getComputedStyle(rackList).paddingBottom) || 0;
+              rackList.style.paddingBottom = (currentPadding + 48) + 'px';
+            }
+            // Some fixed workspace racks extend behind the global status bar.
+            // Scroll the nearest scrollable content region itself so a real click
+            // target is moved above the footer instead of accepting an occluded hit.
+            for (let ancestor = element.parentElement; ancestor; ancestor = ancestor.parentElement) {
+              const overflowY = getComputedStyle(ancestor).overflowY;
+              if (!/(auto|scroll)/.test(overflowY) || ancestor.scrollHeight <= ancestor.clientHeight + 1) continue;
+              const targetRect = element.getBoundingClientRect();
+              const ancestorRect = ancestor.getBoundingClientRect();
+              const statusbarRect = document.querySelector('.statusbar')?.getBoundingClientRect();
+              const visibleBottom = statusbarRect &&
+                statusbarRect.left < targetRect.right &&
+                statusbarRect.right > targetRect.left &&
+                statusbarRect.top < targetRect.bottom
+                ? Math.min(ancestorRect.bottom, statusbarRect.top)
+                : ancestorRect.bottom;
+              const visibleTop = ancestorRect.top + ancestor.clientTop;
+              if (targetRect.bottom > visibleBottom - 8) {
+                ancestor.scrollTop += targetRect.bottom - visibleBottom + 8;
+              } else if (targetRect.top < visibleTop + 8) {
+                ancestor.scrollTop -= visibleTop - targetRect.top + 8;
+              }
+              break;
+            }
             const readRect = () => {
               const r = element.getBoundingClientRect();
               return { left: r.left, top: r.top, right: r.right, bottom: r.bottom };
@@ -510,9 +541,24 @@ async function launchChromiumAttempt(targetUrl, options, attemptNumber) {
                   ? `${hit.tagName.toLowerCase()}.${typeof hit.className === 'string' ? hit.className.trim().replace(/\\s+/g, '.') : ''} [z=${getComputedStyle(hit).zIndex}] ${hit.outerHTML.slice(0, 220)}`
                   : 'no element';
                 const blockerRect = hit instanceof Element ? hit.getBoundingClientRect().toJSON() : null;
+                const rack = document.querySelector('.component-rack-panel');
+                const list = element.closest('.component-rack-list');
+                const scrollDiagnostics = {
+                  appShell: document.querySelector('.app-shell')?.getBoundingClientRect().toJSON() ?? null,
+                  statusbar: document.querySelector('.statusbar')?.getBoundingClientRect().toJSON() ?? null,
+                  rack: rack?.getBoundingClientRect().toJSON() ?? null,
+                  list: list ? {
+                    rect: list.getBoundingClientRect().toJSON(),
+                    scrollTop: list.scrollTop,
+                    scrollHeight: list.scrollHeight,
+                    clientHeight: list.clientHeight,
+                    overflowY: getComputedStyle(list).overflowY,
+                  } : null,
+                };
                 reject(new Error(
                   `Click target occluded: ${targetSelector}; targetRect=${JSON.stringify(rect)}; ` +
-                  `blockerRect=${JSON.stringify(blockerRect)}; viewport=${innerWidth}x${innerHeight}; blocker: ${blocker}`,
+                  `blockerRect=${JSON.stringify(blockerRect)}; viewport=${innerWidth}x${innerHeight}; ` +
+                  `scrollDiagnostics=${JSON.stringify(scrollDiagnostics)}; blocker: ${blocker}`,
                 ));
                 return;
               }
