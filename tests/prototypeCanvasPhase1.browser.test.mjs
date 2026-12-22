@@ -72,6 +72,7 @@ describe('Prototype Canvas Phase 1 render gate and state freeze (Chromium)', () 
         'performance.getEntriesByType("resource").map((entry)=>entry.name).filter((name)=>name.includes("PrototypeCanvasWorkspace") && !name.includes("usePrototypeCanvasWorkspaceBridge") && !name.includes("PrototypeCanvasWorkspace.css"))',
       );
       expect(chunksBefore).toEqual([]);
+      await browser.evaluate('performance.setResourceTimingBufferSize(2048); performance.clearResourceTimings();');
 
       await browser.click('[data-testid="prototype-canvas-toggle"]');
       await waitFor(browser, '!!document.querySelector("[data-testid=prototype-canvas-panel]")', 'Prototype Canvas mount');
