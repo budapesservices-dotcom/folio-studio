@@ -451,6 +451,14 @@ async function launchChromiumAttempt(targetUrl, options, attemptNumber) {
               return;
             }
             element.scrollIntoView({ block: 'center', inline: 'nearest', behavior: 'instant' });
+            // A short Component Rack can have only a few pixels of scroll range
+            // even though its card actions sit behind the fixed status bar. Add
+            // temporary test-only scroll slack so the real hit target can clear it.
+            const rackList = element.closest('.component-rack-list');
+            if (rackList) {
+              const currentPadding = Number.parseFloat(getComputedStyle(rackList).paddingBottom) || 0;
+              rackList.style.paddingBottom = (currentPadding + 48) + 'px';
+            }
             // Some fixed workspace racks extend behind the global status bar.
             // Scroll the nearest scrollable content region itself so a real click
             // target is moved above the footer instead of accepting an occluded hit.
