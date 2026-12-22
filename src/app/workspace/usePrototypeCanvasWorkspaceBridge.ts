@@ -188,7 +188,11 @@ export function usePrototypeCanvasWorkspaceBridge({
     scopeId: string,
     patch: Partial<PrototypeScopeUiMemory>,
   ) => {
-    setUiMemoryByScope((current) => updatePrototypeScopeUiMemory(current, scopeId, patch));
+    // Keep the imperative event guard current before the next render/microtask.
+    // A lazy interaction chunk may resolve while a mode change is being committed.
+    const next = updatePrototypeScopeUiMemory(uiMemoryByScopeRef.current, scopeId, patch);
+    uiMemoryByScopeRef.current = next;
+    setUiMemoryByScope(next);
   }, []);
 
   const pageScopeId = `page:${activePage.id}`;
