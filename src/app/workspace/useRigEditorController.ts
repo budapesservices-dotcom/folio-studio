@@ -12,7 +12,6 @@ import {
   addBoneToHierarchy,
   addBoneToRigFromDrag,
   bindNodeToBone,
-  bindPathPointsToRig,
   buildDefaultJointConfig,
   createRigFromDrag,
   deleteBoneSafely,
@@ -21,14 +20,14 @@ import {
   reparentBonePreserveRestPose,
   unbindAllNodesFromBone,
   unbindNodeFromRig,
-  unbindPathFromRig,
   updateBoneProperties,
   updateRigRootAnchor,
-  validateRigHierarchy,
   type BonePropertiesPatch,
-  type DocumentRigsEvaluationResult,
-  type Point2D,
-} from '../../engines/rig';
+} from '../../engines/rig/rigAuthoring';
+import { bindPathPointsToRig, unbindPathFromRig } from '../../engines/rig/pathSkinAuthoring';
+import { validateRigHierarchy } from '../../engines/rig/preparedRig';
+import type { DocumentRigsEvaluationResult } from '../../engines/rig/fkEvaluator';
+import type { Point2D } from '../../engines/rig/affine2d';
 import type { InstanceRigPoseMap } from '../../engines/canvas/artwork';
 import type {
   CanvasRigEditorProps,
