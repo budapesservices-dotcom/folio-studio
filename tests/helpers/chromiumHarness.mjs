@@ -450,7 +450,7 @@ async function launchChromiumAttempt(targetUrl, options, attemptNumber) {
               reject(new Error(`Click target missing: ${targetSelector}`));
               return;
             }
-            element.scrollIntoView({ block: 'center', inline: 'center' });
+            element.scrollIntoView({ block: 'start', inline: 'nearest', behavior: 'instant' });
             const readRect = () => {
               const r = element.getBoundingClientRect();
               return { left: r.left, top: r.top, right: r.right, bottom: r.bottom };
@@ -506,7 +506,14 @@ async function launchChromiumAttempt(targetUrl, options, attemptNumber) {
               const pt = { x: left + (right - left) / 2, y: top + (bottom - top) / 2 };
               const hit = document.elementFromPoint(pt.x, pt.y);
               if (!hit || !(hit === element || element.contains(hit))) {
-                reject(new Error(`Click target occluded: ${targetSelector}`));
+                const blocker = hit instanceof Element
+                  ? `${hit.tagName.toLowerCase()}.${typeof hit.className === 'string' ? hit.className.trim().replace(/\\s+/g, '.') : ''} [z=${getComputedStyle(hit).zIndex}] ${hit.outerHTML.slice(0, 220)}`
+                  : 'no element';
+                const blockerRect = hit instanceof Element ? hit.getBoundingClientRect().toJSON() : null;
+                reject(new Error(
+                  `Click target occluded: ${targetSelector}; targetRect=${JSON.stringify(rect)}; ` +
+                  `blockerRect=${JSON.stringify(blockerRect)}; viewport=${innerWidth}x${innerHeight}; blocker: ${blocker}`,
+                ));
                 return;
               }
               resolve(pt);

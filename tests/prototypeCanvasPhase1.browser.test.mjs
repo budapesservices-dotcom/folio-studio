@@ -69,14 +69,15 @@ describe('Prototype Canvas Phase 1 render gate and state freeze (Chromium)', () 
       expect(initial).toEqual({ toggle: true, mode: true, interact: true, panel: false });
 
       const chunksBefore = await browser.evaluate(
-        'performance.getEntriesByType("resource").map((entry)=>entry.name).filter((name)=>name.includes("PrototypeCanvasWorkspace"))',
+        'performance.getEntriesByType("resource").map((entry)=>entry.name).filter((name)=>name.includes("PrototypeCanvasWorkspace") && !name.includes("usePrototypeCanvasWorkspaceBridge") && !name.includes("PrototypeCanvasWorkspace.css"))',
       );
       expect(chunksBefore).toEqual([]);
+      await browser.evaluate('performance.setResourceTimingBufferSize(2048); performance.clearResourceTimings();');
 
       await browser.click('[data-testid="prototype-canvas-toggle"]');
       await waitFor(browser, '!!document.querySelector("[data-testid=prototype-canvas-panel]")', 'Prototype Canvas mount');
       const chunksAfter = await browser.evaluate(
-        'performance.getEntriesByType("resource").map((entry)=>entry.name).filter((name)=>name.includes("PrototypeCanvasWorkspace"))',
+        'performance.getEntriesByType("resource").map((entry)=>entry.name).filter((name)=>name.includes("PrototypeCanvasWorkspace") && !name.includes("usePrototypeCanvasWorkspaceBridge") && !name.includes("PrototypeCanvasWorkspace.css"))',
       );
       expect(chunksAfter.length).toBeGreaterThan(0);
 
@@ -122,8 +123,6 @@ describe('Prototype Canvas Phase 1 render gate and state freeze (Chromium)', () 
       await vite.close();
     }
   }, 180000);
-});
-
 
   browserIt('opens a hamburger drawer outside a clipped Navbar, edits the frozen Open state and resets to Closed', async () => {
     const vite = await startViteApp();
@@ -147,6 +146,14 @@ describe('Prototype Canvas Phase 1 render gate and state freeze (Chromium)', () 
         const navbar = factory.createFrameNode(80, 70, 560, 82, { name: 'Navbar' });
         navbar.id = 'navbar-master';
         navbar.clipContent = true;
+        const trigger = factory.createRectNode();
+        trigger.id = 'hamburger-button';
+        trigger.name = 'Hamburger Button';
+        trigger.x = 110;
+        trigger.y = 88;
+        trigger.width = 56;
+        trigger.height = 48;
+        trigger.parentId = navbar.id;
         const drawer = factory.createFrameNode(90, 170, 280, 270, { name: 'DrawerPanel' });
         drawer.id = 'drawer-panel';
         drawer.parentId = navbar.id;
@@ -159,7 +166,7 @@ describe('Prototype Canvas Phase 1 render gate and state freeze (Chromium)', () 
         label.x = 120;
         label.y = 196;
         label.parentId = drawer.id;
-        page.document.nodes = [navbar, drawer, label];
+        page.document.nodes = [navbar, trigger, drawer, label];
         page.prototypeScope = {
           schemaVersion: 1,
           scopeId: 'page:' + page.id,
@@ -170,7 +177,9 @@ describe('Prototype Canvas Phase 1 render gate and state freeze (Chromium)', () 
               id: 'closed',
               name: 'Closed',
               layer: 'base',
-              propertyOverrides: {},
+              propertyOverrides: {
+                [drawer.id]: { visible: false, x: 90, opacity: 0 },
+              },
               addedNodeIds: [],
               graphPosition: { x: 40, y: 42 },
             },
@@ -179,22 +188,33 @@ describe('Prototype Canvas Phase 1 render gate and state freeze (Chromium)', () 
               name: 'Open',
               layer: 'modifier',
               propertyOverrides: {
-                [drawer.id]: { visible: true },
+                [drawer.id]: { visible: true, x: 110, opacity: 1 },
                 [label.id]: { text: 'Hamburger opened', fill: '#333333' },
               },
               addedNodeIds: [],
               graphPosition: { x: 300, y: 42 },
             },
           },
-          transitions: {},
+          transitions: {
+            open: {
+              id: 'open',
+              sourceStateId: 'closed',
+              sourceNodeId: trigger.id,
+              targetStateId: 'open',
+              trigger: { type: 'click' },
+              action: { type: 'setState', targetStateId: 'open' },
+              motion: { easing: 'ease-out', durationMs: 180 },
+            },
+          },
         };
         await persistence.saveProjectAndActivate(project);
-        return { pageId: page.id, navbarId: navbar.id, drawerId: drawer.id, labelId: label.id };
+        return { pageId: page.id, navbarId: navbar.id, drawerId: drawer.id, triggerId: trigger.id, labelId: label.id };
       })()`);
       expect(seed).toMatchObject({
         pageId: expect.any(String),
         navbarId: 'navbar-master',
         drawerId: 'drawer-panel',
+        triggerId: 'hamburger-button',
         labelId: 'drawer-label',
       });
 
@@ -208,17 +228,37 @@ describe('Prototype Canvas Phase 1 render gate and state freeze (Chromium)', () 
       await browser.click('[data-testid="prototype-canvas-toggle"]');
       await waitFor(browser, '!!document.querySelector("[data-state-id=open]")', 'seeded prototype states');
 
-      await browser.click('[data-state-id="open"]');
-      await waitFor(browser, '!!document.querySelector("[data-node-id=drawer-panel]")', 'Open drawer layer rendered');
       await browser.click('[data-testid="main-prototype-interact-mode"]');
+      await waitFor(
+        browser,
+        'document.querySelector("[data-testid=main-prototype-interact-mode]")?.getAttribute("aria-pressed") === "true"',
+        'Interact Mode for Main Canvas',
+      );
+      await browser.click('[data-node-id="hamburger-button"]');
+      const pageScopeKeyLiteral = JSON.stringify('page:' + seed.pageId);
+      await waitFor(
+        browser,
+        '!!JSON.parse(localStorage.getItem("folio.prototype-canvas.editor-memory.v1") || "{}")[' + pageScopeKeyLiteral + ']?.editPreviewStateId',
+        'discrete Prototype state target recorded',
+      );
+      await waitFor(
+        browser,
+        '!!document.querySelector("[data-node-id=drawer-panel]")',
+        'Open drawer layer rendered by Interact Mode',
+      );
       await browser.click('[data-testid="main-prototype-edit-mode"]');
       await waitFor(
         browser,
         'document.querySelector("[data-testid=main-editing-state]")?.textContent.includes("Open")',
         'Open state frozen in Edit Mode',
       );
+      await waitFor(
+        browser,
+        'document.querySelector(".prototype-state-inspector h3")?.textContent === "Open"',
+        'Prototype inspector follows the frozen Open state',
+      );
 
-      const overlayEvidence = await browser.evaluate(`() => {
+      const overlayEvidence = await browser.evaluate(`(() => {
         const drawer = document.querySelector('[data-node-id="drawer-panel"]');
         const navbar = document.querySelector('[data-node-id="navbar-master"]');
         if (!drawer || !navbar) return { drawer: Boolean(drawer), navbar: Boolean(navbar), clipAncestors: ['missing'] };
@@ -254,7 +294,7 @@ describe('Prototype Canvas Phase 1 render gate and state freeze (Chromium)', () 
         const field = Array.from(document.querySelectorAll('.prototype-field')).find((node)=>node.querySelector('span')?.textContent === 'Text override');
         const input = field.querySelector('input');
         input.value = 'Hamburger text edited';
-        input.dispatchEvent(new Event('input', { bubbles: true }));
+        input.dispatchEvent(new InputEvent('input', { bubbles: true, inputType: 'insertText', data: 'Hamburger text edited' }));
         field.querySelector('button').click();
       })()`);
       await waitFor(
@@ -263,13 +303,13 @@ describe('Prototype Canvas Phase 1 render gate and state freeze (Chromium)', () 
         'edited label text rendered',
       );
 
-      await browser.evaluate(`() => {
+      await browser.evaluate(`(() => {
         const field = Array.from(document.querySelectorAll('.prototype-field')).find((node)=>node.querySelector('span')?.textContent === 'Fill override');
         const input = field.querySelector('input');
         input.value = '#ff0000';
         input.dispatchEvent(new Event('input', { bubbles: true }));
         field.querySelector('button').click();
-      }`);
+      })()`);
       await waitFor(
         browser,
         'document.querySelector("[data-node-id=drawer-label] text")?.getAttribute("fill") === "#ff0000"',
@@ -282,17 +322,202 @@ describe('Prototype Canvas Phase 1 render gate and state freeze (Chromium)', () 
       expect(initialMarkerBeforeReset).toEqual(['Initial']);
       await browser.click('[data-testid="main-reset-prototype-state"]');
       await waitFor(browser, '!document.querySelector("[data-node-id=drawer-panel]")', 'reset to Closed initial state');
-      const resetEvidence = await browser.evaluate(`() => ({
+      const resetEvidence = await browser.evaluate(`(() => ({
         editingState: !!document.querySelector('[data-testid="main-editing-state"]'),
         initialState: Array.from(document.querySelectorAll('.prototype-state-card em')).map((node)=>node.textContent),
         closedOverrideMemory: JSON.parse(localStorage.getItem('folio.prototype-canvas.editor-memory.v1') || '{}')
           [document.querySelector('.prototype-canvas-panel small').textContent]?.editPreviewStateId ?? null,
-      })`);
+      }))()`);
       expect(resetEvidence.editingState).toBe(false);
       expect(resetEvidence.initialState).toEqual(['Initial']);
       expect(resetEvidence.closedOverrideMemory).toBeNull();
+      const persistedInitialStateId = await browser.evaluate(`(async () => {
+        const persistence = await import(new URL('/src/core/persistence/indexedDb.ts', location.origin).href);
+        const project = await persistence.loadMostRecentProject();
+        const page = project?.pages.find((item) => item.id === '${seed.pageId}');
+        return page?.prototypeScope?.initialStateId ?? null;
+      })()`);
+      expect(persistedInitialStateId).toBe('closed');
+
+      await browser.click('[role="treeitem"][title^="DrawerPanel"]');
+      await waitFor(
+        browser,
+        'JSON.parse(localStorage.getItem("folio.prototype-canvas.editor-memory.v1") || "{}")[' + pageScopeKeyLiteral + ']?.autoRevealNodeIds?.includes("drawer-panel")',
+        'hidden DrawerPanel Auto-Reveal UI memory',
+      );
+      await waitFor(
+        browser,
+        '!!document.querySelector("[data-node-id=drawer-panel]")',
+        'Auto-Revealed hidden layer rendered',
+      );
     } finally {
       await browser?.close();
       await vite.close();
     }
   }, 180000);
+
+  browserIt('runs scoped Open/Freeze/Reset interaction in Component Canvas without changing the saved Initial State', async () => {
+    const vite = await startViteApp();
+    let browser;
+    try {
+      browser = await launchChromiumSession(vite.url, {
+        chromiumBin: chromium,
+        profilePrefix: 'folio-component-prototype-',
+        matchUrlPrefix: vite.url,
+        waitForComplete: true,
+        commandTimeoutMs: 30000,
+      });
+      await browser.navigateToSeedPage();
+      const seed = await browser.evaluate(`(async () => {
+        const factory = await import(new URL('/src/core/document/factory.ts', location.origin).href);
+        const persistence = await import(new URL('/src/core/persistence/indexedDb.ts', location.origin).href);
+        const project = factory.createInitialProject('Component Prototype Browser Fixture');
+        const page = project.pages.find((item) => item.id === project.activePageId) ?? project.pages[0];
+        const trigger = factory.createRectNode();
+        trigger.id = 'component-trigger';
+        trigger.name = 'Component Trigger';
+        trigger.x = 80;
+        trigger.y = 80;
+        trigger.width = 64;
+        trigger.height = 48;
+        const drawer = factory.createFrameNode(80, 150, 260, 210, { name: 'Component Drawer' });
+        drawer.id = 'component-drawer';
+        drawer.visible = false;
+        drawer.overlay = true;
+        const label = factory.createTextNode();
+        label.id = 'component-label';
+        label.name = 'Component Label';
+        label.text = 'Closed component';
+        label.x = 110;
+        label.y = 185;
+        label.parentId = drawer.id;
+        const component = {
+          id: 'component-prototype-menu',
+          name: 'Prototype Menu',
+          createdAt: '2026-12-22T00:00:00.000Z',
+          updatedAt: '2026-12-22T00:00:00.000Z',
+          document: {
+            ...page.document,
+            id: 'component-prototype-menu-document',
+            name: 'Prototype Menu',
+            nodes: [trigger, drawer, label],
+          },
+          prototypeScope: {
+            schemaVersion: 1,
+            scopeId: 'component:component-prototype-menu',
+            scopeKind: 'component',
+            initialStateId: 'closed',
+            states: {
+              closed: {
+                id: 'closed',
+                name: 'Closed',
+                layer: 'base',
+                propertyOverrides: {
+                  [drawer.id]: { visible: false, x: 80, opacity: 0 },
+                },
+                addedNodeIds: [],
+                graphPosition: { x: 40, y: 40 },
+              },
+              open: {
+                id: 'open',
+                name: 'Open',
+                layer: 'modifier',
+                propertyOverrides: {
+                  [drawer.id]: { visible: true, x: 105, opacity: 1 },
+                  [label.id]: { text: 'Component opened' },
+                },
+                addedNodeIds: [],
+                graphPosition: { x: 300, y: 40 },
+              },
+            },
+            transitions: {
+              open: {
+                id: 'open',
+                sourceStateId: 'closed',
+                sourceNodeId: trigger.id,
+                targetStateId: 'open',
+                trigger: { type: 'click' },
+                action: { type: 'setState', targetStateId: 'open' },
+                motion: { easing: 'ease-out', durationMs: 140 },
+              },
+            },
+          },
+        };
+        project.components = [component];
+        await persistence.saveProjectAndActivate(project);
+        return { componentId: component.id, triggerId: trigger.id, drawerId: drawer.id };
+      })()`);
+      expect(seed).toEqual({
+        componentId: 'component-prototype-menu',
+        triggerId: 'component-trigger',
+        drawerId: 'component-drawer',
+      });
+
+      await browser.navigate(vite.url);
+      await waitFor(
+        browser,
+        'document.querySelector(".app-shell") && document.querySelector(".app-shell").getAttribute("aria-busy") === "false"',
+        'Component Prototype fixture hydration',
+        45000,
+      );
+      await browser.evaluate('(() => { const button = document.querySelector("[aria-label=\\\"Open Component Rack\\\"]"); if (!button) throw new Error("Open Component Rack control missing"); button.click(); })()');
+      await waitFor(browser, '!!document.querySelector(".component-rack-panel.is-open")', 'Component Rack open');
+      await browser.click('button[title="Edit Prototype Menu master"]');
+      await waitFor(
+        browser,
+        '!!document.querySelector(".component-canvas-window") && !!document.querySelector("[data-testid=component-prototype-interact-mode]")',
+        'Prototype Menu Master loaded into Component Canvas',
+        45000,
+      );
+
+      await browser.click('[data-testid="prototype-canvas-toggle"]');
+      await waitFor(
+        browser,
+        'document.querySelector(".prototype-canvas-panel small")?.textContent === "component:component-prototype-menu"',
+        'component-scoped Prototype Canvas mounted',
+      );
+      await browser.click('[data-testid="component-prototype-interact-mode"]');
+      await waitFor(
+        browser,
+        'document.querySelector("[data-testid=component-prototype-interact-mode]")?.getAttribute("aria-pressed") === "true"',
+        'Component Canvas Interact Mode',
+      );
+      await browser.click('[data-node-id="component-trigger"]');
+      const scopeKey = JSON.stringify('component:' + seed.componentId);
+      await waitFor(
+        browser,
+        '!!JSON.parse(localStorage.getItem("folio.prototype-canvas.editor-memory.v1") || "{}")[' + scopeKey + ']?.editPreviewStateId',
+        'component-scoped discrete state target recorded',
+      );
+      await waitFor(
+        browser,
+        '!!document.querySelector("[data-node-id=component-drawer]")',
+        'Component Drawer opened by delegated Canvas input',
+      );
+
+      await browser.click('[data-testid="component-prototype-edit-mode"]');
+      await waitFor(
+        browser,
+        'document.querySelector("[data-testid=component-editing-state]")?.textContent.includes("Open")',
+        'Component state frozen in Edit Mode',
+      );
+      await browser.click('[data-testid="component-reset-prototype-state"]');
+      await waitFor(
+        browser,
+        '!JSON.parse(localStorage.getItem("folio.prototype-canvas.editor-memory.v1") || "{}")[' + scopeKey + ']?.editPreviewStateId',
+        'component preview reset to Initial State',
+      );
+      const persistedInitialState = await browser.evaluate(`(async () => {
+        const persistence = await import(new URL('/src/core/persistence/indexedDb.ts', location.origin).href);
+        const project = await persistence.loadMostRecentProject();
+        const component = project?.components.find((item) => item.id === '${seed.componentId}');
+        return component?.prototypeScope?.initialStateId ?? null;
+      })()`);
+      expect(persistedInitialState).toBe('closed');
+    } finally {
+      await browser?.close();
+      await vite.close();
+    }
+  }, 180000);
+
+});

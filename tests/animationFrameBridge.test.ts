@@ -53,6 +53,52 @@ describe('Canvas animation frame bridge',()=>{
     expect(received[4]).toBe(stateMachine);
   });
 
+  it('composes Prototype transition overrides over active scene and Node Logic frames without replacing document or rigs', () => {
+    const scope = getCanvasAnimationFrameScopeKey('main', 'doc-prototype-overlay');
+    const motion = {
+      document: { id: 'doc-prototype-overlay' } as FolioDocument,
+      rigs: null,
+      nodeOverrides: { 'motion-node': { opacity: 0.7 } },
+    };
+    const nodeLogic = {
+      document: { id: 'doc-prototype-overlay' } as FolioDocument,
+      rigs: null,
+      nodeOverrides: { 'logic-node': { opacity: 0.4 } },
+      nodeLogicActive: true,
+    };
+    const prototype = {
+      document: { id: 'doc-prototype-overlay' } as FolioDocument,
+      rigs: null,
+      nodeOverrides: {
+        'logic-node': { opacity: 0.9 },
+        'prototype-node': { opacity: 0.6 },
+      },
+    };
+    const received: Array<CanvasAnimationFrame | null> = [];
+    const stop = subscribeCanvasAnimationFrame(scope, (value) => received.push(value));
+    publishCanvasAnimationFrame(scope, 'motion', motion);
+    publishCanvasAnimationFrame(scope, 'node-logic', nodeLogic);
+    publishCanvasAnimationFrame(scope, 'prototype', prototype);
+    publishCanvasAnimationFrame(scope, 'prototype', null);
+    stop();
+
+    expect(received[3]).toMatchObject({
+      document: motion.document,
+      rigs: motion.rigs,
+      nodeLogicActive: true,
+      nodeOverrides: {
+        'logic-node': { opacity: 0.9 },
+        'prototype-node': { opacity: 0.6 },
+      },
+    });
+    expect(received[4]).toMatchObject({
+      document: motion.document,
+      nodeOverrides: {
+        'logic-node': { opacity: 0.4 },
+      },
+    });
+  });
+
   it('delivers Node Logic override frames when no scene animation owns the scope', () => {
     const scope = getCanvasAnimationFrameScopeKey('component', 'doc-node-logic-only');
     const frame = {

@@ -15,6 +15,7 @@ interface PrototypeCanvasWorkspaceProps {
   scopeKind: PrototypeScopeKind;
   ownerId: string;
   scope?: PrototypeScopeAST;
+  previewStateId?: string | null;
   nodes: readonly PrototypeNodeOption[];
   commandClient: MainCanvasCommandClient;
   onClose: () => void;
@@ -71,6 +72,7 @@ export function PrototypeCanvasWorkspace({
   scopeKind,
   ownerId,
   scope,
+  previewStateId,
   nodes,
   commandClient,
   onClose,
@@ -98,6 +100,15 @@ export function PrototypeCanvasWorkspace({
   }, [scopeId]);
 
   useEffect(() => {
+    const nextStateId = previewStateId && scope?.states[previewStateId]
+      ? previewStateId
+      : (scope?.initialStateId ?? null);
+    setMemory((current) => current.selectedStateId === nextStateId
+      ? current
+      : { ...current, selectedStateId: nextStateId });
+  }, [scopeId, scope?.initialStateId, scope?.states, previewStateId]);
+
+  useEffect(() => {
     try {
       localStorage.setItem(`folio.prototype-canvas.v1:${scopeId}`, JSON.stringify(memory));
     } catch {
@@ -120,8 +131,12 @@ export function PrototypeCanvasWorkspace({
   const graphHeight = Math.max(240, ...stateEntries.map((state) => state.graphPosition.y + 88)) - graphMinY;
 
   useEffect(() => {
-    if (activeStateId) onSelectStatePreviewRef.current?.(activeStateId);
-  }, [scopeId, activeStateId]);
+    if (!activeStateId) return;
+    // Clearing Edit Preview State is an explicit Reset to Initial, not a new
+    // preview selection from the panel's local selection mirror.
+    if (previewStateId === null && activeStateId === scope?.initialStateId) return;
+    onSelectStatePreviewRef.current?.(activeStateId);
+  }, [scopeId, activeStateId, previewStateId, scope?.initialStateId]);
   const selectedNodeId = nodes.some((node) => node.id === memory.selectedNodeId)
     ? memory.selectedNodeId!
     : (nodes[0]?.id ?? null);

@@ -4,6 +4,7 @@ import { buildVisualBoundsOptionsFromOverrides, computeResizeArtboardToContent }
 import type { AssetReference, FolioDocument, FolioPage, FolioProject } from '../../core/document/types';
 import type { NativeCommandEnvelope } from '../../core/commands/types';
 import type { CanvasContextMenuActions } from '../../engines/canvas/Canvas';
+import type { CanvasProps } from '../../engines/canvas/canvasTypes';
 import type { EditorTarget } from '../editorContext';
 import { stripUndefinedEntries, type MainCanvasCommandClient } from '../mainCanvasCommandClient';
 import { getWindowZIndex, WINDOW_LAYERING } from '../windowManager';
@@ -43,12 +44,14 @@ export interface WorkspaceSecondaryWindowsHostProps {
   componentCanRedo: boolean;
   componentCanvasVisible: boolean;
   prototypeCanvasVisible: boolean;
+  prototypeCanvasPreviewStateId?: string | null;
   onTogglePrototypeCanvas: () => void;
   onSelectPrototypeStatePreview?: (scopeId: string, stateId: string) => void;
   componentPrototypeMode?: 'edit' | 'interact';
   componentEditingStateLabel?: string | null;
   onComponentPrototypeModeChange?: (mode: 'edit' | 'interact') => void;
   onResetComponentPrototypePreview?: () => void;
+  onComponentPrototypeEvent?: CanvasProps['onPrototypeEvent'];
   onComponentCanvasFocus?: () => void;
   nodeLogicVisible?: boolean;
   nodeLogicLeftSidebarPortalRef: RefObject<HTMLDivElement>;
@@ -107,12 +110,14 @@ export function WorkspaceSecondaryWindowsHost({
   componentCanRedo,
   componentCanvasVisible,
   prototypeCanvasVisible,
+  prototypeCanvasPreviewStateId,
   onTogglePrototypeCanvas,
   onSelectPrototypeStatePreview,
   componentPrototypeMode = 'edit',
   componentEditingStateLabel = null,
   onComponentPrototypeModeChange,
   onResetComponentPrototypePreview,
+  onComponentPrototypeEvent,
   onComponentCanvasFocus,
   nodeLogicVisible,
   nodeLogicLeftSidebarPortalRef,
@@ -174,6 +179,7 @@ export function WorkspaceSecondaryWindowsHost({
               scopeKind={scopeKind}
               ownerId={ownerId}
               scope={owner?.prototypeScope}
+              previewStateId={prototypeCanvasPreviewStateId}
               nodes={nodes}
               commandClient={mainCommandClient}
               onClose={onTogglePrototypeCanvas}
@@ -187,6 +193,7 @@ export function WorkspaceSecondaryWindowsHost({
         editingStateLabel={componentEditingStateLabel}
         onPrototypeModeChange={onComponentPrototypeModeChange}
         onResetPrototypePreview={onResetComponentPrototypePreview}
+        onPrototypeEvent={onComponentPrototypeEvent}
         visible={componentCanvasVisible}
         minimized={windows.componentCanvasMinimized}
         closed={windows.componentCanvasClosed}
