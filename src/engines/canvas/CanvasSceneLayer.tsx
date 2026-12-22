@@ -25,6 +25,23 @@ const EMPTY_NODES: DesignNode[] = [];
 const EMPTY_COMPONENTS: ComponentDefinition[] = [];
 const EMPTY_COMPONENT_MAP: ReadonlyMap<string, ComponentDefinition> = new Map();
 
+function reuseStableNodeIdList(
+  previous: readonly string[] | undefined,
+  next: readonly string[],
+): readonly string[] {
+  if (previous && previous.length === next.length) {
+    let unchanged = true;
+    for (let index = 0; index < next.length; index += 1) {
+      if (previous[index] !== next[index]) {
+        unchanged = false;
+        break;
+      }
+    }
+    if (unchanged) return previous;
+  }
+  return next.length === 0 ? EMPTY_STRING_ARRAY : next;
+}
+
 
 interface CanvasPathGeometryCacheEntry {
   readonly points: PathNode['points'];
