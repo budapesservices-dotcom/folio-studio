@@ -40,6 +40,17 @@ async function waitFor(browser, expression, description, timeout = 30000) {
   throw new Error('Timed out waiting for ' + description);
 }
 
+function logBrowserFailure(browser, label, error) {
+  console.error(
+    '[' + label + '] Chromium console/pageerror diagnostics: ' +
+    JSON.stringify({
+      failure: error instanceof Error ? (error.stack || error.message) : String(error),
+      consoleErrors: browser?.consoleErrors?.slice(-40) ?? [],
+      pageErrors: browser?.pageErrors?.slice(-40) ?? [],
+    }),
+  );
+}
+
 describe('Prototype Canvas Phase 1 render gate and state freeze (Chromium)', () => {
   browserIt('lazy-loads, unmounts, restores scoped memory and freezes a selected state in Edit Mode', async () => {
     const vite = await startViteApp();
@@ -128,6 +139,15 @@ describe('Prototype Canvas Phase 1 render gate and state freeze (Chromium)', () 
         'JSON.parse(localStorage.getItem("folio.prototype-canvas.v1:" + document.querySelector(".prototype-canvas-panel small").textContent) || "{}")',
       );
       expect(memoryAfterRemount.selectedStateId).toBeTruthy();
+    } catch (error) {
+      logBrowserFailure(browser, "lazy-load/state creation", error);
+      throw error;
+    } catch (error) {
+      logBrowserFailure(browser, "GPU Hamburger / Main Canvas", error);
+      throw error;
+    } catch (error) {
+      logBrowserFailure(browser, "Component Canvas scope switch", error);
+      throw error;
     } finally {
       await browser?.close();
       await vite.close();
@@ -225,7 +245,7 @@ describe('Prototype Canvas Phase 1 render gate and state freeze (Chromium)', () 
               targetStateId: 'open',
               trigger: { type: 'click' },
               action: { type: 'setState', targetStateId: 'open' },
-              motion: { easing: 'ease-out', durationMs: 180 },
+              motion: { easing: 'ease-out', durationMs: 5000 },
             },
           },
         };
@@ -256,6 +276,20 @@ describe('Prototype Canvas Phase 1 render gate and state freeze (Chromium)', () 
       await browser.click('[data-testid="prototype-canvas-toggle"]');
       await waitFor(browser, '!!document.querySelector("[data-state-id=open]")', 'seeded prototype states');
 
+      await browser.evaluate(`(() => {
+        const navbar = document.querySelector('[role="treeitem"][title^="Navbar"]');
+        if (!navbar) throw new Error('Navbar parent row missing from Layer Tree');
+        if (navbar.getAttribute('aria-expanded') === 'false') {
+          const expandButton = navbar.querySelector('.layer-disclosure');
+          if (!expandButton) throw new Error('Navbar expand control missing');
+          expandButton.click();
+        }
+      })()`);
+      await waitFor(
+        browser,
+        '!!document.querySelector(\'[role="treeitem"][title^="Hamburger Button"]\')',
+        'Hamburger Button child row after expanding Navbar',
+      );
       await browser.click('[role="treeitem"][title^="Hamburger Button"]');
       await waitFor(
         browser,
@@ -322,6 +356,16 @@ describe('Prototype Canvas Phase 1 render gate and state freeze (Chromium)', () 
         '!!document.querySelector("[data-node-id=drawer-panel]")',
         'Open drawer layer rendered by Interact Mode',
       );
+      const midTweenEvidence = await browser.evaluate(`(() => {
+        const wrapper = document.querySelector('[data-node-id="drawer-panel"]');
+        const shape = wrapper?.querySelector('rect');
+        return {
+          runtimeTransform: wrapper?.getAttribute('transform') ?? null,
+          shapeX: shape?.getAttribute('x') ?? null,
+        };
+      })()`);
+      expect(midTweenEvidence.runtimeTransform).not.toBeNull();
+      expect(midTweenEvidence.shapeX).toBe('90');
       await browser.click('[data-testid="main-prototype-edit-mode"]');
       await waitFor(
         browser,
@@ -333,6 +377,15 @@ describe('Prototype Canvas Phase 1 render gate and state freeze (Chromium)', () 
         'document.querySelector(".prototype-state-inspector h3")?.textContent === "Open"',
         'Prototype inspector follows the frozen Open state',
       );
+      const settledTweenEvidence = await browser.evaluate(`(() => {
+        const wrapper = document.querySelector('[data-node-id="drawer-panel"]');
+        const shape = wrapper?.querySelector('rect');
+        return {
+          runtimeTransform: wrapper?.getAttribute('transform') ?? null,
+          shapeX: shape?.getAttribute('x') ?? null,
+        };
+      })()`);
+      expect(settledTweenEvidence).toEqual({ runtimeTransform: null, shapeX: '110' });
 
       const overlayEvidence = await browser.evaluate(`(() => {
         const drawer = document.querySelector('[data-node-id="drawer-panel"]');
@@ -514,7 +567,7 @@ describe('Prototype Canvas Phase 1 render gate and state freeze (Chromium)', () 
                 targetStateId: 'open',
                 trigger: { type: 'click' },
                 action: { type: 'setState', targetStateId: 'open' },
-                motion: { easing: 'ease-out', durationMs: 140 },
+                motion: { easing: 'ease-out', durationMs: 4000 },
               },
             },
           },
@@ -570,6 +623,16 @@ describe('Prototype Canvas Phase 1 render gate and state freeze (Chromium)', () 
         '!!document.querySelector("[data-node-id=component-drawer]")',
         'Component Drawer opened by delegated Canvas input',
       );
+      const componentMidTweenEvidence = await browser.evaluate(`(() => {
+        const wrapper = document.querySelector('[data-node-id="component-drawer"]');
+        const shape = wrapper?.querySelector('rect');
+        return {
+          runtimeTransform: wrapper?.getAttribute('transform') ?? null,
+          shapeX: shape?.getAttribute('x') ?? null,
+        };
+      })()`);
+      expect(componentMidTweenEvidence.runtimeTransform).not.toBeNull();
+      expect(componentMidTweenEvidence.shapeX).toBe('80');
 
       await browser.click('[data-testid="component-prototype-edit-mode"]');
       await waitFor(
@@ -577,6 +640,15 @@ describe('Prototype Canvas Phase 1 render gate and state freeze (Chromium)', () 
         'document.querySelector("[data-testid=component-editing-state]")?.textContent.includes("Open")',
         'Component state frozen in Edit Mode',
       );
+      const componentSettledTweenEvidence = await browser.evaluate(`(() => {
+        const wrapper = document.querySelector('[data-node-id="component-drawer"]');
+        const shape = wrapper?.querySelector('rect');
+        return {
+          runtimeTransform: wrapper?.getAttribute('transform') ?? null,
+          shapeX: shape?.getAttribute('x') ?? null,
+        };
+      })()`);
+      expect(componentSettledTweenEvidence).toEqual({ runtimeTransform: null, shapeX: '105' });
       await browser.click('[data-testid="component-reset-prototype-state"]');
       await waitFor(
         browser,
