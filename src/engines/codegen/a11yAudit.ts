@@ -8,7 +8,7 @@ import type {
   SemanticHtmlTag,
 } from '../../core/document/types';
 import { applyAutoLayoutToNodes } from '../layout/autoLayout';
-import { resolveSemanticTag } from './htmlCssCompiler';
+import { resolveSemanticTag } from './compilerSharedUtils';
 import { sanitizeHref } from './sanitize';
 
 export type A11yIssueSeverity = 'error' | 'warning' | 'info';
