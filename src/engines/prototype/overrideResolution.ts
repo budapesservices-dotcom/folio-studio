@@ -31,6 +31,19 @@ import type { LayerPropertyTransitionSpec } from './layerTransition';
 import { serializeVisualTransformToCss, type TransformVisualValues } from './transformValue';
 
 export interface PrototypeNodeOverride {
+  x?: number;
+  y?: number;
+  width?: number;
+  height?: number;
+  rotation?: number;
+  scaleX?: number;
+  scaleY?: number;
+  visualOffset?: { x: number; y: number };
+  customPivot?: { x: number; y: number };
+  style?: Record<string, unknown>;
+  effects?: DesignNode['effects'];
+  cssFilters?: DesignNode['cssFilters'];
+  surface3d?: DesignNode['surface3d'];
   visible?: boolean;
   text?: string;
   fill?: string;
@@ -398,13 +411,28 @@ export function applyPrototypeOverrideToNode<T extends DesignNode>(
 ): T {
   if (!override) return node;
 
+  const source = override as unknown as Record<string, unknown>;
+  const current = node as unknown as Record<string, unknown>;
+  const nodePatch: Record<string, unknown> = {};
+  let changed = false;
+
+  // Canonical document properties are applied as immutable top-level patches.
+  // This path is shared by Canvas, Live Preview and static scene preparation.
+  for (const property of [
+    'x', 'y', 'width', 'height', 'rotation', 'scaleX', 'scaleY',
+    'visualOffset', 'customPivot', 'effects', 'cssFilters', 'surface3d',
+  ] as const) {
+    const value = source[property];
+    if (value !== undefined && value !== current[property]) {
+      nodePatch[property] = value;
+      changed = true;
+    }
+  }
+
   let nextVisible = node.visible;
   let nextOpacity = node.opacity;
   let nextText = node.type === 'text' ? node.text : undefined;
-  let styleChanged = false;
-  let nextStyle: Record<string, unknown> | undefined;
   let nextVariantSelection = node.type === 'component-instance' ? node.variantSelection : undefined;
-  let changed = false;
 
   if (override.visible !== undefined && override.visible !== node.visible) {
     nextVisible = override.visible;
@@ -426,24 +454,22 @@ export function applyPrototypeOverrideToNode<T extends DesignNode>(
     changed = true;
   }
 
-  if (override.fill !== undefined && 'style' in node && node.style && 'fill' in node.style) {
+  let nextStyle: Record<string, unknown> | undefined;
+  if ('style' in node && node.style) {
     const baseStyle = node.style as unknown as Record<string, unknown>;
-    const hasMultiFills = Array.isArray(baseStyle.fills) && baseStyle.fills.length > 0;
-    if (baseStyle.fill !== override.fill || hasMultiFills) {
-      nextStyle = { ...(nextStyle ?? baseStyle), fill: override.fill };
-      if (hasMultiFills) {
-        delete nextStyle.fills;
-      }
-      styleChanged = true;
-      changed = true;
+    const stylePatch = override.style && typeof override.style === 'object' && !Array.isArray(override.style)
+      ? { ...(override.style as Record<string, unknown>) }
+      : {};
+    for (const property of [
+      'fill', 'stroke', 'radius', 'fontSize', 'fontWeight',
+      'letterSpacing', 'lineHeight', 'textAlign', 'textTransform',
+    ] as const) {
+      const value = source[property];
+      if (value !== undefined) stylePatch[property] = value;
     }
-  }
-
-  if (override.stroke !== undefined && 'style' in node && node.style && 'stroke' in node.style) {
-    const baseStyle = (nextStyle ?? node.style) as unknown as Record<string, unknown>;
-    if (baseStyle.stroke !== override.stroke) {
-      nextStyle = { ...baseStyle, stroke: override.stroke };
-      styleChanged = true;
+    const styleKeys = Object.keys(stylePatch);
+    if (styleKeys.some((key) => baseStyle[key] !== stylePatch[key])) {
+      nextStyle = { ...baseStyle, ...stylePatch };
       changed = true;
     }
   }
@@ -464,10 +490,11 @@ export function applyPrototypeOverrideToNode<T extends DesignNode>(
 
   const updated = {
     ...node,
+    ...nodePatch,
     visible: nextVisible,
     opacity: nextOpacity,
     ...(node.type === 'text' && nextText !== undefined ? { text: nextText } : {}),
-    ...(styleChanged && nextStyle ? { style: nextStyle } : {}),
+    ...(nextStyle ? { style: nextStyle } : {}),
     ...(node.type === 'component-instance' && nextVariantSelection
       ? { variantSelection: nextVariantSelection }
       : {}),
