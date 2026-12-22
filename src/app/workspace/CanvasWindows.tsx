@@ -37,11 +37,14 @@ import {
   clampAnimationTimelineRatio,
   stepAnimationTimelineRatio,
 } from './animationWorkspaceModel';
-import {
-  BoneAnimationTimeline,
-  type BoneAnimationTimelineProps,
-  type TimelineWorkspaceMode,
+import type {
+  BoneAnimationTimelineProps,
+  TimelineWorkspaceMode,
 } from './BoneAnimationTimeline';
+
+const BoneAnimationTimeline = lazy(() =>
+  import('./BoneAnimationTimeline').then((module) => ({ default: module.BoneAnimationTimeline })),
+);
 import type { StateMachinePanelProps } from './StateMachinePanel';
 
 const StateMachinePanel = lazy(() =>
@@ -1050,6 +1053,9 @@ export function MainCanvasWindow({
                     />
                     </Suspense>
                   ) : (
+                    <Suspense
+                      fallback={<div class="panel-loading" role="status" aria-live="polite">Loading Bone Animation runtime…</div>}
+                    >
                     <BoneAnimationTimeline
                       {...pageRigTimeline}
                       modeSwitcher={
@@ -1065,6 +1071,7 @@ export function MainCanvasWindow({
                           : undefined
                       }
                     />
+                    </Suspense>
                   )}
                 </section>
               </div>
