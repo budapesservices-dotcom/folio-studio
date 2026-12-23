@@ -71,9 +71,9 @@ async function createBrowserFixture(prefix) {
 }
 
 async function seedMainCanvasActions(browser) {
-  return browser.evaluate('(' + (async function seed() {
-    const factory = await import(new URL('/src/core/document/factory.ts', location.origin).href);
-    const persistence = await import(new URL('/src/core/persistence/indexedDb.ts', location.origin).href);
+  return browser.evaluate('(' + (async function seed(load) {
+    const factory = await load('/src/core/document/factory.ts');
+    const persistence = await load('/src/core/persistence/indexedDb.ts');
     const project = factory.createInitialProject('Prototype Canvas Phase 2 Main Canvas Browser');
     const page = project.pages.find((item) => item.id === project.activePageId) ?? project.pages[0];
     const makeRect = (id, name, x, y) => {
@@ -185,14 +185,14 @@ async function seedMainCanvasActions(browser) {
     };
     await persistence.saveProjectAndActivate(project);
     return { pageId: page.id, destinationPageId: destinationPage.id };
-  }).toString() + ')()');
+  }).toString() + ')(async (path) => import(new URL(path, location.origin).href))');
 }
 
 async function seedCustomLogicProject(browser) {
-  return browser.evaluate('(' + (async function seed() {
-    const factory = await import(new URL('/src/core/document/factory.ts', location.origin).href);
-    const persistence = await import(new URL('/src/core/persistence/indexedDb.ts', location.origin).href);
-    const helpers = await import(new URL('/src/app/workspace/nodeLogicGraphHelpers.ts', location.origin).href);
+  return browser.evaluate('(' + (async function seed(load) {
+    const factory = await load('/src/core/document/factory.ts');
+    const persistence = await load('/src/core/persistence/indexedDb.ts');
+    const helpers = await load('/src/app/workspace/nodeLogicGraphHelpers.ts');
     const project = factory.createInitialProject('Prototype Canvas Phase 2 Custom Logic Browser');
     const page = project.pages.find((item) => item.id === project.activePageId) ?? project.pages[0];
     const source = factory.createRectNode();
@@ -264,13 +264,13 @@ async function seedCustomLogicProject(browser) {
       sideEffectNodeId,
       originalNodeCount: graph.nodes.length,
     };
-  }).toString() + ')()');
+  }).toString() + ')(async (path) => import(new URL(path, location.origin).href))');
 }
 
 async function seedComponentInstanceScrollProject(browser) {
-  return browser.evaluate('(' + (async function seed() {
-    const factory = await import(new URL('/src/core/document/factory.ts', location.origin).href);
-    const persistence = await import(new URL('/src/core/persistence/indexedDb.ts', location.origin).href);
+  return browser.evaluate('(' + (async function seed(load) {
+    const factory = await load('/src/core/document/factory.ts');
+    const persistence = await load('/src/core/persistence/indexedDb.ts');
     const project = factory.createInitialProject('Prototype Canvas Phase 2 Component Scroll Browser');
     const page = project.pages.find((item) => item.id === project.activePageId) ?? project.pages[0];
     const section = factory.createTextNode();
@@ -373,14 +373,14 @@ async function seedComponentInstanceScrollProject(browser) {
     project.components = [component];
     await persistence.saveProjectAndActivate(project);
     return { pageId: page.id, componentId, sectionId: section.id };
-  }).toString() + ')()');
+  }).toString() + ')(async (path) => import(new URL(path, location.origin).href))');
 }
 
 async function readSavedProject(browser) {
-  return browser.evaluate('(' + (async function read() {
-    const persistence = await import(new URL('/src/core/persistence/indexedDb.ts', location.origin).href);
+  return browser.evaluate('(' + (async function read(load) {
+    const persistence = await load('/src/core/persistence/indexedDb.ts');
     return persistence.loadMostRecentProject();
-  }).toString() + ')()');
+  }).toString() + ')(async (path) => import(new URL(path, location.origin).href))');
 }
 
 describe('Prototype Canvas Phase 2 — real Chromium end-to-end', () => {
