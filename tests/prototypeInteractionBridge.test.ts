@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { ComponentDefinition, FolioDocument, PrototypeScopeAST } from '../src/core/document/types';
-import { isDisabledPrototypePath, dispatchPrototypeScopeEvent, type PrototypeScopeEventRuntime } from '../src/engines/prototype/prototypeInteractionBridge';
+import { applyPrototypeScopeModeUpdate, isDisabledPrototypePath, dispatchPrototypeScopeEvent, type PrototypeScopeEventRuntime } from '../src/engines/prototype/prototypeInteractionBridge';
 import { resolvePrototypeScopeAction, resolvePrototypeScrollTransition, resolvePrototypeScopeTransition } from '../src/engines/prototype/scopeEventEvaluator';
 
 const pageDocument = {
@@ -126,5 +126,64 @@ describe('Prototype reversible interaction bridge', () => {
       ['base', 'pressed'],
       ['pressed', 'base'],
     ]);
+  });
+});
+
+describe('Prototype Edit Mode state restoration', () => {
+  const scope: PrototypeScopeAST = {
+    schemaVersion: 1,
+    scopeId: 'page:home',
+    scopeKind: 'page',
+    initialStateId: 'closed',
+    states: {
+      closed: { id: 'closed', name: 'Closed', layer: 'base', propertyOverrides: {}, addedNodeIds: [], graphPosition: { x: 0, y: 0 } },
+      open: { id: 'open', name: 'Open', layer: 'modifier', propertyOverrides: {}, addedNodeIds: [], graphPosition: { x: 220, y: 0 } },
+      selected: { id: 'selected', name: 'Selected', layer: 'modifier', propertyOverrides: {}, addedNodeIds: [], graphPosition: { x: 440, y: 0 } },
+    },
+    transitions: {},
+  };
+
+  it('preserves an explicit Edit Mode preview over the latest Interact Mode state', () => {
+    const currentStateByScopeRef = { current: new Map([['page:home', 'open']]) };
+    let settledStateId = '';
+    let memoryPatch: Record<string, unknown> = {};
+    applyPrototypeScopeModeUpdate({
+      scopeId: 'page:home',
+      mode: 'edit',
+      scope,
+      document: null,
+      workspace: 'main',
+      memory: { mode: 'interact', editPreviewStateId: 'selected', autoRevealNodeIds: [] },
+      currentStateByScopeRef,
+      resolveNodeOverrides: (stateId) => { settledStateId = stateId; return {}; },
+      settleScopeAnimation: () => undefined,
+      updateMemory: (patch) => { memoryPatch = patch; },
+    });
+
+    expect(settledStateId).toBe('selected');
+    expect(currentStateByScopeRef.current.get('page:home')).toBe('selected');
+    expect(memoryPatch).toEqual({ mode: 'edit', editPreviewStateId: 'selected' });
+  });
+
+  it('freezes the last runtime state when Edit Mode had no explicit preview selection', () => {
+    const currentStateByScopeRef = { current: new Map([['page:home', 'open']]) };
+    let settledStateId = '';
+    let memoryPatch: Record<string, unknown> = {};
+    applyPrototypeScopeModeUpdate({
+      scopeId: 'page:home',
+      mode: 'edit',
+      scope,
+      document: null,
+      workspace: 'main',
+      memory: { mode: 'interact', editPreviewStateId: null, autoRevealNodeIds: [] },
+      currentStateByScopeRef,
+      resolveNodeOverrides: (stateId) => { settledStateId = stateId; return {}; },
+      settleScopeAnimation: () => undefined,
+      updateMemory: (patch) => { memoryPatch = patch; },
+    });
+
+    expect(settledStateId).toBe('open');
+    expect(currentStateByScopeRef.current.get('page:home')).toBe('open');
+    expect(memoryPatch).toEqual({ mode: 'edit', editPreviewStateId: 'open' });
   });
 });
