@@ -219,8 +219,7 @@ describe('Prototype Interact Mode persistent state frames', () => {
       evaluateLayerTransitionProgress: vi.fn((progress: number) => progress),
       samplePrototypeScopeAnimationTracks: vi.fn(() => ({})),
     } as unknown as PrototypeScopeEventRuntime;
-    try {
-      runPrototypeScopeTransition(
+    runPrototypeScopeTransition(
         {
           currentStateByScopeRef, animationFrameIdsByScopeRef,
           getMemory: () => ({ mode: 'interact', editPreviewStateId: null, autoRevealNodeIds: [] }),
