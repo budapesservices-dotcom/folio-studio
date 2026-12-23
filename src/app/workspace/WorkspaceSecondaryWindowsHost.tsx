@@ -1,7 +1,8 @@
 import type { RefObject } from 'preact';
 import { lazy, Suspense } from 'preact/compat';
+import { useEffect, useState } from 'preact/hooks';
 import { buildVisualBoundsOptionsFromOverrides, computeResizeArtboardToContent } from './canvasViewState';
-import type { AssetReference, FolioDocument, FolioPage, FolioProject } from '../../core/document/types';
+import type { AssetReference, FolioDocument, FolioPage, FolioProject, PrototypeScopeKind } from '../../core/document/types';
 import type { NativeCommandEnvelope } from '../../core/commands/types';
 import type { CanvasContextMenuActions } from '../../engines/canvas/Canvas';
 import type { CanvasProps } from '../../engines/canvas/canvasTypes';
@@ -14,6 +15,7 @@ const AnimationWorkspaceWindow = lazy(() =>
 import { ComponentCanvasWindow, NodeLogicWindow } from './CanvasWindows';
 
 const LazyPrototypeCanvasWorkspace = lazy(() => import('./PrototypeCanvasWorkspace').then((module) => ({ default: module.PrototypeCanvasWorkspace })));
+const LazyPrototypeEdgeNodeLogicProjection = lazy(() => import('./PrototypeEdgeNodeLogicProjection').then((module) => ({ default: module.PrototypeEdgeNodeLogicProjection })));
 import type { NodeLogicOwnerContext } from './nodeLogicGraphHelpers';
 import type { CanvasPathStudioBridge } from './useCanvasPathStudioBridge';
 import type { MotionPlaybackController } from './useMotionPlayback';
@@ -157,6 +159,21 @@ export function WorkspaceSecondaryWindowsHost({
   onRuntimeSnapshotChange,
   rigEditor,
 }: WorkspaceSecondaryWindowsHostProps) {
+  const [prototypeLogicEdgeId, setPrototypeLogicEdgeId] = useState<string | null>(null);
+  const prototypeComponentOwner = activeEditorId === 'component' && componentMaster.editingComponent
+    ? project.components.find((item) => item.id === componentMaster.editingComponent!.id)
+    : undefined;
+  const prototypePageOwner = project.pages.find((item) => item.id === activePageId);
+  const prototypeOwner = prototypeComponentOwner ?? prototypePageOwner;
+  const prototypeScopeKind: PrototypeScopeKind = prototypeComponentOwner ? 'component' : 'page';
+  const prototypeOwnerId = prototypeOwner?.id ?? activePageId;
+  const prototypeScope = prototypeOwner?.prototypeScope;
+  const prototypeLogicEdge = prototypeLogicEdgeId ? prototypeScope?.transitions[prototypeLogicEdgeId] : undefined;
+
+  useEffect(() => {
+    if (!prototypeCanvasVisible || !prototypeLogicEdge?.customLogicPatch) setPrototypeLogicEdgeId(null);
+  }, [prototypeCanvasVisible, prototypeOwnerId, prototypeLogicEdge?.customLogicPatch]);
+
   return (
     <>
       <div class="prototype-canvas-host-control">
@@ -197,11 +214,39 @@ export function WorkspaceSecondaryWindowsHost({
               nodes={nodes}
               commandClient={mainCommandClient}
               onClose={onTogglePrototypeCanvas}
+              onOpenCustomLogic={setPrototypeLogicEdgeId}
               onSelectStatePreview={(stateId) => onSelectPrototypeStatePreview?.(`${scopeKind}:${ownerId}`, stateId)}
             />
           </Suspense>
         );
       })()}
+      {prototypeCanvasVisible && prototypeLogicEdgeId && prototypeLogicEdge?.customLogicPatch && (
+        <Suspense fallback={<div class="prototype-edge-logic-loading" role="status">Loading Custom Logic editor…</div>}>
+          <LazyPrototypeEdgeNodeLogicProjection
+            project={project}
+            activePageId={activePageId}
+            scopeKind={prototypeScopeKind}
+            ownerId={prototypeOwnerId}
+            transitionId={prototypeLogicEdgeId}
+            customLogicPatch={prototypeLogicEdge.customLogicPatch}
+            commandClient={mainCommandClient}
+            onUpdate={(customLogicPatch) => mainCommandClient.updatePrototypeScope(
+              prototypeScopeKind,
+              prototypeOwnerId,
+              { type: 'transition.custom-logic.update', transitionId: prototypeLogicEdgeId, customLogicPatch },
+              'Update edge Custom Logic',
+            )}
+            onDetach={() => mainCommandClient.updatePrototypeScope(
+              prototypeScopeKind,
+              prototypeOwnerId,
+              { type: 'transition.custom-logic.detach', transitionId: prototypeLogicEdgeId },
+              'Detach edge Custom Logic',
+            )}
+            onClose={() => setPrototypeLogicEdgeId(null)}
+            onNotice={onNotice}
+          />
+        </Suspense>
+      )}
       <ComponentCanvasWindow
         prototypeMode={componentPrototypeMode}
         editingStateLabel={componentEditingStateLabel}
