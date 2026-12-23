@@ -140,16 +140,16 @@ function isPrototypeMotion(value: unknown): value is PrototypeTransitionEdge['mo
 export function isPrototypeTransitionPatch(value: unknown): value is Partial<Pick<
   PrototypeTransitionEdge, 'sourceStateId' | 'sourceNodeId' | 'targetStateId' | 'trigger' | 'action' | 'motion'
 >> {
-  if (!isRecord(value) || !Object.keys(value).length ||
-      !hasOnlyKeys(value, ['sourceStateId', 'sourceNodeId', 'targetStateId', 'trigger', 'action', 'motion'])) return false;
-  return (
-    (value.sourceStateId === undefined || (isString(value.sourceStateId) && !!value.sourceStateId.trim())) &&
-    (value.sourceNodeId === undefined || (isString(value.sourceNodeId) && !!value.sourceNodeId.trim())) &&
-    (value.targetStateId === undefined || (isString(value.targetStateId) && !!value.targetStateId.trim())) &&
-    (value.trigger === undefined || isPrototypeTrigger(value.trigger)) &&
-    (value.action === undefined || isPrototypeAction(value.action)) &&
-    (value.motion === undefined || isPrototypeMotion(value.motion))
-  );
+  return isRecord(value) && Object.keys(value).length > 0 &&
+    hasOnlyKeys(value, ['sourceStateId', 'sourceNodeId', 'targetStateId', 'trigger', 'action', 'motion']) &&
+    isPrototypeTransitionEdge({
+      id: '__prototype_patch__',
+      sourceStateId: '__prototype_source__',
+      trigger: { type: 'click' },
+      action: { type: 'closeOverlay' },
+      motion: { easing: 'linear', durationMs: 0 },
+      ...value,
+    });
 }
 
 export function isPrototypeCustomLogicPatch(value: unknown): value is PrototypeCustomLogicPatch {
@@ -159,18 +159,11 @@ export function isPrototypeCustomLogicPatch(value: unknown): value is PrototypeC
       !Array.isArray(value.sideEffectNodeIds) || value.sideEffectNodeIds.length > MAX_PROTOTYPE_NODES_PER_STATE ||
       value.preservedRawGraph !== true || !isAstDepthWithinLimit(value) ||
       !Array.isArray(value.nodes) || value.nodes.length > MAX_PROTOTYPE_NODES_PER_STATE ||
-      !Array.isArray(value.connections) || value.connections.length > MAX_PROTOTYPE_NODES_PER_STATE * 4 ||
-      validateLogicGraphFragment(value.nodes, value.connections) === null) return false;
-  const nodeIds = new Set((value.nodes as Array<{ id: string }>).map((node) => node.id));
-  const validUniqueIds = (list: unknown[]) => {
-    const seen = new Set<string>();
-    return list.every((id) => {
-      if (!isString(id) || !nodeIds.has(id) || seen.has(id)) return false;
-      seen.add(id);
-      return true;
-    });
-  };
-  return validUniqueIds(value.guardNodeIds) && validUniqueIds(value.sideEffectNodeIds);
+      !Array.isArray(value.connections) || value.connections.length > MAX_PROTOTYPE_NODES_PER_STATE * 4) return false;
+  const nodeIds = validateLogicGraphFragment(value.nodes, value.connections);
+  const validIds = (ids: unknown[]) => nodeIds !== null && new Set(ids).size === ids.length &&
+    ids.every((id) => isString(id) && nodeIds.has(id));
+  return validIds(value.guardNodeIds) && validIds(value.sideEffectNodeIds);
 }
 
 export function isPrototypeTransitionEdge(value: unknown): value is PrototypeTransitionEdge {
