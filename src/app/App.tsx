@@ -41,7 +41,7 @@ import { WorkspaceSecondaryWindowsHost } from './workspace/WorkspaceSecondaryWin
 import { WorkspaceShellOverlays } from './workspace/WorkspaceShellOverlays';
 import { isNodeLogicWorkspaceActive, shouldShowGlobalToolRail } from './workspace/workspaceWindowVisibility';
 import { useAnimationWorkspaceAfterRigPreload, useRigEditorController } from './workspace/useRigEditorController';
-import type { DocumentRigPoseInput } from '../core/document/types';
+import type { DocumentRigPoseInput, PrototypeAction } from '../core/document/types';
 import type { WorkspaceToolMode } from '../engines/canvas/tools/types';
 import { usePrototypeCanvasWorkspaceBridge } from './workspace/usePrototypeCanvasWorkspaceBridge';
 import { useWorkspaceLogicRuntimeSnapshot } from './workspace/useWorkspaceLogicRuntimeSnapshot';
@@ -680,8 +680,56 @@ export function App() {
       : null;
   const activeLogicRuntime = activeEditorId === 'component' ? componentLogicRuntime : pageLogicRuntime;
 
+  const handlePrototypeAction = useCallback((action: PrototypeAction) => {
+    if (action.type === 'navigatePage') {
+      const targetPage = state.project.pages.find((page) => page.id === action.targetPageId);
+      if (!targetPage) {
+        setNotice('Prototype navigation target page was not found.');
+        return;
+      }
+      windows.openMainCanvas();
+      setActiveEditorId('main');
+      pageActions.switchPage(targetPage);
+      return;
+    }
+    if (action.type === 'scrollToSection') {
+      const target = Array.from(document.querySelectorAll<HTMLElement | SVGElement>('[data-node-id]'))
+        .find((element) => element.getAttribute('data-node-id') === action.sectionId);
+      if (!target) {
+        setNotice('Prototype scroll target section was not found in the active Canvas.');
+        return;
+      }
+      target.scrollIntoView({
+        behavior: action.behavior === 'smooth' ? 'smooth' : 'auto',
+        block: 'center',
+        inline: 'center',
+      });
+      return;
+    }
+    if (action.type === 'externalUrl') {
+      let target: URL;
+      try {
+        target = new URL(action.url, window.location.href);
+      } catch {
+        setNotice('Prototype external URL is invalid.');
+        return;
+      }
+      if (target.protocol !== 'https:' && target.protocol !== 'http:') {
+        setNotice('Prototype external URL must use HTTP or HTTPS.');
+        return;
+      }
+      if (action.newTab) {
+        const opened = window.open(target.toString(), '_blank', 'noopener,noreferrer');
+        if (!opened) setNotice('The browser blocked the Prototype external link popup.');
+      } else {
+        window.location.assign(target.toString());
+      }
+    }
+  }, [pageActions.switchPage, setNotice, state.project.pages, windows.openMainCanvas]);
+
   const prototypeBridge = usePrototypeCanvasWorkspaceBridge({
     activeEditorId,
+    onPrototypeAction: (action) => handlePrototypeAction(action),
     prototypeInteractModeRef,
     activePage,
     components: state.project.components,
