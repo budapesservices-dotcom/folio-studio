@@ -97,6 +97,20 @@ function resolveStateOverrides(
  * Merge override patches at the property level so a visibility-only patch does
  * not discard state geometry, opacity, text, or style values for the same node.
  */
+function resolveComponentInstanceStateOverrides(
+  scope: PrototypeScopeAST,
+  stateId: string,
+  instanceId: string,
+): Record<string, PrototypeNodeOverride> {
+  const state = scope.states[stateId];
+  if (!state) return {};
+  const prefix = `${instanceId}__`;
+  return Object.fromEntries(Object.entries(state.propertyOverrides).map(([nodeId, properties]) => [
+    `${prefix}${nodeId}`,
+    properties as PrototypeNodeOverride,
+  ]));
+}
+
 function mergeNodeOverrides(
   ...sources: Array<Readonly<Record<string, PrototypeNodeOverride>> | undefined>
 ): Record<string, PrototypeNodeOverride> {
@@ -221,7 +235,11 @@ export function usePrototypeCanvasWorkspaceBridge({
   const [overlayVisibilityOverridesByScope, setOverlayVisibilityOverridesByScope] = useState<
     Record<string, Readonly<Record<string, PrototypeNodeOverride>>>
   >({});
+  const [componentInstanceOverridesByPageScope, setComponentInstanceOverridesByPageScope] = useState<
+    Record<string, Readonly<Record<string, PrototypeNodeOverride>>>
+  >({});
   const scrollTriggerActiveByScopeRef = useRef(new Map<string, Map<string, boolean>>());
+  const componentInstanceStateByPageScopeRef = useRef(new Map<string, Map<string, string>>());
   // updateScopeMemory synchronizes this ref before scheduling state updates.
   // Do not overwrite it from a possibly stale render during batched UI transitions.
   const uiMemoryByScopeRef = useRef(uiMemoryByScope);
@@ -330,7 +348,8 @@ export function usePrototypeCanvasWorkspaceBridge({
     // the imperative frame continues to own interpolation.
     animationVisibilityOverridesByScope[pageScopeId],
     overlayVisibilityOverridesByScope[pageScopeId],
-  ), [pageRuntimeOverrides, pageAutoRevealOverrides, activePage.prototypeScope, pageMemory.editPreviewStateId, animationVisibilityOverridesByScope, overlayVisibilityOverridesByScope, pageScopeId]);
+    componentInstanceOverridesByPageScope[pageScopeId],
+  ), [pageRuntimeOverrides, pageAutoRevealOverrides, activePage.prototypeScope, pageMemory.editPreviewStateId, animationVisibilityOverridesByScope, overlayVisibilityOverridesByScope, componentInstanceOverridesByPageScope, pageScopeId]);
 
   const componentNodeOverrides = useMemo(() => mergeNodeOverrides(
     componentRuntimeOverrides,
@@ -937,6 +956,158 @@ export function usePrototypeCanvasWorkspaceBridge({
     componentOwner?.prototypeScope,
     componentScopeId,
     handleScopeEvent,
+  ]);
+
+  useEffect(() => {
+    if (pageMemory.mode !== 'interact' || typeof document === 'undefined') return;
+    let disposed = false;
+    const handleScrollProgress = (nativeEvent: Event) => {
+      const detail = (nativeEvent as CustomEvent<{
+        sectionId?: string | null;
+        progress?: number;
+        componentId?: string | null;
+        instanceId?: string | null;
+      }>).detail;
+      if (!detail || typeof detail.sectionId !== 'string' ||
+          !Number.isFinite(detail.progress) || detail.progress === undefined) return;
+
+      const candidates: Array<{
+        scopeId: string;
+        scope: PrototypeScopeAST;
+        instanceId: string | null;
+      }> = [];
+      if (detail.componentId && detail.instanceId) {
+        const component = components.find((item) => item.id === detail.componentId);
+        if (component?.prototypeScope) {
+          candidates.push({
+            scopeId: `component:${component.id}`,
+            scope: component.prototypeScope,
+            instanceId: detail.instanceId,
+          });
+        }
+      }
+      if (activePage.prototypeScope) {
+        candidates.push({
+          scopeId: pageScopeId,
+          scope: activePage.prototypeScope,
+          instanceId: detail.instanceId ?? null,
+        });
+      }
+
+      for (const candidate of candidates) {
+        const scrollEdges = Object.values(candidate.scope.transitions).filter((edge) =>
+          edge.trigger.type === 'scrollTrigger' &&
+          (edge.trigger.targetInstanceId === undefined || edge.trigger.targetInstanceId === candidate.instanceId) &&
+          (edge.trigger.sectionId === detail.sectionId ||
+            (candidate.instanceId !== null && detail.sectionId === `${candidate.instanceId}__${edge.trigger.sectionId}`)),
+        );
+        if (scrollEdges.length === 0) continue;
+        const instanceKey = candidate.instanceId ?? '__page__';
+        const activationKey = `${candidate.scopeId}:${instanceKey}`;
+        let activeEdges = scrollTriggerActiveByScopeRef.current.get(activationKey);
+        if (!activeEdges) {
+          activeEdges = new Map<string, boolean>();
+          scrollTriggerActiveByScopeRef.current.set(activationKey, activeEdges);
+        }
+        const instanceStates = candidate.instanceId
+          ? componentInstanceStateByPageScopeRef.current.get(pageScopeId)
+          : undefined;
+        const currentStateId = candidate.instanceId
+          ? (instanceStates?.get(candidate.instanceId) ?? candidate.scope.initialStateId)
+          : currentStateForScope(candidate.scopeId, candidate.scope, pageMemory);
+
+        for (const edge of scrollEdges) {
+          const wasActive = activeEdges.get(edge.id) === true;
+          const isActive = detail.progress >= edge.trigger.start && detail.progress <= edge.trigger.end;
+          activeEdges.set(edge.id, isActive);
+          if (!isActive || wasActive || edge.sourceStateId !== currentStateId) continue;
+          void loadPrototypeScopeEventRuntime().then((runtime) => {
+            if (disposed) return;
+            const match = runtime.resolvePrototypeScrollTransition(
+              candidate.scope,
+              currentStateId,
+              detail.sectionId!,
+              detail.progress!,
+              candidate.instanceId,
+            );
+            if (!match || match.transition.id !== edge.id) return;
+            const action = match.transition.action;
+            if (action.type === 'setState' || action.type === 'toggleState') {
+              const nextStateId = action.type === 'setState'
+                ? action.targetStateId
+                : currentStateId === action.stateAId ? action.stateBId
+                  : currentStateId === action.stateBId ? action.stateAId : null;
+              if (!nextStateId || !candidate.scope.states[nextStateId]) return;
+              const targetInstanceId = action.type === 'setState'
+                ? (action.targetInstanceId ?? candidate.instanceId)
+                : candidate.instanceId;
+              if (targetInstanceId) {
+                const nextOverrides = resolveComponentInstanceStateOverrides(candidate.scope, nextStateId, targetInstanceId);
+                setComponentInstanceOverridesByPageScope((current) => {
+                  const merged = { ...(current[pageScopeId] ?? {}) };
+                  const prefix = `${targetInstanceId}__`;
+                  for (const nodeId of Object.keys(merged)) {
+                    if (nodeId.startsWith(prefix)) delete merged[nodeId];
+                  }
+                  Object.assign(merged, nextOverrides);
+                  return { ...current, [pageScopeId]: merged };
+                });
+                const states = componentInstanceStateByPageScopeRef.current.get(pageScopeId) ?? new Map<string, string>();
+                states.set(targetInstanceId, nextStateId);
+                componentInstanceStateByPageScopeRef.current.set(pageScopeId, states);
+              } else {
+                runScopeTransition(
+                  candidate.scopeId,
+                  candidate.scope,
+                  pageDocument,
+                  'main',
+                  pageAmbientOverrides,
+                  match.fromStateId,
+                  nextStateId,
+                  match.transition,
+                  runtime,
+                );
+              }
+              return;
+            }
+            if (action.type === 'openOverlay') {
+              const overlayNode = pageDocument?.nodes.find((node) => node.id === action.overlayNodeId);
+              if (overlayNode?.overlay) setOverlayVisibility(candidate.scopeId, action.overlayNodeId, true);
+              return;
+            }
+            if (action.type === 'closeOverlay') {
+              closeOverlayVisibility(candidate.scopeId, action.overlayNodeId);
+              return;
+            }
+            onPrototypeAction?.(action, candidate.scopeId);
+          }).catch(() => {
+            if (!disposed) onPrototypeAction?.(
+              { type: 'closeOverlay' },
+              candidate.scopeId,
+            );
+          });
+        }
+      }
+    };
+    document.addEventListener('folio-scroll-progress', handleScrollProgress as EventListener);
+    return () => {
+      disposed = true;
+      document.removeEventListener('folio-scroll-progress', handleScrollProgress as EventListener);
+    };
+  }, [
+    activePage.prototypeScope,
+    activePage.id,
+    components,
+    closeOverlayVisibility,
+    currentStateForScope,
+    onPrototypeAction,
+    pageAmbientOverrides,
+    pageDocument,
+    pageMemory,
+    pageMemory.mode,
+    pageScopeId,
+    runScopeTransition,
+    setOverlayVisibility,
   ]);
 
   useEffect(() => () => {
