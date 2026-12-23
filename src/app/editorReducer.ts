@@ -321,11 +321,8 @@ function applyPrototypeScopeMutation(
         delete transitions[id];
         break;
       case 'transition.custom-logic.attach':
-        if (edge.customLogicPatch) return null;
-        transitions[id] = { ...edge, customLogicPatch: mutation.customLogicPatch };
-        break;
       case 'transition.custom-logic.update':
-        if (!edge.customLogicPatch) return null;
+        if (Boolean(edge.customLogicPatch) === (mutation.type === 'transition.custom-logic.attach')) return null;
         transitions[id] = { ...edge, customLogicPatch: mutation.customLogicPatch };
         break;
       case 'transition.custom-logic.detach': {
