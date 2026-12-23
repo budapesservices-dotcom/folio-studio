@@ -606,12 +606,12 @@ async function launchChromiumAttempt(targetUrl, options, attemptNumber) {
         '(() => { const source = document.querySelector(' + JSON.stringify(sourceSelector) +
         '), target = document.querySelector(' + JSON.stringify(targetSelector) +
         '); if (!source || !target) throw new Error("Drag source or target is missing"); ' +
-        'source.scrollIntoView({ block: "center", inline: "center", behavior: "instant" }); ' +
+        'target.scrollIntoView({ block: "center", inline: "center", behavior: "instant" }); ' +
         'const a = source.getBoundingClientRect(), b = target.getBoundingClientRect(); ' +
         'const start = { x: a.left + a.width / 2, y: a.top + a.height / 2 }; ' +
         'const end = { x: b.left + b.width / 2, y: b.top + b.height / 2 }; ' +
         'const hit = document.elementFromPoint(end.x, end.y); ' +
-        'if (!hit || !(hit === target || target.contains(hit))) throw new Error("Drag target is occluded by: " + (hit?.outerHTML?.slice(0, 180) || "nothing")); ' +
+        'if (!hit || !(hit === target || target.contains(hit))) throw new Error("Drag target is occluded by: " + (hit?.outerHTML?.slice(0, 180) || "nothing") + "; targetRect=" + JSON.stringify(b.toJSON()) + "; viewport=" + innerWidth + "x" + innerHeight); ' +
         'return { start, end }; })()',
       );
       await send('Input.dispatchMouseEvent', {
