@@ -553,7 +553,7 @@ describe('Prototype Canvas Phase 2 — real Chromium end-to-end', () => {
       );
       await waitFor(
         browser,
-        '!!document.querySelector("[data-testid=prototype-edge-inspector]") && Array.from(document.querySelectorAll("[data-testid=prototype-graph-edge-visual]")).some((path) => path.getAttribute("data-edge-id") === ' + JSON.stringify(saved.edgeId) + ' && path.classList.contains("is-selected"))',
+        '!!document.querySelector("[data-testid=prototype-edge-inspector]") && Array.from(document.querySelectorAll("[data-testid=prototype-graph-edge-visual]")).some((path) => path.getAttribute("data-edge-visual-id") === ' + JSON.stringify(saved.edgeId) + ' && path.classList.contains("is-selected"))',
         'selected horizontal edge visual and its quick inspector to match the clicked edge',
         5_000,
       );
@@ -685,6 +685,26 @@ describe('Prototype Canvas Phase 2 — real Chromium end-to-end', () => {
   browserIt('round-trips an edge-owned raw Logic fragment through Custom Logic X-Ray and back to Prototype Canvas', async () => {
     const fixture = await createBrowserFixture('folio-prototype-phase2-custom-logic-');
     const { vite, browser } = fixture;
+    const traceSlowOperation = (label, original) => async (...args) => {
+      const startedAt = Date.now();
+      try {
+        return await original(...args);
+      } catch (error) {
+        const detail = typeof args[0] === 'string' ? args[0].slice(0, 360) : JSON.stringify(args[0] ?? null);
+        console.error('[PrototypeCanvasPhase2XRayTrace] ' + label + ' failed after ' + (Date.now() - startedAt) + 'ms; detail=' + detail + '; error=' + String(error));
+        throw error;
+      } finally {
+        const elapsedMs = Date.now() - startedAt;
+        if (elapsedMs >= 1500) {
+          const detail = typeof args[0] === 'string' ? args[0].slice(0, 240) : JSON.stringify(args[0] ?? null);
+          console.info('[PrototypeCanvasPhase2XRayTrace] ' + label + ' took ' + elapsedMs + 'ms; detail=' + detail);
+        }
+      }
+    };
+    browser.evaluate = traceSlowOperation('Runtime.evaluate', browser.evaluate.bind(browser));
+    browser.click = traceSlowOperation('click', browser.click.bind(browser));
+    browser.focus = traceSlowOperation('focus', browser.focus.bind(browser));
+    browser.send = traceSlowOperation('DevTools input', browser.send.bind(browser));
     try {
       const seed = await seedCustomLogicProject(browser);
       await openSeededApp(browser, vite);
