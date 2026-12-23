@@ -169,7 +169,7 @@ describe('Prototype transition graph and edge-owned Custom Logic', () => {
       sideEffectNodeIds: ['logic-effect'],
       preservedRawGraph: true,
       nodes: [
-        { id: 'logic-guard', type: 'condition', x: 24, y: 36, data: { expression: 'isOpen', metadata: { source: 'manual' } } },
+        { id: 'logic-guard', type: 'condition', x: 24, y: 36, data: { expression: 'isOpen', metadata: 'manual' } },
         { id: 'logic-effect', type: 'set-value', x: 220, y: 36, data: { target: 'aria-expanded', value: true } },
       ],
       connections: [
@@ -212,7 +212,7 @@ describe('Prototype transition graph and edge-owned Custom Logic', () => {
       ...customLogicPatch,
       nodes: customLogicPatch.nodes.map((node) =>
         node.id === 'logic-effect'
-          ? { ...node, data: { ...node.data, value: false, untouched: ['raw', 'preserved'] } }
+          ? { ...node, data: { ...node.data, value: false, untouched: 'raw,preserved' } }
           : node,
       ),
     };
