@@ -123,7 +123,7 @@ export function validatePrototypeScopeUpdatePayload(
         !isNonEmptyString(mutation.transitionId, 128)) {
       return invalid('INVALID_PAYLOAD', 'This transition operation requires a valid transition ID.');
     }
-  } else if (kind === 'transition.custom-logic.attach') {
+  } else if (kind === 'transition.custom-logic.attach' || kind === 'transition.custom-logic.update') {
     if (!hasOnlyKeys(mutation, ['type', 'transitionId', 'customLogicPatch']) ||
         !isNonEmptyString(mutation.transitionId, 128) ||
         !isPrototypeTransitionEdge({
@@ -134,7 +134,7 @@ export function validatePrototypeScopeUpdatePayload(
           motion: { easing: 'linear', durationMs: 0 },
           customLogicPatch: mutation.customLogicPatch,
         })) {
-      return invalid('INVALID_PAYLOAD', 'Attaching custom logic requires a bounded, internally consistent raw LogicNode fragment.');
+      return invalid('INVALID_PAYLOAD', 'Custom logic updates require a bounded, internally consistent raw LogicNode fragment.');
     }
   } else {
     return invalid('INVALID_PAYLOAD', 'The prototype mutation type is not supported.');
