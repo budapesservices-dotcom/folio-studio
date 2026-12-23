@@ -832,7 +832,7 @@ describe('Prototype Canvas Phase 2 — real Chromium end-to-end', () => {
       await waitFor(browser,'window.__folioPhase2ScrollApplied.some((entry) => Math.abs(entry.pageYOffset - (window.__folioPhase2ScrollGeometry.triggerStart + window.__folioPhase2ScrollGeometry.triggerSize * 0.5)) < 2)','sandboxed preview to apply the measured midpoint scroll offset',5_000);
       await waitFor(browser,'window.__folioPhase2ScrollEvents.length > 0','Scroll Experience Engine to publish progress after actual iframe scrolling',5_000);
       const scrollProgressEvents = await browser.evaluate('window.__folioPhase2ScrollEvents');
-      expect(scrollProgressEvents.some((detail) => detail?.componentId === "' + seed.componentId + '" && detail?.instanceId === "scroll-instance-a" && detail?.progress > 0.4 && detail?.progress < 0.6)).toBe(true);
+      expect(scrollProgressEvents.some((detail) => detail?.componentId === seed.componentId && detail?.instanceId === "scroll-instance-a" && detail?.progress > 0.4 && detail?.progress < 0.6)).toBe(true);
       const scrollSources = await browser.evaluate('window.__folioPhase2ScrollSources');
       expect(scrollSources.some((source) => source.ownedFrame && source.opaqueSandboxOrigin)).toBe(true);
       await waitFor(
