@@ -405,6 +405,48 @@ const afterRuntimeTop = topContributors(after, 'canvas-animation-runtime');
 const baselineCanvasTop = topContributors(before, 'canvas-engine', 15);
 const afterCanvasTop = topContributors(after, 'canvas-engine', 15);
 
+function staticChunkGroups(build, graph) {
+  const groups = new Map();
+  for (const file of graph.staticFiles) {
+    const chunk = graph.chunksByFile.get(file);
+    if (!chunk) continue;
+    const name = chunk.name || file;
+    const files = groups.get(name) ?? [];
+    files.push(file);
+    groups.set(name, files);
+  }
+  return new Map([...groups].map(([name, files]) => [
+    name,
+    measureFiles(build.dist, [...new Set(files)].sort()),
+  ]));
+}
+const baselineStaticChunks = staticChunkGroups(before, beforeGraph);
+const candidateStaticChunks = staticChunkGroups(after, afterGraph);
+const staticChunkDeltas = [...new Set([
+  ...baselineStaticChunks.keys(),
+  ...candidateStaticChunks.keys(),
+])]
+  .map((name) => {
+    const old = baselineStaticChunks.get(name) ?? { rawBytes: 0, gzipBytes: 0 };
+    const next = candidateStaticChunks.get(name) ?? { rawBytes: 0, gzipBytes: 0 };
+    return {
+      name,
+      beforeRaw: old.rawBytes,
+      beforeGzip: old.gzipBytes,
+      afterRaw: next.rawBytes,
+      afterGzip: next.gzipBytes,
+      rawDelta: next.rawBytes - old.rawBytes,
+      gzipDelta: next.gzipBytes - old.gzipBytes,
+    };
+  })
+  .sort((a, b) => Math.abs(b.gzipDelta) - Math.abs(a.gzipDelta))
+  .slice(0, 24);
+const staticChunkRows = staticChunkDeltas.map((item) =>
+  '| ' + item.name + ' | ' + format(item.beforeRaw) + ' / ' + format(item.beforeGzip) +
+  ' | ' + format(item.afterRaw) + ' / ' + format(item.afterGzip) +
+  ' | ' + (item.rawDelta > 0 ? '+' : '') + format(item.rawDelta) +
+  ' | ' + (item.gzipDelta > 0 ? '+' : '') + format(item.gzipDelta) + ' |',
+);
 const rows = groups.map((name) => {
   const old = groupReports[name].before;
   const next = groupReports[name].after;
@@ -472,6 +514,13 @@ const report = [
   '| Module | Rollup rendered length |',
   '|---|---:|',
   ...topRows(afterCanvasTop),
+  '',
+
+  '### Static output chunk breakdown (baseline vs candidate)',
+  '',
+  '| Static chunk | Baseline raw / gzip | Candidate raw / gzip | Raw delta | Gzip delta |',
+  '|---|---:|---:|---:|---:|',
+  ...staticChunkRows,
   '',
   '### Static module contributors (baseline vs candidate)',
   '',
