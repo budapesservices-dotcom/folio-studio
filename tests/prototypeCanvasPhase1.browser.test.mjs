@@ -319,6 +319,10 @@ describe('Prototype Canvas Phase 1 render gate and state freeze (Chromium)', () 
       })()`);
       expect(Number(scrollConfig.start)).toBe(0.2);
       expect(Number(scrollConfig.end)).toBe(0.8);
+      const interactionRuntimeBeforeFirstInteract = await browser.evaluate(
+        'performance.getEntriesByType("resource").map((entry)=>entry.name).filter((name)=>/scopeEventEvaluator|scopeTransitionAnimation/.test(name))',
+      );
+      expect(interactionRuntimeBeforeFirstInteract).toEqual([]);
       await browser.click('[data-testid="main-prototype-interact-mode"]');
       await waitFor(browser, 'document.querySelector("[data-testid=main-prototype-interact-mode]")?.getAttribute("aria-pressed") === "true"', 'Interact Mode for scroll bridge');
       await waitFor(browser, 'performance.getEntriesByType("resource").some((entry) => entry.name.includes("prototypeScrollExperienceBridge"))', 'lazy Scroll Experience bridge chunk');
@@ -350,10 +354,10 @@ describe('Prototype Canvas Phase 1 render gate and state freeze (Chromium)', () 
       })()`);
       await waitFor(browser, 'document.querySelectorAll("[data-edge-id]").length === 0', 'delete transition edge');
 
-      const interactionRuntimeBefore = await browser.evaluate(
+      const interactionRuntimeAfterScroll = await browser.evaluate(
         'performance.getEntriesByType("resource").map((entry)=>entry.name).filter((name)=>/scopeEventEvaluator|scopeTransitionAnimation/.test(name))',
       );
-      expect(interactionRuntimeBefore).toEqual([]);
+      expect(interactionRuntimeAfterScroll.length).toBeGreaterThan(0);
 
       await browser.click('[data-testid="main-prototype-interact-mode"]');
       await waitFor(browser, 'document.querySelector("[data-testid=main-prototype-interact-mode]")?.getAttribute("aria-pressed") === "true"', 'Interact Mode');

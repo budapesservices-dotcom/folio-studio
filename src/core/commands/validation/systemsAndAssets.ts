@@ -27,7 +27,7 @@ import type {
   PrototypeScopeUpdatePayload,
   PrototypeScopeMutation,
 } from '../types';
-import { isPrototypeCustomLogicPatch, isPrototypeStateDef, isPrototypeTransitionEdge, isPrototypeTransitionPatch } from '../../document/validation/prototype';
+import { isPrototypeStateDef } from '../../document/validation/prototype';
 import {
   type ValidationOutcome,
   cloneRuntimeData,
@@ -94,8 +94,11 @@ export function validatePrototypeScopeUpdatePayload(
       return invalid('INVALID_PAYLOAD', 'A graph-position update requires finite coordinates and an optional coalesceKey.');
     }
   } else if (kind === 'transition.create') {
-    if (!hasOnlyKeys(mutation, ['type', 'edge']) || !isPrototypeTransitionEdge(mutation.edge)) {
-      return invalid('INVALID_PAYLOAD', 'Transition creation requires a valid edge.');
+    const edge = mutation.edge;
+    if (!hasOnlyKeys(mutation, ['type', 'edge']) || !isRecord(edge) ||
+        !isNonEmptyString(edge.id, 128) || !isNonEmptyString(edge.sourceStateId, 128) ||
+        (edge.targetStateId !== undefined && !isNonEmptyString(edge.targetStateId, 128))) {
+      return invalid('INVALID_PAYLOAD', 'Transition creation requires a valid edge address.');
     }
   } else if (kind === 'transition.update' || kind === 'transition.delete' ||
       kind === 'transition.custom-logic.detach' || kind === 'transition.custom-logic.attach' ||
@@ -104,7 +107,12 @@ export function validatePrototypeScopeUpdatePayload(
       return invalid('INVALID_PAYLOAD', 'A transition operation requires a valid edge ID.');
     }
     if (kind === 'transition.update') {
-      if (!hasOnlyKeys(mutation, ['type', 'transitionId', 'patch']) || !isPrototypeTransitionPatch(mutation.patch)) {
+      const patch = mutation.patch;
+      if (!hasOnlyKeys(mutation, ['type', 'transitionId', 'patch']) || !isRecord(patch) ||
+          Object.keys(patch).length === 0 ||
+          !hasOnlyKeys(patch, ['sourceStateId', 'sourceNodeId', 'targetStateId', 'trigger', 'action', 'motion']) ||
+          ['sourceStateId', 'sourceNodeId', 'targetStateId'].some((key) =>
+            patch[key] !== undefined && !isNonEmptyString(patch[key], 128))) {
         return invalid('INVALID_PAYLOAD', 'Transition patch fields or values are invalid.');
       }
     } else if (kind === 'transition.delete' || kind === 'transition.custom-logic.detach') {
@@ -112,8 +120,8 @@ export function validatePrototypeScopeUpdatePayload(
         return invalid('INVALID_PAYLOAD', 'Transition deletion requires only an edge ID.');
       }
     } else if (!hasOnlyKeys(mutation, ['type', 'transitionId', 'customLogicPatch']) ||
-        !isPrototypeCustomLogicPatch(mutation.customLogicPatch)) {
-      return invalid('INVALID_PAYLOAD', 'Custom Logic must be a bounded, internally consistent raw fragment.');
+        !isRecord(mutation.customLogicPatch)) {
+      return invalid('INVALID_PAYLOAD', 'Custom Logic must be a plain object fragment.');
     }
   } else {
     return invalid('INVALID_PAYLOAD', 'The prototype mutation type is not supported.');
