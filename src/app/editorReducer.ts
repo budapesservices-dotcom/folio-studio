@@ -336,6 +336,17 @@ function applyPrototypeScopeMutation(
       },
     };
   }
+  if (mutation.type === 'transition.custom-logic.update') {
+    const edge = current.transitions[mutation.transitionId];
+    if (!edge?.customLogicPatch) return null;
+    return {
+      ...current,
+      transitions: {
+        ...current.transitions,
+        [mutation.transitionId]: { ...edge, customLogicPatch: mutation.customLogicPatch },
+      },
+    };
+  }
   if (mutation.type === 'transition.custom-logic.detach') {
     const edge = current.transitions[mutation.transitionId];
     if (!edge?.customLogicPatch) return null;
