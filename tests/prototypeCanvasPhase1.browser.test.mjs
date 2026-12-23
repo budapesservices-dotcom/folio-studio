@@ -289,7 +289,7 @@ describe('Prototype Canvas Phase 1 render gate and state freeze (Chromium)', () 
       await browser.click('[data-testid="prototype-canvas-toggle"]');
       await waitFor(browser, 'document.querySelectorAll("[data-state-id]").length === 2', 'scoped card memory restore');
       const memoryAfterRemount = await browser.evaluate(
-        'JSON.parse(localStorage.getItem("folio.prototype-canvas.v1:" + document.querySelector(".prototype-canvas-panel small").textContent) || "{}")',
+        'JSON.parse(localStorage.getItem("folio.prototype-canvas.editor-memory.v1") || "{}")[document.querySelector(".prototype-canvas-panel small").textContent] || {}',
       );
       expect(memoryAfterRemount.selectedStateId).toBeTruthy();
     } catch (error) {
