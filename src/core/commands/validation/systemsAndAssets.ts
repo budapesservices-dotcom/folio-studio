@@ -27,7 +27,7 @@ import type {
   PrototypeScopeUpdatePayload,
   PrototypeScopeMutation,
 } from '../types';
-import { isPrototypeStateDef, isPrototypeTransitionEdge } from '../../document/validation/prototype';
+import { isPrototypeCustomLogicPatch, isPrototypeStateDef, isPrototypeTransitionEdge } from '../../document/validation/prototype';
 import {
   type ValidationOutcome,
   cloneRuntimeData,
@@ -126,14 +126,7 @@ export function validatePrototypeScopeUpdatePayload(
   } else if (kind === 'transition.custom-logic.attach' || kind === 'transition.custom-logic.update') {
     if (!hasOnlyKeys(mutation, ['type', 'transitionId', 'customLogicPatch']) ||
         !isNonEmptyString(mutation.transitionId, 128) ||
-        !isPrototypeTransitionEdge({
-          id: mutation.transitionId,
-          sourceStateId: '__prototype_source__',
-          trigger: { type: 'click' },
-          action: { type: 'closeOverlay' },
-          motion: { easing: 'linear', durationMs: 0 },
-          customLogicPatch: mutation.customLogicPatch,
-        })) {
+        !isPrototypeCustomLogicPatch(mutation.customLogicPatch)) {
       return invalid('INVALID_PAYLOAD', 'Custom logic updates require a bounded, internally consistent raw LogicNode fragment.');
     }
   } else {
