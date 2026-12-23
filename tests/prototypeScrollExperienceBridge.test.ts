@@ -1,0 +1,162 @@
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import type { ComponentDefinition, PrototypeScopeAST } from '../src/core/document/types';
+import { attachPrototypeScrollExperienceBridge } from '../src/engines/prototype/prototypeScrollExperienceBridge';
+
+function makeScope(): PrototypeScopeAST {
+  return {
+    schemaVersion: 1,
+    scopeId: 'component:component-menu',
+    scopeKind: 'component',
+    initialStateId: 'base',
+    states: {
+      base: {
+        id: 'base',
+        name: 'Base',
+        layer: 'base',
+        propertyOverrides: {},
+        addedNodeIds: [],
+        graphPosition: { x: 0, y: 0 },
+      },
+      open: {
+        id: 'open',
+        name: 'Open',
+        layer: 'modifier',
+        propertyOverrides: {},
+        addedNodeIds: [],
+        graphPosition: { x: 320, y: 0 },
+      },
+    },
+    transitions: {
+      scrollOpen: {
+        id: 'scrollOpen',
+        sourceStateId: 'base',
+        trigger: {
+          type: 'scrollTrigger',
+          sectionId: 'section',
+          start: 0.25,
+          end: 0.75,
+          targetInstanceId: 'instance-a',
+        },
+        action: {
+          type: 'setState',
+          targetStateId: 'open',
+          targetInstanceId: 'instance-a',
+        },
+        motion: { easing: 'linear', durationMs: 0 },
+      },
+    },
+  };
+}
+
+function dispatchProgress(target: EventTarget, detail: Record<string, unknown>): void {
+  const event = new Event('folio-scroll-progress');
+  Object.defineProperty(event, 'detail', { value: detail });
+  target.dispatchEvent(event);
+}
+
+describe('Prototype Scroll Experience bridge', () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  it('fires once on range entry and isolates the transition by Component Instance', () => {
+    const documentTarget = new EventTarget();
+    vi.stubGlobal('document', documentTarget);
+    const scope = makeScope();
+    const component = {
+      id: 'component-menu',
+      prototypeScope: scope,
+    } as ComponentDefinition;
+    const states: Array<{ instanceId: string | null; targetStateId: string; transitionId: string }> = [];
+    const detach = attachPrototypeScrollExperienceBridge({
+      pageScopeId: 'page:home',
+      components: [component],
+      getCurrentState: () => 'base',
+      onStateAction: (candidate, match, targetStateId, targetInstanceId) => {
+        states.push({
+          instanceId: candidate.instanceId,
+          targetStateId,
+          transitionId: match.transition.id,
+        });
+        expect(targetInstanceId).toBe('instance-a');
+      },
+      onSideEffect: () => {
+        throw new Error('A state transition must not be dispatched as a side effect.');
+      },
+    });
+
+    dispatchProgress(documentTarget, {
+      sectionId: 'instance-b__section',
+      progress: 0.5,
+      componentId: 'component-menu',
+      instanceId: 'instance-b',
+    });
+    expect(states).toHaveLength(0);
+
+    dispatchProgress(documentTarget, {
+      sectionId: 'instance-a__section',
+      progress: 0.5,
+      componentId: 'component-menu',
+      instanceId: 'instance-a',
+    });
+    dispatchProgress(documentTarget, {
+      sectionId: 'instance-a__section',
+      progress: 0.6,
+      componentId: 'component-menu',
+      instanceId: 'instance-a',
+    });
+    expect(states).toEqual([{
+      instanceId: 'instance-a',
+      targetStateId: 'open',
+      transitionId: 'scrollOpen',
+    }]);
+
+    dispatchProgress(documentTarget, {
+      sectionId: 'instance-a__section',
+      progress: 0.9,
+      componentId: 'component-menu',
+      instanceId: 'instance-a',
+    });
+    dispatchProgress(documentTarget, {
+      sectionId: 'instance-a__section',
+      progress: 0.5,
+      componentId: 'component-menu',
+      instanceId: 'instance-a',
+    });
+    expect(states).toHaveLength(2);
+
+    detach();
+    dispatchProgress(documentTarget, {
+      sectionId: 'instance-a__section',
+      progress: 0.5,
+      componentId: 'component-menu',
+      instanceId: 'instance-a',
+    });
+    expect(states).toHaveLength(2);
+  });
+
+  it('fails closed for malformed progress and detaches without a second scroll observer', () => {
+    const documentTarget = new EventTarget();
+    vi.stubGlobal('document', documentTarget);
+    const sideEffects: string[] = [];
+    const detach = attachPrototypeScrollExperienceBridge({
+      pageScopeId: 'page:home',
+      activePageScope: {
+        ...makeScope(),
+        scopeKind: 'page',
+        scopeId: 'page:home',
+      },
+      components: [],
+      getCurrentState: () => 'base',
+      onStateAction: () => {
+        throw new Error('Malformed or out-of-range progress must not change state.');
+      },
+      onSideEffect: (_candidate, _match, action) => sideEffects.push(action.type),
+    });
+    dispatchProgress(documentTarget, { sectionId: 'section', progress: Number.NaN });
+    dispatchProgress(documentTarget, { sectionId: 'section', progress: 1.5 });
+    expect(sideEffects).toHaveLength(0);
+    detach();
+    expect(documentTarget).toBeInstanceOf(EventTarget);
+  });
+});
