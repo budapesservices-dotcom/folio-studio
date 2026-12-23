@@ -23,16 +23,19 @@ describe('Prototype Canvas editor UI memory', () => {
     });
 
     expect(memory['component:menu-a']).toEqual({
+      ...DEFAULT_PROTOTYPE_SCOPE_UI_MEMORY,
       mode: 'interact',
       editPreviewStateId: 'open',
       autoRevealNodeIds: ['drawer', 'navbar'],
     });
     expect(memory['component:menu-b']).toEqual({
+      ...DEFAULT_PROTOTYPE_SCOPE_UI_MEMORY,
       mode: 'edit',
       editPreviewStateId: 'hover',
       autoRevealNodeIds: [],
     });
     expect(memory['page:home']).toEqual({
+      ...DEFAULT_PROTOTYPE_SCOPE_UI_MEMORY,
       mode: 'edit',
       editPreviewStateId: 'mobile',
       autoRevealNodeIds: [],
@@ -55,19 +58,28 @@ describe('Prototype Canvas editor UI memory', () => {
       'bad': null,
     }));
     expect(parsed['page:home']).toEqual({
+      ...DEFAULT_PROTOTYPE_SCOPE_UI_MEMORY,
       mode: 'interact',
       editPreviewStateId: 'open',
       autoRevealNodeIds: ['drawer'],
     });
     expect(parsed['component:menu']).toEqual({
+      ...DEFAULT_PROTOTYPE_SCOPE_UI_MEMORY,
       mode: 'edit',
       editPreviewStateId: null,
       autoRevealNodeIds: ['nav'],
     });
     expect(parsePrototypeScopeUiMemory('{broken')).toEqual({});
-    expect(DEFAULT_PROTOTYPE_SCOPE_UI_MEMORY).toEqual({
+    expect(DEFAULT_PROTOTYPE_SCOPE_UI_MEMORY).toMatchObject({
       mode: 'edit',
       editPreviewStateId: null,
+      graphPanX: 0,
+      graphPanY: 0,
+      graphZoom: 1,
+      selectedStateId: null,
+      selectedNodeId: null,
+      selectedEdgeId: null,
+      inspectorOpen: true,
       autoRevealNodeIds: [],
     });
   });
