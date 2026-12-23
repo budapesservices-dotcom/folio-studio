@@ -68,7 +68,7 @@ function createFixture() {
 }
 
 describe('Prototype scope Native Command Engine', () => {
-  it('creates, renames, selects initial, upserts/resets overrides, moves and deletes states', () => {
+  it('creates and edits Modifiers, tracks graph position, and prevents deleting the Base State', () => {
     const f = createFixture();
     const create = f.mutate({
       type: 'state.create',
@@ -77,7 +77,6 @@ describe('Prototype scope Native Command Engine', () => {
     expect(create.status).toBe('applied');
 
     expect(f.mutate({ type: 'state.rename', stateId: 'menu-expanded', name: 'Open menu' }).status).toBe('applied');
-    expect(f.mutate({ type: 'initial.set', stateId: 'open' }).status).toBe('applied');
     expect(f.mutate({ type: 'override.upsert', stateId: 'menu-expanded', nodeId: 'page-menu-layer', properties: { visible: false, text: 'Close' } }).status).toBe('applied');
     expect(f.mutate({ type: 'override.reset', stateId: 'menu-expanded', nodeId: 'page-menu-layer' }).status).toBe('applied');
     expect(f.mutate({
@@ -88,15 +87,16 @@ describe('Prototype scope Native Command Engine', () => {
     }).status).toBe('applied');
 
     let scope = f.store.getSnapshot().editorState.project.pages[0].prototypeScope!;
-    expect(scope.initialStateId).toBe('open');
+    expect(scope.initialStateId).toBe('closed');
     expect(scope.states['menu-expanded'].name).toBe('Open menu');
     expect(scope.states['menu-expanded'].propertyOverrides).toEqual({});
     expect(scope.states['menu-expanded'].graphPosition).toEqual({ x: 480, y: 180 });
 
     expect(f.mutate({ type: 'state.delete', stateId: 'menu-expanded' }).status).toBe('applied');
+    expect(f.mutate({ type: 'state.delete', stateId: 'closed' }).status).not.toBe('applied');
     scope = f.store.getSnapshot().editorState.project.pages[0].prototypeScope!;
     expect(scope.states['menu-expanded']).toBeUndefined();
-    expect(scope.initialStateId).toBe('open');
+    expect(scope.initialStateId).toBe('closed');
   });
 
   it('coalesces repeated card drag updates into a single history entry', () => {
