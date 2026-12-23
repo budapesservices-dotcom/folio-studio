@@ -264,8 +264,9 @@ export default function PrototypeStateGraph({
             return (
               <div
                 key={state.id}
-                class={`prototype-graph-state ${selectedStateId === state.id ? 'is-selected' : ''}`}
+                class={`prototype-graph-state prototype-state-card ${selectedStateId === state.id ? 'is-selected' : ''}`}
                 data-prototype-state-id={state.id}
+                data-state-id={state.id}
                 data-testid="prototype-state-card"
                 style={{ left: point.x, top: point.y, width: CARD_WIDTH, height: CARD_HEIGHT }}
                 onClick={() => onSelectState(state.id)}
