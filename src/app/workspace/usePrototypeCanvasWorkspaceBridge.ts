@@ -8,13 +8,7 @@ import type {
   PrototypeScopeEventRuntime,
   ReversibleHoverOrigin,
 } from '../../engines/prototype/prototypeInteractionBridge';
-import {
-  DEFAULT_PROTOTYPE_SCOPE_RUNTIME_MEMORY,
-  readPrototypeScopeRuntimeMemory,
-  updatePrototypeScopeRuntimeMemory,
-  type PrototypeCanvasMode,
-  type PrototypeScopeRuntimeMemory,
-} from './prototypeScopeRuntimeMemory';
+import type { PrototypeCanvasMode, PrototypeScopeRuntimeMemory } from './prototypeScopeRuntimeMemory';
 
 interface PrototypeCanvasWorkspaceBridgeOptions {
   activeEditorId: EditorTarget;
@@ -27,6 +21,15 @@ interface PrototypeCanvasWorkspaceBridgeOptions {
   componentRuntimeOverrides?: Readonly<Record<string, PrototypeNodeOverride>>;
   prototypeInteractModeRef?: { current: boolean };
   onPrototypeAction?: (action: PrototypeAction, scopeId: string) => void;
+}
+
+const DEFAULT_PROTOTYPE_SCOPE_RUNTIME_MEMORY: PrototypeScopeRuntimeMemory = {
+  mode: 'edit', editPreviewStateId: null, autoRevealNodeIds: [],
+};
+type PrototypeScopeRuntimeMemoryModule = typeof import('./prototypeScopeRuntimeMemory');
+let prototypeScopeRuntimeMemoryPromise: Promise<PrototypeScopeRuntimeMemoryModule> | null = null;
+function loadPrototypeScopeRuntimeMemory(): Promise<PrototypeScopeRuntimeMemoryModule> {
+  return prototypeScopeRuntimeMemoryPromise ??= import('./prototypeScopeRuntimeMemory');
 }
 
 let prototypeScopeEventRuntimePromise: Promise<PrototypeScopeEventRuntime> | null = null;
@@ -186,9 +189,7 @@ export function usePrototypeCanvasWorkspaceBridge({
     ? components.find((component) => component.id === editingComponentId) ?? null
     : null;
   const [visibilityByScope, setVisibilityByScope] = useState<Record<string, boolean>>(readVisibilityByScope);
-  const [uiMemoryByScope, setUiMemoryByScope] = useState<Record<string, PrototypeScopeRuntimeMemory>>(
-    readPrototypeScopeRuntimeMemory,
-  );
+  const [uiMemoryByScope, setUiMemoryByScope] = useState<Record<string, PrototypeScopeRuntimeMemory>>({});
   // Keep target-state-only visibility changes separate from the selected preview
   // state so hidden nodes can mount before a tween without pre-applying geometry.
   const [transientNodeOverridesByScope, setTransientNodeOverridesByScope] = useState<
@@ -198,9 +199,25 @@ export function usePrototypeCanvasWorkspaceBridge({
   // updateScopeMemory synchronizes this ref before scheduling state updates.
   // Do not overwrite it from a possibly stale render during batched UI transitions.
   const uiMemoryByScopeRef = useRef(uiMemoryByScope);
+  const runtimeMemoryModuleRef = useRef<PrototypeScopeRuntimeMemoryModule | null>(null);
   const currentStateByScopeRef = useRef(new Map<string, string>());
   const hoverOriginsByScopeRef = useRef(new Map<string, Map<string, ReversibleHoverOrigin>>());
   const animationFrameIdsByScopeRef = useRef(new Map<string, number>());
+
+  useEffect(() => {
+    let disposed = false;
+    void loadPrototypeScopeRuntimeMemory().then((module) => {
+      if (disposed) return;
+      runtimeMemoryModuleRef.current = module;
+      const loaded = module.readPrototypeScopeRuntimeMemory();
+      const merged = { ...loaded, ...uiMemoryByScopeRef.current };
+      uiMemoryByScopeRef.current = merged;
+      setUiMemoryByScope(merged);
+    }).catch(() => {
+      // Interaction memory is best-effort; a missing lazy chunk keeps defaults.
+    });
+    return () => { disposed = true; };
+  }, []);
 
   useEffect(() => {
     try {
@@ -232,8 +249,18 @@ export function usePrototypeCanvasWorkspaceBridge({
     // Keep the imperative event guard current before the next render/microtask.
     // A lazy interaction chunk may resolve while a mode change is being committed.
     const previous = uiMemoryByScopeRef.current[scopeId] ?? DEFAULT_PROTOTYPE_SCOPE_RUNTIME_MEMORY;
-    const next = updatePrototypeScopeRuntimeMemory(uiMemoryByScopeRef.current, scopeId, patch);
+    const next = { ...uiMemoryByScopeRef.current, [scopeId]: { ...previous, ...patch } as PrototypeScopeRuntimeMemory };
     uiMemoryByScopeRef.current = next;
+    const persist = (module: PrototypeScopeRuntimeMemoryModule) => {
+      runtimeMemoryModuleRef.current = module;
+      const normalized = module.updatePrototypeScopeRuntimeMemory(uiMemoryByScopeRef.current, scopeId, patch);
+      uiMemoryByScopeRef.current = normalized;
+      setUiMemoryByScope(normalized);
+    };
+    if (runtimeMemoryModuleRef.current) persist(runtimeMemoryModuleRef.current);
+    else void loadPrototypeScopeRuntimeMemory().then(persist).catch(() => {
+      // Keep the in-memory mode/preview change even if persistence cannot load.
+    });
     if (import.meta.env.MODE === 'test') recordPrototypeBridgeDebug({
       stage: 'memory-update',
       scopeId,
