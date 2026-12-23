@@ -241,6 +241,61 @@ describe('Prototype Canvas Phase 1 render gate and state freeze (Chromium)', () 
       await waitFor(browser, 'document.querySelectorAll("[data-state-id]").length === 2', 'second state creation');
       await waitFor(browser, 'JSON.parse(localStorage.getItem("folio.prototype-canvas.editor-memory.v1") || "{}")[document.querySelector(".prototype-canvas-panel small").textContent]?.editPreviewStateId', 'scoped state preview memory');
 
+      const wireGesture = await browser.evaluate(`(() => {
+        const source = document.querySelector('[data-prototype-connect-source]');
+        const target = Array.from(document.querySelectorAll('[data-prototype-connect-target]'))
+          .find((candidate) => candidate.dataset.prototypeConnectTarget !== source?.dataset.prototypeConnectSource);
+        const stage = document.querySelector('[data-testid="prototype-graph-stage"]');
+        if (!source || !target || !stage) throw new Error('Prototype graph connection handles are missing.');
+        const rect = target.getBoundingClientRect();
+        const x = rect.left + rect.width / 2;
+        const y = rect.top + rect.height / 2;
+        const dispatch = (element, type, clientX, clientY) => element.dispatchEvent(new PointerEvent(type, {
+          bubbles: true, pointerId: 41, pointerType: 'mouse', isPrimary: true, button: 0,
+          clientX, clientY,
+        }));
+        const sourceRect = source.getBoundingClientRect();
+        dispatch(source, 'pointerdown', sourceRect.left + sourceRect.width / 2, sourceRect.top + sourceRect.height / 2);
+        dispatch(stage, 'pointermove', x, y);
+        dispatch(stage, 'pointerup', x, y);
+        return { source: source.dataset.prototypeConnectSource, target: target.dataset.prototypeConnectTarget };
+      })()`);
+      expect(wireGesture.source).not.toBe(wireGesture.target);
+      await waitFor(browser, 'document.querySelectorAll("[data-edge-id]").length === 1', 'drag state graph connection');
+      await browser.evaluate(`(() => {
+        const edge = document.querySelector('[data-edge-id]');
+        edge?.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+      })()`);
+      await waitFor(browser, '!!document.querySelector("[data-testid=prototype-edge-inspector]")', 'transition quick inspector');
+      await browser.evaluate(`(() => {
+        const button = Array.from(document.querySelectorAll('button')).find((item) => item.textContent.includes('Attach Custom Logic'));
+        button?.click();
+      })()`);
+      await waitFor(browser, '!!document.querySelector("[data-testid=prototype-custom-logic-badge]")', 'attach Custom Logic fragment');
+      await browser.click('[data-testid="prototype-custom-logic-badge"]');
+      await waitFor(browser, '!!document.querySelector("[role=dialog][aria-label=\\"Custom Logic editor\\"]")', 'X-Ray Node Logic projection');
+      const projectionEvidence = await browser.evaluate(`(() => ({
+        visible: !!document.querySelector('[role="dialog"][aria-label="Custom Logic editor"]'),
+        projectGraphCount: window.__folioEditorStore?.getState?.().editorState?.project?.logicGraphs?.length ?? null,
+      }))()`);
+      expect(projectionEvidence.visible).toBe(true);
+      await browser.evaluate(`(() => {
+        const close = document.querySelector('.prototype-edge-logic-header button');
+        close?.click();
+      })()`);
+      await waitFor(browser, '!document.querySelector("[role=dialog][aria-label=\\"Custom Logic editor\\"]")', 'close X-Ray projection');
+      await browser.evaluate(`(() => {
+        const button = Array.from(document.querySelectorAll('button')).find((item) => item.textContent.includes('Detach Custom Logic'));
+        button?.click();
+      })()`);
+      await waitFor(browser, '!document.querySelector("[data-testid=prototype-custom-logic-badge]")', 'detach edge Custom Logic');
+      await browser.evaluate(`(() => {
+        const button = Array.from(document.querySelectorAll('[data-testid="prototype-edge-inspector"] button'))
+          .find((item) => item.textContent.includes('Delete edge'));
+        button?.click();
+      })()`);
+      await waitFor(browser, 'document.querySelectorAll("[data-edge-id]").length === 0', 'delete transition edge');
+
       const interactionRuntimeBefore = await browser.evaluate(
         'performance.getEntriesByType("resource").map((entry)=>entry.name).filter((name)=>/scopeEventEvaluator|scopeTransitionAnimation/.test(name))',
       );
