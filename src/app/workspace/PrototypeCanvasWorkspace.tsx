@@ -410,7 +410,7 @@ export function PrototypeCanvasWorkspace({
             aria-expanded={uiMemory.inspectorOpen}
             onClick={() => onUiMemoryChange({ inspectorOpen: !uiMemory.inspectorOpen })}
           >{uiMemory.inspectorOpen ? 'Hide inspector' : 'Show inspector'}</button>
-          <button type="button" onClick={createState}>+ State</button>
+          <button type="button" data-testid="prototype-create-state" onClick={createState}>+ State</button>
         </div>
       </div>
 
@@ -440,7 +440,7 @@ export function PrototypeCanvasWorkspace({
         <div class="prototype-canvas-empty">
           <strong>No prototype scope yet</strong>
           <p>Create the first base state to initialize this scope.</p>
-          <button type="button" onClick={createState}>Create Default State</button>
+          <button type="button" data-testid="prototype-create-default-state" onClick={createState}>Create Default State</button>
         </div>
       )}
 
