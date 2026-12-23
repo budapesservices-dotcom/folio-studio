@@ -274,6 +274,16 @@ export function PrototypeCanvasWorkspace({
     updateSelectedEdge({ trigger: next });
   };
 
+  const setScrollStart = (value: number) => {
+    if (selectedEdge?.trigger.type !== 'scrollTrigger' || !Number.isFinite(value)) return;
+    updateScrollTrigger({ start: Math.max(0, Math.min(value, selectedEdge.trigger.end)) });
+  };
+
+  const setScrollEnd = (value: number) => {
+    if (selectedEdge?.trigger.type !== 'scrollTrigger' || !Number.isFinite(value)) return;
+    updateScrollTrigger({ end: Math.max(selectedEdge.trigger.start, Math.min(1, value)) });
+  };
+
   const setScrollInstanceTarget = (value: string) => {
     if (selectedEdge?.trigger.type !== 'scrollTrigger') return;
     const { targetInstanceId: _oldTarget, ...trigger } = selectedEdge.trigger;
@@ -509,10 +519,7 @@ export function PrototypeCanvasWorkspace({
                     max="1"
                     step="0.01"
                     value={selectedEdge.trigger.start}
-                    onChange={(event) => {
-                      const value = Number(event.currentTarget.value);
-                      if (Number.isFinite(value)) updateScrollTrigger({ start: Math.max(0, Math.min(value, selectedEdge.trigger.end)) });
-                    }}
+                    onChange={(event) => setScrollStart(Number(event.currentTarget.value))}
                   />
                 </label>
                 <label class="prototype-field">
@@ -523,10 +530,7 @@ export function PrototypeCanvasWorkspace({
                     max="1"
                     step="0.01"
                     value={selectedEdge.trigger.end}
-                    onChange={(event) => {
-                      const value = Number(event.currentTarget.value);
-                      if (Number.isFinite(value)) updateScrollTrigger({ end: Math.max(selectedEdge.trigger.start, Math.min(1, value)) });
-                    }}
+                    onChange={(event) => setScrollEnd(Number(event.currentTarget.value))}
                   />
                 </label>
               </div>
