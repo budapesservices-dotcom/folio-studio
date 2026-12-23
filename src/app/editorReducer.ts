@@ -292,16 +292,56 @@ function applyPrototypeScopeMutation(
   }
   if (current.scopeId !== scopeId || current.scopeKind !== scopeKind) return null;
   if (mutation.type === 'state.create') {
-    if (current.states[mutation.state.id] || Object.keys(current.states).length >= 128) return null;
+    if (current.states[mutation.state.id] || Object.keys(current.states).length >= 128 ||
+        mutation.state.layer === 'base') return null;
     return { ...current, states: { ...current.states, [mutation.state.id]: mutation.state } };
   }
+
+  if (mutation.type === 'transition.create') {
+    const edge = mutation.edge;
+    if (current.transitions[edge.id] || !current.states[edge.sourceStateId] ||
+        (edge.targetStateId !== undefined && !current.states[edge.targetStateId])) return null;
+    return { ...current, transitions: { ...current.transitions, [edge.id]: edge } };
+  }
+
+  if ('transitionId' in mutation) {
+    const id = mutation.transitionId;
+    const edge = current.transitions[id];
+    if (!edge) return null;
+    const transitions = { ...current.transitions };
+    switch (mutation.type) {
+      case 'transition.update': {
+        const patch = mutation.patch;
+        if ((patch.sourceStateId && !current.states[patch.sourceStateId]) ||
+            (patch.targetStateId && !current.states[patch.targetStateId])) return null;
+        transitions[id] = { ...edge, ...patch, customLogicPatch: edge.customLogicPatch };
+        break;
+      }
+      case 'transition.delete':
+        delete transitions[id];
+        break;
+      case 'transition.custom-logic.attach':
+      case 'transition.custom-logic.update':
+        if (Boolean(edge.customLogicPatch) === (mutation.type === 'transition.custom-logic.attach')) return null;
+        transitions[id] = { ...edge, customLogicPatch: mutation.customLogicPatch };
+        break;
+      case 'transition.custom-logic.detach': {
+        if (!edge.customLogicPatch) return null;
+        const { customLogicPatch: _fragment, ...withoutFragment } = edge;
+        transitions[id] = withoutFragment;
+        break;
+      }
+    }
+    return { ...current, transitions };
+  }
+
   const existing = current.states[mutation.stateId];
   if (!existing) return null;
   switch (mutation.type) {
     case 'state.rename':
       return { ...current, states: { ...current.states, [mutation.stateId]: { ...existing, name: mutation.name } } };
     case 'state.delete': {
-      if (Object.keys(current.states).length <= 1) return null;
+      if (Object.keys(current.states).length <= 1 || existing.layer === 'base') return null;
       const states = { ...current.states };
       delete states[mutation.stateId];
       const transitions = Object.fromEntries(Object.entries(current.transitions).filter(([, edge]) =>
@@ -313,7 +353,7 @@ function applyPrototypeScopeMutation(
         initialStateId: current.initialStateId === mutation.stateId ? Object.keys(states)[0] : current.initialStateId };
     }
     case 'initial.set':
-      return { ...current, initialStateId: mutation.stateId };
+      return existing.layer === 'base' ? { ...current, initialStateId: mutation.stateId } : null;
     case 'override.upsert':
       return { ...current, states: { ...current.states, [mutation.stateId]: { ...existing,
         propertyOverrides: { ...existing.propertyOverrides,

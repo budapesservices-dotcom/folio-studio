@@ -1,6 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import type { PrototypeScopeAST, PrototypeTransitionEdge } from '../src/core/document/types';
-import { resolvePrototypeScopeTransition } from '../src/engines/prototype/scopeEventEvaluator';
+import {
+  resolvePrototypeScopeAction,
+  resolvePrototypeScrollTransition,
+  resolvePrototypeScopeTransition,
+} from '../src/engines/prototype/scopeEventEvaluator';
 
 function edge(
   id: string,
@@ -117,5 +121,74 @@ describe('Prototype Scope delegated event evaluator', () => {
     });
     expect(match?.transition.id).toBe('global');
     expect(match?.toStateId).toBe('open');
+  });
+});
+
+
+describe('Prototype action arbitration and Scroll Experience bridge', () => {
+  it('resolves Focus and Pressed events only to reversible Modifier targets', () => {
+    const scope = fixture();
+    scope.transitions = {
+      focus: edge('focus', 'button', { type: 'focus', reversible: true }, { type: 'setState', targetStateId: 'selected' }),
+      pressed: edge('pressed', 'button', { type: 'pointerDown', reversible: true }, { type: 'setState', targetStateId: 'open' }),
+    };
+    expect(resolvePrototypeScopeTransition(scope, 'closed', {
+      type: 'focus',
+      nodePath: ['button'],
+    })?.transition.id).toBe('focus');
+    expect(resolvePrototypeScopeTransition(scope, 'closed', {
+      type: 'pointerDown',
+      nodePath: ['button'],
+    })?.transition.id).toBe('pressed');
+    expect(resolvePrototypeScopeTransition(scope, 'closed', {
+      type: 'blur',
+      nodePath: ['button'],
+    })).toBeNull();
+    expect(resolvePrototypeScopeTransition(scope, 'closed', {
+      type: 'pointerUp',
+      nodePath: ['button'],
+    })).toBeNull();
+  });
+
+  it('selects one deterministic side-effect edge by deepest source node then stable ID', () => {
+    const scope = fixture();
+    scope.transitions = {
+      global: edge('global', undefined, { type: 'click' }, { type: 'navigatePage', targetPageId: 'next' }),
+      parent: edge('parent', 'menu', { type: 'click' }, { type: 'closeOverlay' }),
+      childZ: edge('z-child', 'button', { type: 'click' }, { type: 'externalUrl', url: 'https://example.test', newTab: true }),
+      childA: edge('a-child', 'button', { type: 'click' }, { type: 'scrollToSection', sectionId: 'section', behavior: 'instant' }),
+    };
+    const match = resolvePrototypeScopeAction(scope, 'closed', {
+      type: 'click',
+      nodePath: ['button', 'menu'],
+    });
+    expect(match?.transition.id).toBe('a-child');
+    expect(match?.transition.action.type).toBe('scrollToSection');
+  });
+
+  it('bridges Scroll Experience progress with normalized ranges and exact Component Instance isolation', () => {
+    const scope = fixture();
+    scope.transitions = {
+      instanceA: edge(
+        'instance-a',
+        'button',
+        { type: 'scrollTrigger', sectionId: 'section', start: 0.25, end: 0.75, targetInstanceId: 'instance-a' },
+        { type: 'setState', targetStateId: 'open', targetInstanceId: 'instance-a' },
+      ),
+      instanceB: edge(
+        'instance-b',
+        'button',
+        { type: 'scrollTrigger', sectionId: 'section', start: 0.25, end: 0.75, targetInstanceId: 'instance-b' },
+        { type: 'setState', targetStateId: 'selected', targetInstanceId: 'instance-b' },
+      ),
+    };
+    expect(resolvePrototypeScrollTransition(scope, 'closed', 'instance-a__section', 0.5, 'instance-a')?.transition.id)
+      .toBe('instance-a');
+    expect(resolvePrototypeScrollTransition(scope, 'closed', 'instance-b__section', 0.5, 'instance-b')?.transition.id)
+      .toBe('instance-b');
+    expect(resolvePrototypeScrollTransition(scope, 'closed', 'instance-a__section', 0.5, 'instance-b'))
+      .toBeNull();
+    expect(resolvePrototypeScrollTransition(scope, 'closed', 'instance-a__section', 0.9, 'instance-a'))
+      .toBeNull();
   });
 });

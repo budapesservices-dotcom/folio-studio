@@ -6,69 +6,81 @@ import {
   type PrototypeScopeUiMemory,
 } from '../src/app/workspace/prototypeScopeUiMemory';
 
-describe('Prototype Canvas editor UI memory', () => {
-  it('keeps mode, preview state and reveal state isolated by scopeId', () => {
+describe('Prototype Canvas graph UI memory', () => {
+  it('keeps pan, zoom, selections and inspector state isolated by scopeId', () => {
     let memory: Record<string, PrototypeScopeUiMemory> = {};
     memory = updatePrototypeScopeUiMemory(memory, 'component:menu-a', {
-      mode: 'interact',
-      editPreviewStateId: 'open',
-      autoRevealNodeIds: ['drawer', 'navbar'],
+      graphPanX: 240,
+      graphPanY: -80,
+      graphZoom: 1.4,
+      selectedStateId: 'open',
+      selectedNodeId: 'logic-guard',
+      selectedEdgeId: 'edge-open',
+      inspectorOpen: false,
     });
     memory = updatePrototypeScopeUiMemory(memory, 'component:menu-b', {
-      mode: 'edit',
-      editPreviewStateId: 'hover',
+      selectedStateId: 'hover',
+      selectedEdgeId: null,
     });
     memory = updatePrototypeScopeUiMemory(memory, 'page:home', {
-      editPreviewStateId: 'mobile',
+      graphZoom: 0.5,
     });
 
     expect(memory['component:menu-a']).toEqual({
-      mode: 'interact',
-      editPreviewStateId: 'open',
-      autoRevealNodeIds: ['drawer', 'navbar'],
+      graphPanX: 240,
+      graphPanY: -80,
+      graphZoom: 1.4,
+      selectedStateId: 'open',
+      selectedNodeId: 'logic-guard',
+      selectedEdgeId: 'edge-open',
+      inspectorOpen: false,
     });
     expect(memory['component:menu-b']).toEqual({
-      mode: 'edit',
-      editPreviewStateId: 'hover',
-      autoRevealNodeIds: [],
+      ...DEFAULT_PROTOTYPE_SCOPE_UI_MEMORY,
+      selectedStateId: 'hover',
     });
     expect(memory['page:home']).toEqual({
-      mode: 'edit',
-      editPreviewStateId: 'mobile',
-      autoRevealNodeIds: [],
+      ...DEFAULT_PROTOTYPE_SCOPE_UI_MEMORY,
+      graphZoom: 0.5,
     });
-
     const changed = updatePrototypeScopeUiMemory(memory, 'component:menu-a', {
-      editPreviewStateId: null,
-      autoRevealNodeIds: [],
+      selectedEdgeId: null,
+      inspectorOpen: true,
     });
-    expect(changed['component:menu-a'].editPreviewStateId).toBeNull();
-    expect(changed['component:menu-a'].mode).toBe('interact');
+    expect(changed['component:menu-a'].selectedEdgeId).toBeNull();
+    expect(changed['component:menu-a'].graphPanX).toBe(240);
     expect(changed['component:menu-b']).toEqual(memory['component:menu-b']);
-    expect(changed['page:home']).toEqual(memory['page:home']);
   });
 
-  it('parses and bounds persisted UI-only data without creating project AST fields', () => {
+  it('parses and clamps graph-only persisted memory without runtime or project AST fields', () => {
     const parsed = parsePrototypeScopeUiMemory(JSON.stringify({
-      'page:home': { mode: 'interact', editPreviewStateId: 'open', autoRevealNodeIds: ['drawer', 'drawer', 3, ''] },
-      'component:menu': { mode: 'runtime', editPreviewStateId: 900, autoRevealNodeIds: ['nav'] },
-      'bad': null,
+      'page:home': {
+        graphPanX: 500000,
+        graphPanY: -50,
+        graphZoom: 99,
+        selectedStateId: 'open',
+        selectedNodeId: 'node-a',
+        selectedEdgeId: 'edge-a',
+        inspectorOpen: false,
+        mode: 'interact',
+        editPreviewStateId: 'should-not-be-graph-memory',
+      },
+      'component:menu': { selectedStateId: 900, selectedNodeId: 'nav' },
+      bad: null,
     }));
     expect(parsed['page:home']).toEqual({
-      mode: 'interact',
-      editPreviewStateId: 'open',
-      autoRevealNodeIds: ['drawer'],
+      graphPanX: 100000,
+      graphPanY: -50,
+      graphZoom: 2.5,
+      selectedStateId: 'open',
+      selectedNodeId: 'node-a',
+      selectedEdgeId: 'edge-a',
+      inspectorOpen: false,
     });
     expect(parsed['component:menu']).toEqual({
-      mode: 'edit',
-      editPreviewStateId: null,
-      autoRevealNodeIds: ['nav'],
+      ...DEFAULT_PROTOTYPE_SCOPE_UI_MEMORY,
+      selectedNodeId: 'nav',
     });
     expect(parsePrototypeScopeUiMemory('{broken')).toEqual({});
-    expect(DEFAULT_PROTOTYPE_SCOPE_UI_MEMORY).toEqual({
-      mode: 'edit',
-      editPreviewStateId: null,
-      autoRevealNodeIds: [],
-    });
   });
 });

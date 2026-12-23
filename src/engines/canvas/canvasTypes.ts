@@ -50,7 +50,15 @@ export interface CanvasContextMenuActions {
   readonly onQuickAdd?: (kind: 'rect' | 'ellipse' | 'triangle' | 'text' | 'frame') => void;
 }
 
-export type CanvasPrototypeEventType = 'click' | 'doubleClick' | 'pointerEnter' | 'pointerLeave';
+export type CanvasPrototypeEventType =
+  | 'click'
+  | 'doubleClick'
+  | 'pointerEnter'
+  | 'pointerLeave'
+  | 'pointerDown'
+  | 'pointerUp'
+  | 'focus'
+  | 'blur';
 
 export interface CanvasPrototypeEvent {
   readonly type: CanvasPrototypeEventType;

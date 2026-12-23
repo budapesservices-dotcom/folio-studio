@@ -3,14 +3,16 @@ import type {
   PrototypeScopeAST,
   PrototypeScopeKind,
   PrototypeStateDef,
+  PrototypeCustomLogicPatch,
   PrototypeTransitionEdge,
   PrototypeTrigger,
 } from '../types';
 import { isFiniteNumber, isRecord, isString } from './primitives';
+import { validateLogicGraphFragment } from './logic';
+import { isAstDepthWithinLimit } from './nodesAndDocument';
 
 function hasOnlyKeys(value: Record<string, unknown>, allowed: readonly string[]): boolean {
-  const keys = new Set(allowed);
-  return Object.keys(value).every((key) => keys.has(key));
+  return Object.keys(value).every((key) => allowed.includes(key));
 }
 
 
@@ -83,8 +85,12 @@ function isPrototypeTrigger(value: unknown): value is PrototypeTrigger {
         isFiniteNumber(value.hysteresisPx) && value.hysteresisPx >= 0 && value.hysteresisPx <= 10000 &&
         (value.idleMs === undefined || (isFiniteNumber(value.idleMs) && value.idleMs >= 0 && value.idleMs <= 60000));
     case 'scrollTrigger':
-      return hasOnlyKeys(value, ['type', 'sectionId', 'start', 'end']) && Object.keys(value).length === 4 && isString(value.sectionId) && value.sectionId.length > 0 &&
-        isFiniteNumber(value.start) && isFiniteNumber(value.end) && value.start <= value.end;
+      return hasOnlyKeys(value, ['type', 'sectionId', 'start', 'end', 'targetInstanceId']) &&
+        isString(value.sectionId) && value.sectionId.length > 0 && value.sectionId.length <= 128 &&
+        isFiniteNumber(value.start) && value.start >= 0 && value.start <= 1 &&
+        isFiniteNumber(value.end) && value.end >= 0 && value.end <= 1 && value.start <= value.end &&
+        (value.targetInstanceId === undefined ||
+          (isString(value.targetInstanceId) && value.targetInstanceId.length > 0 && value.targetInstanceId.length <= 128));
     default:
       return false;
   }
@@ -117,28 +123,57 @@ function isPrototypeAction(value: unknown): value is PrototypeAction {
   }
 }
 
-function isPrototypeTransitionEdge(value: unknown): value is PrototypeTransitionEdge {
+function isPrototypeMotion(value: unknown): value is PrototypeTransitionEdge['motion'] {
+  if (!isRecord(value) || !hasOnlyKeys(value, ['easing', 'durationMs', 'spring']) ||
+      !isString(value.easing) || value.easing.length > 128 ||
+      !isFiniteNumber(value.durationMs) || value.durationMs < 0 || value.durationMs > 60000) return false;
+  const spring = value.spring;
+  return spring === undefined || (
+    isRecord(spring) && hasOnlyKeys(spring, ['stiffness', 'damping', 'mass']) &&
+    isFiniteNumber(spring.stiffness) && spring.stiffness > 0 &&
+    isFiniteNumber(spring.damping) && spring.damping >= 0 &&
+    (spring.mass === undefined || (isFiniteNumber(spring.mass) && spring.mass > 0))
+  );
+}
+
+export function isPrototypeTransitionPatch(value: unknown): value is Partial<Pick<
+  PrototypeTransitionEdge, 'sourceStateId' | 'sourceNodeId' | 'targetStateId' | 'trigger' | 'action' | 'motion'
+>> {
+  return isRecord(value) && Object.keys(value).length > 0 &&
+    hasOnlyKeys(value, ['sourceStateId', 'sourceNodeId', 'targetStateId', 'trigger', 'action', 'motion']) &&
+    isPrototypeTransitionEdge({
+      id: '__prototype_patch__',
+      sourceStateId: '__prototype_source__',
+      trigger: { type: 'click' },
+      action: { type: 'closeOverlay' },
+      motion: { easing: 'linear', durationMs: 0 },
+      ...value,
+    });
+}
+
+export function isPrototypeCustomLogicPatch(value: unknown): value is PrototypeCustomLogicPatch {
+  if (!isRecord(value) || !hasOnlyKeys(value, [
+    'guardNodeIds', 'sideEffectNodeIds', 'preservedRawGraph', 'nodes', 'connections',
+  ]) || !Array.isArray(value.guardNodeIds) || value.guardNodeIds.length > MAX_PROTOTYPE_NODES_PER_STATE ||
+      !Array.isArray(value.sideEffectNodeIds) || value.sideEffectNodeIds.length > MAX_PROTOTYPE_NODES_PER_STATE ||
+      value.preservedRawGraph !== true || !isAstDepthWithinLimit(value) ||
+      !Array.isArray(value.nodes) || value.nodes.length > MAX_PROTOTYPE_NODES_PER_STATE ||
+      !Array.isArray(value.connections) || value.connections.length > MAX_PROTOTYPE_NODES_PER_STATE * 4) return false;
+  const nodeIds = validateLogicGraphFragment(value.nodes, value.connections);
+  const validIds = (ids: unknown[]) => nodeIds !== null && new Set(ids).size === ids.length &&
+    ids.every((id) => isString(id) && nodeIds.has(id));
+  return validIds(value.guardNodeIds) && validIds(value.sideEffectNodeIds);
+}
+
+export function isPrototypeTransitionEdge(value: unknown): value is PrototypeTransitionEdge {
   if (!isRecord(value) || !hasOnlyKeys(value, ['id', 'sourceStateId', 'sourceNodeId', 'targetStateId', 'trigger', 'action', 'motion', 'customLogicPatch']) ||
       !isString(value.id) || !value.id.trim() ||
       !isString(value.sourceStateId) || !value.sourceStateId.trim() ||
       (value.sourceNodeId !== undefined && (!isString(value.sourceNodeId) || !value.sourceNodeId.trim())) ||
       (value.targetStateId !== undefined && (!isString(value.targetStateId) || !value.targetStateId.trim())) ||
       !isPrototypeTrigger(value.trigger) || !isPrototypeAction(value.action) ||
-      !isRecord(value.motion) || !hasOnlyKeys(value.motion, ['easing', 'durationMs', 'spring']) || !isString(value.motion.easing) || value.motion.easing.length > 128 ||
-      !isFiniteNumber(value.motion.durationMs) || value.motion.durationMs < 0 || value.motion.durationMs > 60000) return false;
-  if (value.motion.spring !== undefined &&
-      (!isRecord(value.motion.spring) || !hasOnlyKeys(value.motion.spring, ['stiffness', 'damping', 'mass']) || !isFiniteNumber(value.motion.spring.stiffness) ||
-       !isFiniteNumber(value.motion.spring.damping) || value.motion.spring.stiffness <= 0 ||
-       value.motion.spring.damping < 0 ||
-       (value.motion.spring.mass !== undefined && (!isFiniteNumber(value.motion.spring.mass) || value.motion.spring.mass <= 0)))) return false;
-  if (value.customLogicPatch !== undefined) {
-    const patch = value.customLogicPatch;
-    if (!isRecord(patch) || !hasOnlyKeys(patch, ['guardNodeIds', 'sideEffectNodeIds', 'preservedRawGraph']) ||
-        !Array.isArray(patch.guardNodeIds) || patch.guardNodeIds.length > MAX_PROTOTYPE_NODES_PER_STATE ||
-        !Array.isArray(patch.sideEffectNodeIds) || patch.sideEffectNodeIds.length > MAX_PROTOTYPE_NODES_PER_STATE ||
-        typeof patch.preservedRawGraph !== 'boolean' ||
-        ![...patch.guardNodeIds, ...patch.sideEffectNodeIds].every((id) => isString(id) && id.trim().length > 0)) return false;
-  }
+      !isPrototypeMotion(value.motion)) return false;
+  if (value.customLogicPatch !== undefined && !isPrototypeCustomLogicPatch(value.customLogicPatch)) return false;
   return true;
 }
 
@@ -158,10 +193,13 @@ export function isPrototypeScopeAST(
   const transitionEntries = Object.entries(value.transitions);
   if (stateEntries.length === 0 || stateEntries.length > MAX_PROTOTYPE_STATES ||
       transitionEntries.length > MAX_PROTOTYPE_TRANSITIONS || !Object.prototype.hasOwnProperty.call(value.states, value.initialStateId)) return false;
+  const statesById = value.states as Record<string, PrototypeStateDef>;
   for (const [id, state] of stateEntries) {
-    if (!id || !isPrototypeStateDef(state) || state.id !== id) return false;
-    if (state.addedNodeIds.some((nodeId) => !nodeIds.has(nodeId))) return false;
+    if (!id || !isPrototypeStateDef(state) || state.id !== id ||
+        (state.layer === 'base' && id !== value.initialStateId) ||
+        state.addedNodeIds.some((nodeId) => !nodeIds.has(nodeId))) return false;
   }
+  if (statesById[value.initialStateId].layer !== 'base') return false;
   for (const [id, edge] of transitionEntries) {
     if (!isPrototypeTransitionEdge(edge) || edge.id !== id ||
         !Object.prototype.hasOwnProperty.call(value.states, edge.sourceStateId) ||
@@ -169,17 +207,33 @@ export function isPrototypeScopeAST(
     if (edge.sourceNodeId !== undefined && !nodeIds.has(edge.sourceNodeId)) return false;
     if (edge.action.type === 'setState' && (
       !Object.prototype.hasOwnProperty.call(value.states, edge.action.targetStateId) ||
-      (edge.action.targetInstanceId !== undefined && !nodeIds.has(edge.action.targetInstanceId))
+      (expectedScopeKind === 'page' && edge.action.targetInstanceId !== undefined &&
+        !nodeIds.has(edge.action.targetInstanceId))
     )) return false;
     if (edge.action.type === 'navigatePage' && pageIds && !pageIds.has(edge.action.targetPageId)) return false;
-    if (edge.trigger.type === 'scrollTrigger' && !nodeIds.has(edge.trigger.sectionId)) return false;
+    if (edge.trigger.type === 'scrollTrigger' &&
+        (!nodeIds.has(edge.trigger.sectionId) ||
+         (expectedScopeKind === 'page' && edge.trigger.targetInstanceId !== undefined &&
+          !nodeIds.has(edge.trigger.targetInstanceId)))) return false;
+    if (edge.trigger.type === 'scrollTrigger' && edge.trigger.targetInstanceId &&
+        edge.action.type === 'setState' && edge.action.targetInstanceId !== undefined &&
+        edge.action.targetInstanceId !== edge.trigger.targetInstanceId) return false;
     if (edge.action.type === 'scrollToSection' && !nodeIds.has(edge.action.sectionId)) return false;
     if ((edge.action.type === 'openOverlay' && !nodeIds.has(edge.action.overlayNodeId)) ||
         (edge.action.type === 'closeOverlay' && edge.action.overlayNodeId !== undefined && !nodeIds.has(edge.action.overlayNodeId))) return false;
-    if (edge.customLogicPatch && [...edge.customLogicPatch.guardNodeIds, ...edge.customLogicPatch.sideEffectNodeIds].some((nodeId) => !nodeIds.has(nodeId))) return false;
+    // Custom Logic IDs belong to this edge's own LogicNode fragment, never to
+    // the visual document node set used by sourceNodeId/overlay references.
     if (edge.action.type === 'toggleState' &&
         (!Object.prototype.hasOwnProperty.call(value.states, edge.action.stateAId) ||
          !Object.prototype.hasOwnProperty.call(value.states, edge.action.stateBId))) return false;
+    if (edge.trigger.type === 'hover' || edge.trigger.type === 'focus' ||
+        (edge.trigger.type === 'pointerDown' && edge.trigger.reversible)) {
+      const targetIds = edge.action.type === 'setState'
+        ? [edge.action.targetStateId]
+        : edge.action.type === 'toggleState' ? [edge.action.stateAId, edge.action.stateBId] : [];
+      if (statesById[edge.sourceStateId].layer !== 'base' || !targetIds.length ||
+          targetIds.some((stateId) => statesById[stateId].layer !== 'modifier')) return false;
+    }
   }
   return true;
 }

@@ -27,7 +27,7 @@ import type {
   PrototypeScopeUpdatePayload,
   PrototypeScopeMutation,
 } from '../types';
-import { isPrototypeStateDef } from '../../document/validation/prototype';
+import { isPrototypeCustomLogicPatch, isPrototypeStateDef, isPrototypeTransitionEdge, isPrototypeTransitionPatch } from '../../document/validation/prototype';
 import {
   type ValidationOutcome,
   cloneRuntimeData,
@@ -93,8 +93,30 @@ export function validatePrototypeScopeUpdatePayload(
         (mutation.coalesceKey !== undefined && !isNonEmptyString(mutation.coalesceKey, 160))) {
       return invalid('INVALID_PAYLOAD', 'A graph-position update requires finite coordinates and an optional coalesceKey.');
     }
+  } else if (kind === 'transition.create') {
+    if (!hasOnlyKeys(mutation, ['type', 'edge']) || !isPrototypeTransitionEdge(mutation.edge)) {
+      return invalid('INVALID_PAYLOAD', 'Transition creation requires a valid edge.');
+    }
+  } else if (kind === 'transition.update' || kind === 'transition.delete' ||
+      kind === 'transition.custom-logic.detach' || kind === 'transition.custom-logic.attach' ||
+      kind === 'transition.custom-logic.update') {
+    if (!isNonEmptyString(mutation.transitionId, 128)) {
+      return invalid('INVALID_PAYLOAD', 'A transition operation requires a valid edge ID.');
+    }
+    if (kind === 'transition.update') {
+      if (!hasOnlyKeys(mutation, ['type', 'transitionId', 'patch']) || !isPrototypeTransitionPatch(mutation.patch)) {
+        return invalid('INVALID_PAYLOAD', 'Transition patch fields or values are invalid.');
+      }
+    } else if (kind === 'transition.delete' || kind === 'transition.custom-logic.detach') {
+      if (!hasOnlyKeys(mutation, ['type', 'transitionId'])) {
+        return invalid('INVALID_PAYLOAD', 'Transition deletion requires only an edge ID.');
+      }
+    } else if (!hasOnlyKeys(mutation, ['type', 'transitionId', 'customLogicPatch']) ||
+        !isPrototypeCustomLogicPatch(mutation.customLogicPatch)) {
+      return invalid('INVALID_PAYLOAD', 'Custom Logic must be a bounded, internally consistent raw fragment.');
+    }
   } else {
-    return invalid('INVALID_PAYLOAD', 'The prototype mutation type is not supported in Phase 1.');
+    return invalid('INVALID_PAYLOAD', 'The prototype mutation type is not supported.');
   }
   return { ok: true, value: {
     scopeId: data.scopeId, scopeKind: data.scopeKind, ownerId: data.ownerId,
