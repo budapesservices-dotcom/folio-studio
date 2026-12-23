@@ -10,7 +10,7 @@
 .prototype-graph-world{position:absolute;left:0;top:0;transform-origin:0 0;will-change:transform}
 .prototype-graph-wires{position:absolute;inset:0;overflow:visible;pointer-events:none}
 .prototype-graph-wires marker path{fill:#8ea8fa}
-.prototype-graph-edge{fill:none;stroke:#7183a8;stroke-width:2.25;pointer-events:stroke;cursor:pointer}
+.prototype-graph-edge{fill:none;stroke:#7183a8;stroke-width:2.25;pointer-events:none;cursor:default}.prototype-graph-edge-hit-target{fill:none;stroke:transparent;stroke-width:16;stroke-linecap:round;vector-effect:non-scaling-stroke;pointer-events:stroke;cursor:pointer}.prototype-graph-edge-hit-target:focus-visible{stroke:#91b4ff;stroke-opacity:.28;outline:none}
 .prototype-graph-edge.is-selected{stroke:#91b4ff;stroke-width:3.5}
 .prototype-graph-edge.is-preview{stroke:#a4c5ff;stroke-width:2.5;stroke-dasharray:6 5;pointer-events:none}
 .prototype-graph-state{position:absolute;box-sizing:border-box;display:flex;flex-direction:column;gap:6px;padding:8px 10px;border:1px solid var(--panel-border,rgba(255,255,255,.22));border-radius:9px;background:#242a35;color:#f3f4f6;box-shadow:0 4px 12px rgba(0,0,0,.2)}

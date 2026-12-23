@@ -50,18 +50,26 @@ async function openSeededApp(browser, vite) {
   );
 }
 
-async function createBrowserFixture(prefix) {
-  const vite = await startViteApp();
+async function createBrowserFixture(prefix, onTiming = null) {
+  const measure = async (label, operation) => {
+    const startedAt = Date.now();
+    try {
+      return await operation();
+    } finally {
+      onTiming?.(label, Date.now() - startedAt);
+    }
+  };
+  const vite = await measure('Vite dev-server startup', startViteApp);
   let browser;
   try {
-    browser = await launchChromiumSession(vite.url, {
+    browser = await measure('Chromium process + DevTools startup', () => launchChromiumSession(vite.url, {
       chromiumBin: chromium,
       profilePrefix: prefix,
       matchUrlPrefix: vite.url,
       waitForComplete: true,
       commandTimeoutMs: 30000,
-    });
-    await browser.navigateToSeedPage();
+    }));
+    await measure('isolated seed-page navigation', () => browser.navigateToSeedPage());
     return { vite, browser };
   } catch (error) {
     await browser?.cleanup?.();
@@ -497,42 +505,58 @@ describe('Prototype Canvas Phase 2 — real Chromium end-to-end', () => {
   }, 45_000);
 
   browserIt('reverses a fast Hover modifier on pointer leave without leaving the preview state active', async () => {
-    const fixture = await createBrowserFixture('folio-prototype-phase2-hover-');
+    const measure = async (label, operation) => {
+      const startedAt = Date.now();
+      try {
+        return await operation();
+      } finally {
+        console.info('[PrototypeCanvasPhase2HoverTiming] ' + label + '=' + (Date.now() - startedAt) + 'ms');
+      }
+    };
+    const fixture = await createBrowserFixture(
+      'folio-prototype-phase2-hover-',
+      (label, durationMs) => console.info('[PrototypeCanvasPhase2HoverTiming] ' + label + '=' + durationMs + 'ms'),
+    );
     const { vite, browser } = fixture;
     try {
-      await seedMainCanvasActions(browser);
-      await openSeededApp(browser, vite);
-      await browser.click('[data-testid="prototype-canvas-toggle"]');
-      await waitFor(browser, '!!document.querySelector("[data-testid=prototype-canvas-panel]")', 'Prototype Canvas mount');
-      await browser.click('[data-testid="main-prototype-interact-mode"]');
-      await waitFor(
-        browser,
-        'document.querySelector("[data-testid=main-prototype-interact-mode]")?.getAttribute("aria-pressed") === "true"',
-        'Main Canvas Interact Mode',
-      );
+      await measure('IndexedDB project seeding', () => seedMainCanvasActions(browser));
+      await measure('FOLIO app startup + hydration', () => openSeededApp(browser, vite));
+      await measure('Prototype Canvas lazy mount', async () => {
+        await browser.click('[data-testid="prototype-canvas-toggle"]');
+        await waitFor(browser, '!!document.querySelector("[data-testid=prototype-canvas-panel]")', 'Prototype Canvas mount');
+      });
+      await measure('Interact Mode activation', async () => {
+        await browser.click('[data-testid="main-prototype-interact-mode"]');
+        await waitFor(
+          browser,
+          'document.querySelector("[data-testid=main-prototype-interact-mode]")?.getAttribute("aria-pressed") === "true"',
+          'Main Canvas Interact Mode',
+        );
+      });
 
       const hoverPoint = await browser.evaluate('(() => { const element = document.querySelector("[data-node-id=hover-trigger]"); if (!element) throw new Error("Hover trigger is missing"); const rect = element.getBoundingClientRect(); return { x: rect.left + rect.width / 2, y: rect.top + rect.height / 2 }; })()');
-      await browser.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: hoverPoint.x, y: hoverPoint.y });
-      await waitFor(
+      await measure('hover pointer dispatch', () => browser.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: hoverPoint.x, y: hoverPoint.y }));
+      await measure('hover runtime response (max 5s)', () => waitFor(
         browser,
         '!document.querySelector("[data-node-id=hover-target]")',
         'reversible Hover modifier to hide the target layer',
-      );
+        5_000,
+      ));
 
       const leavePoint = await browser.evaluate('(() => { const element = document.querySelector("[data-testid=main-prototype-edit-mode]"); if (!element) throw new Error("Edit Mode control is missing"); const rect = element.getBoundingClientRect(); return { x: rect.left + rect.width / 2, y: rect.top + rect.height / 2 }; })()');
-      await browser.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: leavePoint.x, y: leavePoint.y });
-      await waitFor(
+      await measure('pointer-leave dispatch', () => browser.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: leavePoint.x, y: leavePoint.y }));
+      await measure('hover reversal response (max 5s)', () => waitFor(
         browser,
         '!!document.querySelector("[data-node-id=hover-target]")',
         'pointer leave to reverse the Hover modifier back to Base',
-        45000,
-      );
+        5_000,
+      ));
       expect(await browser.evaluate('document.querySelector("[data-testid=main-prototype-interact-mode]")?.getAttribute("aria-pressed")')).toBe('true');
     } finally {
       await browser.cleanup();
       await vite.close();
     }
-  }, 60_000);
+  }, 90_000);
 
   browserIt('executes openOverlay, scrollToSection and navigatePage from Main Canvas click actions', async () => {
     const fixture = await createBrowserFixture('folio-prototype-phase2-main-actions-');
@@ -579,8 +603,32 @@ describe('Prototype Canvas Phase 2 — real Chromium end-to-end', () => {
       await openSeededApp(browser, vite);
       await browser.click('[data-testid="prototype-canvas-toggle"]');
       await waitFor(browser, '!!document.querySelector("[data-edge-id=logic-edge]")', 'seeded Prototype transition edge');
-      await browser.evaluate('document.querySelector("[data-edge-id=logic-edge]")?.scrollIntoView({ block: "center", inline: "center", behavior: "instant" })');
-      await browser.focus('[data-edge-id="logic-edge"]');
+      const edgeHitSelector = '[data-testid="prototype-graph-edge-hit-target"][data-edge-id="logic-edge"]';
+      await browser.evaluate('document.querySelector(' + JSON.stringify(edgeHitSelector) + ')?.scrollIntoView({ block: "center", inline: "center", behavior: "instant" })');
+      const edgeHitPoint = await browser.evaluate('(() => {'
+        + 'const edge = document.querySelector(' + JSON.stringify(edgeHitSelector) + ');'
+        + 'if (!edge) throw new Error("Horizontal edge mouse hit-target is missing.");'
+        + 'const start = edge.getPointAtLength(0), end = edge.getPointAtLength(edge.getTotalLength());'
+        + 'const midpoint = edge.getPointAtLength(edge.getTotalLength() / 2);'
+        + 'const matrix = edge.getScreenCTM();'
+        + 'const screen = new DOMPoint(midpoint.x, midpoint.y).matrixTransform(matrix);'
+        + 'const actualHit = document.elementFromPoint(screen.x, screen.y);'
+        + 'return { x: screen.x, y: screen.y, horizontal: Math.abs(start.y - end.y) < 0.01, '
+        + 'receivesMouse: actualHit === edge, pointerEvents: getComputedStyle(edge).pointerEvents, '
+        + 'strokeWidth: getComputedStyle(edge).strokeWidth, role: edge.getAttribute("role"), '
+        + 'tabIndex: edge.tabIndex };'
+        + '})()');
+      expect(edgeHitPoint.horizontal).toBe(true);
+      expect(edgeHitPoint.receivesMouse).toBe(true);
+      expect(edgeHitPoint.pointerEvents).toBe('stroke');
+      expect(edgeHitPoint.strokeWidth).toBe('16px');
+      expect(edgeHitPoint.role).toBe('button');
+      expect(edgeHitPoint.tabIndex).toBe(0);
+      await browser.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: edgeHitPoint.x, y: edgeHitPoint.y });
+      await browser.send('Input.dispatchMouseEvent', { type: 'mousePressed', x: edgeHitPoint.x, y: edgeHitPoint.y, button: 'left', buttons: 1, clickCount: 1 });
+      await browser.send('Input.dispatchMouseEvent', { type: 'mouseReleased', x: edgeHitPoint.x, y: edgeHitPoint.y, button: 'left', buttons: 0, clickCount: 1 });
+      await waitFor(browser, '!!document.querySelector("[data-testid=prototype-edge-inspector]")', 'mouse click on the horizontal SVG edge to open its edge inspector');
+      await browser.focus(edgeHitSelector);
       await browser.send('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13, nativeVirtualKeyCode: 13 });
       await browser.send('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13, nativeVirtualKeyCode: 13 });
       await waitFor(browser, '!!document.querySelector("[data-testid=prototype-custom-logic-badge]")', 'Custom Logic badge on the selected edge');

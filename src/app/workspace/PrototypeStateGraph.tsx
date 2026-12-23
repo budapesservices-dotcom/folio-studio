@@ -238,23 +238,32 @@ export default function PrototypeStateGraph({
               </marker>
             </defs>
             {edgePaths.map(({ edge, d }) => (
-              <path
-                key={edge.id}
-                d={d}
-                class={`prototype-graph-edge ${selectedEdgeId === edge.id ? 'is-selected' : ''}`}
-                markerEnd="url(#prototype-edge-arrow)"
-                data-edge-id={edge.id}
-                tabIndex={0}
-                role="button"
-                aria-label={`Select transition ${edge.id}`}
-                onClick={(event) => { event.stopPropagation(); onSelectEdge(edge.id); }}
-                onKeyDown={(event) => {
-                  if (event.key === 'Enter' || event.key === ' ') {
-                    event.preventDefault();
-                    onSelectEdge(edge.id);
-                  }
-                }}
-              />
+              <g key={edge.id} class="prototype-graph-edge-group">
+                <path
+                  d={d}
+                  class="prototype-graph-edge-hit-target"
+                  data-edge-id={edge.id}
+                  data-testid="prototype-graph-edge-hit-target"
+                  tabIndex={0}
+                  role="button"
+                  aria-label={`Select transition ${edge.id}`}
+                  onClick={(event) => { event.stopPropagation(); onSelectEdge(edge.id); }}
+                  onKeyDown={(event) => {
+                    if (event.key === 'Enter' || event.key === ' ') {
+                      event.preventDefault();
+                      onSelectEdge(edge.id);
+                    }
+                  }}
+                />
+                <path
+                  d={d}
+                  class={`prototype-graph-edge ${selectedEdgeId === edge.id ? 'is-selected' : ''}`}
+                  markerEnd="url(#prototype-edge-arrow)"
+                  data-testid="prototype-graph-edge-visual"
+                  aria-hidden="true"
+                  pointerEvents="none"
+                />
+              </g>
             ))}
             {connectionPreviewPath && <path d={connectionPreviewPath} class="prototype-graph-edge is-preview" />}
           </svg>
