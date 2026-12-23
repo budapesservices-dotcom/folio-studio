@@ -159,3 +159,117 @@ describe('Prototype scope Native Command Engine', () => {
     expect(getActiveDocument(f.store.getSnapshot().editorState.project).nodes[0].overlay).toBeUndefined();
   });
 });
+
+
+describe('Prototype transition graph and edge-owned Custom Logic', () => {
+  it('keeps raw Logic fragments lossless across targeted patches, history and detach', () => {
+    const f = createFixture();
+    const customLogicPatch = {
+      guardNodeIds: ['logic-guard'],
+      sideEffectNodeIds: ['logic-effect'],
+      preservedRawGraph: true,
+      nodes: [
+        { id: 'logic-guard', type: 'condition', x: 24, y: 36, data: { expression: 'isOpen', metadata: { source: 'manual' } } },
+        { id: 'logic-effect', type: 'set-value', x: 220, y: 36, data: { target: 'aria-expanded', value: true } },
+      ],
+      connections: [
+        { id: 'logic-edge-1', sourceNodeId: 'logic-guard', sourcePortId: 'out', targetNodeId: 'logic-effect', targetPortId: 'in' },
+      ],
+    } as const;
+
+    expect(f.mutate({
+      type: 'transition.create',
+      edge: {
+        id: 'edge-custom',
+        sourceStateId: 'closed',
+        targetStateId: 'open',
+        trigger: { type: 'click' },
+        action: { type: 'setState', targetStateId: 'open' },
+        motion: { easing: 'ease-out', durationMs: 160 },
+      },
+    }).status).toBe('applied');
+
+    expect(f.mutate({
+      type: 'transition.custom-logic.attach',
+      transitionId: 'edge-custom',
+      customLogicPatch,
+    }).status).toBe('applied');
+
+    const attached = f.store.getSnapshot().editorState.project.pages[0].prototypeScope!.transitions['edge-custom'].customLogicPatch;
+    expect(attached).toEqual(customLogicPatch);
+    expect(attached?.guardNodeIds).not.toContain('page-menu-layer');
+
+    expect(f.mutate({
+      type: 'transition.update',
+      transitionId: 'edge-custom',
+      patch: { motion: { easing: 'linear', durationMs: 320 } },
+    }).status).toBe('applied');
+    expect(
+      f.store.getSnapshot().editorState.project.pages[0].prototypeScope!.transitions['edge-custom'].customLogicPatch,
+    ).toEqual(customLogicPatch);
+
+    const updatedCustomLogic = {
+      ...customLogicPatch,
+      nodes: customLogicPatch.nodes.map((node) =>
+        node.id === 'logic-effect'
+          ? { ...node, data: { ...node.data, value: false, untouched: ['raw', 'preserved'] } }
+          : node,
+      ),
+    };
+    expect(f.mutate({
+      type: 'transition.custom-logic.update',
+      transitionId: 'edge-custom',
+      customLogicPatch: updatedCustomLogic,
+    }).status).toBe('applied');
+    expect(
+      f.store.getSnapshot().editorState.project.pages[0].prototypeScope!.transitions['edge-custom'].customLogicPatch,
+    ).toEqual(updatedCustomLogic);
+
+    expect(executeNativeCommand(f.store, f.projectCommand('history.undo', {}), f.context).status).toBe('applied');
+    expect(
+      f.store.getSnapshot().editorState.project.pages[0].prototypeScope!.transitions['edge-custom'].customLogicPatch,
+    ).toEqual(customLogicPatch);
+    expect(executeNativeCommand(f.store, f.projectCommand('history.redo', {}), f.context).status).toBe('applied');
+    expect(
+      f.store.getSnapshot().editorState.project.pages[0].prototypeScope!.transitions['edge-custom'].customLogicPatch,
+    ).toEqual(updatedCustomLogic);
+
+    expect(f.mutate({ type: 'transition.custom-logic.detach', transitionId: 'edge-custom' }).status).toBe('applied');
+    expect(f.store.getSnapshot().editorState.project.pages[0].prototypeScope!.transitions['edge-custom'].customLogicPatch).toBeUndefined();
+  });
+
+  it('rejects a Custom Logic reference that does not resolve inside its own raw fragment', () => {
+    const f = createFixture();
+    expect(f.mutate({
+      type: 'transition.create',
+      edge: {
+        id: 'edge-invalid-custom',
+        sourceStateId: 'closed',
+        targetStateId: 'open',
+        trigger: { type: 'click' },
+        action: { type: 'setState', targetStateId: 'open' },
+        motion: { easing: 'linear', durationMs: 0 },
+        customLogicPatch: {
+          guardNodeIds: ['not-in-fragment'],
+          sideEffectNodeIds: [],
+          preservedRawGraph: true,
+          nodes: [{ id: 'logic-only-node', type: 'condition', x: 0, y: 0, data: {} }],
+          connections: [],
+        },
+      },
+    }).status).toBe('rejected');
+  });
+
+  it('requires exactly one Base State and keeps graph viewport out of the AST', () => {
+    const f = createFixture();
+    expect(f.mutate({
+      type: 'state.create',
+      state: { id: 'second-base', name: 'Second Base', layer: 'base', propertyOverrides: {}, addedNodeIds: [], graphPosition: { x: 0, y: 240 } },
+    }).status).toBe('rejected');
+    const page = f.store.getSnapshot().editorState.project.pages[0];
+    expect(page.prototypeScope?.states['closed'].graphPosition).toEqual({ x: 0, y: 0 });
+    expect(Object.keys(page.prototypeScope ?? {})).toEqual([
+      'schemaVersion', 'scopeId', 'scopeKind', 'initialStateId', 'states', 'transitions',
+    ]);
+  });
+});
