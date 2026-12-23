@@ -2,7 +2,7 @@ name: FOLIO verification
 
 on:
   push:
-    branches: [main, feat/canvas-pan-distribute]
+    branches: [main, feat/canvas-pan-distribute, feat/prototype-phase2-dual-projection]
   pull_request:
   workflow_dispatch:
 
