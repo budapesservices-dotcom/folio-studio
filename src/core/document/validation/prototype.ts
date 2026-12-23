@@ -231,7 +231,11 @@ export function isPrototypeScopeAST(
       (edge.action.targetInstanceId !== undefined && !nodeIds.has(edge.action.targetInstanceId))
     )) return false;
     if (edge.action.type === 'navigatePage' && pageIds && !pageIds.has(edge.action.targetPageId)) return false;
-    if (edge.trigger.type === 'scrollTrigger' && !nodeIds.has(edge.trigger.sectionId)) return false;
+    if (edge.trigger.type === 'scrollTrigger' &&
+        ((!edge.trigger.targetInstanceId && !nodeIds.has(edge.trigger.sectionId)) ||
+         (edge.trigger.targetInstanceId !== undefined && !nodeIds.has(edge.trigger.targetInstanceId)))) return false;
+    if (edge.trigger.type === 'scrollTrigger' && edge.trigger.targetInstanceId &&
+        edge.action.type === 'setState' && edge.action.targetInstanceId !== edge.trigger.targetInstanceId) return false;
     if (edge.action.type === 'scrollToSection' && !nodeIds.has(edge.action.sectionId)) return false;
     if ((edge.action.type === 'openOverlay' && !nodeIds.has(edge.action.overlayNodeId)) ||
         (edge.action.type === 'closeOverlay' && edge.action.overlayNodeId !== undefined && !nodeIds.has(edge.action.overlayNodeId))) return false;
