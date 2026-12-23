@@ -1081,10 +1081,7 @@ export function usePrototypeCanvasWorkspaceBridge({
             }
             onPrototypeAction?.(action, candidate.scopeId);
           }).catch(() => {
-            if (!disposed) onPrototypeAction?.(
-              { type: 'closeOverlay' },
-              candidate.scopeId,
-            );
+            // Fail closed: a lazy runtime load failure must never trigger a different action.
           });
         }
       }
