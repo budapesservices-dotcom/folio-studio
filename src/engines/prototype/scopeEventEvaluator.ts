@@ -95,3 +95,56 @@ export function resolvePrototypeScopeTransition(
   }
   return null;
 }
+
+
+export interface PrototypeScopeActionMatch {
+  readonly transition: PrototypeTransitionEdge;
+  readonly fromStateId: string;
+}
+
+/** Selects one deterministic edge for state changes and side effects alike. */
+export function resolvePrototypeScopeAction(
+  scope: PrototypeScopeAST | undefined,
+  currentStateId: string,
+  event: PrototypeScopeEvent,
+): PrototypeScopeActionMatch | null {
+  if (!scope || !scope.states[currentStateId]) return null;
+  const triggerType = triggerForEvent(event.type);
+  if (!triggerType) return null;
+  const nodePath = [...new Set(event.nodePath.filter((id) => typeof id === 'string' && id.length > 0))];
+  const candidates = Object.values(scope.transitions)
+    .filter((edge) => edge.sourceStateId === currentStateId && edge.trigger.type === triggerType)
+    .map((transition) => ({
+      transition,
+      depth: transition.sourceNodeId === undefined
+        ? Number.POSITIVE_INFINITY
+        : nodePath.indexOf(transition.sourceNodeId),
+    }))
+    .filter((entry) => entry.transition.sourceNodeId === undefined || entry.depth >= 0)
+    .sort((a, b) =>
+      TRIGGER_PRIORITY[b.transition.trigger.type as keyof typeof TRIGGER_PRIORITY] -
+        TRIGGER_PRIORITY[a.transition.trigger.type as keyof typeof TRIGGER_PRIORITY] ||
+      a.depth - b.depth ||
+      a.transition.id.localeCompare(b.transition.id),
+    );
+  const winner = candidates[0];
+  return winner ? { transition: winner.transition, fromStateId: currentStateId } : null;
+}
+
+/** Resolve a transition from the shared Scroll Experience progress event. */
+export function resolvePrototypeScrollTransition(
+  scope: PrototypeScopeAST | undefined,
+  currentStateId: string,
+  sectionId: string,
+  progress: number,
+): PrototypeScopeActionMatch | null {
+  if (!scope || !scope.states[currentStateId] || !Number.isFinite(progress)) return null;
+  const winner = Object.values(scope.transitions)
+    .filter((edge) => edge.sourceStateId === currentStateId &&
+      edge.trigger.type === 'scrollTrigger' &&
+      edge.trigger.sectionId === sectionId &&
+      progress >= edge.trigger.start &&
+      progress <= edge.trigger.end)
+    .sort((a, b) => a.id.localeCompare(b.id))[0];
+  return winner ? { transition: winner, fromStateId: currentStateId } : null;
+}
