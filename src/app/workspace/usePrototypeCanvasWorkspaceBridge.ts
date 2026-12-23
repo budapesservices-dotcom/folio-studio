@@ -218,7 +218,7 @@ export function usePrototypeCanvasWorkspaceBridge({
 
   useEffect(() => {
     try {
-      localStorage.setItem('folio.prototype-canvas.editor-memory.v1', JSON.stringify(uiMemoryByScope));
+      localStorage.setItem('folio.prototype-canvas.runtime-memory.v1', JSON.stringify(uiMemoryByScope));
     } catch {
       // Preview, mode and temporary reveal are editor-only state.
     }
