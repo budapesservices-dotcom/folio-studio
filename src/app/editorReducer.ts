@@ -295,6 +295,57 @@ function applyPrototypeScopeMutation(
     if (current.states[mutation.state.id] || Object.keys(current.states).length >= 128) return null;
     return { ...current, states: { ...current.states, [mutation.state.id]: mutation.state } };
   }
+
+  // Transition edits are targeted mutations. In particular, a visual field
+  // patch must preserve the exact customLogicPatch object and all raw graph IDs.
+  if (mutation.type === 'transition.create') {
+    const edge = mutation.edge;
+    if (current.transitions[edge.id] ||
+        !Object.prototype.hasOwnProperty.call(current.states, edge.sourceStateId) ||
+        (edge.targetStateId !== undefined && !Object.prototype.hasOwnProperty.call(current.states, edge.targetStateId))) return null;
+    return { ...current, transitions: { ...current.transitions, [edge.id]: edge } };
+  }
+  if (mutation.type === 'transition.update') {
+    const edge = current.transitions[mutation.transitionId];
+    if (!edge) return null;
+    const patch = mutation.patch;
+    if ((patch.sourceStateId !== undefined && !Object.prototype.hasOwnProperty.call(current.states, patch.sourceStateId)) ||
+        (patch.targetStateId !== undefined && !Object.prototype.hasOwnProperty.call(current.states, patch.targetStateId))) return null;
+    const updatedEdge = { ...edge, ...patch, customLogicPatch: edge.customLogicPatch };
+    return {
+      ...current,
+      transitions: { ...current.transitions, [mutation.transitionId]: updatedEdge },
+    };
+  }
+  if (mutation.type === 'transition.delete') {
+    if (!Object.prototype.hasOwnProperty.call(current.transitions, mutation.transitionId)) return null;
+    const transitions = { ...current.transitions };
+    delete transitions[mutation.transitionId];
+    return { ...current, transitions };
+  }
+  if (mutation.type === 'transition.custom-logic.attach') {
+    const edge = current.transitions[mutation.transitionId];
+    // Refuse to replace an existing manual fragment implicitly. Detaching is a
+    // separate explicit operation so an accidental attach cannot erase edits.
+    if (!edge || edge.customLogicPatch) return null;
+    return {
+      ...current,
+      transitions: {
+        ...current.transitions,
+        [mutation.transitionId]: { ...edge, customLogicPatch: mutation.customLogicPatch },
+      },
+    };
+  }
+  if (mutation.type === 'transition.custom-logic.detach') {
+    const edge = current.transitions[mutation.transitionId];
+    if (!edge?.customLogicPatch) return null;
+    const { customLogicPatch: _customLogicPatch, ...withoutCustomLogic } = edge;
+    return {
+      ...current,
+      transitions: { ...current.transitions, [mutation.transitionId]: withoutCustomLogic },
+    };
+  }
+
   const existing = current.states[mutation.stateId];
   if (!existing) return null;
   switch (mutation.type) {
