@@ -85,8 +85,12 @@ function isPrototypeTrigger(value: unknown): value is PrototypeTrigger {
         isFiniteNumber(value.hysteresisPx) && value.hysteresisPx >= 0 && value.hysteresisPx <= 10000 &&
         (value.idleMs === undefined || (isFiniteNumber(value.idleMs) && value.idleMs >= 0 && value.idleMs <= 60000));
     case 'scrollTrigger':
-      return hasOnlyKeys(value, ['type', 'sectionId', 'start', 'end']) && Object.keys(value).length === 4 && isString(value.sectionId) && value.sectionId.length > 0 &&
-        isFiniteNumber(value.start) && isFiniteNumber(value.end) && value.start <= value.end;
+      return hasOnlyKeys(value, ['type', 'sectionId', 'start', 'end', 'targetInstanceId']) &&
+        isString(value.sectionId) && value.sectionId.length > 0 && value.sectionId.length <= 128 &&
+        isFiniteNumber(value.start) && value.start >= 0 && value.start <= 1 &&
+        isFiniteNumber(value.end) && value.end >= 0 && value.end <= 1 && value.start <= value.end &&
+        (value.targetInstanceId === undefined ||
+          (isString(value.targetInstanceId) && value.targetInstanceId.length > 0 && value.targetInstanceId.length <= 128));
     default:
       return false;
   }
