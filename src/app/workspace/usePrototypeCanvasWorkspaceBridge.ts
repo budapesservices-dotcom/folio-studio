@@ -473,130 +473,23 @@ export function usePrototypeCanvasWorkspaceBridge({
     transition: PrototypeTransitionEdge,
     runtime: PrototypeScopeEventRuntime,
   ) => {
-    currentStateByScopeRef.current.set(scopeId, toStateId);
-    if (!document || uiMemoryByScopeRef.current[scopeId]?.mode === 'edit') {
-      if (import.meta.env.MODE === 'test') recordPrototypeBridgeDebug({
-        stage: 'transition-committed-without-animation',
-        scopeId,
-        hasDocument: Boolean(document),
-        currentMode: uiMemoryByScopeRef.current[scopeId]?.mode ?? null,
-        fromStateId,
-        toStateId,
+    void import('../../engines/prototype/prototypeInteractionBridge').then(({ runPrototypeScopeTransition }) => {
+      runPrototypeScopeTransition({
+        currentStateByScopeRef,
+        animationFrameIdsByScopeRef,
+        getMemory: (id) => uiMemoryByScopeRef.current[id] ?? DEFAULT_PROTOTYPE_SCOPE_RUNTIME_MEMORY,
+        resolveStateOverrides,
+        mergeNodeOverrides,
+        cancelScopeAnimation,
+        commitPreviewState,
+        setScopeAnimationVisibilityOverrides,
+        recordDebug: recordPrototypeBridgeDebug,
+      }, {
+        scopeId, scope, document, workspace, ambientOverrides,
+        fromStateId, toStateId, transition, runtime,
       });
-      commitPreviewState(scopeId, toStateId);
-      return;
-    }
-    cancelScopeAnimation(scopeId, workspace, document);
-    const fromState = scope.states[fromStateId];
-    const toState = scope.states[toStateId];
-    if (!fromState || !toState) return;
-
-    const tracks = runtime.createPrototypeScopeAnimationTracks(document, fromState, toState);
-    const reducedMotion = typeof window !== 'undefined' &&
-      typeof window.matchMedia === 'function' &&
-      window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-    const durationMs = reducedMotion ? 0 : Math.max(0, Math.min(60000, transition.motion.durationMs));
-    if (tracks.length === 0 || durationMs <= 0 || typeof requestAnimationFrame !== 'function') {
-      if (import.meta.env.MODE === 'test') recordPrototypeBridgeDebug({
-        stage: 'transition-has-no-animation-tracks',
-        scopeId,
-        fromStateId,
-        toStateId,
-        trackCount: tracks.length,
-        durationMs,
-        hasRequestAnimationFrame: typeof requestAnimationFrame === 'function',
-      });
-      commitPreviewState(scopeId, toStateId);
-      return;
-    }
-
-    const frameScopeKey = getCanvasAnimationFrameScopeKey(workspace, document.id);
-    const targetStateOverrides = resolveStateOverrides(scope, toStateId);
-    const targetVisibilityOverrides = Object.fromEntries(
-      Object.entries(targetStateOverrides)
-        .filter(([, override]) => override.visible === true)
-        .map(([nodeId]) => [nodeId, { visible: true } satisfies PrototypeNodeOverride]),
-    );
-    // Mount target-visible nodes in Preact without applying the target pose.
-    // Geometry, transform and style remain at the source state until the sampled
-    // animation frame writes their interpolated values into the existing SVG DOM.
-    setScopeAnimationVisibilityOverrides(scopeId, targetVisibilityOverrides);
-    if (import.meta.env.MODE === 'test') recordPrototypeBridgeDebug({
-      stage: 'target-visibility-mounted-for-animation',
-      scopeId,
-      fromStateId,
-      toStateId,
-      targetVisibleNodeIds: Object.keys(targetVisibilityOverrides),
-    });
-    const startedAt = typeof performance !== 'undefined' ? performance.now() : Date.now();
-    const tick = (now: number) => {
-      const reduceMotionNow = typeof window !== 'undefined' &&
-        typeof window.matchMedia === 'function' &&
-        window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-      if (reduceMotionNow) {
-        commitPreviewState(scopeId, toStateId);
-        setScopeAnimationVisibilityOverrides(scopeId, null);
-        animationFrameIdsByScopeRef.current.delete(scopeId);
-        publishCanvasAnimationFrame(frameScopeKey, 'prototype', null);
-        return;
-      }
-      const rawProgress = Math.max(0, Math.min(1, (now - startedAt) / durationMs));
-      const spring = transition.motion.spring
-        ? {
-            stiffness: transition.motion.spring.stiffness,
-            damping: transition.motion.spring.damping,
-            mass: transition.motion.spring.mass ?? 1,
-          }
-        : undefined;
-      const easedProgress = runtime.evaluateLayerTransitionProgress(
-        rawProgress,
-        transition.motion.easing,
-        spring,
-        durationMs,
-      );
-      const sampledOverrides = runtime.samplePrototypeScopeAnimationTracks(tracks, easedProgress, rawProgress);
-      const frameOverrides = mergeNodeOverrides(ambientOverrides, targetStateOverrides);
-      for (const [nodeId, override] of Object.entries(sampledOverrides)) {
-        frameOverrides[nodeId] = {
-          ...(frameOverrides[nodeId] ?? {}),
-          ...override,
-        };
-      }
-      publishCanvasAnimationFrame(frameScopeKey, 'prototype', {
-        document,
-        rigs: null,
-        nodeOverrides: frameOverrides,
-      });
-
-      if (rawProgress >= 1) {
-        commitPreviewState(scopeId, toStateId);
-        setScopeAnimationVisibilityOverrides(scopeId, null);
-        // Keep the final imperative sample for one paint so the Preact state commit
-        // can land before the frame source is released.
-        const releaseId = requestAnimationFrame(() => {
-          animationFrameIdsByScopeRef.current.delete(scopeId);
-          publishCanvasAnimationFrame(frameScopeKey, 'prototype', null);
-        });
-        animationFrameIdsByScopeRef.current.set(scopeId, releaseId);
-        return;
-      }
-      const nextFrameId = requestAnimationFrame(tick);
-      animationFrameIdsByScopeRef.current.set(scopeId, nextFrameId);
-    };
-
-    const firstFrameId = requestAnimationFrame(tick);
-    animationFrameIdsByScopeRef.current.set(scopeId, firstFrameId);
-    if (import.meta.env.MODE === 'test') recordPrototypeBridgeDebug({
-      stage: 'transition-animation-started',
-      scopeId,
-      documentId: document.id,
-      workspace,
-      frameScopeKey,
-      fromStateId,
-      toStateId,
-      trackCount: tracks.length,
-      durationMs,
-      firstFrameId,
+    }).catch((error: unknown) => {
+      console.error('FOLIO could not load the Prototype transition runner:', error);
     });
   }, [cancelScopeAnimation, commitPreviewState, setScopeAnimationVisibilityOverrides]);
 
