@@ -768,8 +768,8 @@ export function usePrototypeCanvasWorkspaceBridge({
     secondaryHostProps: {
       prototypeCanvasVisible: visible,
       prototypeCanvasPreviewStateId: activeEditorId === 'component' && componentScopeId
-        ? componentMemory.editPreviewStateId
-        : pageMemory.editPreviewStateId,
+        ? componentEditingPreviewStateId
+        : pageEditingPreviewStateId,
       onTogglePrototypeCanvas: toggleVisibility,
       componentNodeOverrides,
       componentPrototypeMode: componentMemory.mode,
