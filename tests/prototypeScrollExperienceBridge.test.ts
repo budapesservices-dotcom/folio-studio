@@ -71,7 +71,7 @@ describe('Prototype Scroll Experience bridge', () => {
     const detach = attachPrototypeScrollExperienceBridge({
       pageScopeId: 'page:home',
       components: [component],
-      getCurrentState: () => 'base',
+      getPageState: () => 'base',
       onStateAction: (candidate, match, targetStateId, targetInstanceId) => {
         states.push({
           instanceId: candidate.instanceId,
@@ -147,7 +147,7 @@ describe('Prototype Scroll Experience bridge', () => {
         scopeId: 'page:home',
       },
       components: [],
-      getCurrentState: () => 'base',
+      getPageState: () => 'base',
       onStateAction: () => {
         throw new Error('Malformed or out-of-range progress must not change state.');
       },
