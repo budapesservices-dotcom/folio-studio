@@ -40,6 +40,95 @@ type TransitionRunner = (
   runtime: PrototypeScopeEventRuntime,
 ) => void;
 
+export type PrototypeTransientNodeOverridesByScope = Record<
+  string,
+  Readonly<Record<string, PrototypeNodeOverride>>
+>;
+export type SetPrototypeTransientNodeOverridesByScope = (
+  updater: (current: PrototypeTransientNodeOverridesByScope) => PrototypeTransientNodeOverridesByScope,
+) => void;
+
+export function createPrototypeOverlayVisibilityHandlers(
+  setOverrides: SetPrototypeTransientNodeOverridesByScope,
+) {
+  return {
+    setOverlayVisibility: (scopeId: string, nodeId: string, visible: boolean) =>
+      setOverrides((current) => ({
+        ...current,
+        [scopeId]: { ...(current[scopeId] ?? {}), [nodeId]: { ...(current[scopeId]?.[nodeId] ?? {}), visible } },
+      })),
+    closeOverlayVisibility: (scopeId: string, nodeId?: string) => setOverrides((current) => {
+      const existing = current[scopeId];
+      if (!existing) return current;
+      const next = { ...current };
+      if (!nodeId) delete next[scopeId];
+      else {
+        const scoped = { ...existing };
+        delete scoped[nodeId];
+        if (Object.keys(scoped).length) next[scopeId] = scoped;
+        else delete next[scopeId];
+      }
+      return next;
+    }),
+  };
+}
+
+export interface PrototypeScopeModeUpdateOptions {
+  scopeId: string;
+  mode: 'edit' | 'interact';
+  scope?: PrototypeScopeAST;
+  document: FolioDocument | null;
+  workspace: 'main' | 'component';
+  memory: PrototypeScopeRuntimeMemory;
+  currentStateByScopeRef: { current: Map<string, string> };
+  resolveNodeOverrides?: (stateId: string) => Readonly<Record<string, PrototypeNodeOverride>>;
+  settleScopeAnimation?: (
+    scopeId: string,
+    workspace: 'main' | 'component',
+    document: FolioDocument | null,
+    nodeOverrides: Readonly<Record<string, PrototypeNodeOverride>>,
+  ) => void;
+  updateMemory: (patch: Partial<PrototypeScopeRuntimeMemory>) => void;
+  recordDebug?: (entry: Readonly<Record<string, unknown>>) => void;
+  pageId?: string;
+}
+
+export function applyPrototypeScopeModeUpdate(options: PrototypeScopeModeUpdateOptions): void {
+  const {
+    scopeId, mode, scope, document, workspace, memory, currentStateByScopeRef,
+    resolveNodeOverrides, settleScopeAnimation, updateMemory, recordDebug, pageId,
+  } = options;
+  if (mode === 'edit' && scope && resolveNodeOverrides && settleScopeAnimation) {
+    const selectedPreviewId = memory.editPreviewStateId;
+    const runtimeStateId = currentStateByScopeRef.current.get(scopeId);
+    const currentStateId = selectedPreviewId && scope.states[selectedPreviewId]
+      ? selectedPreviewId
+      : runtimeStateId && scope.states[runtimeStateId]
+        ? runtimeStateId
+        : scope.initialStateId;
+    currentStateByScopeRef.current.set(scopeId, currentStateId);
+    if (workspace === 'main') recordDebug?.({
+      stage: 'page-mode-edit',
+      scopeId,
+      pageId: pageId ?? null,
+      prototypeScopeId: scope.scopeId,
+      currentStateId,
+      initialStateId: scope.initialStateId,
+      hasSelectedState: Boolean(scope.states[currentStateId]),
+      selectedStateName: scope.states[currentStateId]?.name ?? null,
+      availableStateIds: Object.keys(scope.states),
+      memoryBefore: memory,
+    });
+    settleScopeAnimation(scopeId, workspace, document, resolveNodeOverrides(currentStateId));
+    updateMemory({
+      mode,
+      editPreviewStateId: currentStateId === scope.initialStateId ? null : currentStateId,
+    });
+    return;
+  }
+  updateMemory({ mode });
+}
+
 export interface PrototypeScopeEventDispatchOptions {
   scopeId: string;
   scope?: PrototypeScopeAST;
