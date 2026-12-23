@@ -265,7 +265,7 @@ describe('Prototype transition graph and edge-owned Custom Logic', () => {
     expect(f.mutate({
       type: 'state.create',
       state: { id: 'second-base', name: 'Second Base', layer: 'base', propertyOverrides: {}, addedNodeIds: [], graphPosition: { x: 0, y: 240 } },
-    }).status).toBe('rejected');
+    }).status).toBe('no-op');
     const page = f.store.getSnapshot().editorState.project.pages[0];
     expect(page.prototypeScope?.states['closed'].graphPosition).toEqual({ x: 0, y: 0 });
     expect(Object.keys(page.prototypeScope ?? {})).toEqual([
