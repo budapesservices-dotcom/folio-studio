@@ -40,7 +40,7 @@ import { WorkspaceInspectorHost } from './workspace/WorkspaceInspectorHost';
 import { WorkspaceSecondaryWindowsHost } from './workspace/WorkspaceSecondaryWindowsHost';
 import { WorkspaceShellOverlays } from './workspace/WorkspaceShellOverlays';
 import { isNodeLogicWorkspaceActive, shouldShowGlobalToolRail } from './workspace/workspaceWindowVisibility';
-import { useRigEditorController } from './workspace/useRigEditorController';
+import { useAnimationWorkspaceAfterRigPreload, useRigEditorController } from './workspace/useRigEditorController';
 import type { DocumentRigPoseInput } from '../core/document/types';
 import type { WorkspaceToolMode } from '../engines/canvas/tools/types';
 import { usePrototypeCanvasWorkspaceBridge } from './workspace/usePrototypeCanvasWorkspaceBridge';
@@ -85,6 +85,10 @@ export function App() {
   const hasSelectedBoneRef = useRef(false);
 
   const windows = useWorkspaceWindows({ setActiveEditorId, setNotice });
+  const openAnimationWorkspaceAfterRigPreload = useAnimationWorkspaceAfterRigPreload(
+    windows.openAnimationWorkspace,
+    setNotice,
+  );
   const workspaceToolMode: WorkspaceToolMode =
     windows.animationWorkspaceOpen || (activeEditorId === 'main' && pageRigModeActive)
       ? 'animation'
@@ -149,7 +153,7 @@ export function App() {
     closePagesRack: toolShell.closePagesRack,
     closeComponentRack: toolShell.closeComponentRack,
     onCenterComponentCanvas: windows.centerComponentCanvasView,
-    onOpenAnimationWorkspace: windows.openAnimationWorkspace,
+    onOpenAnimationWorkspace: openAnimationWorkspaceAfterRigPreload,
     onCloseAnimationWorkspace: windows.closeAnimationWorkspace,
     setNotice,
   });
@@ -570,7 +574,7 @@ export function App() {
     if (motion.motionOpen) {
       motion.closeMotion();
     }
-    windows.openAnimationWorkspace({
+    openAnimationWorkspaceAfterRigPreload({
       activateComponentEditor: Boolean(componentMaster.editingComponent),
     });
     if (componentMaster.editingComponent) {

@@ -61,6 +61,7 @@ import {
 } from '../src/engines/animation/videoExport';
 import { BoneCanvasOverlay } from '../src/engines/canvas/BoneCanvasOverlay';
 import { Canvas } from '../src/engines/canvas/Canvas';
+import { preloadCanvasRigInteractionsRuntime } from '../src/engines/canvas/useCanvasRigInteractions';
 import type { CanvasToolId } from '../src/core/tools/operationContract';
 import {
   ANIMATION_TOOL_GROUPS,
@@ -1947,6 +1948,7 @@ describe('Phase 2D.1 — Component Master E2E Closure: Canvas Preact Effect Timi
         onPointerDown: svgNode.props.onPointerDown as (e: unknown) => void,
         onPointerMove: svgNode.props.onPointerMove as (e: unknown) => void,
         onPointerUp: svgNode.props.onPointerUp as (e: unknown) => void,
+        onLostPointerCapture: svgNode.props.onLostPointerCapture as (e: unknown) => void,
       };
     };
 
@@ -2027,7 +2029,7 @@ describe('Phase 2D.1 — Component Master E2E Closure: Canvas Preact Effect Timi
     };
   }
 
-  it('26. preserves bone-create and bone-pose drags when input starts immediately after tool switch before Preact deferred useEffect flushes, while synchronously rolling back mid-drag IK tool switch', () => {
+  it('26. preserves bone-create and bone-pose drags when input starts immediately after tool switch before Preact deferred useEffect flushes, while synchronously rolling back mid-drag IK tool switch', async () => {
     const harness = createPreactTimingCanvasHarness();
     try {
       const compDoc = {
@@ -2079,14 +2081,23 @@ describe('Phase 2D.1 — Component Master E2E Closure: Canvas Preact Effect Timi
 
       // Scenario A (CI Run #761 Failure #2): bone-select -> bone-create -> immediate pointerdown -> deferred useEffect flushes mid-drag -> pointermove -> pointerup creates root bone
       harness.render(buildCanvasProps('bone-select', [], null, null));
-      harness.flushDeferredUseEffects();
 
       const createMounted = harness.render(buildCanvasProps('bone-create', [], null, null));
-      createMounted.onPointerDown(makeSyntheticPointerEvent(400, 300, 80, 120));
-      // Simulate Preact's async afterPaint useEffect firing mid-drag
+      const pointerDown = makeSyntheticPointerEvent(400, 300, 80, 120);
+      createMounted.onPointerDown(pointerDown);
+      expect(
+        (pointerDown.currentTarget as { hasPointerCapture(id: number): boolean })
+          .hasPointerCapture(pointerDown.pointerId),
+      ).toBe(true);
+      // Simulate Preact's async afterPaint useEffect firing mid-drag.
       harness.flushDeferredUseEffects();
       createMounted.onPointerMove(makeSyntheticPointerEvent(400, 300, 180, 120));
       createMounted.onPointerUp(makeSyntheticPointerEvent(400, 300, 180, 120));
+      // Browsers dispatch lostpointercapture after pointerup; it must not discard
+      // the queued sequence before the optional runtime chunk has completed loading.
+      createMounted.onLostPointerCapture(makeSyntheticPointerEvent(400, 300, 180, 120));
+      // The first input sequence is buffered and replayed once the lazy bridge is ready.
+      await preloadCanvasRigInteractionsRuntime();
       expect(onCreateBoneFromDrag).toHaveBeenCalledTimes(1);
 
       // Scenario B (CI Run #761 Failure #1): bone-bind -> bone-pose -> immediate pointerdown on rotate handle -> deferred useEffect flushes mid-drag -> pointermove updates live pose

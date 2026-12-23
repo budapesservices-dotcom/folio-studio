@@ -8,13 +8,13 @@ import {
 } from '../../core/document/pathStudio';
 import { parsePathMorphSnapshot, updateMorphSnapshotOptions } from '../../core/document/pathMorph';
 import type { MorphCorrespondenceMeta, MotionPathPointSelection } from '../../engines/canvas/MotionPathOverlay';
+import { evaluateEasing } from '../../engines/animation/easing';
 import {
-  evaluateEasing,
   evaluateTrackAtTime,
   hasActiveMotionPathForNode,
-  updateKeyframeInClip,
-  upsertMotionPathInClip,
-} from '../../engines/animation';
+} from '../../engines/animation/evaluator/interpolation';
+import { updateKeyframeInClip } from '../../engines/animation/evaluator/clipCrud';
+import { upsertMotionPathInClip } from '../../engines/animation/evaluator/motionPathAuthoring';
 import type { MotionPlaybackController } from './useMotionPlayback';
 
 export interface UseCanvasPathStudioBridgeOptions {

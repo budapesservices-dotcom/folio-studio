@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useLayoutEffect, useMemo, useState } from 'preact/hooks';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'preact/hooks';
 import type {
   BoneJointType,
   BonePathPointWeights,
@@ -8,27 +8,57 @@ import type {
   RigDefinition,
   RigPoseMap,
 } from '../../core/document/types';
-import {
-  addBoneToHierarchy,
-  addBoneToRigFromDrag,
-  bindNodeToBone,
-  bindPathPointsToRig,
-  buildDefaultJointConfig,
-  createRigFromDrag,
-  deleteBoneSafely,
-  getBoneDeletionImpact,
-  hasNonRestPose,
-  reparentBonePreserveRestPose,
-  unbindAllNodesFromBone,
-  unbindNodeFromRig,
-  unbindPathFromRig,
-  updateBoneProperties,
-  updateRigRootAnchor,
-  validateRigHierarchy,
-  type BonePropertiesPatch,
-  type DocumentRigsEvaluationResult,
-  type Point2D,
-} from '../../engines/rig';
+import { validateRigHierarchy } from '../../engines/rig/preparedRig';
+import type { BonePropertiesPatch } from '../../engines/rig/rigAuthoring';
+import type { DocumentRigsEvaluationResult } from '../../engines/rig/fkEvaluator';
+import type { Point2D } from '../../engines/rig/affine2d';
+
+type RigAuthoringRuntime = typeof import('../../engines/rig/rigAuthoring');
+type PathSkinAuthoringRuntime = typeof import('../../engines/rig/pathSkinAuthoring');
+type RigEditorRuntime = {
+  readonly authoring: RigAuthoringRuntime;
+  readonly pathSkin: PathSkinAuthoringRuntime;
+};
+
+let cachedRigEditorRuntime: RigEditorRuntime | null = null;
+let rigEditorRuntimePromise: Promise<RigEditorRuntime> | null = null;
+
+function preloadRigEditorRuntime(): Promise<RigEditorRuntime> {
+  if (cachedRigEditorRuntime) return Promise.resolve(cachedRigEditorRuntime);
+  if (!rigEditorRuntimePromise) {
+    rigEditorRuntimePromise = Promise.all([
+      import('../../engines/rig/rigAuthoring'),
+      import('../../engines/rig/pathSkinAuthoring'),
+    ]).then(([authoring, pathSkin]) => {
+      const runtime = { authoring, pathSkin };
+      cachedRigEditorRuntime = runtime;
+      return runtime;
+    }).catch((error: unknown) => {
+      rigEditorRuntimePromise = null;
+      throw error;
+    });
+  }
+  return rigEditorRuntimePromise;
+}
+
+/** Load rig authoring modules before exposing a user-facing rig workspace. */
+export function preloadRigEditorAuthoringRuntime(): Promise<void> {
+  return preloadRigEditorRuntime().then(() => undefined);
+}
+export function useAnimationWorkspaceAfterRigPreload(
+  openAnimationWorkspace: (options?: { activateComponentEditor?: boolean }) => void,
+  onNotice: (message: string) => void,
+): (options?: { activateComponentEditor?: boolean }) => void {
+  return useCallback((options) => {
+    void preloadRigEditorAuthoringRuntime()
+      .then(() => openAnimationWorkspace(options))
+      .catch((error: unknown) => {
+        const detail = error instanceof Error ? error.message : 'Unknown Rig authoring loading error.';
+        onNotice(`Animation / Rig tools could not be loaded. ${detail}`);
+      });
+  }, [openAnimationWorkspace, onNotice]);
+}
+
 import type { InstanceRigPoseMap } from '../../engines/canvas/artwork';
 import type {
   CanvasRigEditorProps,
@@ -120,6 +150,35 @@ export function useRigEditorController({
   const componentRigs = componentDocument.rigs ?? [];
   const activeDocument = activeScope === 'component' ? componentDocument : mainDocument;
   const activeRigs = activeScope === 'component' ? componentRigs : mainRigs;
+  const [rigEditorRuntimeReady, setRigEditorRuntimeReady] = useState(Boolean(cachedRigEditorRuntime));
+  const rigEditorRuntimeRef = useRef<RigEditorRuntime | null>(cachedRigEditorRuntime);
+  // A workspace may be opened only after the shared loader has completed.
+  // Sync the module cache into this controller before its first interaction render.
+  if (cachedRigEditorRuntime) rigEditorRuntimeRef.current = cachedRigEditorRuntime;
+  useEffect(() => {
+    if (
+      !isComponentRigContext &&
+      !isPageRigContext &&
+      mainRigs.length === 0 &&
+      componentRigs.length === 0
+    ) return;
+    let cancelled = false;
+    void preloadRigEditorRuntime()
+      .then((runtime) => {
+        if (cancelled) return;
+        rigEditorRuntimeRef.current = runtime;
+        setRigEditorRuntimeReady(true);
+      })
+      .catch((error: unknown) => {
+        if (cancelled) return;
+        const detail = error instanceof Error ? error.message : 'Unknown Rig authoring loading error.';
+        onNotice(`Rig authoring tools could not be preloaded. ${detail}`);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [isComponentRigContext, isPageRigContext, mainRigs.length, componentRigs.length, onNotice]);
+
   const resolvedMainPoses = effectiveMainRigPosesByRigId ?? mainRigPosesByRigId;
   const resolvedComponentPoses = effectiveComponentRigPosesByRigId ?? componentRigPosesByRigId;
   const activePosesByRigId =
@@ -238,7 +297,7 @@ export function useRigEditorController({
       const ctx = getScopeContext(scope);
       const centerX = Math.round(ctx.document.width * 0.5);
       const centerY = Math.round(ctx.document.height * 0.5);
-      const { rig, rootBoneId } = createRigFromDrag(
+      const { rig, rootBoneId } = rigEditorRuntimeRef.current!.authoring.createRigFromDrag(
         { x: centerX - 40, y: centerY },
         { x: centerX + 50, y: centerY },
         {
@@ -301,7 +360,7 @@ export function useRigEditorController({
       const targetRigId = options?.rigId ?? ctx.selectedRigId;
       const existingRig = targetRigId ? ctx.rigs.find((entry) => entry.id === targetRigId) : null;
       if (!existingRig) {
-        const { rig, rootBoneId } = createRigFromDrag(start, end, {
+        const { rig, rootBoneId } = rigEditorRuntimeRef.current!.authoring.createRigFromDrag(start, end, {
           name: `Rig ${ctx.rigs.length + 1}`,
           rootBoneName: 'Root Bone',
         });
@@ -321,7 +380,7 @@ export function useRigEditorController({
             ? ctx.selectedBoneId
             : existingRig.rootBoneId;
 
-      const { rig: nextRig, boneId } = addBoneToRigFromDrag(existingRig, start, end, { parentBoneId });
+      const { rig: nextRig, boneId } = rigEditorRuntimeRef.current!.authoring.addBoneToRigFromDrag(existingRig, start, end, { parentBoneId });
       const createdBone = nextRig.bones.find((b) => b.id === boneId);
       const result = ctx.client.updateRig(nextRig, `Create bone "${createdBone?.name ?? 'Bone'}"`);
       if (result.status === 'applied') {
@@ -337,7 +396,7 @@ export function useRigEditorController({
       const ctx = getScopeContext(scope);
       const rig = ctx.rigs.find((entry) => entry.id === rigId);
       if (!rig) return;
-      const { rig: nextRig, boneId } = addBoneToHierarchy(rig, parentBoneId, 'child');
+      const { rig: nextRig, boneId } = rigEditorRuntimeRef.current!.authoring.addBoneToHierarchy(rig, parentBoneId, 'child');
       const createdBone = nextRig.bones.find((b) => b.id === boneId);
       const result = ctx.client.updateRig(nextRig, `Add child bone "${createdBone?.name ?? 'Bone'}"`);
       if (result.status === 'applied') {
@@ -353,7 +412,7 @@ export function useRigEditorController({
       const rig = ctx.rigs.find((entry) => entry.id === rigId);
       const refBone = rig?.bones.find((entry) => entry.id === referenceBoneId);
       if (!rig || !refBone) return;
-      const { rig: nextRig, boneId } = addBoneToHierarchy(rig, referenceBoneId, 'sibling');
+      const { rig: nextRig, boneId } = rigEditorRuntimeRef.current!.authoring.addBoneToHierarchy(rig, referenceBoneId, 'sibling');
       const createdBone = nextRig.bones.find((b) => b.id === boneId);
       const result = ctx.client.updateRig(nextRig, `Add sibling bone "${createdBone?.name ?? 'Bone'}"`);
       if (result.status === 'applied') {
@@ -375,7 +434,7 @@ export function useRigEditorController({
       const ctx = getScopeContext(scope);
       const rig = ctx.rigs.find((entry) => entry.id === rigId);
       if (!rig) return;
-      const nextRig = updateBoneProperties(rig, boneId, patch);
+      const nextRig = rigEditorRuntimeRef.current!.authoring.updateBoneProperties(rig, boneId, patch);
       ctx.client.updateRig(nextRig, description, coalesceKey);
     },
     [activeScope, getScopeContext],
@@ -390,8 +449,8 @@ export function useRigEditorController({
       selectRigAndBone(rigId, boneId, scope);
       const currentIdx = JOINT_CYCLE.indexOf(bone.joint.type);
       const nextType = JOINT_CYCLE[(currentIdx + 1) % JOINT_CYCLE.length];
-      const nextRig = updateBoneProperties(rig, boneId, {
-        joint: buildDefaultJointConfig(nextType),
+      const nextRig = rigEditorRuntimeRef.current!.authoring.updateBoneProperties(rig, boneId, {
+        joint: rigEditorRuntimeRef.current!.authoring.buildDefaultJointConfig(nextType),
       });
       ctx.client.updateRig(nextRig, `Change "${bone.name}" joint to ${nextType}`);
       onNotice(`"${bone.name}" joint set to ${nextType}.`);
@@ -409,7 +468,7 @@ export function useRigEditorController({
       const ctx = getScopeContext(scope);
       const rig = ctx.rigs.find((entry) => entry.id === rigId);
       if (!rig) return false;
-      const result = reparentBonePreserveRestPose(rig, boneId, newParentBoneId);
+      const result = rigEditorRuntimeRef.current!.authoring.reparentBonePreserveRestPose(rig, boneId, newParentBoneId);
       if (!result.ok) {
         onNotice(result.reason ?? 'Unable to reparent bone.');
         return false;
@@ -460,8 +519,8 @@ export function useRigEditorController({
       if (!rig) return;
       const bone = rig.bones.find((entry) => entry.id === boneId);
       if (!bone) return;
-      const impact = getBoneDeletionImpact(rig, boneId, strategy);
-      const deleted = deleteBoneSafely(rig, boneId, strategy);
+      const impact = rigEditorRuntimeRef.current!.authoring.getBoneDeletionImpact(rig, boneId, strategy);
+      const deleted = rigEditorRuntimeRef.current!.authoring.deleteBoneSafely(rig, boneId, strategy);
       if (deleted.deleteRig) {
         const res = ctx.client.deleteRig(rigId, `Delete rig "${rig.name}" (last bone removed)`);
         if (res.status === 'applied') {
@@ -519,7 +578,7 @@ export function useRigEditorController({
       const ctx = getScopeContext(scope);
       const rig = ctx.rigs.find((entry) => entry.id === rigId);
       if (!rig) return;
-      const nextRig = updateRigRootAnchor(rig, patch);
+      const nextRig = rigEditorRuntimeRef.current!.authoring.updateRigRootAnchor(rig, patch);
       ctx.client.updateRig(nextRig, `Update root anchor for "${rig.name}"`, coalesceKey);
     },
     [activeScope, getScopeContext],
@@ -547,7 +606,7 @@ export function useRigEditorController({
         onNotice('Select a bone and a valid Canvas layer to bind.');
         return;
       }
-      const bindResult = bindNodeToBone(rig, boneId, node);
+      const bindResult = rigEditorRuntimeRef.current!.authoring.bindNodeToBone(rig, boneId, node);
       if (!bindResult.ok) {
         if (bindResult.reason) onNotice(bindResult.reason);
         return;
@@ -586,7 +645,7 @@ export function useRigEditorController({
         return;
       }
 
-      const result = bindPathPointsToRig(rig, node, [...pointWeights]);
+      const result = rigEditorRuntimeRef.current!.pathSkin.bindPathPointsToRig(rig, node, [...pointWeights]);
       if (!result.ok) {
         if (result.reason) onNotice(result.reason);
         return;
@@ -601,7 +660,7 @@ export function useRigEditorController({
       const ctx = getScopeContext(scope);
       const rig = ctx.rigs.find((entry) => entry.id === rigId);
       if (!rig) return;
-      const result = unbindPathFromRig(rig, nodeId);
+      const result = rigEditorRuntimeRef.current!.pathSkin.unbindPathFromRig(rig, nodeId);
       if (!result.removed) {
         onNotice('This PathNode has no skin binding in the active rig.');
         return;
@@ -628,7 +687,7 @@ export function useRigEditorController({
       const ctx = getScopeContext(scope);
       const rig = ctx.rigs.find((entry) => entry.id === rigId);
       if (!rig) return;
-      const unbindResult = unbindNodeFromRig(rig, nodeId);
+      const unbindResult = rigEditorRuntimeRef.current!.authoring.unbindNodeFromRig(rig, nodeId);
       if (!unbindResult.removed) {
         onNotice('Object is not bound to this rig.');
         return;
@@ -659,7 +718,7 @@ export function useRigEditorController({
       if (target.rigId && target.boneId) {
         const rig = ctx.rigs.find((entry) => entry.id === target.rigId);
         if (!rig) return;
-        const unbindAll = unbindAllNodesFromBone(rig, target.boneId);
+        const unbindAll = rigEditorRuntimeRef.current!.authoring.unbindAllNodesFromBone(rig, target.boneId);
         if (unbindAll.removedCount === 0) {
           onNotice('Selected bone has no bound objects.');
           return;
@@ -867,8 +926,8 @@ export function useRigEditorController({
   );
 
   const activeRigHasLivePose = useMemo(
-    () => Boolean(activeRig && hasNonRestPose(activePosesByRigId, activeRig.id)),
-    [activeRig, activePosesByRigId],
+    () => Boolean(activeRig && rigEditorRuntimeRef.current?.authoring.hasNonRestPose(activePosesByRigId, activeRig.id)),
+    [activeRig, activePosesByRigId, rigEditorRuntimeReady],
   );
 
   const canUseIkTool = useMemo(() => {
@@ -983,16 +1042,35 @@ export function useRigEditorController({
     [disabledAnimationToolIds],
   );
 
+  const togglePageRigMode = useCallback(() => {
+    if (pageRigModeActive) {
+      setPageRigModeActive(false);
+      return;
+    }
+    // Do not expose Animation tools until their authoring callbacks are usable.
+    void preloadRigEditorRuntime()
+      .then((runtime) => {
+        rigEditorRuntimeRef.current = runtime;
+        setRigEditorRuntimeReady(true);
+        setPageRigModeActive(true);
+      })
+      .catch((error: unknown) => {
+        const detail = error instanceof Error ? error.message : 'Unknown Rig authoring loading error.';
+        onNotice(`Rig authoring tools could not be loaded. ${detail}`);
+      });
+  }, [pageRigModeActive, setPageRigModeActive, onNotice]);
+
   return {
     activeScope,
     workspaceToolMode,
     pageRigModeActive,
     setPageRigModeActive,
-    togglePageRigMode: useCallback(() => setPageRigModeActive((open) => !open), []),
+    togglePageRigMode,
     leftPanelTab,
     setLeftPanelTab,
     rigPanelAvailable:
-      workspaceToolMode === 'animation' || activeRigs.length > 0,
+      rigEditorRuntimeReady && (workspaceToolMode === 'animation' || activeRigs.length > 0),
+    rigEditorRuntimeReady,
     activeDocument,
     activeRigs,
     activeRig,

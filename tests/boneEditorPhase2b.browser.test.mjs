@@ -724,6 +724,11 @@ describe('Phase 2B / 2B.1 — Visual Bone Editor, All 9 Canvas Tools & Component
           'Main Page Rig Mode active',
         );
         await browser.evaluate(`document.querySelector('[data-testid="tool-rack-btn-bone-create"]').click()`);
+        await waitForApp(
+          browser,
+          `document.querySelector('[data-testid="rig-tool-options-bar"]') && document.querySelector('svg.artboard')?.getAttribute('data-tool') === 'bone-create'`,
+          'Main Page Bone Create tool selected',
+        );
         await browser.evaluate(`(() => {
           const svg = document.querySelector('svg.artboard');
           const box = svg.getBoundingClientRect();
@@ -739,11 +744,39 @@ describe('Phase 2B / 2B.1 — Visual Bone Editor, All 9 Canvas Tools & Component
             bubbles: true, cancelable: true, pointerId: 1, button: 0, buttons: 0, clientX: x1 + 80, clientY: y1,
           }));
         })()`);
-        await waitForApp(
-          browser,
-          `document.querySelectorAll('[data-testid^="bone-shape-"]').length === 1`,
-          'Main Page Rig created for isolation check',
-        );
+        try {
+          await waitForApp(
+            browser,
+            `document.querySelectorAll('[data-testid^="bone-shape-"]').length === 1`,
+            'Main Page Rig created for isolation check',
+          );
+        } catch (error) {
+          const diagnostics = await browser.evaluate(`(() => {
+            const svgs = Array.from(document.querySelectorAll('svg.artboard'));
+            return {
+              errors: window.__folioCompRigErrors || [],
+              svgCount: svgs.length,
+              svgs: svgs.map((svg) => {
+                const rect = svg.getBoundingClientRect();
+                return {
+                  tool: svg.getAttribute('data-tool'),
+                  toolReady: svg.getAttribute('data-tool-ready'),
+                  prototypeMode: svg.getAttribute('data-prototype-mode'),
+                  pointerCaptured: svg.getAttribute('data-pointer-captured'),
+                  toolSession: svg.getAttribute('data-tool-session-kind'),
+                  workspace: svg.getAttribute('data-workspace'),
+                  boneShapes: svg.querySelectorAll('[data-testid^="bone-shape-"]').length,
+                  rect: { x: rect.x, y: rect.y, width: rect.width, height: rect.height },
+                };
+              }),
+              totalBoneShapes: document.querySelectorAll('[data-testid^="bone-shape-"]').length,
+              hasRigOptions: Boolean(document.querySelector('[data-testid="rig-tool-options-bar"]')),
+              notices: Array.from(document.querySelectorAll('[role="alert"], [role="status"]'))
+                .map((element) => element.textContent?.trim()).filter(Boolean),
+            };
+          })()`);
+          throw new Error(`${String(error)}; browser diagnostics=${JSON.stringify(diagnostics)}`);
+        }
         // Exit Page Rig Mode back to Design Mode
         await browser.evaluate(`document.querySelector('[data-testid="main-canvas-rig-mode-btn"]').click()`);
         await waitForApp(

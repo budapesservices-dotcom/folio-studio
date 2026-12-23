@@ -32,6 +32,7 @@ import {
 import { ToolRail } from '../src/app/workspace/ToolRail';
 import {
   evaluateWorkspacePlaybackDocumentWithRigs,
+  preloadWorkspaceRigAnimationRuntime,
 } from '../src/app/workspace/useMotionPlayback';
 import { createComponentInstance } from '../src/core/document/components';
 import { createInitialProject } from '../src/core/document/factory';
@@ -572,7 +573,8 @@ describe('Phase 2B — Pure Rig Authoring, Hierarchy, Joint Types & Capabilities
     expect(posedEval.bonesById['free-b'].worldRotationDeg).toBeCloseTo(40, 2);
   });
 
-  it('binds, rebinds without duplicates, unbinds, detects missing nodes, and supports single-pass evaluation', () => {
+  it('binds, rebinds without duplicates, unbinds, detects missing nodes, and supports single-pass evaluation', async () => {
+    await preloadWorkspaceRigAnimationRuntime();
     let { rig } = createRigFromDrag({ x: 100, y: 100 }, { x: 200, y: 100 }, { rigId: 'r1', rootBoneId: 'b1' });
     rig = addBoneToHierarchy(rig, 'b1', 'child', { name: 'Child' }).rig;
     const childId = rig.bones[1].id;

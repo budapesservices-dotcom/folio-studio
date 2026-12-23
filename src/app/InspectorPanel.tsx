@@ -1,4 +1,8 @@
 import { useEffect, useRef, useState } from 'preact/hooks';
+import {
+  InspectorLazyBoneSection,
+  InspectorLazyInstanceRigPreview,
+} from './workspace/InspectorLazyRigSections';
 import { isShapeContainerNode } from '../core/document/layers';
 import type { DesignNode, InteractiveStateId } from '../core/document/types';
 import { PANEL_RESIZE_CONSTRAINTS } from './panelResize';
@@ -36,7 +40,6 @@ import {
   type InspectorOverrideTargets,
   type InspectorPanelProps,
 } from './workspace/inspectorPanelTypes';
-import { BoneInspectorSection, InstanceRigPreviewSection } from './workspace/BoneInspectorSection';
 
 export {
   INSPECTOR_FONT_FAMILIES,
@@ -611,36 +614,27 @@ export function InspectorPanel(props: InspectorPanelProps) {
       </div>
 
       {showBoneInspector && rigInspector ? (
-        <BoneInspectorSection {...rigInspector} />
+        <InspectorLazyBoneSection rigInspector={rigInspector} />
       ) : selectedNode ? (
         <>
-          {instanceRigPreview && <InstanceRigPreviewSection {...instanceRigPreview} />}
+          {instanceRigPreview && (
+            <InspectorLazyInstanceRigPreview instanceRigPreview={instanceRigPreview} />
+          )}
           <InspectorSelectedNodeBody panel={props} selectedNode={selectedNode} />
         </>
       ) : effectiveSelectedCount > 1 ? (
         InspectorMultiSelectionView({
           activeEditorId, selectedNodes: safeSelectedNodes, scopedNodes: props.scopedNodes ?? safeSelectedNodes,
-          effectiveSelectedCount, colorBlendMode: props.colorBlendMode,
-          onChangeColorBlendMode: props.onChangeColorBlendMode,
+          effectiveSelectedCount, colorBlendMode: props.colorBlendMode, onChangeColorBlendMode: props.onChangeColorBlendMode,
           onDuplicateSelection, onCopySelection, onConvertToPath, onSimplifyPath, studioActions,
         })
-      ) : (
-        InspectorEmptyStateView({
-          activeEditorId,
-          editingMasterComponent,
-          renderIcon,
-          onUpdateMasterContract: props.onUpdateMasterContract,
-          onToggleComponentNodeLogic,
-          onQuickAdd,
-          hasImageInsert: Boolean(onInsertImageFiles),
-          onTriggerImagePicker: triggerImagePicker,
-          runtimeNodeOverrides: props.runtimeNodeOverrides,
-          runtimeExplicitNodeOverrides: props.runtimeExplicitNodeOverrides,
-          focusedDocument: props.focusedDocument,
-          onUpdatePageHeight: props.onUpdatePageHeight,
-          onCommitEdit: props.onCommitEdit,
-        })
-      )}
+      ) : InspectorEmptyStateView({
+        activeEditorId, editingMasterComponent, renderIcon,
+        onUpdateMasterContract: props.onUpdateMasterContract, onToggleComponentNodeLogic, onQuickAdd,
+        hasImageInsert: Boolean(onInsertImageFiles), onTriggerImagePicker: triggerImagePicker,
+        runtimeNodeOverrides: props.runtimeNodeOverrides, runtimeExplicitNodeOverrides: props.runtimeExplicitNodeOverrides,
+        focusedDocument: props.focusedDocument, onUpdatePageHeight: props.onUpdatePageHeight, onCommitEdit: props.onCommitEdit,
+      })}
         </>
       )}
     </aside>

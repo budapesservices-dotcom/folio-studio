@@ -20,9 +20,9 @@ import {
 } from '../../core/document/layers';
 import { getAssetCacheRevision, subscribeAssetCacheUpdates } from '../../core/persistence/assetStore';
 import { computeAutoLayoutNodes } from '../layout/autoLayout';
-import { isMotionEvaluatedNodes } from '../animation/evaluator';
+import { isMotionEvaluatedNodes } from '../animation/evaluator/poseApplication';
 import { decomposeNodesForShapeBuilder } from '../../core/document/vector';
-import { sanitizeMaskIdSegment } from './artwork';
+import { sanitizeMaskIdSegment } from './svgIds';
 import { findVisualStyleOnlyChangedIndices } from './sceneDiff';
 import { hasActiveNodeOverrides, hasActiveNodeTransformOverrides } from './transformUtils';
 import { applyPrototypeOverridesToNodes } from '../prototype/overrideResolution';

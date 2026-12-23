@@ -29,7 +29,7 @@ import {
   formatNodeLogicOwnerBreadcrumb,
   resolveActiveLogicGraphForOwner,
   type NodeLogicOwnerContext,
-} from './nodeLogicGraphHelpers';
+} from './nodeLogic/ownership';
 import {
   DEFAULT_ANIMATION_TIMELINE_RATIO,
   MAX_ANIMATION_TIMELINE_RATIO,
@@ -37,15 +37,19 @@ import {
   clampAnimationTimelineRatio,
   stepAnimationTimelineRatio,
 } from './animationWorkspaceModel';
-import {
-  BoneAnimationTimeline,
-  type BoneAnimationTimelineProps,
-  type TimelineWorkspaceMode,
+import type {
+  BoneAnimationTimelineProps,
+  TimelineWorkspaceMode,
 } from './BoneAnimationTimeline';
-import {
-  StateMachinePanel,
-  type StateMachinePanelProps,
-} from './StateMachinePanel';
+
+const BoneAnimationTimeline = lazy(() =>
+  import('./BoneAnimationTimeline').then((module) => ({ default: module.BoneAnimationTimeline })),
+);
+import type { StateMachinePanelProps } from './StateMachinePanel';
+
+const StateMachinePanel = lazy(() =>
+  import('./StateMachinePanel').then((module) => ({ default: module.StateMachinePanel })),
+);
 
 const CANVAS_BG_PRESETS = ['#FFFFFF', '#111827'] as const;
 const COMPONENT_SIZE_PRESETS = [
@@ -1033,6 +1037,9 @@ export function MainCanvasWindow({
                   style={{ flex: `0 0 ${Math.round(pageRigTimelineRatio * 1000) / 10}%` }}
                 >
                   {pageRigDockTab === 'state-machine' && pageStateMachineTimeline ? (
+                    <Suspense
+                      fallback={<div class="panel-loading" role="status" aria-live="polite">Loading State Machine runtime…</div>}
+                    >
                     <StateMachinePanel
                       {...pageStateMachineTimeline}
                       modeSwitcher={{
@@ -1044,7 +1051,11 @@ export function MainCanvasWindow({
                         hideMotionTab: true,
                       }}
                     />
+                    </Suspense>
                   ) : (
+                    <Suspense
+                      fallback={<div class="panel-loading" role="status" aria-live="polite">Loading Bone Animation runtime…</div>}
+                    >
                     <BoneAnimationTimeline
                       {...pageRigTimeline}
                       modeSwitcher={
@@ -1060,6 +1071,7 @@ export function MainCanvasWindow({
                           : undefined
                       }
                     />
+                    </Suspense>
                   )}
                 </section>
               </div>

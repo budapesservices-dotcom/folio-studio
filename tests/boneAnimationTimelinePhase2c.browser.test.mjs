@@ -194,6 +194,11 @@ describe('Phase 2C — Bone Animation Timeline (Chromium E2E)', () => {
           `document.querySelector('[data-testid="bone-timeline-ruler"]') && document.querySelector('[data-testid^="bone-track-lane-"]') && document.querySelector('[data-testid^="bone-shape-"][data-bone-id]')`,
           'Bone timeline tracks and Canvas rig after creating rig',
         );
+        await waitForApp(
+          browser,
+          `document.querySelector('[data-testid="bone-rest-rot"]')`,
+          'Lazy Bone Inspector mounted before capturing the initial Rest Pose value',
+        );
 
         const rigIds = await browser.evaluate(`(() => {
           const boneEl = document.querySelector('[data-testid^="bone-shape-"][data-bone-id]');

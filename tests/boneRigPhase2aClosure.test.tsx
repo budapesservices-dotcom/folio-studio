@@ -28,6 +28,7 @@ import {
 } from '../src/app/mainCanvasCommandClient';
 import {
   evaluateWorkspacePlaybackDocument,
+  preloadWorkspaceRigAnimationRuntime,
   useMotionPlayback,
 } from '../src/app/workspace/useMotionPlayback';
 import { createComponentInstance } from '../src/core/document/components';
@@ -444,7 +445,8 @@ describe('FOLIO Phase 2A Closure — Unified Motion Runtime Integration (Playbac
     }
   });
 
-  it('evaluates rigs deterministically through useMotionPlayback & evaluateWorkspacePlaybackDocument, moves bound nodes with BonePose, leaves unbound nodes untouched, and composes keyframe + rig by priority without mutating AST', () => {
+  it('evaluates rigs deterministically through useMotionPlayback & evaluateWorkspacePlaybackDocument, moves bound nodes with BonePose, leaves unbound nodes untouched, and composes keyframe + rig by priority without mutating AST', async () => {
+    await preloadWorkspaceRigAnimationRuntime();
     const project = createInitialProject('Playback Rig Integration');
     const page = getActivePage(project);
     const boundNode = makeRect('bound-arm', 180, 80, 40, 40, 0);
@@ -659,7 +661,9 @@ describe('FOLIO Phase 2A Closure — Unified Motion Runtime Integration (Playbac
     expect(pausedEval.document.nodes.find((n) => n.id === 'hero-arm')!.rotation).toBeCloseTo(45, 2);
   });
 
-  it('renders two sibling Component Instances in Canvas artwork.tsx with independent Rig poses, zero cross-instance leakage, and zero extra DOM wrappers', () => {
+  it('renders two sibling Component Instances in Canvas artwork.tsx with independent Rig poses, zero cross-instance leakage, and zero extra DOM wrappers', async () => {
+    const animationRuntime = await import('../src/engines/canvas/animationFrameDom');
+    await animationRuntime.preloadCanvasAnimationFrameRuntime({ componentWorkload: true });
     const { component, rig1, rig2 } = buildRiggedComponent('canvas-hero', 'Canvas Hero');
     const instA = { ...createComponentInstance(component, 0, 0), id: 'inst-canvas-a' };
     const instB = { ...createComponentInstance(component, 420, 0), id: 'inst-canvas-b' };

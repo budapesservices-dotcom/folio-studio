@@ -19,7 +19,7 @@ import {
   getVisibleEffects,
   parseColorWithAlpha,
 } from '../../core/document/styling';
-import { evaluateTrackAtTime, sortKeyframes } from './evaluator';
+import { evaluateTrackAtTime, sortKeyframes } from './evaluator/interpolation';
 import { easingToCubicBezier, evaluateEasing, isMultiPointEasing, toCssTimingFunction } from './easing';
 import { sanitizeCssValue } from '../codegen/sanitize';
 import {

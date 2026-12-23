@@ -20,6 +20,7 @@ if (!ROOT) throw new Error('Benchmark root element is missing.');
 
 interface BenchmarkState {
   frameCount: number;
+  warmupFrameCount: number;
   renderCount: number;
   patchSamplesMs: number[];
   intervalSamplesMs: number[];
@@ -134,13 +135,6 @@ function BenchmarkHarness(props: { instanceCount: number; scenario: ReturnType<t
       );
       const finishedAt = performance.now();
       const state = activeState;
-      state.frameCount += 1;
-      state.patchSamplesMs.push(finishedAt - startedAt);
-      if (state.lastFrameAt > 0) {
-        state.intervalSamplesMs.push(finishedAt - state.lastFrameAt);
-      }
-      state.lastFrameAt = finishedAt;
-      state.lastAnimationTimeMs = frame.animationTimeMs;
 
       let changedTargets = 0;
       for (const wrapper of svgRef.current.querySelectorAll<SVGGElement>('[data-folio-instance-path][data-folio-instance-node-id]')) {
@@ -154,7 +148,21 @@ function BenchmarkHarness(props: { instanceCount: number; scenario: ReturnType<t
         }
         state.lastTransformByInstance.set(instancePath, nextTransform);
       }
-      if (frame.animationTimeMs > 0) state.changedTargetSamples.push(changedTargets);
+      state.lastAnimationTimeMs = frame.animationTimeMs;
+      // Ignore the clock's first two/three bootstrap ticks, which may advance by
+      // less than one rendered transform quantum. Every measured tick after warmup
+      // must move every active instance; this keeps the exact coverage assertion.
+      if (frame.animationTimeMs < 50) {
+        state.warmupFrameCount += 1;
+        return;
+      }
+      state.frameCount += 1;
+      state.patchSamplesMs.push(finishedAt - startedAt);
+      if (state.lastFrameAt > 0) {
+        state.intervalSamplesMs.push(finishedAt - state.lastFrameAt);
+      }
+      state.lastFrameAt = finishedAt;
+      state.changedTargetSamples.push(changedTargets);
     });
   }, []);
 
@@ -207,6 +215,7 @@ function renderScenario(instanceCount: number): void {
   const scopeKey = getCanvasAnimationFrameScopeKey('main', scenario.mainDocument.id);
   activeState = {
     frameCount: 0,
+    warmupFrameCount: 0,
     renderCount: 0,
     patchSamplesMs: [],
     intervalSamplesMs: [],
@@ -230,6 +239,7 @@ function getReport() {
   return {
     instanceCount: state.instanceCount,
     frameCount: state.frameCount,
+    warmupFrameCount: state.warmupFrameCount,
     renderCount: state.renderCount,
     elapsedMs,
     effectiveFps: elapsedMs > 0 ? (state.intervalSamplesMs.length * 1000) / elapsedMs : 0,

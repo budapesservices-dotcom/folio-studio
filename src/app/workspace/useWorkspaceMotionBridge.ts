@@ -1,7 +1,8 @@
-import { useMemo } from 'preact/hooks';
+import { useEffect, useMemo, useState } from 'preact/hooks';
 import { getActivePage } from '../../core/document/project';
 import type { DesignNode, DocumentRigPoseInput, FolioDocument, FolioProject } from '../../core/document/types';
-import { evaluateDocumentWithRigsAtTime, type FacialAnimationInputsByRigId } from '../../engines/animation';
+import type { FacialAnimationInputsByRigId } from '../../engines/animation/evaluator/facialAnimationRuntime';
+import type { DocumentRigsEvaluationResult } from '../../engines/rig';
 import type { EditorTarget } from '../editorContext';
 import type { MainCanvasCommandClient } from '../mainCanvasCommandClient';
 import type { ToolOperationExecutor } from '../toolOperationExecutor';
@@ -14,6 +15,61 @@ import type { BoneAnimationTimelineProps } from './BoneAnimationTimeline';
 import type { StateMachinePanelProps } from './StateMachinePanel';
 
 const EMPTY_RIG_POSES: Readonly<DocumentRigPoseInput> = Object.freeze({});
+
+interface InactiveRigEvaluation {
+  readonly sourceDocument: FolioDocument;
+  readonly document: FolioDocument;
+  readonly rigs: DocumentRigsEvaluationResult | null;
+}
+
+function useInactiveRigEvaluation(
+  sourceDocument: FolioDocument,
+  inactive: boolean,
+  rigPosesByRigId: Readonly<DocumentRigPoseInput>,
+): InactiveRigEvaluation {
+  const [evaluation, setEvaluation] = useState<InactiveRigEvaluation | null>(null);
+
+  useEffect(() => {
+    if (!inactive || !sourceDocument.rigs?.length) {
+      setEvaluation({
+        sourceDocument,
+        document: sourceDocument,
+        rigs: null,
+      });
+      return;
+    }
+
+    let cancelled = false;
+    void import('../../engines/animation/evaluator/runtimeEvaluation')
+      .then(({ evaluateDocumentWithRigsAtTime }) => {
+        if (cancelled) return;
+        const result = evaluateDocumentWithRigsAtTime(
+          sourceDocument,
+          undefined,
+          0,
+          rigPosesByRigId,
+        );
+        setEvaluation({
+          sourceDocument,
+          document: result.document,
+          rigs: result.rigs,
+        });
+      })
+      .catch((error: unknown) => {
+        if (cancelled) return;
+        console.error('[FOLIO] Inactive rig pose evaluation failed to preload.', error);
+        setEvaluation({ sourceDocument, document: sourceDocument, rigs: null });
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [sourceDocument, inactive, rigPosesByRigId]);
+
+  return evaluation?.sourceDocument === sourceDocument
+    ? evaluation
+    : { sourceDocument, document: sourceDocument, rigs: null };
+}
 
 export interface UseWorkspaceMotionBridgeOptions {
   activeEditorId: EditorTarget;
@@ -226,25 +282,16 @@ export function useWorkspaceMotionBridge(options: UseWorkspaceMotionBridgeOption
     motionPlayheadMs: motion.playheadMs,
   });
 
-  const inactiveMainRigEvaluation = useMemo(() => {
-    if (effectiveMotionScope === 'main' || !activeDocument.rigs || activeDocument.rigs.length === 0) {
-      return { document: activeDocument, rigs: null };
-    }
-    const evaluated = evaluateDocumentWithRigsAtTime(activeDocument, undefined, 0, mainRigPosesByRigId);
-    return { document: evaluated.document, rigs: evaluated.rigs };
-  }, [effectiveMotionScope, activeDocument, mainRigPosesByRigId]);
-
-  const inactiveComponentRigEvaluation = useMemo(() => {
-    if (
-      effectiveMotionScope === 'component' ||
-      !componentDocument.rigs ||
-      componentDocument.rigs.length === 0
-    ) {
-      return { document: componentDocument, rigs: null };
-    }
-    const evaluated = evaluateDocumentWithRigsAtTime(componentDocument, undefined, 0, componentRigPosesByRigId);
-    return { document: evaluated.document, rigs: evaluated.rigs };
-  }, [effectiveMotionScope, componentDocument, componentRigPosesByRigId]);
+  const inactiveMainRigEvaluation = useInactiveRigEvaluation(
+    activeDocument,
+    effectiveMotionScope !== 'main',
+    mainRigPosesByRigId,
+  );
+  const inactiveComponentRigEvaluation = useInactiveRigEvaluation(
+    componentDocument,
+    effectiveMotionScope !== 'component',
+    componentRigPosesByRigId,
+  );
 
   const mainCanvasDocument =
     effectiveMotionScope === 'main' ? activeScopeEvaluatedDocument : inactiveMainRigEvaluation.document;

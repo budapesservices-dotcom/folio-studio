@@ -24,7 +24,6 @@ import {
 import { computeAutoLayoutNodes } from '../engines/layout/autoLayout';
 import type { EditorTarget } from './editorContext';
 import type { MainCanvasCommandClient } from './mainCanvasCommandClient';
-import { serializeDocumentToSvgString } from './visualExport';
 
 export interface SvgCropViewBox {
   readonly x: number;
@@ -419,14 +418,14 @@ function buildSuggestedSvgName(selectedRootNodes: readonly DesignNode[]): string
  * Serializes the selected layers (plus renderer dependencies) into a standalone, cropped,
  * transparent-background SVG document using FOLIO's existing `serializeDocumentToSvgString()`.
  */
-export function buildRenderedSvgFromSelection(args: {
+export async function buildRenderedSvgFromSelection(args: {
   doc: FolioDocument;
   selectedIds: readonly string[];
   components?: readonly ComponentDefinition[];
   assets?: readonly AssetReference[];
   designTokens?: DesignTokenCollection;
   name?: string;
-}): RenderedSelectionSvgResult {
+}): Promise<RenderedSelectionSvgResult> {
   const { doc, selectedIds, components = [], assets = [], designTokens, name } = args;
 
   // Resolve auto-layout against the full document FIRST so selected children inside
@@ -484,6 +483,7 @@ export function buildRenderedSvgFromSelection(args: {
     nodes: tempNodes,
   };
 
+  const { serializeDocumentToSvgString } = await import('./visualExport');
   const rawSvg = serializeDocumentToSvgString(tempDoc, components, {
     title: suggestedName,
     designTokens,
@@ -535,7 +535,7 @@ export async function renderSelectionToSvgAssetAndNode(args: {
   name?: string;
   imageNodeId?: string;
 }): Promise<RenderedSelectionSvgAssetResult> {
-  const rendered = buildRenderedSvgFromSelection(args);
+  const rendered = await buildRenderedSvgFromSelection(args);
   const ingested = await ingestImageBytes(
     {
       name: `${rendered.suggestedName}.svg`,

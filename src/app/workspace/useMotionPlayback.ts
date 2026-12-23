@@ -14,22 +14,28 @@ import type {
 } from '../../core/document/types';
 import {
   applyAutoKeyFromNodeChange,
-  buildPresetClipForPage,
   captureNodeKeyframeSnapshot,
-  clipHasBoneKeyframes,
-  createAnimationClip,
-  createMotionRuntimeClock,
-  evaluateClipBonePosesAtTime,
-  evaluateDocumentWithRigsAtTime,
-  extractMorphSequenceFromComponent,
   hasKeyframeAtTime,
+  togglePropertyKeyframeInClip,
+} from '../../engines/animation/evaluator/keyframeCapture';
+import {
+  buildPresetClipForPage,
+  type MotionPresetDefinition,
+} from '../../engines/animation/evaluator/presets';
+import {
+  createAnimationClip,
+  upsertKeyframeInClip,
+} from '../../engines/animation/evaluator/clipCrud';
+import {
+  clipHasBoneKeyframes,
+  evaluateClipBonePosesAtTime,
   mergeDocumentRigPoses,
   recordRigPoseSnapshotInClip,
-  togglePropertyKeyframeInClip,
   upsertBoneKeyframeInClip,
-  upsertKeyframeInClip,
-  type MotionPresetDefinition,
-} from '../../engines/animation';
+} from '../../engines/animation/boneAnimation';
+import { createMotionRuntimeClock } from '../../engines/animation/runtimeClock';
+import { extractMorphSequenceFromComponent } from '../../engines/animation/componentMorphImport';
+import { evaluateDocumentClipsAtTime } from '../../engines/animation/evaluator/clipEvaluation';
 import type { DocumentRigsEvaluationResult } from '../../engines/rig';
 import { getCanvasAnimationFrameScopeKey, publishCanvasAnimationFrame } from '../../engines/canvas/animationFrameBridge';
 import {
@@ -83,6 +89,26 @@ export interface EvaluatedWorkspacePlaybackResult {
  * document AND the evaluated rig bone world coordinates so visual overlays can
  * reuse the exact same FK evaluation without recomputing per frame.
  */
+type RigEvaluationRuntime = typeof import('../../engines/animation/evaluator/runtimeEvaluation');
+let rigEvaluationRuntime: RigEvaluationRuntime | null = null;
+let rigEvaluationRuntimePromise: Promise<RigEvaluationRuntime> | null = null;
+
+export function preloadWorkspaceRigAnimationRuntime(): Promise<void> {
+  if (rigEvaluationRuntime) return Promise.resolve();
+  if (!rigEvaluationRuntimePromise) {
+    rigEvaluationRuntimePromise = import('../../engines/animation/evaluator/runtimeEvaluation')
+      .then((runtime) => {
+        rigEvaluationRuntime = runtime;
+        return runtime;
+      })
+      .catch((error: unknown) => {
+        rigEvaluationRuntimePromise = null;
+        throw error;
+      });
+  }
+  return rigEvaluationRuntimePromise.then(() => undefined);
+}
+
 export function evaluateWorkspacePlaybackDocumentWithRigs({
   document,
   activeClip,
@@ -99,19 +125,36 @@ export function evaluateWorkspacePlaybackDocumentWithRigs({
   if (!shouldEvaluateClips && !hasDocumentRigs) {
     return { document, rigs: null };
   }
-  // Layer 1 (Layout Geometry) runs strictly BEFORE Layer 2/3 (Motion Transform):
-  // resolve any Flex/Grid base layout slots first, then apply visual motion poses on top.
+  // Layout is resolved before motion composition, matching the rig evaluator path.
   const baseDoc: FolioDocument = document.nodes.some(isAutoLayoutContainerNode)
     ? { ...document, nodes: computeAutoLayoutNodes(document.nodes) }
     : document;
   const clips = shouldEvaluateClips && activeClip ? [activeClip] : undefined;
-  const evaluated = evaluateDocumentWithRigsAtTime(baseDoc, clips, playheadMs, rigPosesByRigId, {
-    exactTime: true,
-  });
-  return {
-    document: evaluated.document,
-    rigs: evaluated.rigs,
-  };
+  if (!hasDocumentRigs) {
+    return {
+      document: clips
+        ? evaluateDocumentClipsAtTime(baseDoc, clips, playheadMs, { exactTime: true })
+        : baseDoc,
+      rigs: null,
+    };
+  }
+  if (!rigEvaluationRuntime) {
+    void preloadWorkspaceRigAnimationRuntime();
+    return {
+      document: clips
+        ? evaluateDocumentClipsAtTime(baseDoc, clips, playheadMs, { exactTime: true })
+        : baseDoc,
+      rigs: null,
+    };
+  }
+  const evaluated = rigEvaluationRuntime.evaluateDocumentWithRigsAtTime(
+    baseDoc,
+    clips,
+    playheadMs,
+    rigPosesByRigId,
+    { exactTime: true },
+  );
+  return { document: evaluated.document, rigs: evaluated.rigs };
 }
 
 /**
@@ -194,6 +237,28 @@ export function useMotionPlayback({
   onNotice,
 }: UseMotionPlaybackOptions): MotionPlaybackController {
   const commandClient = explicitCommandClient ?? mainCommandClient!;
+  const [rigRuntimeReady, setRigRuntimeReady] = useState(false);
+  useEffect(() => {
+    if (!activePage.document.rigs?.length) {
+      setRigRuntimeReady(false);
+      return;
+    }
+    let cancelled = false;
+    void preloadWorkspaceRigAnimationRuntime()
+      .then(() => {
+        if (!cancelled) setRigRuntimeReady(true);
+      })
+      .catch((error: unknown) => {
+        if (!cancelled) {
+          const detail = error instanceof Error ? error.message : 'Unknown rig runtime loading error.';
+          onNotice(`Rig animation runtime could not be loaded. ${detail}`);
+        }
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [activePage.document, onNotice]);
+
   const [motionOpen, setMotionOpen] = useState(false);
   const isMotionSurfaceActive = motionOpen || externalSurfaceOpen;
   const [autoKeyEnabled, setAutoKeyEnabled] = useState(true);
@@ -299,6 +364,13 @@ export function useMotionPlayback({
       disposePlaybackClock();
       return;
     }
+    if (activePage.document.rigs?.length && !rigRuntimeReady) {
+      void preloadWorkspaceRigAnimationRuntime().catch((error: unknown) => {
+        const detail = error instanceof Error ? error.message : 'Unknown rig runtime loading error.';
+        onNotice(`Rig animation runtime could not be loaded. ${detail}`);
+      });
+      return;
+    }
     const duration = Math.max(100, activeClip.durationMs);
     const loop = activeClip.loop;
     let currentMs = playheadRef.current >= duration ? 0 : playheadRef.current;
@@ -376,6 +448,8 @@ export function useMotionPlayback({
     activeClip?.id,
     activeClip?.durationMs,
     activeClip?.loop,
+    activePage.document.rigs?.length,
+    rigRuntimeReady,
     canvasFrameScopeKey,
     disposePlaybackClock,
   ]);
@@ -404,6 +478,7 @@ export function useMotionPlayback({
       previewActive,
       rigPosesByRigId,
       playbackFrameSnapshot,
+      rigRuntimeReady,
     ],
   );
   const animatedMainDocument = playbackEvaluation.document;

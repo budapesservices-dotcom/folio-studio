@@ -101,7 +101,7 @@ function createTrackedOverrides(
 }
 
 describe('Canvas Node Logic sparse frame patching', () => {
-  it('patches a simple animated rect radius through the SVG rx attribute', () => {
+  it('patches a simple animated rect radius through the SVG rx attribute', async () => {
     const baseNode = createNode('rounded-target');
     if (baseNode.type !== 'rect') throw new Error('Expected a rect animation fixture.');
     const nextNode = {
@@ -120,12 +120,12 @@ describe('Canvas Node Logic sparse frame patching', () => {
       animationTimeMs: 48,
     };
 
-    applyCanvasAnimationFrameToSvg(svg, baseDocument, frame);
+    await applyCanvasAnimationFrameToSvg(svg, baseDocument, frame);
 
     expect(radiusTarget.getAttribute('rx')).toBe('14');
   });
 
-  it('patches an animated layer blur primitive and expands the SVG filter region', () => {
+  it('patches an animated layer blur primitive and expands the SVG filter region', async () => {
     const baseNode = {
       ...createNode('layer-blur-target'),
       effects: [{ id: 'blur-effect', type: 'layer-blur' as const, radius: 8 }],
@@ -158,7 +158,7 @@ describe('Canvas Node Logic sparse frame patching', () => {
       animationTimeMs: 48,
     };
 
-    applyCanvasAnimationFrameToSvg(svg, baseDocument, frame);
+    await applyCanvasAnimationFrameToSvg(svg, baseDocument, frame);
 
     expect(blurTarget.getAttribute('stdDeviation')).toBe('12');
     expect(Number(filter.getAttribute('width'))).toBeGreaterThan(baseNode.width);
@@ -167,7 +167,7 @@ describe('Canvas Node Logic sparse frame patching', () => {
     expect(filter.getAttribute('y')).not.toBeNull();
   });
 
-  it('only reads overridden nodes at the base pose', () => {
+  it('only reads overridden nodes at the base pose', async () => {
     const target = createNode('target');
     const untouched = createNode('untouched');
     const document = createDocument([target, untouched]);
@@ -190,7 +190,7 @@ describe('Canvas Node Logic sparse frame patching', () => {
       nodeLogicActive: true,
     };
 
-    applyCanvasAnimationFrameToSvg(svg, document, frame);
+    await applyCanvasAnimationFrameToSvg(svg, document, frame);
 
     expect(reads).toContain(target.id);
     expect(reads).not.toContain(untouched.id);
@@ -199,7 +199,7 @@ describe('Canvas Node Logic sparse frame patching', () => {
     expect(untouchedWrapper.getAttribute('opacity')).toBeNull();
   });
 
-  it('keeps the full node scan when a Motion or State Machine frame advances', () => {
+  it('keeps the full node scan when a Motion or State Machine frame advances', async () => {
     const target = createNode('target');
     const untouched = createNode('untouched');
     const document = createDocument([target, untouched]);
@@ -221,7 +221,7 @@ describe('Canvas Node Logic sparse frame patching', () => {
       nodeLogicActive: true,
     };
 
-    applyCanvasAnimationFrameToSvg(svg, document, frame);
+    await applyCanvasAnimationFrameToSvg(svg, document, frame);
 
     expect(reads).toContain(target.id);
     expect(reads).toContain(untouched.id);

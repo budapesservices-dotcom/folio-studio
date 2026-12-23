@@ -18,7 +18,7 @@ import {
   canReparentBone,
   hasNonRestPose,
   type BonePropertiesPatch,
-} from '../../engines/rig';
+} from '../../engines/rig/rigAuthoring';
 import { PathSkinWeightsEditor } from './PathSkinWeightsEditor';
 
 const JOINT_TYPE_DESCRIPTIONS: Record<BoneJointType, string> = {

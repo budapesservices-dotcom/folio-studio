@@ -1,5 +1,5 @@
 import type { JSX, RefObject } from 'preact';
-import { memo } from 'preact/compat';
+import { lazy, memo, Suspense } from 'preact/compat';
 import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
 import {
   getSelectedLayerRootIds,
@@ -19,7 +19,11 @@ import {
 import { tokenizeLayerSearchQuery, type LayerRenameSession } from './layerOperations';
 import { LayerTypeIcon, StudioIcon } from './StudioIcon';
 import { StudioContextMenu, type StudioContextMenuItem } from './StudioContextMenu';
-import { BoneHierarchyPanel, type BoneHierarchyPanelProps } from './BoneHierarchyPanel';
+import type { BoneHierarchyPanelProps } from './BoneHierarchyPanel';
+
+const BoneHierarchyPanel = lazy(() =>
+  import('./BoneHierarchyPanel').then((module) => ({ default: module.BoneHierarchyPanel })),
+);
 
 export interface LayersPanelRigTabConfig {
   readonly available: boolean;
@@ -403,7 +407,11 @@ const LayersPanelInner = memo(function LayersPanelInner({
         </div>
       )}
       {rigPanel?.available && rigPanel.activeTab === 'rig' ? (
-        <BoneHierarchyPanel {...rigPanel.boneHierarchyProps} />
+        <Suspense
+          fallback={<div class="panel-loading" role="status" aria-live="polite">Loading Rig authoring tools…</div>}
+        >
+          <BoneHierarchyPanel {...rigPanel.boneHierarchyProps} />
+        </Suspense>
       ) : (
         <>
       {onSearchQueryChange && (

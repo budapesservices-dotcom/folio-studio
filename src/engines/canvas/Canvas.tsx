@@ -3,7 +3,7 @@ import { computeTextVerticalOffset, wrapTextLines } from '../../core/document/ty
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'preact/hooks';
 import { lazy, Suspense } from 'preact/compat';
 import type { JSX } from 'preact';
-import type { DesignNode, TextNode } from '../../core/document/types';
+import type { ComponentDefinition, DesignNode, TextNode } from '../../core/document/types';
 import { getBreakpointCanvasWidth } from '../layout/autoLayout';
 import {
   createToolOperation,
@@ -67,12 +67,39 @@ let canvasAnimationFrameDomPromise: Promise<CanvasAnimationFrameDomModule> | nul
 type CanvasAnimationFrameDomArgs = Parameters<CanvasAnimationFrameDomModule['applyCanvasAnimationFrameToSvg']>;
 let pendingCanvasAnimationFrameDomArgs: CanvasAnimationFrameDomArgs | null = null;
 
+function componentTreeHasAnimatedWorkload(
+  nodes: readonly DesignNode[],
+  components: readonly ComponentDefinition[],
+  visitedComponentIds: ReadonlySet<string> = new Set(),
+): boolean {
+  const componentById = new Map(components.map((component) => [component.id, component]));
+  for (const node of nodes) {
+    if (node.type !== 'component-instance' || visitedComponentIds.has(node.componentId)) continue;
+    const component = componentById.get(node.componentId);
+    if (!component) continue;
+    if (
+      Boolean(component.document.rigs?.length) ||
+      Boolean(component.animations?.some((clip) =>
+        clip.tracks.length > 0 || (clip.boneTracks?.length ?? 0) > 0,
+      ))
+    ) return true;
+    const nextVisited = new Set(visitedComponentIds);
+    nextVisited.add(component.id);
+    if (componentTreeHasAnimatedWorkload(component.document.nodes, components, nextVisited)) return true;
+  }
+  return false;
+}
+
 /** Load the imperative animation patcher only when an animation frame is first published. */
+function reportCanvasAnimationFrameRuntimeError(error: unknown): void {
+  console.error('[FOLIO] Unable to apply canvas animation frame.', error);
+}
+
 function applyCanvasAnimationFrameToSvgLazy(
   ...args: Parameters<CanvasAnimationFrameDomModule['applyCanvasAnimationFrameToSvg']>
 ): void {
   if (canvasAnimationFrameDomModule) {
-    canvasAnimationFrameDomModule.applyCanvasAnimationFrameToSvg(...args);
+    void canvasAnimationFrameDomModule.applyCanvasAnimationFrameToSvg(...args).catch(reportCanvasAnimationFrameRuntimeError);
     return;
   }
   // Keep only the newest frame while the optional runtime chunk is in flight.
@@ -83,7 +110,9 @@ function applyCanvasAnimationFrameToSvgLazy(
       canvasAnimationFrameDomModule = module;
       const pendingArgs = pendingCanvasAnimationFrameDomArgs;
       pendingCanvasAnimationFrameDomArgs = null;
-      if (pendingArgs) module.applyCanvasAnimationFrameToSvg(...pendingArgs);
+      if (pendingArgs) {
+        void module.applyCanvasAnimationFrameToSvg(...pendingArgs).catch(reportCanvasAnimationFrameRuntimeError);
+      }
       return module;
     }).catch((error: unknown) => {
       canvasAnimationFrameDomPromise = null;
@@ -154,6 +183,7 @@ export function Canvas({
     nodePath: string[];
   } | null>(null);
   const [nodeLogicFrameActive, setNodeLogicFrameActive] = useState(false);
+  const [, setAnimationRuntimeRevision] = useState(0);
   const nodeLogicFrameActiveRef = useRef(false);
   const animationDocumentRef = useRef(document);
   animationDocumentRef.current = document;
@@ -168,6 +198,29 @@ export function Canvas({
   const animationFrameScopeKey = workspace === 'main' || workspace === 'component'
     ? getCanvasAnimationFrameScopeKey(workspace, document.id)
     : null;
+  const hasAnimatedComponentWorkload = componentTreeHasAnimatedWorkload(document.nodes, components);
+  const shouldWarmPreloadAnimationRuntime =
+    Boolean(document.rigs?.length) || hasAnimatedComponentWorkload || Boolean(motionPaths?.length);
+
+  useEffect(() => {
+    if (!shouldWarmPreloadAnimationRuntime) return;
+    let cancelled = false;
+    void import('./animationFrameDom')
+      .then((module) => {
+        if (cancelled) return;
+        return module.preloadCanvasAnimationFrameRuntime({
+          componentWorkload: hasAnimatedComponentWorkload,
+        }).then(() => {
+          if (!cancelled && hasAnimatedComponentWorkload) {
+            setAnimationRuntimeRevision((revision) => revision + 1);
+          }
+        });
+      })
+      .catch(reportCanvasAnimationFrameRuntimeError);
+    return () => {
+      cancelled = true;
+    };
+  }, [shouldWarmPreloadAnimationRuntime, hasAnimatedComponentWorkload]);
 
   useEffect(() => () => {
     if (prototypeClickTimerRef.current !== null) {

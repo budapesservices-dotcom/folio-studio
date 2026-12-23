@@ -1,14 +1,16 @@
 import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
 import type { ComponentDefinition, DesignNode, FolioDocument } from '../../core/document/types';
 import { getCanvasAnimationFrameScopeKey, publishCanvasAnimationFrame } from '../../engines/canvas/animationFrameBridge';
-import { componentAnimationsNeedPreactFrameFallback } from '../../engines/canvas/componentAnimationFrames';
 import {
-  createMotionRuntimeClock,
+  componentAnimationsNeedPreactFrameFallback,
   documentHasAnyAnimations,
+} from '../../engines/canvas/componentAnimationPolicy';
+import {
   prefersReducedMotion,
-  resolveComponentClipsPlaybackPolicy,
   subscribePrefersReducedMotionChange,
-} from '../../engines/animation';
+  createMotionRuntimeClock,
+} from '../../engines/animation/runtimeClock';
+import { resolveComponentClipsPlaybackPolicy } from '../../engines/animation/clipResolver';
 import type { EditorTarget } from '../editorContext';
 
 export interface UseAnimatedComponentsClockOptions {

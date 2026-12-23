@@ -1,0 +1,443 @@
+import { existsSync, readFileSync, statSync } from 'node:fs';
+import { basename, join, resolve } from 'node:path';
+import { gzipSync } from 'node:zlib';
+
+const [beforeRootArg, afterRootArg, beforeAuditArg, afterAuditArg] = process.argv.slice(2);
+if (!beforeRootArg || !afterRootArg || !beforeAuditArg || !afterAuditArg) {
+  throw new Error(
+    'Usage: node scripts/verify-canvas-animation-runtime.mjs <before-root> <after-root> <before-audit.json> <after-audit.json>',
+  );
+}
+
+function readBuild(rootArg, auditArg) {
+  const root = resolve(rootArg);
+  const dist = join(root, 'dist');
+  const manifestPath = join(dist, '.vite', 'manifest.json');
+  if (!existsSync(manifestPath)) throw new Error('Missing Vite manifest: ' + manifestPath);
+  const manifest = JSON.parse(readFileSync(manifestPath, 'utf8'));
+  const audit = JSON.parse(readFileSync(resolve(auditArg), 'utf8'));
+  return { root, dist, manifest, audit };
+}
+
+function measureFiles(dist, files) {
+  let rawBytes = 0;
+  let gzipBytes = 0;
+  for (const file of files) {
+    const absolute = join(dist, file);
+    if (!existsSync(absolute)) throw new Error('Manifest references a missing asset: ' + absolute);
+    const bytes = readFileSync(absolute);
+    rawBytes += statSync(absolute).size;
+    gzipBytes += gzipSync(bytes).byteLength;
+  }
+  return { files, rawBytes, gzipBytes };
+}
+
+function buildModuleGraph(build) {
+  const modules = new Map();
+  const chunksByModule = new Map();
+  const chunksByFile = new Map();
+  for (const chunk of build.audit.chunks) {
+    chunksByFile.set(chunk.fileName, chunk);
+    for (const module of chunk.modules) {
+      modules.set(module.id, module);
+      chunksByModule.set(module.id, chunk.fileName);
+    }
+  }
+  return { modules, chunksByModule, chunksByFile };
+}
+
+function visitModuleGraph(build) {
+  const graph = buildModuleGraph(build);
+  const entryChunks = build.audit.chunks.filter((chunk) =>
+    chunk.name === 'index' || basename(chunk.fileName).startsWith('index-'),
+  );
+  if (entryChunks.length === 0) throw new Error('Could not identify the production index entry chunk.');
+
+  const staticModules = new Set();
+  const parentByModule = new Map();
+  const staticQueue = entryChunks.flatMap((chunk) => chunk.modules.map((module) => module.id));
+  while (staticQueue.length > 0) {
+    const id = staticQueue.shift();
+    if (!id || staticModules.has(id)) continue;
+    staticModules.add(id);
+    const module = graph.modules.get(id);
+    if (!module) continue;
+    for (const dependency of module.importedIds ?? []) {
+      if (!parentByModule.has(dependency)) parentByModule.set(dependency, id);
+      if (!staticModules.has(dependency)) staticQueue.push(dependency);
+    }
+  }
+
+  const lazyModules = new Set();
+  const lazyParentByModule = new Map();
+  const lazyQueue = [];
+  for (const id of staticModules) {
+    const module = graph.modules.get(id);
+    for (const dependency of module?.dynamicallyImportedIds ?? []) {
+      if (!lazyParentByModule.has(dependency)) lazyParentByModule.set(dependency, id);
+      lazyQueue.push(dependency);
+    }
+  }
+  while (lazyQueue.length > 0) {
+    const id = lazyQueue.shift();
+    if (!id || staticModules.has(id) || lazyModules.has(id)) continue;
+    lazyModules.add(id);
+    const module = graph.modules.get(id);
+    if (!module) continue;
+    for (const dependency of module.importedIds ?? []) {
+      if (!lazyParentByModule.has(dependency)) lazyParentByModule.set(dependency, id);
+      lazyQueue.push(dependency);
+    }
+    for (const dependency of module.dynamicallyImportedIds ?? []) {
+      if (!lazyParentByModule.has(dependency)) lazyParentByModule.set(dependency, id);
+      lazyQueue.push(dependency);
+    }
+  }
+
+  function filesForModules(moduleSet) {
+    const files = new Set();
+    for (const id of moduleSet) {
+      const file = graph.chunksByModule.get(id);
+      if (file && (file.endsWith('.js') || file.endsWith('.mjs'))) files.add(file);
+    }
+    return [...files].sort();
+  }
+
+  function pathToRoot(id, parents) {
+    const path = [id];
+    let current = id;
+    const seen = new Set(path);
+    while (parents.has(current) && path.length < 10) {
+      current = parents.get(current);
+      if (seen.has(current)) break;
+      seen.add(current);
+      path.push(current);
+    }
+    return path.reverse();
+  }
+
+  return {
+    ...graph,
+    staticModules,
+    lazyModules,
+    staticFiles: filesForModules(staticModules),
+    lazyFiles: filesForModules(new Set([...lazyModules].filter((id) => !staticModules.has(id)))),
+    staticParentByModule: parentByModule,
+    lazyParentByModule,
+    pathToRoot,
+  };
+}
+
+function measureGroup(build, name) {
+  const chunks = build.audit.chunks.filter((chunk) =>
+    chunk.name === name ||
+    chunk.name.startsWith(name + '-') ||
+    chunk.name.startsWith(name + '~') ||
+    basename(chunk.fileName).startsWith(name + '-'),
+  );
+  const files = [...new Set(chunks.map((chunk) => chunk.fileName))].sort();
+  return {
+    files,
+    rawBytes: measureFiles(build.dist, files).rawBytes,
+    gzipBytes: measureFiles(build.dist, files).gzipBytes,
+  };
+}
+
+
+function measureModuleClosure(build, analysis, sourcePaths) {
+  const requestedSources = Array.isArray(sourcePaths) ? sourcePaths : [sourcePaths];
+  const rootIds = requestedSources.map((sourcePath) => {
+    const moduleId = [...analysis.modules.keys()].find((id) =>
+      id.replaceAll(String.fromCharCode(92), '/').endsWith(sourcePath),
+    );
+    if (!moduleId) throw new Error('Missing runtime entry module: ' + sourcePath);
+    return moduleId;
+  });
+
+  const visited = new Set();
+  const queue = [...rootIds];
+  while (queue.length > 0) {
+    const id = queue.shift();
+    if (!id || visited.has(id) || analysis.staticModules.has(id)) continue;
+    visited.add(id);
+    const module = analysis.modules.get(id);
+    if (!module) continue;
+    for (const dependency of module.importedIds ?? []) {
+      if (!visited.has(dependency) && !analysis.staticModules.has(dependency)) queue.push(dependency);
+    }
+    for (const dependency of module.dynamicallyImportedIds ?? []) {
+      if (!visited.has(dependency) && !analysis.staticModules.has(dependency)) queue.push(dependency);
+    }
+  }
+
+  const files = [...new Set([...visited]
+    .map((id) => analysis.chunksByModule.get(id))
+    .filter((file) => Boolean(file) && !analysis.staticFiles.includes(file)))].sort();
+
+  return {
+    ...measureFiles(build.dist, files),
+    moduleCount: visited.size,
+  };
+}
+
+function lazyChunks(build, analysis) {
+  const chunksByFile = analysis.chunksByFile;
+  return analysis.lazyFiles
+    .map((file) => {
+      const chunk = chunksByFile.get(file);
+      return {
+        name: chunk?.name ?? basename(file).replace(/-[^/]+\.js$/, ''),
+        file,
+        ...measureFiles(build.dist, [file]),
+      };
+    })
+    .sort((left, right) => left.name.localeCompare(right.name) || left.file.localeCompare(right.file));
+}
+
+function topContributors(build, name, limit = 10) {
+  const chunks = build.audit.chunks.filter((chunk) =>
+    chunk.name === name ||
+    chunk.name.startsWith(name + '-') ||
+    chunk.name.startsWith(name + '~') ||
+    basename(chunk.fileName).startsWith(name + '-'),
+  );
+  const totals = new Map();
+  for (const chunk of chunks) {
+    for (const module of chunk.modules) {
+      const previous = totals.get(module.id) ?? 0;
+      totals.set(module.id, previous + (module.renderedLength ?? 0));
+    }
+  }
+  return [...totals.entries()]
+    .map(([id, renderedLength]) => ({ id, renderedLength }))
+    .sort((left, right) => right.renderedLength - left.renderedLength)
+    .slice(0, limit);
+}
+
+const optionalSourcePaths = [
+  'src/engines/canvas/animationFrameDom.ts',
+  'src/engines/canvas/componentAnimationFrames.ts',
+  'src/engines/animation/stateMachine.ts',
+  'src/engines/animation/stateMachineEvaluator.ts',
+  'src/engines/animation/characterRuntime.ts',
+  'src/engines/animation/facialAnimation.ts',
+  'src/engines/animation/phonemeTimeline.ts',
+  'src/engines/animation/secondaryMotionBaker.ts',
+  'src/engines/animation/scroll.ts',
+  'src/engines/physics/characterPhysics.ts',
+  'src/engines/physics/characterPhysicsKernel.ts',
+  'src/engines/physics/characterPhysicsWorld.ts',
+  'src/engines/rig/fkEvaluator.ts',
+  'src/engines/rig/ikSolver.ts',
+  'src/engines/rig/pathSkinningKernel.ts',
+  'src/engines/rig/pathSkinningRuntime.ts',
+  'src/engines/rig/secondaryMotionKernel.ts',
+];
+
+function staticOptionalRuntimeModules(analysis) {
+  const leaks = [];
+  for (const id of analysis.staticModules) {
+    const normalizedId = id.replaceAll(String.fromCharCode(92), '/');
+    if (!optionalSourcePaths.some((sourcePath) => normalizedId.endsWith(sourcePath))) continue;
+    leaks.push({
+      module: id,
+      chunk: analysis.chunksByModule.get(id) ?? 'unassigned',
+      importPath: analysis.pathToRoot(id, analysis.staticParentByModule),
+    });
+  }
+  return leaks.sort((left, right) => left.module.localeCompare(right.module));
+}
+
+function format(bytes) {
+  return (bytes / 1024).toFixed(1) + ' KB';
+}
+
+function delta(before, after) {
+  const difference = after - before;
+  const sign = difference > 0 ? '+' : '';
+  return sign + format(difference) + ' (' + sign + (before ? (difference / before) * 100 : 0).toFixed(1) + '%)';
+}
+
+const before = readBuild(beforeRootArg, beforeAuditArg);
+const after = readBuild(afterRootArg, afterAuditArg);
+const beforeGraph = visitModuleGraph(before);
+const afterGraph = visitModuleGraph(after);
+const staticBefore = measureFiles(before.dist, beforeGraph.staticFiles);
+const staticAfter = measureFiles(after.dist, afterGraph.staticFiles);
+const animationRuntimeSources = [
+  'src/engines/canvas/animationFrameDom.ts',
+  'src/engines/canvas/componentAnimationFrames.ts',
+];
+const groups = [
+  'index',
+  'canvas-engine',
+  'canvas-animation-runtime',
+  'canvas-component-animation-runtime',
+  'animation-runtime-total',
+];
+const runtimeEntrySources = {
+  'canvas-animation-runtime': animationRuntimeSources[0],
+  'canvas-component-animation-runtime': animationRuntimeSources[1],
+};
+const groupReports = Object.fromEntries(groups.map((name) => [
+  name,
+  {
+    before: name === 'animation-runtime-total'
+      ? measureGroup(before, 'canvas-animation-runtime')
+      : measureGroup(before, name),
+    after: name === 'animation-runtime-total'
+      ? measureModuleClosure(after, afterGraph, animationRuntimeSources)
+      : runtimeEntrySources[name]
+        ? measureModuleClosure(after, afterGraph, runtimeEntrySources[name])
+        : measureGroup(after, name),
+  },
+]));
+const lazyBefore = lazyChunks(before, beforeGraph);
+const lazyAfter = lazyChunks(after, afterGraph);
+const requiredLazySources = [
+  'src/engines/canvas/animationFrameDom.ts',
+  'src/engines/canvas/componentAnimationFrames.ts',
+];
+const missingDynamicBoundaries = requiredLazySources.filter((source) => {
+  const moduleId = [...afterGraph.modules.keys()].find((id) =>
+    id.replaceAll(String.fromCharCode(92), '/').endsWith(source),
+  );
+  if (!moduleId || afterGraph.staticModules.has(moduleId) || !afterGraph.lazyModules.has(moduleId)) {
+    return true;
+  }
+  // A dynamic module is not truly lazy if Rollup co-locates it with another module
+  // in an output file already referenced by the initial static import graph.
+  const outputChunk = afterGraph.chunksByModule.get(moduleId);
+  return !outputChunk || staticAfter.files.includes(outputChunk);
+});
+const dynamicBoundaryChunkDetails = requiredLazySources.map((source) => {
+  const moduleId = [...afterGraph.modules.keys()].find((id) =>
+    id.replaceAll(String.fromCharCode(92), '/').endsWith(source),
+  );
+  const outputChunk = moduleId ? afterGraph.chunksByModule.get(moduleId) : null;
+  const staticModulesSharingChunk = outputChunk
+    ? [...afterGraph.staticModules]
+      .filter((id) => afterGraph.chunksByModule.get(id) === outputChunk)
+      .sort()
+    : [];
+  return { source, outputChunk, staticModulesSharingChunk };
+});
+const optionalRuntimeLeaks = staticOptionalRuntimeModules(afterGraph);
+const baselineRuntimeTop = topContributors(before, 'canvas-animation-runtime');
+const afterRuntimeTop = topContributors(after, 'canvas-animation-runtime');
+const baselineCanvasTop = topContributors(before, 'canvas-engine', 15);
+const afterCanvasTop = topContributors(after, 'canvas-engine', 15);
+
+const rows = groups.map((name) => {
+  const old = groupReports[name].before;
+  const next = groupReports[name].after;
+  return '| ' + name + ' | ' + format(old.rawBytes) + ' / ' + format(old.gzipBytes) +
+    ' | ' + format(next.rawBytes) + ' / ' + format(next.gzipBytes) +
+    ' | ' + delta(old.rawBytes, next.rawBytes) + ' | ' + delta(old.gzipBytes, next.gzipBytes) + ' |';
+});
+const lazyRows = [...new Set([...lazyBefore.map((entry) => entry.name), ...lazyAfter.map((entry) => entry.name)])]
+  .sort()
+  .map((name) => {
+    const old = lazyBefore.filter((entry) => entry.name === name);
+    const next = lazyAfter.filter((entry) => entry.name === name);
+    const oldRaw = old.reduce((sum, entry) => sum + entry.rawBytes, 0);
+    const oldGzip = old.reduce((sum, entry) => sum + entry.gzipBytes, 0);
+    const nextRaw = next.reduce((sum, entry) => sum + entry.rawBytes, 0);
+    const nextGzip = next.reduce((sum, entry) => sum + entry.gzipBytes, 0);
+    return '| ' + name + ' | ' + (old.length ? format(oldRaw) + ' / ' + format(oldGzip) : '—') +
+      ' | ' + (next.length ? format(nextRaw) + ' / ' + format(nextGzip) : '—') + ' |';
+  });
+const topRows = (items) => items.map((item) =>
+  '| ' + item.id + ' | ' + format(item.renderedLength) + ' |',
+);
+const report = [
+  '## Canvas Animation Runtime Decomposition — measured bundle report',
+  '',
+  '**Baseline:** cdf1f2a8c156778cef0a0c36069fca789493059a.',
+  '**Candidate:** current PR build.',
+  '',
+  '| Chunk | Before raw / gzip | After raw / gzip | Raw delta | Gzip delta |',
+  '|---|---:|---:|---:|---:|',
+  ...rows,
+  '',
+  '| Estimated initial JS load | Before raw / gzip | After raw / gzip | Raw delta | Gzip delta |',
+  '|---|---:|---:|---:|---:|',
+  '| Static module graph | ' + format(staticBefore.rawBytes) + ' / ' + format(staticBefore.gzipBytes) +
+    ' | ' + format(staticAfter.rawBytes) + ' / ' + format(staticAfter.gzipBytes) +
+    ' | ' + delta(staticBefore.rawBytes, staticAfter.rawBytes) + ' | ' + delta(staticBefore.gzipBytes, staticAfter.gzipBytes) + ' |',
+  '',
+  '### Lazy chunks reachable from the initial static graph (before vs after)',
+  '',
+  '| Lazy chunk | Before raw / gzip | After raw / gzip |',
+  '|---|---:|---:|',
+  ...lazyRows,
+  '',
+  '### Largest modules inside baseline canvas-animation-runtime',
+  '',
+  '| Module | Rollup rendered length |',
+  '|---|---:|',
+  ...topRows(baselineRuntimeTop),
+  '',
+  '### Largest modules inside candidate canvas-animation-runtime',
+  '',
+  '| Module | Rollup rendered length |',
+  '|---|---:|',
+  ...topRows(afterRuntimeTop),
+  '',
+  '### Largest modules inside baseline canvas-engine',
+  '',
+  '| Module | Rollup rendered length |',
+  '|---|---:|',
+  ...topRows(baselineCanvasTop),
+  '',
+  '### Largest modules inside candidate canvas-engine',
+  '',
+  '| Module | Rollup rendered length |',
+  '|---|---:|',
+  ...topRows(afterCanvasTop),
+  '',
+  '### Static-load inspection',
+  '',
+  '- Canvas animation boundaries not exclusively lazy: ' +
+    (missingDynamicBoundaries.join(', ') || 'none') + '.',
+  '- Optional rig/physics/state-machine modules reachable via static imports: ' +
+    (optionalRuntimeLeaks.length
+      ? optionalRuntimeLeaks.map((entry) => entry.module + ' [' + entry.chunk + ']; path: ' + entry.importPath.join(' -> ')).join('\n')
+      : 'none') + '.',
+  '',
+  '### Dynamic-boundary output chunk sharing',
+  '',
+  ...dynamicBoundaryChunkDetails.map((entry) =>
+    '- ' + entry.source + ' -> ' + (entry.outputChunk ?? 'unassigned') +
+    '; static modules sharing chunk: ' +
+    (entry.staticModulesSharingChunk.length ? entry.staticModulesSharingChunk.join(', ') : 'none') + '.',
+  ),
+  '',
+  '**Measured candidate lazy chunks:**',
+  ...lazyAfter.map((entry) => '- ' + entry.name + ': ' + entry.file + ' — ' + format(entry.rawBytes) + ' raw / ' + format(entry.gzipBytes) + ' gzip.'),
+  '',
+  '**Candidate static JS files:**',
+  ...staticAfter.files.map((file) => '- ' + file),
+].join(String.fromCharCode(10));
+
+console.log(report);
+if (process.env.GITHUB_STEP_SUMMARY) {
+  const { appendFileSync } = await import('node:fs');
+  appendFileSync(process.env.GITHUB_STEP_SUMMARY, report + String.fromCharCode(10));
+}
+
+if (missingDynamicBoundaries.length > 0) {
+  throw new Error('Canvas animation modules are not isolated behind exclusive dynamic imports.');
+}
+if (optionalRuntimeLeaks.length > 0) {
+  throw new Error(
+    'Optional rig/physics/state-machine runtime is still in the static module graph: ' +
+    optionalRuntimeLeaks.map((entry) => entry.module).join(', '),
+  );
+}
+if (groupReports['animation-runtime-total'].after.rawBytes >= groupReports['animation-runtime-total'].before.rawBytes) {
+  throw new Error('Combined lazy animation runtime raw size did not decrease versus cdf1f2a8.');
+}
+if (staticAfter.rawBytes > staticBefore.rawBytes || staticAfter.gzipBytes > staticBefore.gzipBytes) {
+  throw new Error('Estimated static initial JS load increased versus cdf1f2a8.');
+}

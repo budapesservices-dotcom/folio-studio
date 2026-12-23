@@ -12,7 +12,7 @@ import {
 import {
   deriveOwnerContextFromLogicGraph,
   type NodeLogicOwnerContext,
-} from './nodeLogicGraphHelpers';
+} from './nodeLogic/ownership';
 
 export interface NodeLogicFocusRequest {
   readonly graphId: string;
