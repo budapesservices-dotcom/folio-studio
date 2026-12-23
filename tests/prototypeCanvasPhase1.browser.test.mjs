@@ -157,7 +157,7 @@ function prototypeEventDiagnosticsExpression(workspace, nodeId) {
       storageMemory: (() => {
         const scopeId = document.querySelector('.prototype-canvas-panel small')?.textContent;
         return scopeId
-          ? JSON.parse(localStorage.getItem('folio.prototype-canvas.editor-memory.v1') || '{}')[scopeId] ?? null
+          ? JSON.parse(localStorage.getItem('folio.prototype-canvas.runtime-memory.v1') || '{}')[scopeId] ?? null
           : null;
       })(),
       targetSvgWorkspace: target?.closest('svg')?.getAttribute('data-workspace') ?? null,
@@ -239,7 +239,7 @@ describe('Prototype Canvas Phase 1 render gate and state freeze (Chromium)', () 
       await waitFor(browser, 'document.querySelectorAll("[data-state-id]").length === 1', 'first state creation');
       await browser.click('.prototype-canvas-toolbar button');
       await waitFor(browser, 'document.querySelectorAll("[data-state-id]").length === 2', 'second state creation');
-      await waitFor(browser, 'JSON.parse(localStorage.getItem("folio.prototype-canvas.editor-memory.v1") || "{}")[document.querySelector(".prototype-canvas-panel small").textContent]?.editPreviewStateId', 'scoped state preview memory');
+      await waitFor(browser, 'JSON.parse(localStorage.getItem("folio.prototype-canvas.runtime-memory.v1") || "{}")[document.querySelector(".prototype-canvas-panel small").textContent]?.editPreviewStateId', 'scoped state preview memory');
 
       const wireGesture = await browser.evaluate(`(() => {
         const source = document.querySelector('[data-prototype-connect-source]');
@@ -319,7 +319,7 @@ describe('Prototype Canvas Phase 1 render gate and state freeze (Chromium)', () 
       const resetControlEvidence = await browser.evaluate(`(() => ({
         controls: Array.from(document.querySelectorAll('.prototype-mode-controls')).map((control) => control.outerHTML),
         bridgeTrace: window.__folioPrototypeBridgeDebug ?? [],
-        storageMemory: JSON.parse(localStorage.getItem('folio.prototype-canvas.editor-memory.v1') || '{}')
+        storageMemory: JSON.parse(localStorage.getItem('folio.prototype-canvas.runtime-memory.v1') || '{}')
           [document.querySelector('.prototype-canvas-panel small')?.textContent ?? ''] ?? null,
         editingLabel: document.querySelector('[data-testid="main-editing-state"]')?.textContent ?? null,
         editModePressed: document.querySelector('[data-testid="main-prototype-edit-mode"]')?.getAttribute('aria-pressed') ?? null,
@@ -344,7 +344,7 @@ describe('Prototype Canvas Phase 1 render gate and state freeze (Chromium)', () 
       await browser.click('[data-testid="prototype-canvas-toggle"]');
       await waitFor(browser, 'document.querySelectorAll("[data-state-id]").length === 2', 'scoped card memory restore');
       const memoryAfterRemount = await browser.evaluate(
-        'JSON.parse(localStorage.getItem("folio.prototype-canvas.editor-memory.v1") || "{}")[document.querySelector(".prototype-canvas-panel small").textContent] || {}',
+        'JSON.parse(localStorage.getItem("folio.prototype-canvas.graph-ui-memory.v1") || "{}")[document.querySelector(".prototype-canvas-panel small").textContent] || {}',
       );
       expect(memoryAfterRemount.selectedStateId).toBeTruthy();
     } catch (error) {
@@ -656,7 +656,7 @@ describe('Prototype Canvas Phase 1 render gate and state freeze (Chromium)', () 
       const resetEvidence = await browser.evaluate(`(() => ({
         editingState: !!document.querySelector('[data-testid="main-editing-state"]'),
         initialState: Array.from(document.querySelectorAll('.prototype-state-card em')).map((node)=>node.textContent),
-        closedOverrideMemory: JSON.parse(localStorage.getItem('folio.prototype-canvas.editor-memory.v1') || '{}')
+        closedOverrideMemory: JSON.parse(localStorage.getItem('folio.prototype-canvas.runtime-memory.v1') || '{}')
           [document.querySelector('.prototype-canvas-panel small').textContent]?.editPreviewStateId ?? null,
       }))()`);
       expect(resetEvidence.editingState).toBe(false);
@@ -674,7 +674,7 @@ describe('Prototype Canvas Phase 1 render gate and state freeze (Chromium)', () 
       await browser.click(drawerLayerSelector);
       await waitFor(
         browser,
-        'JSON.parse(localStorage.getItem("folio.prototype-canvas.editor-memory.v1") || "{}")[document.querySelector(".prototype-canvas-panel small").textContent]?.autoRevealNodeIds?.includes("drawer-panel")',
+        'JSON.parse(localStorage.getItem("folio.prototype-canvas.runtime-memory.v1") || "{}")[document.querySelector(".prototype-canvas-panel small").textContent]?.autoRevealNodeIds?.includes("drawer-panel")',
         'hidden DrawerPanel Auto-Reveal UI memory',
       );
       await waitFor(
@@ -897,7 +897,7 @@ describe('Prototype Canvas Phase 1 render gate and state freeze (Chromium)', () 
       await browser.click('[data-testid="component-reset-prototype-state"]');
       await waitFor(
         browser,
-        '!JSON.parse(localStorage.getItem("folio.prototype-canvas.editor-memory.v1") || "{}")["component:" + "component-prototype-menu"]?.editPreviewStateId',
+        '!JSON.parse(localStorage.getItem("folio.prototype-canvas.runtime-memory.v1") || "{}")["component:" + "component-prototype-menu"]?.editPreviewStateId',
         'component preview reset to Initial State',
       );
       const persistedInitialState = await browser.evaluate(`(async () => {
