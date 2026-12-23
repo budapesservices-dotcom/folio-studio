@@ -473,22 +473,20 @@ export function usePrototypeCanvasWorkspaceBridge({
     transition: PrototypeTransitionEdge,
     runtime: PrototypeScopeEventRuntime,
   ) => {
-    void import('../../engines/prototype/prototypeInteractionBridge').then(({ runPrototypeScopeTransition }) => {
-      runPrototypeScopeTransition({
-        currentStateByScopeRef,
-        animationFrameIdsByScopeRef,
-        getMemory: (id) => uiMemoryByScopeRef.current[id] ?? DEFAULT_PROTOTYPE_SCOPE_RUNTIME_MEMORY,
-        resolveStateOverrides,
-        mergeNodeOverrides,
-        cancelScopeAnimation,
-        commitPreviewState,
-        setScopeAnimationVisibilityOverrides,
-        recordDebug: recordPrototypeBridgeDebug,
-      }, {
-        scopeId, scope, document, workspace, ambientOverrides,
-        fromStateId, toStateId, transition, runtime,
-      });
-    }).catch((error: unknown) => {
+    void import('../../engines/prototype/prototypeInteractionBridge').then(({ runPrototypeScopeTransition }) =>
+      runPrototypeScopeTransition(
+        scopeId, scope, document, workspace, ambientOverrides, fromStateId, toStateId, transition, runtime,
+        {
+          currentStateByScopeRef,
+          animationFrameIdsByScopeRef,
+          getMode: (id) => uiMemoryByScopeRef.current[id]?.mode,
+          commitPreviewState,
+          cancelScopeAnimation,
+          setScopeAnimationVisibilityOverrides,
+          recordDebug: recordPrototypeBridgeDebug,
+        },
+      ),
+    ).catch((error: unknown) => {
       console.error('FOLIO could not load the Prototype transition runner:', error);
     });
   }, [cancelScopeAnimation, commitPreviewState, setScopeAnimationVisibilityOverrides]);
