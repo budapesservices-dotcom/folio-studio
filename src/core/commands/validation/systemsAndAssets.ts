@@ -27,7 +27,7 @@ import type {
   PrototypeScopeUpdatePayload,
   PrototypeScopeMutation,
 } from '../types';
-import { isPrototypeStateDef } from '../../document/validation/prototype';
+import { isPrototypeStateDef, isPrototypeTransitionEdge } from '../../document/validation/prototype';
 import {
   type ValidationOutcome,
   cloneRuntimeData,
@@ -93,8 +93,51 @@ export function validatePrototypeScopeUpdatePayload(
         (mutation.coalesceKey !== undefined && !isNonEmptyString(mutation.coalesceKey, 160))) {
       return invalid('INVALID_PAYLOAD', 'A graph-position update requires finite coordinates and an optional coalesceKey.');
     }
+  } else if (kind === 'transition.create') {
+    if (!hasOnlyKeys(mutation, ['type', 'edge']) || !isPrototypeTransitionEdge(mutation.edge)) {
+      return invalid('INVALID_PAYLOAD', 'Creating a transition requires a complete valid transition edge.');
+    }
+  } else if (kind === 'transition.update') {
+    const allowedPatch = ['sourceStateId', 'sourceNodeId', 'targetStateId', 'trigger', 'action', 'motion'];
+    if (!hasOnlyKeys(mutation, ['type', 'transitionId', 'patch']) ||
+        !isNonEmptyString(mutation.transitionId, 128) || !isRecord(mutation.patch) ||
+        Object.keys(mutation.patch).length === 0 ||
+        Object.keys(mutation.patch).some((key) => !allowedPatch.includes(key))) {
+      return invalid('INVALID_PAYLOAD', 'A targeted transition patch requires a valid transition ID and allowlisted edge fields.');
+    }
+    const patch = mutation.patch;
+    const candidate = {
+      id: mutation.transitionId,
+      sourceStateId: patch.sourceStateId ?? '__prototype_source__',
+      trigger: patch.trigger ?? { type: 'click' },
+      action: patch.action ?? { type: 'closeOverlay' },
+      motion: patch.motion ?? { easing: 'linear', durationMs: 0 },
+      ...(patch.sourceNodeId !== undefined ? { sourceNodeId: patch.sourceNodeId } : {}),
+      ...(patch.targetStateId !== undefined ? { targetStateId: patch.targetStateId } : {}),
+    };
+    if (!isPrototypeTransitionEdge(candidate)) {
+      return invalid('INVALID_PAYLOAD', 'The targeted transition fields are invalid.');
+    }
+  } else if (kind === 'transition.delete' || kind === 'transition.custom-logic.detach') {
+    if (!hasOnlyKeys(mutation, ['type', 'transitionId']) ||
+        !isNonEmptyString(mutation.transitionId, 128)) {
+      return invalid('INVALID_PAYLOAD', 'This transition operation requires a valid transition ID.');
+    }
+  } else if (kind === 'transition.custom-logic.attach') {
+    if (!hasOnlyKeys(mutation, ['type', 'transitionId', 'customLogicPatch']) ||
+        !isNonEmptyString(mutation.transitionId, 128) ||
+        !isPrototypeTransitionEdge({
+          id: mutation.transitionId,
+          sourceStateId: '__prototype_source__',
+          trigger: { type: 'click' },
+          action: { type: 'closeOverlay' },
+          motion: { easing: 'linear', durationMs: 0 },
+          customLogicPatch: mutation.customLogicPatch,
+        })) {
+      return invalid('INVALID_PAYLOAD', 'Attaching custom logic requires a bounded, internally consistent raw LogicNode fragment.');
+    }
   } else {
-    return invalid('INVALID_PAYLOAD', 'The prototype mutation type is not supported in Phase 1.');
+    return invalid('INVALID_PAYLOAD', 'The prototype mutation type is not supported.');
   }
   return { ok: true, value: {
     scopeId: data.scopeId, scopeKind: data.scopeKind, ownerId: data.ownerId,
