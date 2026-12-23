@@ -27,7 +27,7 @@ import type {
   PrototypeScopeUpdatePayload,
   PrototypeScopeMutation,
 } from '../types';
-import { isPrototypeCustomLogicPatch, isPrototypeStateDef, isPrototypeTransitionEdge } from '../../document/validation/prototype';
+import { isPrototypeCustomLogicPatch, isPrototypeStateDef, isPrototypeTransitionEdge, isPrototypeTransitionPatch } from '../../document/validation/prototype';
 import {
   type ValidationOutcome,
   cloneRuntimeData,
@@ -104,21 +104,9 @@ export function validatePrototypeScopeUpdatePayload(
       return invalid('INVALID_PAYLOAD', 'A transition operation requires a valid edge ID.');
     }
     if (kind === 'transition.update') {
-      const allowed = ['sourceStateId', 'sourceNodeId', 'targetStateId', 'trigger', 'action', 'motion'];
-      const patch = mutation.patch;
-      if (!hasOnlyKeys(mutation, ['type', 'transitionId', 'patch']) || !isRecord(patch) ||
-          !Object.keys(patch).length || Object.keys(patch).some((key) => !allowed.includes(key))) {
-        return invalid('INVALID_PAYLOAD', 'Transition patch fields are not allowlisted.');
+      if (!hasOnlyKeys(mutation, ['type', 'transitionId', 'patch']) || !isPrototypeTransitionPatch(mutation.patch)) {
+        return invalid('INVALID_PAYLOAD', 'Transition patch fields or values are invalid.');
       }
-      if (!isPrototypeTransitionEdge({
-        id: mutation.transitionId,
-        sourceStateId: patch.sourceStateId ?? '__prototype_source__',
-        trigger: patch.trigger ?? { type: 'click' },
-        action: patch.action ?? { type: 'closeOverlay' },
-        motion: patch.motion ?? { easing: 'linear', durationMs: 0 },
-        ...(patch.sourceNodeId !== undefined ? { sourceNodeId: patch.sourceNodeId } : {}),
-        ...(patch.targetStateId !== undefined ? { targetStateId: patch.targetStateId } : {}),
-      })) return invalid('INVALID_PAYLOAD', 'Transition patch values are invalid.');
     } else if (kind === 'transition.delete' || kind === 'transition.custom-logic.detach') {
       if (!hasOnlyKeys(mutation, ['type', 'transitionId'])) {
         return invalid('INVALID_PAYLOAD', 'Transition deletion requires only an edge ID.');
