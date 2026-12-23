@@ -8,6 +8,7 @@ import type {
   PrototypeTrigger,
 } from '../types';
 import { isFiniteNumber, isRecord, isString } from './primitives';
+import { isLogicGraph } from './logic';
 import { isAstDepthWithinLimit } from './nodesAndDocument';
 
 function hasOnlyKeys(value: Record<string, unknown>, allowed: readonly string[]): boolean {
@@ -128,37 +129,32 @@ function isPrototypeLogicFragment(value: unknown): value is Pick<PrototypeCustom
       !Array.isArray(value.nodes) || value.nodes.length > MAX_PROTOTYPE_NODES_PER_STATE ||
       !Array.isArray(value.connections) || value.connections.length > MAX_PROTOTYPE_NODES_PER_STATE * 4 ||
       !isAstDepthWithinLimit(value)) return false;
-
-  const nodeIds = new Set<string>();
-  for (const node of value.nodes) {
-    if (!isRecord(node) || !hasOnlyKeys(node, ['id', 'type', 'x', 'y', 'data']) ||
-        !isString(node.id) || !node.id.trim() || node.id.length > 128 ||
-        !isString(node.type) || !node.type.trim() || node.type.length > 128 ||
-        !isFiniteNumber(node.x) || Math.abs(node.x) > 100000 ||
-        !isFiniteNumber(node.y) || Math.abs(node.y) > 100000 ||
-        !isRecord(node.data) || Object.keys(node.data).length > 128 ||
-        nodeIds.has(node.id)) return false;
-    for (const [key, item] of Object.entries(node.data)) {
-      if (!key.trim() || key.length > 128 ||
-          !(item === null || typeof item === 'string' || typeof item === 'boolean' ||
-            (typeof item === 'number' && Number.isFinite(item)))) return false;
-    }
-    nodeIds.add(node.id);
-  }
-
-  const connectionIds = new Set<string>();
-  for (const connection of value.connections) {
-    if (!isRecord(connection) || !hasOnlyKeys(connection, [
-      'id', 'sourceNodeId', 'sourcePortId', 'targetNodeId', 'targetPortId',
-    ]) || !isString(connection.id) || !connection.id.trim() || connection.id.length > 128 ||
-      !isString(connection.sourceNodeId) || !nodeIds.has(connection.sourceNodeId) ||
-      !isString(connection.sourcePortId) || !connection.sourcePortId.trim() || connection.sourcePortId.length > 128 ||
-      !isString(connection.targetNodeId) || !nodeIds.has(connection.targetNodeId) ||
-      !isString(connection.targetPortId) || !connection.targetPortId.trim() || connection.targetPortId.length > 128 ||
-      connectionIds.has(connection.id)) return false;
-    connectionIds.add(connection.id);
-  }
-  return true;
+  const nodeKeys = ['id', 'type', 'x', 'y', 'data'];
+  const connectionKeys = ['id', 'sourceNodeId', 'sourcePortId', 'targetNodeId', 'targetPortId'];
+  if (!value.nodes.every((node) =>
+    isRecord(node) && hasOnlyKeys(node, nodeKeys) &&
+    isString(node.id) && node.id.length <= 128 &&
+    isString(node.type) && node.type.length <= 128 &&
+    isFiniteNumber(node.x) && Math.abs(node.x) <= 100000 &&
+    isFiniteNumber(node.y) && Math.abs(node.y) <= 100000 &&
+    isRecord(node.data) && Object.keys(node.data).length <= 128,
+  )) return false;
+  if (!value.connections.every((edge) =>
+    isRecord(edge) && hasOnlyKeys(edge, connectionKeys) &&
+    isString(edge.id) && edge.id.length <= 128 &&
+    isString(edge.sourcePortId) && edge.sourcePortId.length <= 128 &&
+    isString(edge.targetPortId) && edge.targetPortId.length <= 128,
+  )) return false;
+  return isLogicGraph({
+    id: 'prototype-edge-fragment',
+    name: 'Prototype Edge Fragment',
+    scope: 'page',
+    targetId: '__prototype_scope__',
+    createdAt: '',
+    updatedAt: '',
+    nodes: value.nodes,
+    connections: value.connections,
+  });
 }
 
 function isPrototypeCustomLogicPatch(value: unknown): value is PrototypeCustomLogicPatch {
@@ -168,17 +164,11 @@ function isPrototypeCustomLogicPatch(value: unknown): value is PrototypeCustomLo
       !Array.isArray(value.sideEffectNodeIds) || value.sideEffectNodeIds.length > MAX_PROTOTYPE_NODES_PER_STATE ||
       value.preservedRawGraph !== true ||
       !isPrototypeLogicFragment({ nodes: value.nodes, connections: value.connections })) return false;
-
-  const logicNodeIds = new Set<string>((value.nodes as Array<{ id: string }>).map((node) => node.id));
-  const validateReferences = (ids: unknown[]): boolean => {
-    const seen = new Set<string>();
-    return ids.every((id) => {
-      if (!isString(id) || !id.trim() || id.length > 128 || !logicNodeIds.has(id) || seen.has(id)) return false;
-      seen.add(id);
-      return true;
-    });
-  };
-  return validateReferences(value.guardNodeIds) && validateReferences(value.sideEffectNodeIds);
+  const ids = new Set((value.nodes as Array<{ id: string }>).map((node) => node.id));
+  const validIds = (list: unknown[]) => list.every((id) => isString(id) && ids.has(id));
+  return validIds(value.guardNodeIds) && validIds(value.sideEffectNodeIds) &&
+    new Set(value.guardNodeIds).size === value.guardNodeIds.length &&
+    new Set(value.sideEffectNodeIds).size === value.sideEffectNodeIds.length;
 }
 
 export function isPrototypeTransitionEdge(value: unknown): value is PrototypeTransitionEdge {
