@@ -1,6 +1,7 @@
 import { useMemo } from 'preact/hooks';
 import type { FolioProject, LogicGraph, PrototypeCustomLogicPatch, PrototypeScopeKind } from '../../core/document/types';
 import type { MainCanvasCommandClient } from '../mainCanvasCommandClient';
+import type { NativeCommandResult } from '../../core/commands/types';
 import type { NodeLogicOwnerContext } from './nodeLogic/ownership';
 import NodeLogicWorkspace from './NodeLogicWorkspace';
 import './PrototypeCanvasWorkspace.css';
@@ -13,8 +14,8 @@ interface PrototypeEdgeNodeLogicProjectionProps {
   transitionId: string;
   customLogicPatch: PrototypeCustomLogicPatch;
   commandClient: MainCanvasCommandClient;
-  onUpdate: (patch: PrototypeCustomLogicPatch) => void;
-  onDetach: () => void;
+  onUpdate: (patch: PrototypeCustomLogicPatch) => NativeCommandResult;
+  onDetach: () => NativeCommandResult;
   onClose: () => void;
   onNotice: (message: string) => void;
 }
@@ -81,7 +82,7 @@ export function PrototypeEdgeNodeLogicProjection({
         return (nextGraph: LogicGraph, description?: string) => {
           if (nextGraph.id !== graphId) return target.updateLogicGraph(nextGraph, description);
           const ids = new Set(nextGraph.nodes.map((node) => node.id));
-          onUpdate({
+          return onUpdate({
             ...customLogicPatch,
             preservedRawGraph: true,
             nodes: nextGraph.nodes,
@@ -89,23 +90,14 @@ export function PrototypeEdgeNodeLogicProjection({
             guardNodeIds: customLogicPatch.guardNodeIds.filter((id) => ids.has(id)),
             sideEffectNodeIds: customLogicPatch.sideEffectNodeIds.filter((id) => ids.has(id)),
           });
-          return {
-            status: 'applied',
-            commandId: `prototype-edge-logic:${transitionId}`,
-            message: 'Updated the edge-owned Custom Logic fragment.',
-          };
         };
       }
       if (property === 'deleteLogicGraph') {
         return (id: string, description?: string) => {
           if (id !== graphId) return target.deleteLogicGraph(id, description);
-          onDetach();
-          onClose();
-          return {
-            status: 'applied',
-            commandId: `prototype-edge-logic-detach:${transitionId}`,
-            message: 'Detached the edge-owned Custom Logic fragment.',
-          };
+          const result = onDetach();
+          if (result.status === 'applied') onClose();
+          return result;
         };
       }
       const value = Reflect.get(target, property, target) as unknown;
