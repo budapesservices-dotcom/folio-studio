@@ -95,7 +95,7 @@ export function PrototypeCanvasWorkspace({
     const nextStateId = previewStateId && scope?.states[previewStateId]
       ? previewStateId
       : (scope?.initialStateId ?? null);
-    onUiMemoryChange({ selectedStateId: nextStateId });
+    onUiMemoryChange({ selectedStateId: nextStateId, selectedEdgeId: null });
   }, [scopeId, scope?.initialStateId, previewStateId, onUiMemoryChange]);
 
   const stateEntries = useMemo(
@@ -165,7 +165,7 @@ export function PrototypeCanvasWorkspace({
   };
 
   const selectState = (stateId: string) => {
-    onUiMemoryChange({ selectedStateId: stateId });
+    onUiMemoryChange({ selectedStateId: stateId, selectedEdgeId: null });
   };
 
   const createState = () => {
@@ -180,7 +180,7 @@ export function PrototypeCanvasWorkspace({
       graphPosition: { x: 48 + (index % 3) * 248, y: 48 + Math.floor(index / 3) * 180 },
     };
     update({ type: 'state.create', state: nextState }, 'Create prototype state');
-    onUiMemoryChange({ selectedStateId: id });
+    onUiMemoryChange({ selectedStateId: id, selectedEdgeId: null });
   };
 
   const renameState = () => {

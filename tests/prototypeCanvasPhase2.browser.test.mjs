@@ -872,7 +872,7 @@ describe('Prototype Canvas Phase 2 — real Chromium end-to-end', () => {
         frame.setAttribute('sandbox', 'allow-scripts');
         frame.style.cssText = 'position:fixed;left:0;top:0;width:640px;height:480px;opacity:0.01;pointer-events:none;border:0;z-index:-1';
         const html = ${JSON.stringify(previewHtml)};
-        const driver = '<script>(function(){var triggerId="scroll-instance-a__component-scroll-section";window.addEventListener("message",function(event){var data=event.data;if(!data||typeof data!=="object")return;if(data.type==="FOLIO_PHASE2_TEST_REQUEST_GEOMETRY"){var attempts=0;var measure=function(){var all=Array.prototype.slice.call(document.querySelectorAll("[data-folio-id]"));var target=all.find(function(node){return node.getAttribute("data-folio-id")===triggerId;});if(!target){if(++attempts<80){window.setTimeout(measure,25);return;}window.parent.postMessage({type:"FOLIO_PHASE2_SCROLL_DRIVER_ERROR",message:"Scoped component trigger element was not rendered",availableNodeIds:all.map(function(node){return node.getAttribute("data-folio-id");}).slice(0,40)},"*");return;}var rect=target.getBoundingClientRect();var scroller=document.scrollingElement||document.documentElement;var offset=window.pageYOffset||scroller.scrollTop||0;window.parent.postMessage({type:"FOLIO_PHASE2_SCROLL_GEOMETRY",triggerStart:offset+rect.top,triggerSize:rect.height,viewportHeight:scroller.clientHeight,contentHeight:scroller.scrollHeight},"*");};measure();}if(data.type==="FOLIO_PHASE2_TEST_SCROLL"){window.scrollTo(0,data.top);window.requestAnimationFrame(function(){var scroller=document.scrollingElement||document.documentElement;window.parent.postMessage({type:"FOLIO_PHASE2_SCROLL_APPLIED",requestedTop:data.top,pageYOffset:window.pageYOffset||0,scrollTop:scroller.scrollTop||0,scrollHeight:scroller.scrollHeight||0},"*");});}});window.parent.postMessage({type:"FOLIO_PHASE2_PREVIEW_READY"},"*");})();<\\/script>';
+        const driver = '<script>(function(){var triggerId="scroll-instance-a__component-scroll-section";window.addEventListener("message",function(event){var data=event.data;if(!data||typeof data!=="object")return;if(data.type==="FOLIO_PHASE2_TEST_REQUEST_GEOMETRY"){var attempts=0;var measure=function(){var all=Array.prototype.slice.call(document.querySelectorAll("[data-folio-id]"));var target=all.find(function(node){return node.getAttribute("data-folio-id")===triggerId;});if(!target){if(++attempts<80){window.setTimeout(measure,25);return;}window.parent.postMessage({type:"FOLIO_PHASE2_SCROLL_DRIVER_ERROR",message:"Scoped component trigger element was not rendered",availableNodeIds:all.map(function(node){return node.getAttribute("data-folio-id");}).slice(0,40)},"*");return;}var rect=target.getBoundingClientRect();var scroller=document.scrollingElement||document.documentElement;var offset=window.pageYOffset||scroller.scrollTop||0;var page=target.closest?target.closest("main[data-folio-page]"):null;var pageRect=page?page.getBoundingClientRect():null;var axisScale=page&&page.offsetHeight>0?pageRect.height/page.offsetHeight:1;if(!Number.isFinite(axisScale)||axisScale<=0)axisScale=1;var triggerStart=page?offset+pageRect.top+(rect.top-pageRect.top)/axisScale:offset+rect.top;var triggerSize=rect.height/axisScale;window.parent.postMessage({type:"FOLIO_PHASE2_SCROLL_GEOMETRY",triggerStart:triggerStart,triggerSize:triggerSize,viewportHeight:scroller.clientHeight,contentHeight:scroller.scrollHeight},"*");};measure();}if(data.type==="FOLIO_PHASE2_TEST_SCROLL"){window.scrollTo(0,data.top);window.requestAnimationFrame(function(){var scroller=document.scrollingElement||document.documentElement;window.parent.postMessage({type:"FOLIO_PHASE2_SCROLL_APPLIED",requestedTop:data.top,pageYOffset:window.pageYOffset||0,scrollTop:scroller.scrollTop||0,scrollHeight:scroller.scrollHeight||0},"*");});}});window.parent.postMessage({type:"FOLIO_PHASE2_PREVIEW_READY"},"*");})();<\\/script>';
         frame.srcdoc = html.replace(/<head([^>]*)>/i, (match) => match + driver);
         document.body.appendChild(frame);
         return true;
@@ -880,6 +880,8 @@ describe('Prototype Canvas Phase 2 — real Chromium end-to-end', () => {
       expect(previewFrame).toBe(true);
       expect(previewHtml).toContain('scroll-instance-a__component-scroll-section');
       expect(previewHtml).toContain('scroll-instance-a__component-scroll-progress');
+      expect(previewHtml).toContain('"componentId":"' + seed.componentId + '" '.trim());
+      expect(previewHtml).toContain('"instanceId":"scroll-instance-a"');
       await waitFor(browser, 'window.__folioPhase2PreviewReady === true', 'sandboxed Live Preview iframe to load');
       await browser.evaluate(`(() => {
         const frame = document.querySelector('[data-testid="phase2-scroll-experience-preview"]');
@@ -905,7 +907,12 @@ describe('Prototype Canvas Phase 2 — real Chromium end-to-end', () => {
         }, 180);
       })()`);
       await waitFor(browser,'window.__folioPhase2ScrollApplied.some((entry) => Math.abs(entry.pageYOffset - (window.__folioPhase2ScrollGeometry.triggerStart + window.__folioPhase2ScrollGeometry.triggerSize * 0.5)) < 2)','sandboxed preview to apply the measured midpoint scroll offset',5_000);
-      await waitFor(browser,'window.__folioPhase2ScrollEvents.length > 0','Scroll Experience Engine to publish progress after actual iframe scrolling',5_000);
+      await waitFor(
+        browser,
+        'window.__folioPhase2ScrollEvents.some((detail) => detail?.componentId === ' + JSON.stringify(seed.componentId) + ' && detail?.instanceId === "scroll-instance-a" && detail?.progress > 0.4 && detail?.progress < 0.6)',
+        'Scroll Experience Engine to publish the targeted Component Instance midpoint progress after actual iframe scrolling',
+        5_000,
+      );
       const scrollProgressEvents = await browser.evaluate('window.__folioPhase2ScrollEvents');
       expect(scrollProgressEvents.some((detail) => detail?.componentId === seed.componentId && detail?.instanceId === "scroll-instance-a" && detail?.progress > 0.4 && detail?.progress < 0.6)).toBe(true);
       const scrollSources = await browser.evaluate('window.__folioPhase2ScrollSources');
