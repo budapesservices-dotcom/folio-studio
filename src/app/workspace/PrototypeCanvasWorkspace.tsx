@@ -331,6 +331,12 @@ export function PrototypeCanvasWorkspace({
     else if (action.type === 'externalUrl') updateSelectedEdge({ action: { ...action, url: value } });
   };
 
+  const setExternalUrlNewTab = (newTab: boolean) => {
+    const action = selectedEdge?.action;
+    if (action?.type !== 'externalUrl') return;
+    updateSelectedEdge({ action: { ...action, newTab } });
+  };
+
   const applyExternalUrl = () => {
     try {
       const url = new URL(externalUrlDraft);
@@ -635,7 +641,7 @@ export function PrototypeCanvasWorkspace({
                 <input
                   type="checkbox"
                   checked={selectedEdge.action.newTab}
-                  onChange={(event) => updateSelectedEdge({ action: { ...selectedEdge.action, newTab: event.currentTarget.checked } })}
+                  onChange={(event) => setExternalUrlNewTab(event.currentTarget.checked)}
                 />
                 <span>Open in new tab</span>
               </label>
