@@ -442,7 +442,9 @@ export function usePrototypeCanvasWorkspaceBridge({
   }, [cancelScopeAnimation, setScopeAnimationVisibilityOverrides]);
 
   const commitPreviewState = useCallback((scopeId: string, stateId: string) => {
-    if (uiMemoryByScopeRef.current[scopeId]?.editPreviewStateId === stateId) return;
+    const memory = uiMemoryByScopeRef.current[scopeId] ?? DEFAULT_PROTOTYPE_SCOPE_RUNTIME_MEMORY;
+    // Interact Mode owns runtime state; never overwrite the editor's frozen preview selection.
+    if (memory.mode !== 'edit' || memory.editPreviewStateId === stateId) return;
     updateScopeMemory(scopeId, { editPreviewStateId: stateId });
   }, [updateScopeMemory]);
 
@@ -570,11 +572,10 @@ export function usePrototypeCanvasWorkspaceBridge({
     }
     if (mode === 'edit' && activePage.prototypeScope) {
       const memoryBefore = uiMemoryByScopeRef.current[pageScopeId] ?? DEFAULT_PROTOTYPE_SCOPE_RUNTIME_MEMORY;
-      const currentStateId = currentStateForScope(
-        pageScopeId,
-        activePage.prototypeScope,
-        memoryBefore,
-      );
+      const selectedPreviewId = memoryBefore.editPreviewStateId;
+      const currentStateId = selectedPreviewId && activePage.prototypeScope.states[selectedPreviewId]
+        ? selectedPreviewId
+        : activePage.prototypeScope.initialStateId;
       if (import.meta.env.MODE === 'test') recordPrototypeBridgeDebug({
         stage: 'page-mode-edit',
         scopeId: pageScopeId,
@@ -611,11 +612,11 @@ export function usePrototypeCanvasWorkspaceBridge({
       });
     }
     if (mode === 'edit' && componentOwner?.prototypeScope && componentScopeId) {
-      const currentStateId = currentStateForScope(
-        componentScopeId,
-        componentOwner.prototypeScope,
-        uiMemoryByScopeRef.current[componentScopeId] ?? DEFAULT_PROTOTYPE_SCOPE_RUNTIME_MEMORY,
-      );
+      const memoryBefore = uiMemoryByScopeRef.current[componentScopeId] ?? DEFAULT_PROTOTYPE_SCOPE_RUNTIME_MEMORY;
+      const selectedPreviewId = memoryBefore.editPreviewStateId;
+      const currentStateId = selectedPreviewId && componentOwner.prototypeScope.states[selectedPreviewId]
+        ? selectedPreviewId
+        : componentOwner.prototypeScope.initialStateId;
       settleScopeAnimation(componentScopeId, 'component', componentCanvasDocument, mergeNodeOverrides(
         componentRuntimeOverrides,
         resolveStateOverrides(componentOwner.prototypeScope, currentStateId),
