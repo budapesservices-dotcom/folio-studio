@@ -164,8 +164,8 @@ describe('Prototype Scroll Experience bridge', () => {
     const documentTarget = Object.assign(new EventTarget(), {
       querySelectorAll: () => [{ contentWindow: ownedFrameWindow }],
     });
-    const ownedFrameWindow = {} as Window;
-    const unownedFrameWindow = {} as Window;
+    const ownedFrameWindow = {} as unknown as Window;
+    const unownedFrameWindow = {} as unknown as Window;
     const windowTarget = Object.assign(new EventTarget(), {
       location: { origin: 'https://folio.local' },
     });
