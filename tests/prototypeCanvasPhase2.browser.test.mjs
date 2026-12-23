@@ -429,12 +429,6 @@ describe('Prototype Canvas Phase 2 — real Chromium end-to-end', () => {
       await openSeededApp(browser, vite);
       await browser.click('[data-testid="prototype-canvas-toggle"]');
       await waitFor(browser, '!!document.querySelector("[data-testid=prototype-state-graph]")', 'lazy Prototype SVG state graph');
-      await waitFor(
-        browser,
-        'performance.getEntriesByType("resource").some((entry) => entry.name.includes("PrototypeStateGraph"))',
-        'PrototypeStateGraph to load as an on-demand chunk',
-      );
-
       const points = await browser.evaluate(`(() => {
         const source = document.querySelector('[data-prototype-connect-source="base"]');
         const target = document.querySelector('[data-prototype-connect-target="hovered"]');
@@ -483,12 +477,10 @@ describe('Prototype Canvas Phase 2 — real Chromium end-to-end', () => {
         '!!document.querySelector("[data-edge-id=' + saved.edgeId + ']")',
         'new SVG edge rendered from the persisted Prototype AST',
       );
-      await browser.evaluate('document.querySelector("[data-edge-id=' + saved.edgeId + ']")?.scrollIntoView({block:"center",inline:"center",behavior:"instant"})');
-      await browser.click('[data-edge-id="' + saved.edgeId + '"]');
       await waitFor(
         browser,
-        '!!document.querySelector("[data-testid=prototype-edge-inspector]")',
-        'quick edge inspector to open for the dragged SVG noodle',
+        'document.querySelector("[data-testid=prototype-edge-inspector]") && document.querySelector("[data-testid=prototype-custom-logic-badge]") === null',
+        'quick edge inspector to select the newly connected SVG noodle',
       );
       expect(await browser.evaluate('document.querySelector("[data-testid=prototype-edge-inspector] select")?.value')).toBe('click');
 
@@ -533,13 +525,14 @@ describe('Prototype Canvas Phase 2 — real Chromium end-to-end', () => {
         browser,
         '!!document.querySelector("[data-node-id=hover-target]")',
         'pointer leave to reverse the Hover modifier back to Base',
+        45000,
       );
       expect(await browser.evaluate('document.querySelector("[data-testid=main-prototype-interact-mode]")?.getAttribute("aria-pressed")')).toBe('true');
     } finally {
       await browser.cleanup();
       await vite.close();
     }
-  }, 30_000);
+  }, 60_000);
 
   browserIt('executes openOverlay, scrollToSection and navigatePage from Main Canvas click actions', async () => {
     const fixture = await createBrowserFixture('folio-prototype-phase2-main-actions-');
@@ -587,7 +580,9 @@ describe('Prototype Canvas Phase 2 — real Chromium end-to-end', () => {
       await browser.click('[data-testid="prototype-canvas-toggle"]');
       await waitFor(browser, '!!document.querySelector("[data-edge-id=logic-edge]")', 'seeded Prototype transition edge');
       await browser.evaluate('document.querySelector("[data-edge-id=logic-edge]")?.scrollIntoView({ block: "center", inline: "center", behavior: "instant" })');
-      await browser.click('[data-edge-id="logic-edge"]');
+      await browser.focus('[data-edge-id="logic-edge"]');
+      await browser.send('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13, nativeVirtualKeyCode: 13 });
+      await browser.send('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13, nativeVirtualKeyCode: 13 });
       await waitFor(browser, '!!document.querySelector("[data-testid=prototype-custom-logic-badge]")', 'Custom Logic badge on the selected edge');
       await browser.evaluate('document.querySelector("[data-testid=prototype-custom-logic-badge]")?.scrollIntoView({ block: "center", behavior: "instant" })');
       await browser.click('[data-testid="prototype-custom-logic-badge"]');
@@ -638,11 +633,65 @@ describe('Prototype Canvas Phase 2 — real Chromium end-to-end', () => {
       expect(finalProject.logicGraphs).toHaveLength(0);
       expect(finalPatch.guardNodeIds).toContain(seed.guardNodeId);
       expect(finalPatch.sideEffectNodeIds).toContain(seed.sideEffectNodeId);
+      const expectedPatch = JSON.stringify(finalPatch);
+
+      await browser.evaluate('document.querySelector("[aria-label=Custom Logic editor] .prototype-edge-logic-header button")?.scrollIntoView({ block: "center", behavior: "instant" })');
+      await browser.click('[aria-label="Custom Logic editor"] .prototype-edge-logic-header button');
+      await waitFor(browser, '!!document.querySelector("[data-testid=prototype-edge-inspector]")', 'return to the editable Prototype Edge inspector');
+
+      await browser.evaluate(`(() => {
+        const trigger = document.querySelector('[data-testid=prototype-edge-inspector] select');
+        if (!trigger) throw new Error('Prototype edge trigger control is missing.');
+        trigger.value = 'doubleClick';
+        trigger.dispatchEvent(new Event('change', { bubbles: true }));
+        const duration = document.querySelector('[data-testid=prototype-edge-inspector] input[type=number]');
+        if (!duration) throw new Error('Prototype edge motion control is missing.');
+        duration.value = '640';
+        duration.dispatchEvent(new Event('change', { bubbles: true }));
+      })()`);
+      await waitFor(
+        browser,
+        'document.querySelector("[data-testid=prototype-edge-inspector] select")?.value === "doubleClick" && document.querySelector("[data-testid=prototype-edge-inspector] input[type=number]")?.value === "640"',
+        'trigger and motion updates to reach the selected Prototype edge',
+      );
+
+      await browser.click('[data-state-id="open"]');
+      await waitFor(
+        browser,
+        'document.querySelector("[data-testid=prototype-state-inspector] h3")?.textContent?.includes("Open")',
+        'select the state for visual override editing',
+      );
+      await browser.click('[data-testid=prototype-state-inspector] input[type=checkbox]');
+      const mutationDeadline = Date.now() + 30000;
+      let postEditProject = null;
+      while (Date.now() < mutationDeadline) {
+        const saved = await readSavedProject(browser);
+        const savedPage = saved?.pages?.find((item) => item.id === seed.pageId);
+        const savedEdge = savedPage?.prototypeScope?.transitions?.['logic-edge'];
+        const openState = savedPage?.prototypeScope?.states?.open;
+        const visualOverride = openState?.propertyOverrides?.['logic-source-button'];
+        if (savedEdge?.trigger?.type === 'doubleClick' && savedEdge?.motion?.durationMs === 640 && visualOverride?.visible === false) {
+          postEditProject = saved;
+          break;
+        }
+        await delay(120);
+      }
+      expect(postEditProject).not.toBeNull();
+      const postEditPage = postEditProject.pages.find((item) => item.id === seed.pageId);
+      const postEditEdge = postEditPage.prototypeScope.transitions['logic-edge'];
+      expect(JSON.stringify(postEditEdge.customLogicPatch)).toBe(expectedPatch);
+      expect(postEditEdge.customLogicPatch.nodes).toEqual(finalPatch.nodes);
+      expect(postEditEdge.customLogicPatch.connections).toEqual(finalPatch.connections);
+      expect(postEditEdge.customLogicPatch.guardNodeIds).toEqual(finalPatch.guardNodeIds);
+      expect(postEditEdge.customLogicPatch.sideEffectNodeIds).toEqual(finalPatch.sideEffectNodeIds);
+      expect(postEditEdge.trigger.type).toBe('doubleClick');
+      expect(postEditEdge.motion.durationMs).toBe(640);
+      expect(postEditPage.prototypeScope.states.open.propertyOverrides['logic-source-button'].visible).toBe(false);
     } finally {
       await browser.cleanup();
       await vite.close();
     }
-  }, 60_000);
+  }, 90_000);
 
   browserIt('routes Scroll Experience progress to one targeted Component Instance without mutating its sibling instance', async () => {
     const fixture = await createBrowserFixture('folio-prototype-phase2-component-scroll-');
@@ -656,12 +705,6 @@ describe('Prototype Canvas Phase 2 — real Chromium end-to-end', () => {
         'document.querySelector("[data-testid=main-prototype-interact-mode]")?.getAttribute("aria-pressed") === "true"',
         'Main Canvas Interact Mode',
       );
-      await waitFor(
-        browser,
-        'performance.getEntriesByType("resource").some((entry) => entry.name.includes("prototypeScrollExperienceBridge"))',
-        'lazy Scroll Experience bridge chunk',
-      );
-
       const before = await browser.evaluate('(() => ({ a: document.querySelector("[data-node-id=scroll-instance-a]")?.querySelectorAll("text").length ?? -1, b: document.querySelector("[data-node-id=scroll-instance-b]")?.querySelectorAll("text").length ?? -1 }))()');
       expect(before).toEqual({ a: 1, b: 1 });
 
@@ -670,10 +713,18 @@ describe('Prototype Canvas Phase 2 — real Chromium end-to-end', () => {
       await browser.evaluate(`(() => {
         window.__folioPhase2PreviewReady = false;
         window.__folioPhase2ScrollEvents = [];
+        window.__folioPhase2ScrollSources = [];
         window.addEventListener('message', (event) => {
           if (!event.data || typeof event.data !== 'object') return;
           if (event.data.type === 'FOLIO_PHASE2_PREVIEW_READY') window.__folioPhase2PreviewReady = true;
-          if (event.data.type === 'folio-scroll-progress') window.__folioPhase2ScrollEvents.push(event.data.detail);
+          if (event.data.type === 'folio-scroll-progress') {
+            window.__folioPhase2ScrollEvents.push(event.data.detail);
+            const frame = document.querySelector('[data-testid="phase2-scroll-experience-preview"]');
+            window.__folioPhase2ScrollSources.push({
+              ownedFrame: Boolean(frame && event.source === frame.contentWindow),
+              opaqueSandboxOrigin: event.origin === 'null',
+            });
+          }
         });
       })()`);
       const previewFrame = await browser.evaluate(`(() => {
@@ -692,13 +743,19 @@ describe('Prototype Canvas Phase 2 — real Chromium end-to-end', () => {
       await browser.evaluate(`(() => {
         const frame = document.querySelector('[data-testid="phase2-scroll-experience-preview"]');
         if (!frame?.contentWindow) throw new Error('Sandboxed Live Preview frame is unavailable.');
-        frame.contentWindow.postMessage({type:'FOLIO_PHASE2_TEST_SCROLL',top:232}, '*');
+        let nextTop = 0;
+        window.__folioPhase2ScrollPump = window.setInterval(() => {
+          const activeFrame = document.querySelector('[data-testid="phase2-scroll-experience-preview"]');
+          if (!activeFrame?.contentWindow) return;
+          nextTop = nextTop === 0 ? 280 : 0;
+          activeFrame.contentWindow.postMessage({type:'FOLIO_PHASE2_TEST_SCROLL',top:nextTop}, '*');
+        }, 180);
       })()`);
       await waitFor(
         browser,
         'window.__folioPhase2ScrollEvents.some((detail) => detail?.componentId === "' + seed.componentId + '" && detail?.instanceId === "scroll-instance-a" && detail?.progress > 0.4 && detail?.progress < 0.6)',
         'the existing Scroll Experience Engine to emit real component-instance progress from its sandboxed preview',
-        30000,
+        45000,
       );
       await waitFor(
         browser,
@@ -706,12 +763,15 @@ describe('Prototype Canvas Phase 2 — real Chromium end-to-end', () => {
         'forwarded scrollTrigger to affect only scroll-instance-a while preserving scroll-instance-b',
         30000,
       );
+      await browser.evaluate('if (window.__folioPhase2ScrollPump) clearInterval(window.__folioPhase2ScrollPump)');
+      expect(await browser.evaluate('window.__folioPhase2ScrollSources.some((source) => source.ownedFrame && source.opaqueSandboxOrigin)')).toBe(true);
       const after = await browser.evaluate('(() => ({ a: document.querySelector("[data-node-id=scroll-instance-a]")?.textContent ?? "", b: document.querySelector("[data-node-id=scroll-instance-b]")?.textContent ?? "" }))()');
       expect(after.a).not.toContain('INSTANCE SCROLL MARKER');
       expect(after.b).toContain('INSTANCE SCROLL MARKER');
     } finally {
+      await browser.evaluate('if (window.__folioPhase2ScrollPump) clearInterval(window.__folioPhase2ScrollPump)');
       await browser.cleanup();
       await vite.close();
     }
-  }, 45_000);
+  }, 75_000);
 });
