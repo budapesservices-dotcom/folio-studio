@@ -216,14 +216,6 @@ export function usePrototypeCanvasWorkspaceBridge({
     }
   }, [visibilityByScope]);
 
-  useEffect(() => {
-    try {
-      localStorage.setItem('folio.prototype-canvas.runtime-memory.v1', JSON.stringify(uiMemoryByScope));
-    } catch {
-      // Preview, mode and temporary reveal are editor-only state.
-    }
-  }, [uiMemoryByScope]);
-
   const setScopeAnimationVisibilityOverrides = useCallback((
     scopeId: string,
     overrides: Readonly<Record<string, PrototypeNodeOverride>> | null,
@@ -837,14 +829,7 @@ export function usePrototypeCanvasWorkspaceBridge({
         components,
         pageDocument,
         pageAmbientOverrides,
-        getCurrentState: (candidate) => {
-          const instanceStates = candidate.instanceScoped && candidate.instanceId
-            ? componentInstanceStateByPageScopeRef.current.get(pageScopeId)
-            : undefined;
-          return candidate.instanceScoped && candidate.instanceId
-            ? instanceStates?.get(candidate.instanceId) ?? candidate.scope.initialStateId
-            : currentStateForScope(candidate.scopeId, candidate.scope, pageMemory);
-        },
+        getPageState: (scopeId, scope) => currentStateForScope(scopeId, scope, pageMemory),
         componentInstanceStateByPageScopeRef,
         setComponentInstanceOverridesByPageScope,
         loadRuntime: loadPrototypeScopeEventRuntime,
