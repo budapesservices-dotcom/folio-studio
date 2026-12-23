@@ -51,15 +51,16 @@ describe('Prototype Main Canvas action dispatcher', () => {
     const calls: string[] = [];
     const click = vi.fn(() => calls.push('click'));
     let anchor: Record<string, unknown> = {};
+    const createElement = vi.fn(() => {
+      anchor = { click, remove: vi.fn(() => calls.push('remove')) };
+      return anchor;
+    });
     const body = {
       appendChild: vi.fn(() => calls.push('append')),
     };
     vi.stubGlobal('document', {
       body,
-      createElement: () => {
-        anchor = { click, remove: vi.fn(() => calls.push('remove')) };
-        return anchor;
-      },
+      createElement,
     });
     vi.stubGlobal('window', { location: { href: 'https://folio.example/app', assign: vi.fn() } });
     const notice = vi.fn();
@@ -73,9 +74,10 @@ describe('Prototype Main Canvas action dispatcher', () => {
 
     dispatchPrototypeAction({ type: 'externalUrl', url: 'javascript:alert(1)', newTab: true }, options);
     expect(notice).toHaveBeenCalledWith('Prototype external URL must use HTTP or HTTPS.');
-    expect(document.createElement).not.toHaveBeenCalled();
+    expect(createElement).not.toHaveBeenCalled();
 
     dispatchPrototypeAction({ type: 'externalUrl', url: 'https://example.test/path', newTab: true }, options);
+    expect(createElement).toHaveBeenCalledOnce();
     expect(anchor.href).toBe('https://example.test/path');
     expect(anchor.target).toBe('_blank');
     expect(anchor.rel).toBe('noopener noreferrer');
