@@ -7,7 +7,7 @@ import type {
 } from '../../core/document/types';
 import type { CanvasPrototypeEvent } from '../canvas/canvasTypes';
 import type { PrototypeNodeOverride } from './overrideResolution';
-import type { PrototypeCanvasMode, PrototypeScopeUiMemory } from '../../app/workspace/prototypeScopeUiMemory';
+import type { PrototypeScopeUiMemory } from '../../app/workspace/prototypeScopeUiMemory';
 
 export type ReversibleModifierKind = 'hover' | 'focus' | 'pressed';
 
