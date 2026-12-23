@@ -94,15 +94,6 @@ function visitModuleGraph(build) {
     }
   }
 
-  function filesForModules(moduleSet) {
-    const files = new Set();
-    for (const id of moduleSet) {
-      const file = graph.chunksByModule.get(id);
-      if (file && (file.endsWith('.js') || file.endsWith('.mjs'))) files.add(file);
-    }
-    return [...files].sort();
-  }
-
   function pathToRoot(id, parents) {
     const path = [id];
     let current = id;
@@ -332,6 +323,9 @@ const lazyAfter = lazyChunks(after, afterGraph);
 const requiredLazySources = [
   'src/engines/canvas/animationFrameDom.ts',
   'src/engines/canvas/componentAnimationFrames.ts',
+  'src/app/workspace/PrototypeCanvasWorkspace.tsx',
+  'src/app/workspace/PrototypeStateGraph.tsx',
+  'src/app/workspace/PrototypeEdgeNodeLogicProjection.tsx',
 ];
 const missingDynamicBoundaries = requiredLazySources.filter((source) => {
   const moduleId = [...afterGraph.modules.keys()].find((id) =>
