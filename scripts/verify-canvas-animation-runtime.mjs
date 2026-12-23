@@ -391,6 +391,8 @@ const staticModuleChanges = [...new Set([
     id: id.replaceAll(String.fromCharCode(92), '/'),
     before: beforeGraph.modules.get(id)?.renderedLength ?? 0,
     after: afterGraph.modules.get(id)?.renderedLength ?? 0,
+    beforeStatic: beforeGraph.staticModules.has(id),
+    afterStatic: afterGraph.staticModules.has(id),
   }))
   .map((item) => ({ ...item, delta: item.after - item.before }))
   .filter((item) => item.delta !== 0)
@@ -524,9 +526,13 @@ const report = [
   '',
   '### Static module contributors (baseline vs candidate)',
   '',
-  '| Module | Baseline | Candidate | Rendered delta |',
-  '|---|---:|---:|---:|',
-  ...staticModuleRows,
+  '| Module | Baseline | Candidate | Rendered delta | Baseline static | Candidate static |',
+  '|---|---:|---:|---:|:---:|:---:|',
+  ...staticModuleChanges.map((item) =>
+    '| ' + item.id + ' | ' + format(item.before) + ' | ' + format(item.after) +
+    ' | ' + (item.delta > 0 ? '+' : '') + format(item.delta) +
+    ' | ' + (item.beforeStatic ? 'yes' : 'no') + ' | ' + (item.afterStatic ? 'yes' : 'no') + ' |',
+  ),
   '',
   '### Static-load inspection',
   '',
