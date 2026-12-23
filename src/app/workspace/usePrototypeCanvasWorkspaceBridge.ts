@@ -9,12 +9,12 @@ import type {
   ReversibleHoverOrigin,
 } from '../../engines/prototype/prototypeInteractionBridge';
 import {
-  DEFAULT_PROTOTYPE_SCOPE_UI_MEMORY,
-  readPrototypeScopeUiMemory,
-  updatePrototypeScopeUiMemory,
+  DEFAULT_PROTOTYPE_SCOPE_RUNTIME_MEMORY,
+  readPrototypeScopeRuntimeMemory,
+  updatePrototypeScopeRuntimeMemory,
   type PrototypeCanvasMode,
-  type PrototypeScopeUiMemory,
-} from './prototypeScopeUiMemory';
+  type PrototypeScopeRuntimeMemory,
+} from './prototypeScopeRuntimeMemory';
 
 interface PrototypeCanvasWorkspaceBridgeOptions {
   activeEditorId: EditorTarget;
@@ -158,8 +158,6 @@ export interface PrototypeCanvasWorkspaceBridge {
   secondaryHostProps: {
     prototypeCanvasVisible: boolean;
     prototypeCanvasPreviewStateId: string | null;
-    prototypeCanvasUiMemory: PrototypeScopeUiMemory;
-    onPrototypeCanvasUiMemoryChange: (scopeId: string, patch: Partial<PrototypeScopeUiMemory>) => void;
     onTogglePrototypeCanvas: () => void;
     componentNodeOverrides: Readonly<Record<string, PrototypeNodeOverride>>;
     componentPrototypeMode: PrototypeCanvasMode;
@@ -188,8 +186,8 @@ export function usePrototypeCanvasWorkspaceBridge({
     ? components.find((component) => component.id === editingComponentId) ?? null
     : null;
   const [visibilityByScope, setVisibilityByScope] = useState<Record<string, boolean>>(readVisibilityByScope);
-  const [uiMemoryByScope, setUiMemoryByScope] = useState<Record<string, PrototypeScopeUiMemory>>(
-    readPrototypeScopeUiMemory,
+  const [uiMemoryByScope, setUiMemoryByScope] = useState<Record<string, PrototypeScopeRuntimeMemory>>(
+    readPrototypeScopeRuntimeMemory,
   );
   // Keep target-state-only visibility changes separate from the selected preview
   // state so hidden nodes can mount before a tween without pre-applying geometry.
@@ -243,12 +241,12 @@ export function usePrototypeCanvasWorkspaceBridge({
 
   const updateScopeMemory = useCallback((
     scopeId: string,
-    patch: Partial<PrototypeScopeUiMemory>,
+    patch: Partial<PrototypeScopeRuntimeMemory>,
   ) => {
     // Keep the imperative event guard current before the next render/microtask.
     // A lazy interaction chunk may resolve while a mode change is being committed.
-    const previous = uiMemoryByScopeRef.current[scopeId] ?? DEFAULT_PROTOTYPE_SCOPE_UI_MEMORY;
-    const next = updatePrototypeScopeUiMemory(uiMemoryByScopeRef.current, scopeId, patch);
+    const previous = uiMemoryByScopeRef.current[scopeId] ?? DEFAULT_PROTOTYPE_SCOPE_RUNTIME_MEMORY;
+    const next = updatePrototypeScopeRuntimeMemory(uiMemoryByScopeRef.current, scopeId, patch);
     uiMemoryByScopeRef.current = next;
     if (import.meta.env.MODE === 'test') recordPrototypeBridgeDebug({
       stage: 'memory-update',
@@ -274,10 +272,10 @@ export function usePrototypeCanvasWorkspaceBridge({
     }));
   }, [activeScopeId]);
 
-  const pageMemory = uiMemoryByScopeRef.current[pageScopeId] ?? DEFAULT_PROTOTYPE_SCOPE_UI_MEMORY;
+  const pageMemory = uiMemoryByScopeRef.current[pageScopeId] ?? DEFAULT_PROTOTYPE_SCOPE_RUNTIME_MEMORY;
   const componentMemory = componentScopeId
-    ? uiMemoryByScopeRef.current[componentScopeId] ?? DEFAULT_PROTOTYPE_SCOPE_UI_MEMORY
-    : DEFAULT_PROTOTYPE_SCOPE_UI_MEMORY;
+    ? uiMemoryByScopeRef.current[componentScopeId] ?? DEFAULT_PROTOTYPE_SCOPE_RUNTIME_MEMORY
+    : DEFAULT_PROTOTYPE_SCOPE_RUNTIME_MEMORY;
 
   useLayoutEffect(() => {
     if (!prototypeInteractModeRef) return;
@@ -451,7 +449,7 @@ export function usePrototypeCanvasWorkspaceBridge({
   const currentStateForScope = useCallback((
     scopeId: string,
     scope: PrototypeScopeAST,
-    memory: PrototypeScopeUiMemory,
+    memory: PrototypeScopeRuntimeMemory,
   ) => {
     const runtimeStateId = currentStateByScopeRef.current.get(scopeId);
     if (runtimeStateId && scope.states[runtimeStateId]) return runtimeStateId;
@@ -629,7 +627,7 @@ export function usePrototypeCanvasWorkspaceBridge({
     ambientOverrides: Readonly<Record<string, PrototypeNodeOverride>>,
     event: CanvasPrototypeEvent,
   ) => {
-    const eventMemory = uiMemoryByScopeRef.current[scopeId] ?? DEFAULT_PROTOTYPE_SCOPE_UI_MEMORY;
+    const eventMemory = uiMemoryByScopeRef.current[scopeId] ?? DEFAULT_PROTOTYPE_SCOPE_RUNTIME_MEMORY;
     if (!scope || eventMemory.mode !== 'interact') return;
     void import('../../engines/prototype/prototypeInteractionBridge').then(({ dispatchPrototypeScopeEvent }) => {
       dispatchPrototypeScopeEvent({
@@ -640,7 +638,7 @@ export function usePrototypeCanvasWorkspaceBridge({
         ambientOverrides,
         event,
         components,
-        getMemory: (id) => uiMemoryByScopeRef.current[id] ?? DEFAULT_PROTOTYPE_SCOPE_UI_MEMORY,
+        getMemory: (id) => uiMemoryByScopeRef.current[id] ?? DEFAULT_PROTOTYPE_SCOPE_RUNTIME_MEMORY,
         hoverOriginsByScopeRef,
         loadRuntime: loadPrototypeScopeEventRuntime,
         currentStateForScope,
@@ -678,7 +676,7 @@ export function usePrototypeCanvasWorkspaceBridge({
       });
     }
     if (mode === 'edit' && activePage.prototypeScope) {
-      const memoryBefore = uiMemoryByScopeRef.current[pageScopeId] ?? DEFAULT_PROTOTYPE_SCOPE_UI_MEMORY;
+      const memoryBefore = uiMemoryByScopeRef.current[pageScopeId] ?? DEFAULT_PROTOTYPE_SCOPE_RUNTIME_MEMORY;
       const currentStateId = currentStateForScope(
         pageScopeId,
         activePage.prototypeScope,
@@ -723,7 +721,7 @@ export function usePrototypeCanvasWorkspaceBridge({
       const currentStateId = currentStateForScope(
         componentScopeId,
         componentOwner.prototypeScope,
-        uiMemoryByScopeRef.current[componentScopeId] ?? DEFAULT_PROTOTYPE_SCOPE_UI_MEMORY,
+        uiMemoryByScopeRef.current[componentScopeId] ?? DEFAULT_PROTOTYPE_SCOPE_RUNTIME_MEMORY,
       );
       settleScopeAnimation(componentScopeId, 'component', componentCanvasDocument, mergeNodeOverrides(
         componentRuntimeOverrides,
@@ -914,10 +912,6 @@ export function usePrototypeCanvasWorkspaceBridge({
       prototypeCanvasPreviewStateId: activeEditorId === 'component' && componentScopeId
         ? componentMemory.editPreviewStateId
         : pageMemory.editPreviewStateId,
-      prototypeCanvasUiMemory: activeEditorId === 'component' && componentScopeId
-        ? componentMemory
-        : pageMemory,
-      onPrototypeCanvasUiMemoryChange: updateScopeMemory,
       onTogglePrototypeCanvas: toggleVisibility,
       componentNodeOverrides,
       componentPrototypeMode: componentMemory.mode,
