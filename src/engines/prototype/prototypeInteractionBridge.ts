@@ -403,6 +403,18 @@ export function runPrototypeScopeTransition(
   const frameScopeKey = getCanvasAnimationFrameScopeKey(workspace, document.id);
   const targetStateOverrides = options.resolveStateOverrides(scope, toStateId);
   const finalNodeOverrides = options.mergeNodeOverrides(ambientOverrides, targetStateOverrides);
+  const scheduleAnimationFrameRelease = () => {
+    const firstReleaseId = requestAnimationFrame(() => {
+      if (options.animationFrameIdsByScopeRef.current.get(scopeId) !== firstReleaseId) return;
+      const secondReleaseId = requestAnimationFrame(() => {
+        if (options.animationFrameIdsByScopeRef.current.get(scopeId) !== secondReleaseId) return;
+        options.animationFrameIdsByScopeRef.current.delete(scopeId);
+        publishCanvasAnimationFrame(frameScopeKey, 'prototype', null);
+      });
+      options.animationFrameIdsByScopeRef.current.set(scopeId, secondReleaseId);
+    });
+    options.animationFrameIdsByScopeRef.current.set(scopeId, firstReleaseId);
+  };
   const publishFinalRuntimeState = () => {
     options.setScopeRuntimeStateOverrides?.(scopeId, targetStateOverrides);
     options.setScopeAnimationVisibilityOverrides(scopeId, null);
@@ -411,14 +423,7 @@ export function runPrototypeScopeTransition(
       rigs: null,
       nodeOverrides: finalNodeOverrides,
     });
-    const releaseId = requestAnimationFrame(() => {
-      requestAnimationFrame(() => {
-        if (options.animationFrameIdsByScopeRef.current.get(scopeId) !== releaseId) return;
-        options.animationFrameIdsByScopeRef.current.delete(scopeId);
-        publishCanvasAnimationFrame(frameScopeKey, 'prototype', null);
-      });
-    });
-    options.animationFrameIdsByScopeRef.current.set(scopeId, releaseId);
+    scheduleAnimationFrameRelease();
   };
   if (!tracks.length || durationMs <= 0 || typeof requestAnimationFrame !== 'function') {
     options.recordDebug?.({
@@ -499,14 +504,7 @@ export function runPrototypeScopeTransition(
         toStateId,
         nodeOverrideIds: Object.keys(frameOverrides),
       });
-      const releaseId = requestAnimationFrame(() => {
-        requestAnimationFrame(() => {
-          if (options.animationFrameIdsByScopeRef.current.get(scopeId) !== releaseId) return;
-          options.animationFrameIdsByScopeRef.current.delete(scopeId);
-          publishCanvasAnimationFrame(frameScopeKey, 'prototype', null);
-        });
-      });
-      options.animationFrameIdsByScopeRef.current.set(scopeId, releaseId);
+      scheduleAnimationFrameRelease();
       return;
     }
     const nextFrameId = requestAnimationFrame(tick);

@@ -289,6 +289,7 @@ describe('Prototype live reduced-motion handling', () => {
     const animationFrameIdsByScopeRef = { current: new Map<string, number>() };
     const commitPreviewState = vi.fn();
     const setScopeAnimationVisibilityOverrides = vi.fn();
+    const setScopeRuntimeStateOverrides = vi.fn();
     const runtime = {
       createPrototypeScopeAnimationTracks: vi.fn(() => [{ id: 'track-open' }]),
       evaluateLayerTransitionProgress: vi.fn((progress: number) => progress),
@@ -305,6 +306,7 @@ describe('Prototype live reduced-motion handling', () => {
         cancelScopeAnimation: vi.fn(),
         commitPreviewState,
         setScopeAnimationVisibilityOverrides,
+        setScopeRuntimeStateOverrides,
       },
       {
         scopeId: 'page:home',
@@ -329,8 +331,14 @@ describe('Prototype live reduced-motion handling', () => {
     expect(commitPreviewState).toHaveBeenCalledTimes(1);
     expect(commitPreviewState).toHaveBeenCalledWith('page:home', 'open');
     expect(setScopeAnimationVisibilityOverrides).toHaveBeenLastCalledWith('page:home', null);
+    expect(setScopeRuntimeStateOverrides).toHaveBeenCalledWith('page:home', { button: { visible: true } });
+    expect(animationFrameIdsByScopeRef.current.get('page:home')).toBe(2);
+    expect(requestFrame).toHaveBeenCalledTimes(2);
+    callbacks.get(2)?.(32);
+    expect(animationFrameIdsByScopeRef.current.get('page:home')).toBe(3);
+    callbacks.get(3)?.(48);
     expect(animationFrameIdsByScopeRef.current.has('page:home')).toBe(false);
-    expect(requestFrame).toHaveBeenCalledTimes(1);
+    expect(requestFrame).toHaveBeenCalledTimes(3);
     expect(runtime.samplePrototypeScopeAnimationTracks).not.toHaveBeenCalled();
   });
 });
