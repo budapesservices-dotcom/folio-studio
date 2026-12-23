@@ -50,6 +50,10 @@ describe('Prototype Main Canvas action dispatcher', () => {
   it('rejects unsafe external URL schemes and uses noopener for validated new tabs', () => {
     const calls: string[] = [];
     const click = vi.fn(() => calls.push('click'));
+    const createElement = vi.fn(() => {
+      anchor = { click, remove: vi.fn(() => calls.push('remove')) };
+      return anchor;
+    });
     let anchor: Record<string, unknown> = {};
     const createElement = vi.fn(() => {
       anchor = { click, remove: vi.fn(() => calls.push('remove')) };
