@@ -27,7 +27,7 @@ export type PrototypeTrigger =
   | { type: 'doubleClick' }
   | { type: 'idle'; delayMs: number }
   | { type: 'pointerTrack'; axis: 'x' | 'y' | 'radial'; hysteresisPx: number; idleMs?: number }
-  | { type: 'scrollTrigger'; sectionId: string; start: number; end: number };
+  | { type: 'scrollTrigger'; sectionId: string; start: number; end: number; targetInstanceId?: string };
 
 export type PrototypeAction =
   | { type: 'setState'; targetStateId: string; targetInstanceId?: string }
