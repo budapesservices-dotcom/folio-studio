@@ -196,9 +196,10 @@ function measureModuleClosure(build, analysis, sourcePaths) {
     }
   }
 
-  const files = [...new Set([...visited]
-    .map((id) => analysis.chunksByModule.get(id))
-    .filter((file) => Boolean(file) && !analysis.staticFiles.includes(file)))].sort();
+  const files = [...new Set([...analysis.chunksByFile.values()]
+    .filter((chunk) => chunk.modules.some((module) => visited.has(module.id)))
+    .map((chunk) => chunk.fileName)
+    .filter((file) => !analysis.staticFiles.includes(file)))].sort();
 
   return {
     ...measureFiles(build.dist, files),
@@ -258,6 +259,11 @@ const optionalSourcePaths = [
   'src/engines/rig/pathSkinningKernel.ts',
   'src/engines/rig/pathSkinningRuntime.ts',
   'src/engines/rig/secondaryMotionKernel.ts',
+  'src/engines/prototype/scopeEventEvaluator.ts',
+  'src/engines/prototype/scopeTransitionAnimation.ts',
+  'src/app/workspace/PrototypeCanvasWorkspace.tsx',
+  'src/app/workspace/PrototypeStateGraph.tsx',
+  'src/app/workspace/PrototypeEdgeNodeLogicProjection.tsx',
 ];
 
 function staticOptionalRuntimeModules(analysis) {
