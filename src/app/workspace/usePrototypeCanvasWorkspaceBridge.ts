@@ -539,9 +539,17 @@ export function usePrototypeCanvasWorkspaceBridge({
     setTransientNodeOverridesByScope,
   ]);
 
-  const setPageMode = useCallback((mode: PrototypeCanvasMode) => {
-    updateScopeMemory(pageScopeId, { mode });
+  const setScopeMode = useCallback((
+    scopeId: string,
+    mode: PrototypeCanvasMode,
+    scope: PrototypeScopeAST | undefined,
+    document: FolioDocument | null,
+    workspace: 'main' | 'component',
+    resolveNodeOverrides?: (stateId: string) => Readonly<Record<string, PrototypeNodeOverride>>,
+    pageId?: string,
+  ) => {
     if (mode === 'interact') {
+      updateScopeMemory(scopeId, { mode });
       void import('../../engines/prototype/prototypeInteractionBridge').catch((error: unknown) => {
         console.error('FOLIO could not preload the Prototype interaction bridge:', error);
       });
@@ -550,69 +558,46 @@ export function usePrototypeCanvasWorkspaceBridge({
       });
       return;
     }
-    if (!activePage.prototypeScope) return;
+    if (!scope || !resolveNodeOverrides) {
+      updateScopeMemory(scopeId, { mode });
+      return;
+    }
     void import('../../engines/prototype/prototypeInteractionBridge').then(({ applyPrototypeScopeModeUpdate }) => {
-      const scope = activePage.prototypeScope;
-      if (!scope) return;
       applyPrototypeScopeModeUpdate({
-        scopeId: pageScopeId,
-        mode,
-        scope,
-        document: pageDocument,
-        workspace: 'main',
-        memory: uiMemoryByScopeRef.current[pageScopeId] ?? DEFAULT_PROTOTYPE_SCOPE_RUNTIME_MEMORY,
-        currentStateByScopeRef,
-        resolveNodeOverrides: (stateId) => mergeNodeOverrides(
-          pageRuntimeOverrides,
-          resolveStateOverrides(scope, stateId),
-          pageAutoRevealOverrides,
-        ),
-        settleScopeAnimation,
-        updateMemory: (patch) => updateScopeMemory(pageScopeId, patch),
-        recordDebug: import.meta.env.MODE === 'test' ? recordPrototypeBridgeDebug : undefined,
-        pageId: activePage.id,
+        scopeId, mode, scope, document, workspace,
+        memory: uiMemoryByScopeRef.current[scopeId] ?? DEFAULT_PROTOTYPE_SCOPE_RUNTIME_MEMORY,
+        currentStateByScopeRef, resolveNodeOverrides, settleScopeAnimation,
+        updateMemory: (patch) => updateScopeMemory(scopeId, patch),
+        recordDebug: workspace === 'main' && import.meta.env.MODE === 'test' ? recordPrototypeBridgeDebug : undefined,
+        pageId,
       });
     }).catch((error: unknown) => {
       console.error('FOLIO could not restore the Prototype Edit Mode preview:', error);
     });
-  }, [activePage.id, activePage.prototypeScope, pageAutoRevealOverrides, pageDocument, pageRuntimeOverrides, pageScopeId, settleScopeAnimation, updateScopeMemory]);
+  }, [settleScopeAnimation, updateScopeMemory]);
+
+  const setPageMode = useCallback((mode: PrototypeCanvasMode) => setScopeMode(
+    pageScopeId, mode, activePage.prototypeScope, pageDocument, 'main',
+    activePage.prototypeScope ? (stateId) => mergeNodeOverrides(
+      pageRuntimeOverrides,
+      resolveStateOverrides(activePage.prototypeScope!, stateId),
+      pageAutoRevealOverrides,
+    ) : undefined,
+    activePage.id,
+  ), [activePage.id, activePage.prototypeScope, pageAutoRevealOverrides, pageDocument, pageRuntimeOverrides, pageScopeId, setScopeMode]);
 
   const setComponentMode = useCallback((mode: PrototypeCanvasMode) => {
     if (!componentScopeId) return;
-    updateScopeMemory(componentScopeId, { mode });
-    if (mode === 'interact') {
-      void import('../../engines/prototype/prototypeInteractionBridge').catch((error: unknown) => {
-        console.error('FOLIO could not preload the Prototype interaction bridge:', error);
-      });
-      void loadPrototypeScopeEventRuntime().catch((error: unknown) => {
-        console.error('FOLIO could not preload the Prototype interaction runtime:', error);
-      });
-      return;
-    }
-    if (!componentOwner?.prototypeScope) return;
-    void import('../../engines/prototype/prototypeInteractionBridge').then(({ applyPrototypeScopeModeUpdate }) => {
-      const scope = componentOwner.prototypeScope;
-      if (!scope) return;
-      applyPrototypeScopeModeUpdate({
-        scopeId: componentScopeId,
-        mode,
-        scope,
-        document: componentCanvasDocument,
-        workspace: 'component',
-        memory: uiMemoryByScopeRef.current[componentScopeId] ?? DEFAULT_PROTOTYPE_SCOPE_RUNTIME_MEMORY,
-        currentStateByScopeRef,
-        resolveNodeOverrides: (stateId) => mergeNodeOverrides(
-          componentRuntimeOverrides,
-          resolveStateOverrides(scope, stateId),
-          componentAutoRevealOverrides,
-        ),
-        settleScopeAnimation,
-        updateMemory: (patch) => updateScopeMemory(componentScopeId, patch),
-      });
-    }).catch((error: unknown) => {
-      console.error('FOLIO could not restore the Component Edit Mode preview:', error);
-    });
-  }, [componentAutoRevealOverrides, componentCanvasDocument, componentOwner?.prototypeScope, componentRuntimeOverrides, componentScopeId, settleScopeAnimation, updateScopeMemory]);
+    const scope = componentOwner?.prototypeScope;
+    setScopeMode(
+      componentScopeId, mode, scope, componentCanvasDocument, 'component',
+      scope ? (stateId) => mergeNodeOverrides(
+        componentRuntimeOverrides,
+        resolveStateOverrides(scope, stateId),
+        componentAutoRevealOverrides,
+      ) : undefined,
+    );
+  }, [componentAutoRevealOverrides, componentCanvasDocument, componentOwner?.prototypeScope, componentRuntimeOverrides, componentScopeId, setScopeMode]);
 
   const resetPagePreview = useCallback(() => {
     cancelScopeAnimation(pageScopeId, 'main', pageDocument);

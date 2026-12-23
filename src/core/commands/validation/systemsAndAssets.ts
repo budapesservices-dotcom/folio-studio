@@ -93,25 +93,19 @@ export function validatePrototypeScopeUpdatePayload(
         (mutation.coalesceKey !== undefined && !isNonEmptyString(mutation.coalesceKey, 160))) {
       return invalid('INVALID_PAYLOAD', 'A graph-position update requires finite coordinates and an optional coalesceKey.');
     }
-  } else if (kind === 'transition.create') {
-    const edge = mutation.edge;
-    if (!hasOnlyKeys(mutation, ['type', 'edge']) || !isRecord(edge) ||
-        !isNonEmptyString(edge.id, 128)) {
-      return invalid('INVALID_PAYLOAD', 'Transition creation requires a valid edge address.');
-    }
-  } else if (kind === 'transition.update' || kind === 'transition.delete' ||
-      kind === 'transition.custom-logic.detach' || kind === 'transition.custom-logic.attach' ||
-      kind === 'transition.custom-logic.update') {
-    const idValid = isNonEmptyString(mutation.transitionId, 128);
+  } else if (kind === 'transition.create' || kind === 'transition.update' ||
+      kind === 'transition.delete' || kind === 'transition.custom-logic.detach' ||
+      kind === 'transition.custom-logic.attach' || kind === 'transition.custom-logic.update') {
+    const create = kind === 'transition.create';
     const update = kind === 'transition.update';
     const detach = kind === 'transition.delete' || kind === 'transition.custom-logic.detach';
-    const keys = update ? ['type', 'transitionId', 'patch']
+    const edge = mutation.edge;
+    const id = create && isRecord(edge) ? edge.id : mutation.transitionId;
+    const keys = create ? ['type', 'edge'] : update ? ['type', 'transitionId', 'patch']
       : detach ? ['type', 'transitionId'] : ['type', 'transitionId', 'customLogicPatch'];
-    const payloadValid = update
-      ? isRecord(mutation.patch) &&
-        hasOnlyKeys(mutation.patch, ['sourceStateId', 'sourceNodeId', 'targetStateId', 'trigger', 'action', 'motion'])
+    const payload = create ? isRecord(edge) : update ? isRecord(mutation.patch)
       : detach || isRecord(mutation.customLogicPatch);
-    if (!idValid || !hasOnlyKeys(mutation, keys) || !payloadValid) {
+    if (!isNonEmptyString(id, 128) || !hasOnlyKeys(mutation, keys) || !payload) {
       return invalid('INVALID_PAYLOAD', 'The prototype transition mutation is malformed.');
     }
   } else {

@@ -359,7 +359,7 @@ function applyPrototypeScopeMutation(
         propertyOverrides: { ...existing.propertyOverrides,
           [mutation.nodeId]: { ...(existing.propertyOverrides[mutation.nodeId] ?? {}), ...mutation.properties } } } } };
     case 'override.reset': {
-      if (!Object.prototype.hasOwnProperty.call(existing.propertyOverrides, mutation.nodeId)) return current;
+      if (!Object.hasOwn(existing.propertyOverrides, mutation.nodeId)) return current;
       const propertyOverrides = { ...existing.propertyOverrides };
       delete propertyOverrides[mutation.nodeId];
       return { ...current, states: { ...current.states, [mutation.stateId]: { ...existing, propertyOverrides } } };
