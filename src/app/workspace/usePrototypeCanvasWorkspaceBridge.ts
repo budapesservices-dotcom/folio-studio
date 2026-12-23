@@ -580,7 +580,7 @@ export function usePrototypeCanvasWorkspaceBridge({
   }, [cancelScopeAnimation, commitPreviewState, setScopeAnimationVisibilityOverrides]);
 
   const setOverlayVisibility = useCallback((scopeId: string, nodeId: string, visible: boolean) =>
-    setOverlayVisibilityOverridesByScope((current) => ({
+    setTransientNodeOverridesByScope((current) => ({
       ...current,
       [scopeId]: {
         ...(current[scopeId] ?? {}),
@@ -588,7 +588,7 @@ export function usePrototypeCanvasWorkspaceBridge({
       },
     })), []);
   const closeOverlayVisibility = useCallback((scopeId: string, nodeId?: string) =>
-    setOverlayVisibilityOverridesByScope((current) => {
+    setTransientNodeOverridesByScope((current) => {
       const existing = current[scopeId];
       if (!existing) return current;
       const next = { ...current };
