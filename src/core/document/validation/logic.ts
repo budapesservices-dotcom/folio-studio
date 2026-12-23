@@ -204,6 +204,19 @@ export function isLogicGraph(value: unknown): value is LogicGraph {
     return false;
   }
   if (!isString(value.createdAt) || !isString(value.updatedAt)) return false;
+  if (value.networkSettings !== undefined && !isLogicNetworkSettings(value.networkSettings)) return false;
+  if (value.variables !== undefined) {
+    if (!Array.isArray(value.variables)) return false;
+    const ids = new Set<string>();
+    const names = new Set<string>();
+    for (const variable of value.variables) {
+      if (!isLogicVariableDefinition(variable)) return false;
+      const normalizedName = variable.name.trim().toLowerCase();
+      if (ids.has(variable.id) || names.has(normalizedName)) return false;
+      ids.add(variable.id);
+      names.add(normalizedName);
+    }
+  }
   const nodeIds = validateLogicGraphFragment(value.nodes, value.connections);
   if (!nodeIds) return false;
 
