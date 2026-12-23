@@ -251,7 +251,6 @@ export function usePrototypeCanvasWorkspaceBridge({
   const [componentInstanceOverridesByPageScope, setComponentInstanceOverridesByPageScope] = useState<
     Record<string, Readonly<Record<string, PrototypeNodeOverride>>>
   >({});
-  const scrollTriggerActiveByScopeRef = useRef(new Map<string, Map<string, boolean>>());
   const componentInstanceStateByPageScopeRef = useRef(new Map<string, Map<string, string>>());
   // updateScopeMemory synchronizes this ref before scheduling state updates.
   // Do not overwrite it from a possibly stale render during batched UI transitions.
