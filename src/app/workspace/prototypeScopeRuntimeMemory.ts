@@ -48,8 +48,12 @@ export function readPrototypeScopeRuntimeMemory(): Record<string, PrototypeScope
   try {
     const current = localStorage.getItem('folio.prototype-canvas.runtime-memory.v1');
     if (current) return parsePrototypeScopeRuntimeMemory(current);
-    // One-time backward-compatible read of the original combined memory map.
-    return parsePrototypeScopeRuntimeMemory(localStorage.getItem('folio.prototype-canvas.editor-memory.v1'));
+    // Migrate runtime fields from the original combined map before graph UI
+    // memory starts writing to its own key.
+    const legacy = localStorage.getItem('folio.prototype-canvas.editor-memory.v1');
+    const parsed = parsePrototypeScopeRuntimeMemory(legacy);
+    if (legacy) localStorage.setItem('folio.prototype-canvas.runtime-memory.v1', JSON.stringify(parsed));
+    return parsed;
   } catch {
     return {};
   }
