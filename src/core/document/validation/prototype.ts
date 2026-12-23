@@ -152,35 +152,34 @@ export function isPrototypeTransitionPatch(value: unknown): value is Partial<Pic
   );
 }
 
-function isPrototypeLogicFragment(value: unknown): value is Pick<PrototypeCustomLogicPatch, 'nodes' | 'connections'> {
-  return isRecord(value) && Array.isArray(value.nodes) &&
-    value.nodes.length <= MAX_PROTOTYPE_NODES_PER_STATE &&
-    Array.isArray(value.connections) &&
-    value.connections.length <= MAX_PROTOTYPE_NODES_PER_STATE * 4 &&
-    isLogicGraph({
-      id: 'prototype-edge-fragment',
-      name: 'Prototype Edge Logic',
-      scope: 'page',
-      targetId: '__prototype_scope__',
-      createdAt: '',
-      updatedAt: '',
-      nodes: value.nodes,
-      connections: value.connections,
-    });
-}
-
 export function isPrototypeCustomLogicPatch(value: unknown): value is PrototypeCustomLogicPatch {
   if (!isRecord(value) || !hasOnlyKeys(value, [
     'guardNodeIds', 'sideEffectNodeIds', 'preservedRawGraph', 'nodes', 'connections',
   ]) || !Array.isArray(value.guardNodeIds) || value.guardNodeIds.length > MAX_PROTOTYPE_NODES_PER_STATE ||
       !Array.isArray(value.sideEffectNodeIds) || value.sideEffectNodeIds.length > MAX_PROTOTYPE_NODES_PER_STATE ||
       value.preservedRawGraph !== true || !isAstDepthWithinLimit(value) ||
-      !isPrototypeLogicFragment({ nodes: value.nodes, connections: value.connections })) return false;
-  const ids = new Set((value.nodes as Array<{ id: string }>).map((node) => node.id));
-  const validIds = (list: unknown[]) => list.every((id) => isString(id) && ids.has(id));
-  return validIds(value.guardNodeIds) && validIds(value.sideEffectNodeIds) &&
-    new Set(value.guardNodeIds).size === value.guardNodeIds.length &&
-    new Set(value.sideEffectNodeIds).size === value.sideEffectNodeIds.length;
+      !Array.isArray(value.nodes) || value.nodes.length > MAX_PROTOTYPE_NODES_PER_STATE ||
+      !Array.isArray(value.connections) || value.connections.length > MAX_PROTOTYPE_NODES_PER_STATE * 4 ||
+      !isLogicGraph({
+        id: 'prototype-edge-fragment',
+        name: 'Prototype Edge Logic',
+        scope: 'page',
+        targetId: '__prototype_scope__',
+        createdAt: '',
+        updatedAt: '',
+        nodes: value.nodes,
+        connections: value.connections,
+      })) return false;
+  const nodeIds = new Set((value.nodes as Array<{ id: string }>).map((node) => node.id));
+  const validUniqueIds = (list: unknown[]) => {
+    const seen = new Set<string>();
+    return list.every((id) => {
+      if (!isString(id) || !nodeIds.has(id) || seen.has(id)) return false;
+      seen.add(id);
+      return true;
+    });
+  };
+  return validUniqueIds(value.guardNodeIds) && validUniqueIds(value.sideEffectNodeIds);
 }
 
 export function isPrototypeTransitionEdge(value: unknown): value is PrototypeTransitionEdge {
@@ -250,13 +249,13 @@ export function isPrototypeScopeAST(
          !Object.prototype.hasOwnProperty.call(value.states, edge.action.stateBId))) return false;
     if (edge.trigger.type === 'hover' || edge.trigger.type === 'focus' ||
         (edge.trigger.type === 'pointerDown' && edge.trigger.reversible)) {
-      const modifierTargetIds = edge.action.type === 'setState'
-        ? [edge.action.targetStateId]
-        : edge.action.type === 'toggleState'
-          ? [edge.action.stateAId, edge.action.stateBId]
-          : [];
-      if (statesById[edge.sourceStateId]?.layer !== 'base' || !modifierTargetIds.length ||
-          modifierTargetIds.some((stateId) => statesById[stateId]?.layer !== 'modifier')) return false;
+      if (statesById[edge.sourceStateId].layer !== 'base') return false;
+      if (edge.action.type === 'setState') {
+        if (statesById[edge.action.targetStateId].layer !== 'modifier') return false;
+      } else if (edge.action.type === 'toggleState') {
+        if (statesById[edge.action.stateAId].layer !== 'modifier' ||
+            statesById[edge.action.stateBId].layer !== 'modifier') return false;
+      } else return false;
     }
   }
   return true;
