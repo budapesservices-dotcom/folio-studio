@@ -258,7 +258,7 @@ export function PrototypeCanvasWorkspace({
     if (triggerType === 'hover') trigger = { type: 'hover', reversible: true };
     else if (triggerType === 'focus') trigger = { type: 'focus', reversible: true };
     else if (triggerType === 'doubleClick') trigger = { type: 'doubleClick' };
-    else if (triggerType === 'pointerDown') trigger = { type: 'pointerDown', reversible: false };
+    else if (triggerType === 'pointerDown') trigger = { type: 'pointerDown', reversible: true };
     else if (triggerType === 'scrollTrigger') {
       const sectionId = selectedEdge.sourceNodeId ?? nodes[0]?.id;
       if (!sectionId) return;
