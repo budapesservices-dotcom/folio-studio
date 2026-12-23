@@ -25,6 +25,7 @@ interface PrototypeCanvasWorkspaceProps {
   nodes: readonly PrototypeNodeOption[];
   commandClient: MainCanvasCommandClient;
   onClose: () => void;
+  onOpenCustomLogic?: (transitionId: string) => void;
   onSelectStatePreview?: (stateId: string) => void;
 }
 
@@ -49,6 +50,7 @@ export function PrototypeCanvasWorkspace({
   nodes,
   commandClient,
   onClose,
+  onOpenCustomLogic,
   onSelectStatePreview,
 }: PrototypeCanvasWorkspaceProps) {
   const onSelectStatePreviewRef = useRef(onSelectStatePreview);
@@ -512,7 +514,10 @@ export function PrototypeCanvasWorkspace({
               type="button"
               class="prototype-custom-logic-badge"
               data-testid="prototype-custom-logic-badge"
-              onClick={() => onUiMemoryChange({ selectedEdgeId: selectedEdge.id, inspectorOpen: true })}
+              onClick={() => {
+                onUiMemoryChange({ selectedEdgeId: selectedEdge.id, inspectorOpen: true });
+                onOpenCustomLogic?.(selectedEdge.id);
+              }}
               title="Custom Logic fragment is attached to this transition"
             >⚡ Custom Logic · {selectedEdge.customLogicPatch.nodes.length} nodes</button>
           ) : (
