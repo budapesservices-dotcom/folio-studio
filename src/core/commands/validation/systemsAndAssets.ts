@@ -95,39 +95,37 @@ export function validatePrototypeScopeUpdatePayload(
     }
   } else if (kind === 'transition.create') {
     if (!hasOnlyKeys(mutation, ['type', 'edge']) || !isPrototypeTransitionEdge(mutation.edge)) {
-      return invalid('INVALID_PAYLOAD', 'Creating a transition requires a complete valid transition edge.');
+      return invalid('INVALID_PAYLOAD', 'Transition creation requires a valid edge.');
     }
-  } else if (kind === 'transition.update') {
-    const allowedPatch = ['sourceStateId', 'sourceNodeId', 'targetStateId', 'trigger', 'action', 'motion'];
-    if (!hasOnlyKeys(mutation, ['type', 'transitionId', 'patch']) ||
-        !isNonEmptyString(mutation.transitionId, 128) || !isRecord(mutation.patch) ||
-        Object.keys(mutation.patch).length === 0 ||
-        Object.keys(mutation.patch).some((key) => !allowedPatch.includes(key))) {
-      return invalid('INVALID_PAYLOAD', 'A targeted transition patch requires a valid transition ID and allowlisted edge fields.');
+  } else if (kind === 'transition.update' || kind === 'transition.delete' ||
+      kind === 'transition.custom-logic.detach' || kind === 'transition.custom-logic.attach' ||
+      kind === 'transition.custom-logic.update') {
+    if (!isNonEmptyString(mutation.transitionId, 128)) {
+      return invalid('INVALID_PAYLOAD', 'A transition operation requires a valid edge ID.');
     }
-    const patch = mutation.patch;
-    const candidate = {
-      id: mutation.transitionId,
-      sourceStateId: patch.sourceStateId ?? '__prototype_source__',
-      trigger: patch.trigger ?? { type: 'click' },
-      action: patch.action ?? { type: 'closeOverlay' },
-      motion: patch.motion ?? { easing: 'linear', durationMs: 0 },
-      ...(patch.sourceNodeId !== undefined ? { sourceNodeId: patch.sourceNodeId } : {}),
-      ...(patch.targetStateId !== undefined ? { targetStateId: patch.targetStateId } : {}),
-    };
-    if (!isPrototypeTransitionEdge(candidate)) {
-      return invalid('INVALID_PAYLOAD', 'The targeted transition fields are invalid.');
-    }
-  } else if (kind === 'transition.delete' || kind === 'transition.custom-logic.detach') {
-    if (!hasOnlyKeys(mutation, ['type', 'transitionId']) ||
-        !isNonEmptyString(mutation.transitionId, 128)) {
-      return invalid('INVALID_PAYLOAD', 'This transition operation requires a valid transition ID.');
-    }
-  } else if (kind === 'transition.custom-logic.attach' || kind === 'transition.custom-logic.update') {
-    if (!hasOnlyKeys(mutation, ['type', 'transitionId', 'customLogicPatch']) ||
-        !isNonEmptyString(mutation.transitionId, 128) ||
+    if (kind === 'transition.update') {
+      const allowed = ['sourceStateId', 'sourceNodeId', 'targetStateId', 'trigger', 'action', 'motion'];
+      const patch = mutation.patch;
+      if (!hasOnlyKeys(mutation, ['type', 'transitionId', 'patch']) || !isRecord(patch) ||
+          !Object.keys(patch).length || Object.keys(patch).some((key) => !allowed.includes(key))) {
+        return invalid('INVALID_PAYLOAD', 'Transition patch fields are not allowlisted.');
+      }
+      if (!isPrototypeTransitionEdge({
+        id: mutation.transitionId,
+        sourceStateId: patch.sourceStateId ?? '__prototype_source__',
+        trigger: patch.trigger ?? { type: 'click' },
+        action: patch.action ?? { type: 'closeOverlay' },
+        motion: patch.motion ?? { easing: 'linear', durationMs: 0 },
+        ...(patch.sourceNodeId !== undefined ? { sourceNodeId: patch.sourceNodeId } : {}),
+        ...(patch.targetStateId !== undefined ? { targetStateId: patch.targetStateId } : {}),
+      })) return invalid('INVALID_PAYLOAD', 'Transition patch values are invalid.');
+    } else if (kind === 'transition.delete' || kind === 'transition.custom-logic.detach') {
+      if (!hasOnlyKeys(mutation, ['type', 'transitionId'])) {
+        return invalid('INVALID_PAYLOAD', 'Transition deletion requires only an edge ID.');
+      }
+    } else if (!hasOnlyKeys(mutation, ['type', 'transitionId', 'customLogicPatch']) ||
         !isPrototypeCustomLogicPatch(mutation.customLogicPatch)) {
-      return invalid('INVALID_PAYLOAD', 'Custom logic updates require a bounded, internally consistent raw LogicNode fragment.');
+      return invalid('INVALID_PAYLOAD', 'Custom Logic must be a bounded, internally consistent raw fragment.');
     }
   } else {
     return invalid('INVALID_PAYLOAD', 'The prototype mutation type is not supported.');
