@@ -143,8 +143,9 @@ export function resolvePrototypeScrollTransition(
   const winner = Object.values(scope.transitions)
     .filter((edge) => edge.sourceStateId === currentStateId &&
       edge.trigger.type === 'scrollTrigger' &&
-      edge.trigger.sectionId === sectionId &&
-      (edge.trigger.targetInstanceId ?? null) === (instanceId ?? null) &&
+      (edge.trigger.sectionId === sectionId ||
+        (instanceId !== undefined && instanceId !== null && sectionId === `${instanceId}__${edge.trigger.sectionId}`)) &&
+      (edge.trigger.targetInstanceId === undefined || edge.trigger.targetInstanceId === instanceId) &&
       (edge.action.type !== 'setState' || !edge.action.targetInstanceId ||
         edge.action.targetInstanceId === edge.trigger.targetInstanceId) &&
       progress >= edge.trigger.start &&
