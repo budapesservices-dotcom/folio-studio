@@ -270,8 +270,10 @@ const optionalSourcePaths = [
   'src/engines/prototype/prototypeScrollExperienceBridge.ts',
   'src/engines/prototype/prototypeInteractionBridge.ts',
   'src/app/workspace/PrototypeCanvasWorkspace.tsx',
+  'src/app/workspace/prototypeActionDispatcher.ts',
   'src/app/workspace/PrototypeStateGraph.tsx',
   'src/app/workspace/PrototypeEdgeNodeLogicProjection.tsx',
+  'src/app/workspace/prototypeActionDispatcher.ts',
   'src/engines/prototype/prototypeScrollExperienceBridge.ts',
   'src/engines/prototype/prototypeInteractionBridge.ts',
 ];
