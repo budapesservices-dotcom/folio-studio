@@ -244,7 +244,8 @@ export default function PrototypeStateGraph({
                   class="prototype-graph-edge-hit-target"
                   data-edge-id={edge.id}
                   data-testid="prototype-graph-edge-hit-target"
-                  tabIndex={0}
+                  tabindex="0"
+                  focusable="true"
                   role="button"
                   aria-label={`Select transition ${edge.id}`}
                   onClick={(event) => { event.stopPropagation(); onSelectEdge(edge.id); }}

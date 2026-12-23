@@ -437,28 +437,15 @@ describe('Prototype Canvas Phase 2 — real Chromium end-to-end', () => {
       await openSeededApp(browser, vite);
       await browser.click('[data-testid="prototype-canvas-toggle"]');
       await waitFor(browser, '!!document.querySelector("[data-testid=prototype-state-graph]")', 'lazy Prototype SVG state graph');
-      const points = await browser.evaluate(`(() => {
-        const source = document.querySelector('[data-prototype-connect-source="base"]');
-        const target = document.querySelector('[data-prototype-connect-target="hovered"]');
-        if (!source || !target) throw new Error('SVG noodle connection ports are missing.');
-        const center = (element) => {
-          const rect = element.getBoundingClientRect();
-          return { x: rect.left + rect.width / 2, y: rect.top + rect.height / 2 };
-        };
-        return { start: center(source), end: center(target) };
-      })()`);
-      await browser.send('Input.dispatchMouseEvent', {
-        type: 'mouseMoved', x: points.start.x, y: points.start.y,
-      });
-      await browser.send('Input.dispatchMouseEvent', {
-        type: 'mousePressed', x: points.start.x, y: points.start.y, button: 'left', buttons: 1, clickCount: 1,
-      });
-      await browser.send('Input.dispatchMouseEvent', {
-        type: 'mouseMoved', x: points.end.x, y: points.end.y, button: 'left', buttons: 1,
-      });
-      await browser.send('Input.dispatchMouseEvent', {
-        type: 'mouseReleased', x: points.end.x, y: points.end.y, button: 'left', buttons: 0, clickCount: 1,
-      });
+      // Zoom out to bring both ports inside the narrow real panel viewport.
+      // The harness also verifies elementFromPoint hits the actual target port.
+      for (let index = 0; index < 6; index += 1) {
+        await browser.click('[aria-label="Zoom out prototype graph"]');
+      }
+      await browser.drag(
+        '[data-prototype-connect-source="base"]',
+        '[data-prototype-connect-target="hovered"]',
+      );
 
       let saved = null;
       const deadline = Date.now() + 30000;
@@ -534,12 +521,34 @@ describe('Prototype Canvas Phase 2 — real Chromium end-to-end', () => {
         );
       });
 
-      const hoverPoint = await browser.evaluate('(() => { const element = document.querySelector("[data-node-id=hover-trigger]"); if (!element) throw new Error("Hover trigger is missing"); const rect = element.getBoundingClientRect(); return { x: rect.left + rect.width / 2, y: rect.top + rect.height / 2 }; })()');
+      const hoverPoint = await browser.evaluate(`(() => {
+        const artboard = document.querySelector('svg.artboard[data-prototype-mode="interact"]');
+        const element = artboard?.querySelector('[data-node-id="hover-trigger"]');
+        if (!artboard || !element) throw new Error("Interact artboard or Hover trigger is missing.");
+        const rect = element.getBoundingClientRect();
+        const x = rect.left + rect.width / 2;
+        const y = rect.top + rect.height / 2;
+        const hit = document.elementFromPoint(x, y);
+        const hitNode = hit?.closest('[data-node-id]');
+        return {
+          x, y,
+          eventHandler: artboard.getAttribute('data-prototype-event-handler'),
+          hitNodeId: hitNode?.getAttribute('data-node-id') ?? null,
+        };
+      })()`);
+      expect(hoverPoint.eventHandler).toBe('connected');
+      expect(hoverPoint.hitNodeId).toBe('hover-trigger');
       await measure('hover pointer dispatch', () => browser.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: hoverPoint.x, y: hoverPoint.y }));
+      await measure('pointerEnter event delivery', () => waitFor(
+        browser,
+        'document.querySelector("svg.artboard[data-prototype-mode=interact]")?.getAttribute("data-prototype-last-event-type") === "pointerEnter" && document.querySelector("svg.artboard")?.getAttribute("data-prototype-last-node-path")?.split(",").includes("hover-trigger")',
+        'Canvas to deliver pointerEnter for the actual Hover trigger node',
+        1_500,
+      ));
       await measure('hover runtime response (max 5s)', () => waitFor(
         browser,
-        '!document.querySelector("[data-node-id=hover-target]")',
-        'reversible Hover modifier to hide the target layer',
+        '!document.querySelector(".artboard [data-node-id=hover-target]")',
+        'reversible Hover modifier to hide the rendered target layer',
         5_000,
       ));
 
@@ -547,7 +556,7 @@ describe('Prototype Canvas Phase 2 — real Chromium end-to-end', () => {
       await measure('pointer-leave dispatch', () => browser.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: leavePoint.x, y: leavePoint.y }));
       await measure('hover reversal response (max 5s)', () => waitFor(
         browser,
-        '!!document.querySelector("[data-node-id=hover-target]")',
+        '!!document.querySelector(".artboard [data-node-id=hover-target]")',
         'pointer leave to reverse the Hover modifier back to Base',
         5_000,
       ));
@@ -629,6 +638,7 @@ describe('Prototype Canvas Phase 2 — real Chromium end-to-end', () => {
       await browser.send('Input.dispatchMouseEvent', { type: 'mouseReleased', x: edgeHitPoint.x, y: edgeHitPoint.y, button: 'left', buttons: 0, clickCount: 1 });
       await waitFor(browser, '!!document.querySelector("[data-testid=prototype-edge-inspector]")', 'mouse click on the horizontal SVG edge to open its edge inspector');
       await browser.focus(edgeHitSelector);
+      expect(await browser.evaluate('document.activeElement === document.querySelector(' + JSON.stringify(edgeHitSelector) + ')')).toBe(true);
       await browser.send('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13, nativeVirtualKeyCode: 13 });
       await browser.send('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13, nativeVirtualKeyCode: 13 });
       await waitFor(browser, '!!document.querySelector("[data-testid=prototype-custom-logic-badge]")', 'Custom Logic badge on the selected edge');
@@ -777,7 +787,7 @@ describe('Prototype Canvas Phase 2 — real Chromium end-to-end', () => {
       })()`);
       const previewFrame = await browser.evaluate(`(() => {
         const frame = document.createElement('iframe');
-        frame.dataset-testid = 'phase2-scroll-experience-preview';
+        frame.setAttribute('data-testid', 'phase2-scroll-experience-preview');
         frame.setAttribute('sandbox', 'allow-scripts');
         frame.style.cssText = 'position:fixed;left:0;top:0;width:640px;height:480px;opacity:0.01;pointer-events:none;border:0;z-index:-1';
         const html = ${JSON.stringify(previewHtml)};
