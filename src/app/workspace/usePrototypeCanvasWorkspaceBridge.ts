@@ -198,7 +198,6 @@ export function usePrototypeCanvasWorkspaceBridge({
   // updateScopeMemory synchronizes this ref before scheduling state updates.
   // Do not overwrite it from a possibly stale render during batched UI transitions.
   const uiMemoryByScopeRef = useRef(uiMemoryByScope);
-  const runtimeMemoryModuleRef = useRef<PrototypeScopeRuntimeMemoryModule | null>(null);
   const currentStateByScopeRef = useRef(new Map<string, string>());
   const hoverOriginsByScopeRef = useRef(new Map<string, Map<string, ReversibleHoverOrigin>>());
   const animationFrameIdsByScopeRef = useRef(new Map<string, number>());
