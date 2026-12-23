@@ -32,7 +32,7 @@ export interface PrototypeScrollExperienceBridgeOptions {
   components: readonly ComponentDefinition[];
   pageDocument?: FolioDocument | null;
   pageAmbientOverrides?: Readonly<Record<string, PrototypeNodeOverride>>;
-  getCurrentState: (candidate: PrototypeScrollScopeCandidate) => string;
+  getPageState: (scopeId: string, scope: PrototypeScopeAST) => string;
   componentInstanceStateByPageScopeRef?: { current: Map<string, Map<string, string>> };
   setComponentInstanceOverridesByPageScope?: (
     updater: (current: Record<string, Readonly<Record<string, PrototypeNodeOverride>>>) =>
@@ -145,7 +145,10 @@ export function attachPrototypeScrollExperienceBridge(
         activeEdgesByScopeInstance.set(activationKey, activeEdges);
       }
 
-      const currentStateId = options.getCurrentState(candidate);
+      const currentStateId = candidate.instanceScoped && candidate.instanceId
+        ? options.componentInstanceStateByPageScopeRef?.current.get(options.pageScopeId)?.get(candidate.instanceId)
+          ?? candidate.scope.initialStateId
+        : options.getPageState(candidate.scopeId, candidate.scope);
       for (const edge of matchingEdges) {
         if (edge.trigger.type !== 'scrollTrigger') continue;
         const wasActive = activeEdges.get(edge.id) === true;
