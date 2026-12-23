@@ -21,6 +21,7 @@ import type {
   PrototypeScopeKind,
   PrototypeScopeMutation,
   PrototypeScopeAST,
+  PrototypeTransitionEdge,
 } from '../core/document/types';
 import type { DocumentAddress } from '../core/document/ast';
 import { getPageApplicationId, getProjectApplications } from '../core/document/applications';
