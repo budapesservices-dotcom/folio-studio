@@ -669,8 +669,8 @@ describe('Prototype Canvas Phase 2 — real Chromium end-to-end', () => {
       expect(persisted).not.toBeNull();
       expect(persisted.logicGraphCount).toBe(0);
 
-      await browser.evaluate('document.querySelector("[aria-label=Custom Logic editor] .prototype-edge-logic-header button")?.scrollIntoView({ block: "center", behavior: "instant" })');
-      await browser.click('[aria-label="Custom Logic editor"] .prototype-edge-logic-header button');
+      await browser.evaluate('document.querySelector("[data-testid=prototype-edge-logic-close]")?.scrollIntoView({ block: "center", behavior: "instant" })');
+      await browser.click('[data-testid="prototype-edge-logic-close"]');
       await waitFor(browser, '!!document.querySelector("[data-testid=prototype-custom-logic-badge]")', 'return to the Prototype Edge inspector');
       await browser.evaluate('document.querySelector("[data-testid=prototype-custom-logic-badge]")?.scrollIntoView({ block: "center", behavior: "instant" })');
       await browser.click('[data-testid="prototype-custom-logic-badge"]');
@@ -693,8 +693,8 @@ describe('Prototype Canvas Phase 2 — real Chromium end-to-end', () => {
       expect(finalPatch.sideEffectNodeIds).toContain(seed.sideEffectNodeId);
       const expectedPatch = JSON.stringify(finalPatch);
 
-      await browser.evaluate('document.querySelector("[aria-label=Custom Logic editor] .prototype-edge-logic-header button")?.scrollIntoView({ block: "center", behavior: "instant" })');
-      await browser.click('[aria-label="Custom Logic editor"] .prototype-edge-logic-header button');
+      await browser.evaluate('document.querySelector("[data-testid=prototype-edge-logic-close]")?.scrollIntoView({ block: "center", behavior: "instant" })');
+      await browser.click('[data-testid="prototype-edge-logic-close"]');
       await waitFor(browser, '!!document.querySelector("[data-testid=prototype-edge-inspector]")', 'return to the editable Prototype Edge inspector');
 
       await browser.evaluate(`(() => {
@@ -772,9 +772,15 @@ describe('Prototype Canvas Phase 2 — real Chromium end-to-end', () => {
         window.__folioPhase2PreviewReady = false;
         window.__folioPhase2ScrollEvents = [];
         window.__folioPhase2ScrollSources = [];
+        window.__folioPhase2ScrollGeometry = null;
+        window.__folioPhase2ScrollApplied = [];
+        window.__folioPhase2ScrollDriverErrors = [];
         window.addEventListener('message', (event) => {
           if (!event.data || typeof event.data !== 'object') return;
           if (event.data.type === 'FOLIO_PHASE2_PREVIEW_READY') window.__folioPhase2PreviewReady = true;
+          if (event.data.type === 'FOLIO_PHASE2_SCROLL_GEOMETRY') window.__folioPhase2ScrollGeometry = event.data;
+          if (event.data.type === 'FOLIO_PHASE2_SCROLL_APPLIED') window.__folioPhase2ScrollApplied.push(event.data);
+          if (event.data.type === 'FOLIO_PHASE2_SCROLL_DRIVER_ERROR') window.__folioPhase2ScrollDriverErrors.push(event.data);
           if (event.data.type === 'folio-scroll-progress') {
             window.__folioPhase2ScrollEvents.push(event.data.detail);
             const frame = document.querySelector('[data-testid="phase2-scroll-experience-preview"]');
@@ -791,30 +797,44 @@ describe('Prototype Canvas Phase 2 — real Chromium end-to-end', () => {
         frame.setAttribute('sandbox', 'allow-scripts');
         frame.style.cssText = 'position:fixed;left:0;top:0;width:640px;height:480px;opacity:0.01;pointer-events:none;border:0;z-index:-1';
         const html = ${JSON.stringify(previewHtml)};
-        const driver = '<script>window.addEventListener("message",function(event){if(event.data&&event.data.type==="FOLIO_PHASE2_TEST_SCROLL"){window.scrollTo({top:event.data.top,behavior:"instant"});}});window.parent.postMessage({type:"FOLIO_PHASE2_PREVIEW_READY"},"*");<\\/script>';
+        const driver = '<script>(function(){var triggerId="scroll-instance-a__component-scroll-section";window.addEventListener("message",function(event){var data=event.data;if(!data||typeof data!=="object")return;if(data.type==="FOLIO_PHASE2_TEST_REQUEST_GEOMETRY"){var attempts=0;var measure=function(){var all=Array.prototype.slice.call(document.querySelectorAll("[data-folio-id]"));var target=all.find(function(node){return node.getAttribute("data-folio-id")===triggerId;});if(!target){if(++attempts<80){window.setTimeout(measure,25);return;}window.parent.postMessage({type:"FOLIO_PHASE2_SCROLL_DRIVER_ERROR",message:"Scoped component trigger element was not rendered",availableNodeIds:all.map(function(node){return node.getAttribute("data-folio-id");}).slice(0,40)},"*");return;}var rect=target.getBoundingClientRect();var scroller=document.scrollingElement||document.documentElement;var offset=window.pageYOffset||scroller.scrollTop||0;window.parent.postMessage({type:"FOLIO_PHASE2_SCROLL_GEOMETRY",triggerStart:offset+rect.top,triggerSize:rect.height,viewportHeight:scroller.clientHeight,contentHeight:scroller.scrollHeight},"*");};measure();}if(data.type==="FOLIO_PHASE2_TEST_SCROLL"){window.scrollTo(0,data.top);window.requestAnimationFrame(function(){var scroller=document.scrollingElement||document.documentElement;window.parent.postMessage({type:"FOLIO_PHASE2_SCROLL_APPLIED",requestedTop:data.top,pageYOffset:window.pageYOffset||0,scrollTop:scroller.scrollTop||0,scrollHeight:scroller.scrollHeight||0},"*");});}});window.parent.postMessage({type:"FOLIO_PHASE2_PREVIEW_READY"},"*");})();<\\/script>';
         frame.srcdoc = html.replace(/<head([^>]*)>/i, (match) => match + driver);
         document.body.appendChild(frame);
         return true;
       })()`);
       expect(previewFrame).toBe(true);
+      expect(previewHtml).toContain('scroll-instance-a__component-scroll-section');
+      expect(previewHtml).toContain('scroll-instance-a__component-scroll-progress');
       await waitFor(browser, 'window.__folioPhase2PreviewReady === true', 'sandboxed Live Preview iframe to load');
-      await browser.evaluate(`(() => {
+      await browser.evaluate(`() => {
         const frame = document.querySelector('[data-testid="phase2-scroll-experience-preview"]');
         if (!frame?.contentWindow) throw new Error('Sandboxed Live Preview frame is unavailable.');
+        frame.contentWindow.postMessage({type:'FOLIO_PHASE2_TEST_REQUEST_GEOMETRY'}, '*');
+      }`);
+      await waitFor(browser,'Boolean(window.__folioPhase2ScrollGeometry) || window.__folioPhase2ScrollDriverErrors.length > 0','Live Preview driver to resolve trigger geometry',5_000);
+      const scrollGeometry = await browser.evaluate('window.__folioPhase2ScrollGeometry');
+      const scrollDriverErrors = await browser.evaluate('window.__folioPhase2ScrollDriverErrors');
+      expect(scrollDriverErrors).toEqual([]);
+      expect(scrollGeometry.triggerSize).toBeGreaterThan(0);
+      expect(scrollGeometry.contentHeight).toBeGreaterThan(scrollGeometry.viewportHeight);
+      await browser.evaluate(`() => {
+        const frame = document.querySelector('[data-testid="phase2-scroll-experience-preview"]');
+        if (!frame?.contentWindow) throw new Error('Sandboxed Live Preview frame is unavailable.');
+        const targetTop = window.__folioPhase2ScrollGeometry.triggerStart + window.__folioPhase2ScrollGeometry.triggerSize * 0.5;
         let nextTop = 0;
         window.__folioPhase2ScrollPump = window.setInterval(() => {
           const activeFrame = document.querySelector('[data-testid="phase2-scroll-experience-preview"]');
           if (!activeFrame?.contentWindow) return;
-          nextTop = nextTop === 0 ? 280 : 0;
+          nextTop = nextTop === 0 ? targetTop : 0;
           activeFrame.contentWindow.postMessage({type:'FOLIO_PHASE2_TEST_SCROLL',top:nextTop}, '*');
         }, 180);
-      })()`);
-      await waitFor(
-        browser,
-        'window.__folioPhase2ScrollEvents.some((detail) => detail?.componentId === "' + seed.componentId + '" && detail?.instanceId === "scroll-instance-a" && detail?.progress > 0.4 && detail?.progress < 0.6)',
-        'the existing Scroll Experience Engine to emit real component-instance progress from its sandboxed preview',
-        45000,
-      );
+      }`);
+      await waitFor(browser,'window.__folioPhase2ScrollApplied.some((entry) => Math.abs(entry.pageYOffset - (window.__folioPhase2ScrollGeometry.triggerStart + window.__folioPhase2ScrollGeometry.triggerSize * 0.5)) < 2)','sandboxed preview to apply the measured midpoint scroll offset',5_000);
+      await waitFor(browser,'window.__folioPhase2ScrollEvents.length > 0','Scroll Experience Engine to publish progress after actual iframe scrolling',5_000);
+      const scrollProgressEvents = await browser.evaluate('window.__folioPhase2ScrollEvents');
+      expect(scrollProgressEvents.some((detail) => detail?.componentId === "' + seed.componentId + '" && detail?.instanceId === "scroll-instance-a" && detail?.progress > 0.4 && detail?.progress < 0.6)).toBe(true);
+      const scrollSources = await browser.evaluate('window.__folioPhase2ScrollSources');
+      expect(scrollSources.some((source) => source.ownedFrame && source.opaqueSandboxOrigin)).toBe(true);
       await waitFor(
         browser,
         'document.querySelector("[data-node-id=scroll-instance-a]")?.querySelectorAll("text").length === 0 && document.querySelector("[data-node-id=scroll-instance-b]")?.querySelectorAll("text").length === 1',

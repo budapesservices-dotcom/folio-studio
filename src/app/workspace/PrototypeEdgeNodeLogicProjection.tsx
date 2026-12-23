@@ -118,7 +118,7 @@ export function PrototypeEdgeNodeLogicProjection({
         </div>
         <div>
           <span>{customLogicPatch.nodes.length} nodes · {customLogicPatch.connections.length} connections</span>
-          <button type="button" onClick={onClose}>Close</button>
+          <button type="button" data-testid="prototype-edge-logic-close" onClick={onClose}>Close</button>
         </div>
       </header>
       <div class="prototype-edge-logic-workspace">

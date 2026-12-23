@@ -396,6 +396,17 @@ export function runPrototypeScopeTransition(
     typeof window.matchMedia === 'function' &&
     window.matchMedia('(prefers-reduced-motion: reduce)').matches;
   const durationMs = reducedMotion ? 0 : Math.max(0, Math.min(60000, transition.motion.durationMs));
+  const frameScopeKey = getCanvasAnimationFrameScopeKey(workspace, document.id);
+  const targetStateOverrides = options.resolveStateOverrides(scope, toStateId);
+  const finalNodeOverrides = options.mergeNodeOverrides(ambientOverrides, targetStateOverrides);
+  const publishFinalRuntimeState = () => {
+    options.setScopeAnimationVisibilityOverrides(scopeId, null);
+    publishCanvasAnimationFrame(frameScopeKey, 'prototype', {
+      document,
+      rigs: null,
+      nodeOverrides: finalNodeOverrides,
+    });
+  };
   if (!tracks.length || durationMs <= 0 || typeof requestAnimationFrame !== 'function') {
     options.recordDebug?.({
       stage: 'transition-has-no-animation-tracks',
@@ -407,11 +418,17 @@ export function runPrototypeScopeTransition(
       hasRequestAnimationFrame: typeof requestAnimationFrame === 'function',
     });
     options.commitPreviewState(scopeId, toStateId);
+    publishFinalRuntimeState();
+    options.recordDebug?.({
+      stage: 'runtime-state-frame-retained',
+      scopeId,
+      fromStateId,
+      toStateId,
+      nodeOverrideIds: Object.keys(finalNodeOverrides),
+    });
     return;
   }
 
-  const frameScopeKey = getCanvasAnimationFrameScopeKey(workspace, document.id);
-  const targetStateOverrides = options.resolveStateOverrides(scope, toStateId);
   const targetVisibilityOverrides = Object.fromEntries(
     Object.entries(targetStateOverrides)
       .filter(([, override]) => override.visible === true)
@@ -432,9 +449,8 @@ export function runPrototypeScopeTransition(
       window.matchMedia('(prefers-reduced-motion: reduce)').matches;
     if (reduceMotionNow) {
       options.commitPreviewState(scopeId, toStateId);
-      options.setScopeAnimationVisibilityOverrides(scopeId, null);
       options.animationFrameIdsByScopeRef.current.delete(scopeId);
-      publishCanvasAnimationFrame(frameScopeKey, 'prototype', null);
+      publishFinalRuntimeState();
       return;
     }
     const rawProgress = Math.max(0, Math.min(1, (now - startedAt) / durationMs));
@@ -461,11 +477,16 @@ export function runPrototypeScopeTransition(
     if (rawProgress >= 1) {
       options.commitPreviewState(scopeId, toStateId);
       options.setScopeAnimationVisibilityOverrides(scopeId, null);
-      const releaseId = requestAnimationFrame(() => {
-        options.animationFrameIdsByScopeRef.current.delete(scopeId);
-        publishCanvasAnimationFrame(frameScopeKey, 'prototype', null);
+      // Interact Mode has no Preact preview-state selection. Retain this final
+      // imperative frame until the next transition or Edit Mode restoration.
+      options.animationFrameIdsByScopeRef.current.delete(scopeId);
+      options.recordDebug?.({
+        stage: 'runtime-state-frame-retained',
+        scopeId,
+        fromStateId,
+        toStateId,
+        nodeOverrideIds: Object.keys(frameOverrides),
       });
-      options.animationFrameIdsByScopeRef.current.set(scopeId, releaseId);
       return;
     }
     const nextFrameId = requestAnimationFrame(tick);

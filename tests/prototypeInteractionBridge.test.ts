@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { ComponentDefinition, FolioDocument, PrototypeScopeAST, PrototypeTransitionEdge } from '../src/core/document/types';
 import { applyPrototypeScopeModeUpdate, isDisabledPrototypePath, dispatchPrototypeScopeEvent, runPrototypeScopeTransition, type PrototypeScopeEventRuntime } from '../src/engines/prototype/prototypeInteractionBridge';
 import { resolvePrototypeScopeAction, resolvePrototypeScrollTransition, resolvePrototypeScopeTransition } from '../src/engines/prototype/scopeEventEvaluator';
+import { getCanvasAnimationFrameScopeKey, publishCanvasAnimationFrame, subscribeCanvasAnimationFrame } from '../src/engines/canvas/animationFrameBridge';
 
 const pageDocument = {
   id: 'page-home',
@@ -188,6 +189,67 @@ describe('Prototype Edit Mode state restoration', () => {
   });
 });
 
+
+
+describe('Prototype Interact Mode persistent state frames', () => {
+  it('applies state overrides when an interaction transition has no tween tracks', () => {
+    const document = { id: 'document-interact-no-track', nodes: [] } as unknown as FolioDocument;
+    const scope: PrototypeScopeAST = {
+      schemaVersion: 1, scopeId: 'page:interact-no-track', scopeKind: 'page', initialStateId: 'base',
+      states: {
+        base: { id: 'base', name: 'Base', layer: 'base', propertyOverrides: {}, addedNodeIds: [], graphPosition: { x: 0, y: 0 } },
+        hidden: { id: 'hidden', name: 'Hidden', layer: 'modifier', propertyOverrides: { target: { visible: false } }, addedNodeIds: [], graphPosition: { x: 220, y: 0 } },
+      },
+      transitions: {},
+    };
+    const transition: PrototypeTransitionEdge = {
+      id: 'hide-target', sourceStateId: 'base', targetStateId: 'hidden',
+      trigger: { type: 'hover', reversible: true }, action: { type: 'setState', targetStateId: 'hidden' },
+      motion: { easing: 'linear', durationMs: 100 },
+    };
+    const scopeId = 'page:interact-no-track';
+    const scopeKey = getCanvasAnimationFrameScopeKey('main', document.id);
+    const frames: Array<unknown> = [];
+    publishCanvasAnimationFrame(scopeKey, 'prototype', null);
+    const unsubscribe = subscribeCanvasAnimationFrame(scopeKey, (frame) => frames.push(frame));
+    const currentStateByScopeRef = { current: new Map<string, string>() };
+    const animationFrameIdsByScopeRef = { current: new Map<string, number>() };
+    const commitPreviewState = vi.fn();
+    const setVisibility = vi.fn();
+    const runtime = {
+      createPrototypeScopeAnimationTracks: vi.fn(() => []),
+      evaluateLayerTransitionProgress: vi.fn((progress: number) => progress),
+      samplePrototypeScopeAnimationTracks: vi.fn(() => ({})),
+    } as unknown as PrototypeScopeEventRuntime;
+    try {
+      runPrototypeScopeTransition(
+        {
+          currentStateByScopeRef, animationFrameIdsByScopeRef,
+          getMemory: () => ({ mode: 'interact', editPreviewStateId: null, autoRevealNodeIds: [] }),
+          resolveStateOverrides: (_scope, stateId) => stateId === 'hidden' ? { target: { visible: false } } : {},
+          mergeNodeOverrides: (...sources) => Object.assign({}, ...sources),
+          cancelScopeAnimation: vi.fn(), commitPreviewState,
+          setScopeAnimationVisibilityOverrides: setVisibility,
+        },
+        {
+          scopeId, scope, document, workspace: 'main',
+          ambientOverrides: { ambient: { opacity: 0.75 } },
+          fromStateId: 'base', toStateId: 'hidden', transition, runtime,
+        },
+      );
+      const finalFrame = frames.at(-1) as { document?: FolioDocument; nodeOverrides?: Record<string, unknown> } | null;
+      expect(currentStateByScopeRef.current.get(scopeId)).toBe('hidden');
+      expect(finalFrame?.document).toBe(document);
+      expect(finalFrame?.nodeOverrides).toEqual({ ambient: { opacity: 0.75 }, target: { visible: false } });
+      expect(setVisibility).toHaveBeenLastCalledWith(scopeId, null);
+      expect(commitPreviewState).toHaveBeenCalledWith(scopeId, 'hidden');
+      expect(animationFrameIdsByScopeRef.current.has(scopeId)).toBe(false);
+    } finally {
+      unsubscribe();
+      publishCanvasAnimationFrame(scopeKey, 'prototype', null);
+    }
+  });
+});
 
 afterEach(() => {
   vi.unstubAllGlobals();
