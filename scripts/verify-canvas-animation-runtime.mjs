@@ -410,7 +410,7 @@ function staticChunkGroups(build, graph) {
   for (const file of graph.staticFiles) {
     const chunk = graph.chunksByFile.get(file);
     if (!chunk) continue;
-    const name = chunk.name || file;
+    const name = (chunk.name || file).split('~')[0];
     const files = groups.get(name) ?? [];
     files.push(file);
     groups.set(name, files);
