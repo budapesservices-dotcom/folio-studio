@@ -211,6 +211,8 @@ export function isPrototypeScopeAST(
   const transitionEntries = Object.entries(value.transitions);
   if (stateEntries.length === 0 || stateEntries.length > MAX_PROTOTYPE_STATES ||
       transitionEntries.length > MAX_PROTOTYPE_TRANSITIONS || !Object.prototype.hasOwnProperty.call(value.states, value.initialStateId)) return false;
+  const baseStateEntries = stateEntries.filter(([, state]) => isRecord(state) && state.layer === 'base');
+  if (baseStateEntries.length !== 1 || baseStateEntries[0][0] !== value.initialStateId) return false;
   for (const [id, state] of stateEntries) {
     if (!id || !isPrototypeStateDef(state) || state.id !== id) return false;
     if (state.addedNodeIds.some((nodeId) => !nodeIds.has(nodeId))) return false;
@@ -234,6 +236,16 @@ export function isPrototypeScopeAST(
     if (edge.action.type === 'toggleState' &&
         (!Object.prototype.hasOwnProperty.call(value.states, edge.action.stateAId) ||
          !Object.prototype.hasOwnProperty.call(value.states, edge.action.stateBId))) return false;
+    if (edge.trigger.type === 'hover' || edge.trigger.type === 'focus' ||
+        (edge.trigger.type === 'pointerDown' && edge.trigger.reversible)) {
+      const modifierTargetIds = edge.action.type === 'setState'
+        ? [edge.action.targetStateId]
+        : edge.action.type === 'toggleState'
+          ? [edge.action.stateAId, edge.action.stateBId]
+          : [];
+      if (modifierTargetIds.length === 0 ||
+          modifierTargetIds.some((stateId) => !isRecord(value.states[stateId]) || value.states[stateId].layer !== 'modifier')) return false;
+    }
   }
   return true;
 }
