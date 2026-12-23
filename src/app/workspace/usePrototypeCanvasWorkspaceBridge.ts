@@ -975,6 +975,7 @@ export function usePrototypeCanvasWorkspaceBridge({
         scopeId: string;
         scope: PrototypeScopeAST;
         instanceId: string | null;
+        instanceScoped: boolean;
       }> = [];
       if (detail.componentId && detail.instanceId) {
         const component = components.find((item) => item.id === detail.componentId);
@@ -983,6 +984,7 @@ export function usePrototypeCanvasWorkspaceBridge({
             scopeId: `component:${component.id}`,
             scope: component.prototypeScope,
             instanceId: detail.instanceId,
+            instanceScoped: true,
           });
         }
       }
@@ -991,13 +993,15 @@ export function usePrototypeCanvasWorkspaceBridge({
           scopeId: pageScopeId,
           scope: activePage.prototypeScope,
           instanceId: detail.instanceId ?? null,
+          instanceScoped: false,
         });
       }
 
       for (const candidate of candidates) {
         const scrollEdges = Object.values(candidate.scope.transitions).filter((edge) =>
           edge.trigger.type === 'scrollTrigger' &&
-          (edge.trigger.targetInstanceId === undefined || edge.trigger.targetInstanceId === candidate.instanceId) &&
+          (edge.trigger.targetInstanceId === undefined || edge.trigger.targetInstanceId === candidate.instanceId ||
+            (candidate.instanceId !== null && candidate.instanceId.endsWith(`__${edge.trigger.targetInstanceId}`))) &&
           (edge.trigger.sectionId === detail.sectionId ||
             (candidate.instanceId !== null && detail.sectionId === `${candidate.instanceId}__${edge.trigger.sectionId}`)),
         );
@@ -1009,10 +1013,10 @@ export function usePrototypeCanvasWorkspaceBridge({
           activeEdges = new Map<string, boolean>();
           scrollTriggerActiveByScopeRef.current.set(activationKey, activeEdges);
         }
-        const instanceStates = candidate.instanceId
+        const instanceStates = candidate.instanceScoped && candidate.instanceId
           ? componentInstanceStateByPageScopeRef.current.get(pageScopeId)
           : undefined;
-        const currentStateId = candidate.instanceId
+        const currentStateId = candidate.instanceScoped && candidate.instanceId
           ? (instanceStates?.get(candidate.instanceId) ?? candidate.scope.initialStateId)
           : currentStateForScope(candidate.scopeId, candidate.scope, pageMemory);
 
@@ -1039,8 +1043,8 @@ export function usePrototypeCanvasWorkspaceBridge({
                   : currentStateId === action.stateBId ? action.stateAId : null;
               if (!nextStateId || !candidate.scope.states[nextStateId]) return;
               const targetInstanceId = action.type === 'setState'
-                ? (action.targetInstanceId ?? candidate.instanceId)
-                : candidate.instanceId;
+                ? (action.targetInstanceId ?? (candidate.instanceScoped ? candidate.instanceId : null))
+                : (candidate.instanceScoped ? candidate.instanceId : null);
               if (targetInstanceId) {
                 const nextOverrides = resolveComponentInstanceStateOverrides(candidate.scope, nextStateId, targetInstanceId);
                 setComponentInstanceOverridesByPageScope((current) => {
@@ -1071,12 +1075,23 @@ export function usePrototypeCanvasWorkspaceBridge({
               return;
             }
             if (action.type === 'openOverlay') {
-              const overlayNode = pageDocument?.nodes.find((node) => node.id === action.overlayNodeId);
-              if (overlayNode?.overlay) setOverlayVisibility(candidate.scopeId, action.overlayNodeId, true);
+              const component = candidate.instanceScoped
+                ? components.find((item) => item.id === detail.componentId)
+                : undefined;
+              const overlayNode = component
+                ? component.document.nodes.find((node) => node.id === action.overlayNodeId)
+                : pageDocument?.nodes.find((node) => node.id === action.overlayNodeId);
+              const overlayId = component && candidate.instanceId
+                ? `${candidate.instanceId}__${action.overlayNodeId}`
+                : action.overlayNodeId;
+              if (overlayNode?.overlay) setOverlayVisibility(pageScopeId, overlayId, true);
               return;
             }
             if (action.type === 'closeOverlay') {
-              closeOverlayVisibility(candidate.scopeId, action.overlayNodeId);
+              const overlayId = candidate.instanceScoped && candidate.instanceId && action.overlayNodeId
+                ? `${candidate.instanceId}__${action.overlayNodeId}`
+                : action.overlayNodeId;
+              closeOverlayVisibility(pageScopeId, overlayId);
               return;
             }
             onPrototypeAction?.(action, candidate.scopeId);
