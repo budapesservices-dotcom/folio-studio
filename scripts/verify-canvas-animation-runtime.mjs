@@ -381,6 +381,23 @@ const dynamicBoundaryChunkDetails = requiredLazySources.map((source) => {
   };
 });
 const optionalRuntimeLeaks = staticOptionalRuntimeModules(afterGraph);
+const staticModuleChanges = [...new Set([
+  ...beforeGraph.staticModules,
+  ...afterGraph.staticModules,
+])]
+  .map((id) => ({
+    id: id.replaceAll(String.fromCharCode(92), '/'),
+    before: beforeGraph.modules.get(id)?.renderedLength ?? 0,
+    after: afterGraph.modules.get(id)?.renderedLength ?? 0,
+  }))
+  .map((item) => ({ ...item, delta: item.after - item.before }))
+  .filter((item) => item.delta !== 0)
+  .sort((a, b) => b.delta - a.delta)
+  .slice(0, 30);
+const staticModuleRows = staticModuleChanges.map((item) =>
+  '| ' + item.id + ' | ' + format(item.before) + ' | ' + format(item.after) +
+  ' | ' + (item.delta > 0 ? '+' : '') + format(item.delta) + ' |',
+);
 const baselineRuntimeTop = topContributors(before, 'canvas-animation-runtime');
 const afterRuntimeTop = topContributors(after, 'canvas-animation-runtime');
 const baselineCanvasTop = topContributors(before, 'canvas-engine', 15);
@@ -453,6 +470,12 @@ const report = [
   '| Module | Rollup rendered length |',
   '|---|---:|',
   ...topRows(afterCanvasTop),
+  '',
+  '### Static module contributors (baseline vs candidate)',
+  '',
+  '| Module | Baseline | Candidate | Rendered delta |',
+  '|---|---:|---:|---:|',
+  ...staticModuleRows,
   '',
   '### Static-load inspection',
   '',
