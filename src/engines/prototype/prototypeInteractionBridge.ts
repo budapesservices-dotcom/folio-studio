@@ -62,24 +62,29 @@ export interface PrototypeScopeEventDispatchOptions {
   recordDebug?: (entry: Readonly<Record<string, unknown>>) => void;
 }
 
-function isDisabledPrototypePath(
+export function isDisabledPrototypePath(
   document: FolioDocument | null,
   nodePath: readonly string[],
   components: readonly ComponentDefinition[],
 ): boolean {
-  if (nodePath.length === 0) return false;
-  const pageNodeIds = new Set((document?.nodes ?? []).filter((node) => node.disabled === true).map((node) => node.id));
-  if (nodePath.some((nodeId) => pageNodeIds.has(nodeId))) return true;
-  // Component instances expose stable prefixed node IDs; resolve their disabled
-  // state against the canonical component master instead of the page document.
-  return components.some((component) => {
-    const disabledNodeIds = component.document.nodes
-      .filter((node) => node.disabled === true)
-      .map((node) => node.id);
-    return disabledNodeIds.some((masterNodeId) =>
-      nodePath.some((nodeId) => nodeId === masterNodeId || nodeId.endsWith(`__${masterNodeId}`)),
-    );
-  });
+  if (!nodePath.length) return false;
+  const pageNodes = new Map((document?.nodes ?? []).map((node) => [node.id, node]));
+  if (nodePath.some((nodeId) => pageNodes.get(nodeId)?.disabled === true)) return true;
+
+  // Only inspect the component master referenced by the concrete instance in
+  // this event path. Matching every master by suffix would let a disabled
+  // "button" in another component block unrelated instances.
+  for (const instanceNode of pageNodes.values()) {
+    if (instanceNode.type !== 'component-instance') continue;
+    const prefix = `${instanceNode.id}__`;
+    const projectedIds = nodePath.filter((nodeId) => nodeId.startsWith(prefix));
+    if (!projectedIds.length) continue;
+    const master = components.find((component) => component.id === instanceNode.componentId);
+    if (!master) continue;
+    const disabledIds = new Set(master.document.nodes.filter((node) => node.disabled === true).map((node) => node.id));
+    if (projectedIds.some((nodeId) => disabledIds.has(nodeId.slice(prefix.length)))) return true;
+  }
+  return false;
 }
 
 /** Resolve events only after the lazy interaction runtime has loaded. */
