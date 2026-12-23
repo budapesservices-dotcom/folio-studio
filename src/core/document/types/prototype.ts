@@ -4,6 +4,8 @@
  * State records contain only stable-node-ID deltas. They never clone a component
  * master document; layers are inherited from the current master unless overridden.
  */
+import type { LogicConnection, LogicNode } from './logic';
+
 export type PrototypeScopeKind = 'component' | 'page';
 export type StateLayerKind = 'base' | 'modifier';
 
@@ -48,11 +50,19 @@ export interface PrototypeTransitionEdge {
     durationMs: number;
     spring?: { stiffness: number; damping: number; mass?: number };
   };
-  customLogicPatch?: {
-    guardNodeIds: string[];
-    sideEffectNodeIds: string[];
-    preservedRawGraph: boolean;
-  };
+  customLogicPatch?: PrototypeCustomLogicPatch;
+}
+
+/**
+ * Lossless, edge-owned Node Logic fragment. Node IDs are stable within this
+ * edge fragment and must never be validated against visual DesignNode IDs.
+ */
+export interface PrototypeCustomLogicPatch {
+  guardNodeIds: string[];
+  sideEffectNodeIds: string[];
+  preservedRawGraph: boolean;
+  nodes: LogicNode[];
+  connections: LogicConnection[];
 }
 
 export interface PrototypeScopeAST {
@@ -64,7 +74,7 @@ export interface PrototypeScopeAST {
   transitions: Record<string, PrototypeTransitionEdge>;
 }
 
-/** Typed, atomic Fase 1 mutations routed only through the Native Command Engine. */
+/** Typed, atomic mutations routed only through the Native Command Engine. */
 export type PrototypeScopeMutation =
   | { type: 'state.create'; state: PrototypeStateDef }
   | { type: 'state.rename'; stateId: string; name: string }
@@ -72,4 +82,14 @@ export type PrototypeScopeMutation =
   | { type: 'initial.set'; stateId: string }
   | { type: 'override.upsert'; stateId: string; nodeId: string; properties: Record<string, unknown> }
   | { type: 'override.reset'; stateId: string; nodeId: string }
-  | { type: 'graph.position'; stateId: string; position: { x: number; y: number }; coalesceKey?: string };
+  | { type: 'graph.position'; stateId: string; position: { x: number; y: number }; coalesceKey?: string }
+  | { type: 'transition.create'; edge: PrototypeTransitionEdge }
+  | {
+      type: 'transition.update';
+      transitionId: string;
+      /** Targeted edge fields only. customLogicPatch is intentionally excluded. */
+      patch: Partial<Pick<PrototypeTransitionEdge, 'sourceStateId' | 'sourceNodeId' | 'targetStateId' | 'trigger' | 'action' | 'motion'>>;
+    }
+  | { type: 'transition.delete'; transitionId: string }
+  | { type: 'transition.custom-logic.attach'; transitionId: string; customLogicPatch: PrototypeCustomLogicPatch }
+  | { type: 'transition.custom-logic.detach'; transitionId: string };
