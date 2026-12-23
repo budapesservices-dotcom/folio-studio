@@ -243,8 +243,12 @@ export function isPrototypeScopeAST(
         : edge.action.type === 'toggleState'
           ? [edge.action.stateAId, edge.action.stateBId]
           : [];
+      const statesById = value.states as Record<string, unknown>;
       if (modifierTargetIds.length === 0 ||
-          modifierTargetIds.some((stateId) => !isRecord(value.states[stateId]) || value.states[stateId].layer !== 'modifier')) return false;
+          modifierTargetIds.some((stateId) => {
+            const targetState = statesById[stateId];
+            return !isRecord(targetState) || targetState.layer !== 'modifier';
+          })) return false;
     }
   }
   return true;
