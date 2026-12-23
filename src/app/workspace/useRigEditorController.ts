@@ -45,6 +45,19 @@ function preloadRigEditorRuntime(): Promise<RigEditorRuntime> {
 export function preloadRigEditorAuthoringRuntime(): Promise<void> {
   return preloadRigEditorRuntime().then(() => undefined);
 }
+export function useAnimationWorkspaceAfterRigPreload(
+  openAnimationWorkspace: (options?: { activateComponentEditor?: boolean }) => void,
+  onNotice: (message: string) => void,
+): (options?: { activateComponentEditor?: boolean }) => void {
+  return useCallback((options) => {
+    void preloadRigEditorAuthoringRuntime()
+      .then(() => openAnimationWorkspace(options))
+      .catch((error: unknown) => {
+        const detail = error instanceof Error ? error.message : 'Unknown Rig authoring loading error.';
+        onNotice(`Animation / Rig tools could not be loaded. ${detail}`);
+      });
+  }, [openAnimationWorkspace, onNotice]);
+}
 
 import type { InstanceRigPoseMap } from '../../engines/canvas/artwork';
 import type {
