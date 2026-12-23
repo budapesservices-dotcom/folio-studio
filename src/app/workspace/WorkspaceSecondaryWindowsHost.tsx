@@ -28,6 +28,7 @@ import type { useWorkspaceToolState } from './useWorkspaceToolState';
 import type { useWorkspaceWindows } from './useWorkspaceWindows';
 import type { PrototypeNodeOverride, PrototypeRuntimeSnapshot } from '../../engines/prototype/runtime';
 import type { RigEditorController } from './useRigEditorController';
+import type { PrototypeScopeUiMemory } from './prototypeScopeUiMemory';
 
 export interface WorkspaceSecondaryWindowsHostProps {
   project: FolioProject;
@@ -47,6 +48,8 @@ export interface WorkspaceSecondaryWindowsHostProps {
   componentCanvasVisible: boolean;
   prototypeCanvasVisible: boolean;
   prototypeCanvasPreviewStateId?: string | null;
+  prototypeCanvasUiMemory: PrototypeScopeUiMemory;
+  onPrototypeCanvasUiMemoryChange: (scopeId: string, patch: Partial<PrototypeScopeUiMemory>) => void;
   onTogglePrototypeCanvas: () => void;
   onSelectPrototypeStatePreview?: (scopeId: string, stateId: string) => void;
   componentPrototypeMode?: 'edit' | 'interact';
@@ -113,6 +116,8 @@ export function WorkspaceSecondaryWindowsHost({
   componentCanvasVisible,
   prototypeCanvasVisible,
   prototypeCanvasPreviewStateId,
+  prototypeCanvasUiMemory,
+  onPrototypeCanvasUiMemoryChange,
   onTogglePrototypeCanvas,
   onSelectPrototypeStatePreview,
   componentPrototypeMode = 'edit',
@@ -187,6 +192,8 @@ export function WorkspaceSecondaryWindowsHost({
               ownerId={ownerId}
               scope={owner?.prototypeScope}
               previewStateId={prototypeCanvasPreviewStateId}
+              uiMemory={prototypeCanvasUiMemory}
+              onUiMemoryChange={(patch) => onPrototypeCanvasUiMemoryChange(`${scopeKind}:${ownerId}`, patch)}
               nodes={nodes}
               commandClient={mainCommandClient}
               onClose={onTogglePrototypeCanvas}
