@@ -346,6 +346,11 @@ const requiredLazySources = [
   'src/app/workspace/prototypeScopeUiMemory.ts',
   'src/app/workspace/PrototypeStateGraph.tsx',
   'src/app/workspace/PrototypeEdgeNodeLogicProjection.tsx',
+  'src/app/workspace/prototypeActionDispatcher.ts',
+  'src/engines/prototype/prototypeInteractionBridge.ts',
+  'src/engines/prototype/prototypeScrollExperienceBridge.ts',
+  'src/engines/prototype/scopeEventEvaluator.ts',
+  'src/engines/prototype/scopeTransitionAnimation.ts',
 ];
 const missingDynamicBoundaries = requiredLazySources.filter((source) => {
   const moduleId = [...afterGraph.modules.keys()].find((id) =>
