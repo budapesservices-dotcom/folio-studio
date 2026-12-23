@@ -130,10 +130,22 @@ function mergeNodeOverrides(
 function isDisabledPrototypePath(
   document: FolioDocument | null,
   nodePath: readonly string[],
+  components: readonly ComponentDefinition[],
 ): boolean {
-  if (!document || nodePath.length === 0) return false;
-  const nodeById = new Map(document.nodes.map((node) => [node.id, node]));
-  return nodePath.some((nodeId) => nodeById.get(nodeId)?.disabled === true);
+  if (nodePath.length === 0) return false;
+  const pageNodeIds = new Set((document?.nodes ?? []).filter((node) => node.disabled === true).map((node) => node.id));
+  if (nodePath.some((nodeId) => pageNodeIds.has(nodeId))) return true;
+  // Nodes rendered from a Component Instance carry a stable instance prefix
+  // (instanceId__masterNodeId). Resolve disabled flags against the canonical
+  // Component master instead of expecting those projected IDs in page.document.
+  return components.some((component) => {
+    const disabledNodeIds = component.document.nodes
+      .filter((node) => node.disabled === true)
+      .map((node) => node.id);
+    return disabledNodeIds.some((masterNodeId) =>
+      nodePath.some((nodeId) => nodeId === masterNodeId || nodeId.endsWith(`__${masterNodeId}`)),
+    );
+  });
 }
 
 function collectHiddenAncestors(nodes: readonly DesignNode[], nodeId: string): string[] {
@@ -688,13 +700,13 @@ export function usePrototypeCanvasWorkspaceBridge({
       eventType: event.type,
       nodePath: [...event.nodePath],
     });
-    if (!scope || eventMemory.mode !== 'interact' || isDisabledPrototypePath(document, event.nodePath)) return;
+    if (!scope || eventMemory.mode !== 'interact' || isDisabledPrototypePath(document, event.nodePath, components)) return;
 
     void loadPrototypeScopeEventRuntime().then((runtime) => {
       const memory = uiMemoryByScopeRef.current[scopeId] ?? eventMemory;
       // The user may leave Interact Mode while the lazy runtime chunk is loading.
       // Drop the queued input rather than changing the selected Edit Mode preview.
-      if (memory.mode !== 'interact' || isDisabledPrototypePath(document, event.nodePath)) return;
+      if (memory.mode !== 'interact' || isDisabledPrototypePath(document, event.nodePath, components)) return;
       const currentStateId = currentStateForScope(scopeId, scope, memory);
       const hoverMap = hoverOriginsByScopeRef.current.get(scopeId) ?? new Map<string, ReversibleHoverOrigin>();
       hoverOriginsByScopeRef.current.set(scopeId, hoverMap);
@@ -1094,7 +1106,11 @@ export function usePrototypeCanvasWorkspaceBridge({
               closeOverlayVisibility(pageScopeId, overlayId);
               return;
             }
-            onPrototypeAction?.(action, candidate.scopeId);
+            const resolvedAction = candidate.instanceScoped && candidate.instanceId &&
+              action.type === 'scrollToSection'
+              ? { ...action, sectionId: `${candidate.instanceId}__${action.sectionId}` }
+              : action;
+            onPrototypeAction?.(resolvedAction, candidate.scopeId);
           }).catch(() => {
             // Fail closed: a lazy runtime load failure must never trigger a different action.
           });
