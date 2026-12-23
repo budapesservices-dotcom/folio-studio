@@ -266,6 +266,7 @@ export default function PrototypeStateGraph({
                   class={`prototype-graph-edge ${selectedEdgeId === edge.id ? 'is-selected' : ''}`}
                   markerEnd="url(#prototype-edge-arrow)"
                   data-testid="prototype-graph-edge-visual"
+                  data-edge-id={edge.id}
                   aria-hidden="true"
                   pointerEvents="none"
                 />

@@ -515,6 +515,15 @@ describe('Prototype Canvas Phase 2 — real Chromium end-to-end', () => {
       expect(horizontalEdgePoint.strokeWidth).toBeGreaterThanOrEqual(16);
       expect(horizontalEdgePoint.isHitTarget).toBe(true);
       expect(horizontalEdgePoint.isKeyboardAccessible).toBe(true);
+      await browser.evaluate(`(() => {
+        window.__folioPhase2EdgeMouseClicks = [];
+        document.addEventListener('click', (event) => {
+          const target = event.target instanceof Element
+            ? event.target.closest('[data-testid="prototype-graph-edge-hit-target"]')
+            : null;
+          if (target) window.__folioPhase2EdgeMouseClicks.push(target.getAttribute('data-edge-id'));
+        }, true);
+      })()`);
       await browser.send('Input.dispatchMouseEvent', {
         type: 'mouseMoved',
         x: horizontalEdgePoint.x,
@@ -538,8 +547,15 @@ describe('Prototype Canvas Phase 2 — real Chromium end-to-end', () => {
       });
       await waitFor(
         browser,
-        '!!document.querySelector("[data-testid=prototype-edge-inspector]") && document.querySelector("[data-testid=prototype-graph-edge-visual]")?.classList.contains("is-selected")',
-        'real Chromium mouse click on a horizontal edge to reopen its edge inspector',
+        'window.__folioPhase2EdgeMouseClicks.includes(' + JSON.stringify(saved.edgeId) + ')',
+        'real Chromium click event to reach the horizontal edge hit target',
+        5_000,
+      );
+      await waitFor(
+        browser,
+        '!!document.querySelector("[data-testid=prototype-edge-inspector]") && Array.from(document.querySelectorAll("[data-testid=prototype-graph-edge-visual]")).some((path) => path.getAttribute("data-edge-id") === ' + JSON.stringify(saved.edgeId) + ' && path.classList.contains("is-selected"))',
+        'selected horizontal edge visual and its quick inspector to match the clicked edge',
+        5_000,
       );
       await browser.click('[aria-label="Hide Prototype Canvas"]');
       await waitFor(
@@ -926,8 +942,12 @@ describe('Prototype Canvas Phase 2 — real Chromium end-to-end', () => {
       await browser.evaluate('if (window.__folioPhase2ScrollPump) clearInterval(window.__folioPhase2ScrollPump)');
       expect(await browser.evaluate('window.__folioPhase2ScrollSources.some((source) => source.ownedFrame && source.opaqueSandboxOrigin)')).toBe(true);
       const after = await browser.evaluate('(() => ({ a: document.querySelector("[data-node-id=scroll-instance-a]")?.textContent ?? "", b: document.querySelector("[data-node-id=scroll-instance-b]")?.textContent ?? "" }))()');
-      expect(after.a).not.toContain('INSTANCE SCROLL MARKER');
-      expect(after.b).toContain('INSTANCE SCROLL MARKER');
+      const normalizedAfter = {
+        a: after.a.replace(/\s+/g, ''),
+        b: after.b.replace(/\s+/g, ''),
+      };
+      expect(normalizedAfter.a).not.toContain('INSTANCESCROLLMARKER');
+      expect(normalizedAfter.b).toContain('INSTANCESCROLLMARKER');
     } finally {
       await browser.evaluate('if (window.__folioPhase2ScrollPump) clearInterval(window.__folioPhase2ScrollPump)');
       await browser.cleanup();
