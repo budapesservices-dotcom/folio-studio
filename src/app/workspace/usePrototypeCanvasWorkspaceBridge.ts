@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'preact/hooks';
 import type { ComponentDefinition, DesignNode, FolioDocument, FolioPage, PrototypeAction, PrototypeScopeAST, PrototypeTransitionEdge } from '../../core/document/types';
+import type { PrototypeScrollScopeCandidate } from '../../engines/prototype/prototypeScrollExperienceBridge';
 import type { EditorTarget } from '../editorContext';
 import type { CanvasPrototypeEvent } from '../../engines/canvas/canvasTypes';
 import { getCanvasAnimationFrameScopeKey, publishCanvasAnimationFrame } from '../../engines/canvas/animationFrameBridge';
@@ -973,159 +974,92 @@ export function usePrototypeCanvasWorkspaceBridge({
   useEffect(() => {
     if (pageMemory.mode !== 'interact' || typeof document === 'undefined') return;
     let disposed = false;
-    const handleScrollProgress = (nativeEvent: Event) => {
-      const detail = (nativeEvent as CustomEvent<{
-        sectionId?: string | null;
-        progress?: number;
-        componentId?: string | null;
-        instanceId?: string | null;
-      }>).detail;
-      if (!detail || typeof detail.sectionId !== 'string' ||
-          !Number.isFinite(detail.progress) || detail.progress === undefined) return;
-
-      const candidates: Array<{
-        scopeId: string;
-        scope: PrototypeScopeAST;
-        instanceId: string | null;
-        instanceScoped: boolean;
-      }> = [];
-      if (detail.componentId && detail.instanceId) {
-        const component = components.find((item) => item.id === detail.componentId);
-        if (component?.prototypeScope) {
-          candidates.push({
-            scopeId: `component:${component.id}`,
-            scope: component.prototypeScope,
-            instanceId: detail.instanceId,
-            instanceScoped: true,
-          });
-        }
-      }
-      if (activePage.prototypeScope) {
-        candidates.push({
-          scopeId: pageScopeId,
-          scope: activePage.prototypeScope,
-          instanceId: detail.instanceId ?? null,
-          instanceScoped: false,
-        });
-      }
-
-      for (const candidate of candidates) {
-        const scrollEdges = Object.values(candidate.scope.transitions).filter((edge) =>
-          edge.trigger.type === 'scrollTrigger' &&
-          (edge.trigger.targetInstanceId === undefined || edge.trigger.targetInstanceId === candidate.instanceId ||
-            (candidate.instanceId !== null && candidate.instanceId.endsWith(`__${edge.trigger.targetInstanceId}`))) &&
-          (edge.trigger.sectionId === detail.sectionId ||
-            (candidate.instanceId !== null && detail.sectionId === `${candidate.instanceId}__${edge.trigger.sectionId}`)),
-        );
-        if (scrollEdges.length === 0) continue;
-        const instanceKey = candidate.instanceId ?? '__page__';
-        const activationKey = `${candidate.scopeId}:${instanceKey}`;
-        let activeEdges = scrollTriggerActiveByScopeRef.current.get(activationKey);
-        if (!activeEdges) {
-          activeEdges = new Map<string, boolean>();
-          scrollTriggerActiveByScopeRef.current.set(activationKey, activeEdges);
-        }
-        const instanceStates = candidate.instanceScoped && candidate.instanceId
-          ? componentInstanceStateByPageScopeRef.current.get(pageScopeId)
-          : undefined;
-        const currentStateId = candidate.instanceScoped && candidate.instanceId
-          ? (instanceStates?.get(candidate.instanceId) ?? candidate.scope.initialStateId)
-          : currentStateForScope(candidate.scopeId, candidate.scope, pageMemory);
-
-        for (const edge of scrollEdges) {
-          if (edge.trigger.type !== 'scrollTrigger') continue;
-          const wasActive = activeEdges.get(edge.id) === true;
-          const isActive = detail.progress >= edge.trigger.start && detail.progress <= edge.trigger.end;
-          activeEdges.set(edge.id, isActive);
-          if (!isActive || wasActive || edge.sourceStateId !== currentStateId) continue;
+    let detach: (() => void) | undefined;
+    void import('../../engines/prototype/prototypeScrollExperienceBridge').then(({ attachPrototypeScrollExperienceBridge }) => {
+      if (disposed) return;
+      detach = attachPrototypeScrollExperienceBridge({
+        pageScopeId,
+        activePageScope: activePage.prototypeScope,
+        components,
+        getCurrentState: (candidate: PrototypeScrollScopeCandidate) => {
+          const instanceStates = candidate.instanceScoped && candidate.instanceId
+            ? componentInstanceStateByPageScopeRef.current.get(pageScopeId)
+            : undefined;
+          return candidate.instanceScoped && candidate.instanceId
+            ? (instanceStates?.get(candidate.instanceId) ?? candidate.scope.initialStateId)
+            : currentStateForScope(candidate.scopeId, candidate.scope, pageMemory);
+        },
+        onStateAction: (candidate, match, targetStateId, targetInstanceId) => {
+          if (targetInstanceId) {
+            const nextOverrides = resolveComponentInstanceStateOverrides(candidate.scope, targetStateId, targetInstanceId);
+            setComponentInstanceOverridesByPageScope((current) => {
+              const merged = { ...(current[pageScopeId] ?? {}) };
+              const prefix = `${targetInstanceId}__`;
+              for (const nodeId of Object.keys(merged)) {
+                if (nodeId.startsWith(prefix)) delete merged[nodeId];
+              }
+              Object.assign(merged, nextOverrides);
+              return { ...current, [pageScopeId]: merged };
+            });
+            const states = componentInstanceStateByPageScopeRef.current.get(pageScopeId) ?? new Map<string, string>();
+            states.set(targetInstanceId, targetStateId);
+            componentInstanceStateByPageScopeRef.current.set(pageScopeId, states);
+            return;
+          }
           void loadPrototypeScopeEventRuntime().then((runtime) => {
             if (disposed) return;
-            const match = runtime.resolvePrototypeScrollTransition(
+            runScopeTransition(
+              candidate.scopeId,
               candidate.scope,
-              currentStateId,
-              detail.sectionId!,
-              detail.progress!,
-              candidate.instanceId,
+              pageDocument,
+              'main',
+              pageAmbientOverrides,
+              match.fromStateId,
+              targetStateId,
+              match.transition,
+              runtime,
             );
-            if (!match || match.transition.id !== edge.id) return;
-            const action = match.transition.action;
-            if (action.type === 'setState' || action.type === 'toggleState') {
-              const nextStateId = action.type === 'setState'
-                ? action.targetStateId
-                : currentStateId === action.stateAId ? action.stateBId
-                  : currentStateId === action.stateBId ? action.stateAId : null;
-              if (!nextStateId || !candidate.scope.states[nextStateId]) return;
-              const targetInstanceId = action.type === 'setState'
-                ? (action.targetInstanceId ?? (candidate.instanceScoped ? candidate.instanceId : null))
-                : (candidate.instanceScoped ? candidate.instanceId : null);
-              if (targetInstanceId) {
-                const nextOverrides = resolveComponentInstanceStateOverrides(candidate.scope, nextStateId, targetInstanceId);
-                setComponentInstanceOverridesByPageScope((current) => {
-                  const merged = { ...(current[pageScopeId] ?? {}) };
-                  const prefix = `${targetInstanceId}__`;
-                  for (const nodeId of Object.keys(merged)) {
-                    if (nodeId.startsWith(prefix)) delete merged[nodeId];
-                  }
-                  Object.assign(merged, nextOverrides);
-                  return { ...current, [pageScopeId]: merged };
-                });
-                const states = componentInstanceStateByPageScopeRef.current.get(pageScopeId) ?? new Map<string, string>();
-                states.set(targetInstanceId, nextStateId);
-                componentInstanceStateByPageScopeRef.current.set(pageScopeId, states);
-              } else {
-                runScopeTransition(
-                  candidate.scopeId,
-                  candidate.scope,
-                  pageDocument,
-                  'main',
-                  pageAmbientOverrides,
-                  match.fromStateId,
-                  nextStateId,
-                  match.transition,
-                  runtime,
-                );
-              }
-              return;
-            }
-            if (action.type === 'openOverlay') {
-              const component = candidate.instanceScoped
-                ? components.find((item) => item.id === detail.componentId)
-                : undefined;
-              const overlayNode = component
-                ? component.document.nodes.find((node) => node.id === action.overlayNodeId)
-                : pageDocument?.nodes.find((node) => node.id === action.overlayNodeId);
-              const overlayId = component && candidate.instanceId
-                ? `${candidate.instanceId}__${action.overlayNodeId}`
-                : action.overlayNodeId;
-              if (overlayNode?.overlay) setOverlayVisibility(pageScopeId, overlayId, true);
-              return;
-            }
-            if (action.type === 'closeOverlay') {
-              const overlayId = candidate.instanceScoped && candidate.instanceId && action.overlayNodeId
-                ? `${candidate.instanceId}__${action.overlayNodeId}`
-                : action.overlayNodeId;
-              closeOverlayVisibility(pageScopeId, overlayId);
-              return;
-            }
-            const resolvedAction = candidate.instanceScoped && candidate.instanceId &&
-              action.type === 'scrollToSection'
-              ? { ...action, sectionId: `${candidate.instanceId}__${action.sectionId}` }
-              : action;
-            onPrototypeAction?.(resolvedAction, candidate.scopeId);
           }).catch(() => {
-            // Fail closed: a lazy runtime load failure must never trigger a different action.
+            // Runtime loading failures must not mutate the active Prototype state.
           });
-        }
-      }
-    };
-    document.addEventListener('folio-scroll-progress', handleScrollProgress as EventListener);
+        },
+        onSideEffect: (candidate, _match, action) => {
+          if (action.type === 'openOverlay') {
+            const component = candidate.instanceScoped && candidate.componentId
+              ? components.find((item) => item.id === candidate.componentId)
+              : undefined;
+            const overlayNode = component
+              ? component.document.nodes.find((node) => node.id === action.overlayNodeId)
+              : pageDocument?.nodes.find((node) => node.id === action.overlayNodeId);
+            const overlayId = component && candidate.instanceId
+              ? `${candidate.instanceId}__${action.overlayNodeId}`
+              : action.overlayNodeId;
+            if (overlayNode?.overlay) setOverlayVisibility(pageScopeId, overlayId, true);
+            return;
+          }
+          if (action.type === 'closeOverlay') {
+            const overlayId = candidate.instanceScoped && candidate.instanceId && action.overlayNodeId
+              ? `${candidate.instanceId}__${action.overlayNodeId}`
+              : action.overlayNodeId;
+            closeOverlayVisibility(pageScopeId, overlayId);
+            return;
+          }
+          const resolvedAction = candidate.instanceScoped && candidate.instanceId &&
+            action.type === 'scrollToSection'
+            ? { ...action, sectionId: `${candidate.instanceId}__${action.sectionId}` }
+            : action;
+          onPrototypeAction?.(resolvedAction, candidate.scopeId);
+        },
+      });
+    }).catch(() => {
+      // The optional scroll bridge stays inert if its lazy module cannot load.
+    });
     return () => {
       disposed = true;
-      document.removeEventListener('folio-scroll-progress', handleScrollProgress as EventListener);
+      detach?.();
     };
   }, [
     activePage.prototypeScope,
-    activePage.id,
     components,
     closeOverlayVisibility,
     currentStateForScope,
