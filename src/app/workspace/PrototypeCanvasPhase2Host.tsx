@@ -1,12 +1,17 @@
 import { lazy, Suspense } from 'preact/compat';
-import { useEffect, useState } from 'preact/hooks';
+import { useCallback, useEffect, useState } from 'preact/hooks';
 import type {
   FolioProject,
   PrototypeScopeKind,
 } from '../../core/document/types';
 import type { MainCanvasCommandClient } from '../mainCanvasCommandClient';
 import type { EditorTarget } from '../editorContext';
-import type { PrototypeScopeUiMemory } from './prototypeScopeUiMemory';
+import {
+  DEFAULT_PROTOTYPE_SCOPE_UI_MEMORY,
+  readPrototypeScopeUiMemory,
+  updatePrototypeScopeUiMemory,
+  type PrototypeScopeUiMemory,
+} from './prototypeScopeUiMemory';
 
 const LazyPrototypeCanvasWorkspace = lazy(() =>
   import('./PrototypeCanvasWorkspace').then((module) => ({ default: module.PrototypeCanvasWorkspace })),
@@ -21,8 +26,6 @@ export interface PrototypeCanvasPhase2HostProps {
   activeEditorId: EditorTarget;
   editingComponentId?: string | null;
   previewStateId?: string | null;
-  uiMemory: PrototypeScopeUiMemory;
-  onUiMemoryChange: (scopeId: string, patch: Partial<PrototypeScopeUiMemory>) => void;
   commandClient: MainCanvasCommandClient;
   onClose: () => void;
   onSelectStatePreview?: (scopeId: string, stateId: string) => void;
@@ -36,8 +39,6 @@ export function PrototypeCanvasPhase2Host({
   activeEditorId,
   editingComponentId,
   previewStateId,
-  uiMemory,
-  onUiMemoryChange,
   commandClient,
   onClose,
   onSelectStatePreview,
@@ -51,6 +52,10 @@ export function PrototypeCanvasPhase2Host({
   const scopeKind: PrototypeScopeKind = componentOwner ? 'component' : 'page';
   const ownerId = owner?.id ?? activePageId;
   const scopeId = `${scopeKind}:${ownerId}`;
+  const [graphMemoryByScope, setGraphMemoryByScope] = useState(readPrototypeScopeUiMemory);
+  const graphUiMemory = graphMemoryByScope[scopeId] ?? DEFAULT_PROTOTYPE_SCOPE_UI_MEMORY;
+  const updateGraphUiMemory = useCallback((patch: Partial<PrototypeScopeUiMemory>) =>
+    setGraphMemoryByScope((current) => updatePrototypeScopeUiMemory(current, scopeId, patch)), [scopeId]);
   const [logicEdgeId, setLogicEdgeId] = useState<string | null>(null);
   const logicEdge = logicEdgeId ? owner?.prototypeScope?.transitions[logicEdgeId] : undefined;
   const nodes = owner?.document.nodes.map((node) => ({
@@ -74,8 +79,8 @@ export function PrototypeCanvasPhase2Host({
           ownerId={ownerId}
           scope={owner?.prototypeScope}
           previewStateId={previewStateId}
-          uiMemory={uiMemory}
-          onUiMemoryChange={(patch) => onUiMemoryChange(scopeId, patch)}
+          uiMemory={graphUiMemory}
+          onUiMemoryChange={updateGraphUiMemory}
           nodes={nodes}
           commandClient={commandClient}
           onClose={onClose}
