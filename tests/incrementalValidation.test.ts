@@ -214,4 +214,46 @@ describe('Incremental Project Validation Equivalence', () => {
     expect(validateProjectIncremental(previous, cyclicParent)).toEqual(validateProject(cyclicParent));
     expect(validateProjectIncremental(previous, cyclicParent).ok).toBe(false);
   });
+
+  it('does not bypass Prototype AST validation when a page scope changes', () => {
+    const previous = buildMultiPageProject();
+    const scopedPrevious = freezeImmutableGraph({
+      ...previous,
+      pages: previous.pages.map((page, index) => index !== 0 ? page : ({
+        ...page,
+        prototypeScope: {
+          schemaVersion: 1 as const,
+          scopeId: `page:${page.id}`,
+          scopeKind: 'page' as const,
+          initialStateId: 'base',
+          states: {
+            base: {
+              id: 'base',
+              name: 'Base',
+              layer: 'base' as const,
+              propertyOverrides: {},
+              addedNodeIds: [],
+              graphPosition: { x: 0, y: 0 },
+            },
+          },
+          transitions: {},
+        },
+      })),
+    });
+    expect(validateProject(scopedPrevious).ok).toBe(true);
+
+    const invalidCandidate: FolioProject = {
+      ...scopedPrevious,
+      pages: scopedPrevious.pages.map((page, index) => index !== 0 ? page : ({
+        ...page,
+        prototypeScope: { ...page.prototypeScope!, initialStateId: 'missing-state' },
+      })),
+    };
+    const fullResult = validateProject(invalidCandidate);
+    const incrementalResult = validateProjectIncremental(scopedPrevious, invalidCandidate);
+
+    expect(fullResult.ok).toBe(false);
+    expect(incrementalResult).toEqual(fullResult);
+  });
+
 });

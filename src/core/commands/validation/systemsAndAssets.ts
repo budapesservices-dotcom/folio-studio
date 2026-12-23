@@ -93,8 +93,28 @@ export function validatePrototypeScopeUpdatePayload(
         (mutation.coalesceKey !== undefined && !isNonEmptyString(mutation.coalesceKey, 160))) {
       return invalid('INVALID_PAYLOAD', 'A graph-position update requires finite coordinates and an optional coalesceKey.');
     }
+  } else if (kind === 'transition.create' || kind === 'transition.update' ||
+      kind === 'transition.delete' || kind === 'transition.custom-logic.detach' ||
+      kind === 'transition.custom-logic.attach' || kind === 'transition.custom-logic.update') {
+    const create = kind === 'transition.create', update = kind === 'transition.update';
+    const customLogic = kind === 'transition.custom-logic.attach' || kind === 'transition.custom-logic.update';
+    const edge = mutation.edge, patch = mutation.patch;
+    const addressValid = create
+      ? isRecord(edge) && isNonEmptyString(edge.id, 128) && isNonEmptyString(edge.sourceStateId, 128) &&
+        (edge.targetStateId === undefined || isNonEmptyString(edge.targetStateId, 128))
+      : isNonEmptyString(mutation.transitionId, 128);
+    const patchValid = !update || (isRecord(patch) && Object.keys(patch).length > 0 &&
+      hasOnlyKeys(patch, ['sourceStateId', 'sourceNodeId', 'targetStateId', 'trigger', 'action', 'motion']) &&
+      ['sourceStateId', 'sourceNodeId', 'targetStateId'].every((key) =>
+        patch[key] === undefined || isNonEmptyString(patch[key], 128)));
+    if (!hasOnlyKeys(mutation, create ? ['type', 'edge'] : update ? ['type', 'transitionId', 'patch']
+      : kind === 'transition.delete' || kind === 'transition.custom-logic.detach'
+        ? ['type', 'transitionId'] : ['type', 'transitionId', 'customLogicPatch']) ||
+        !addressValid || !patchValid || (customLogic && !isRecord(mutation.customLogicPatch))) {
+      return invalid('INVALID_PAYLOAD', 'The prototype transition mutation is malformed.');
+    }
   } else {
-    return invalid('INVALID_PAYLOAD', 'The prototype mutation type is not supported in Phase 1.');
+    return invalid('INVALID_PAYLOAD', 'The prototype mutation type is not supported.');
   }
   return { ok: true, value: {
     scopeId: data.scopeId, scopeKind: data.scopeKind, ownerId: data.ownerId,

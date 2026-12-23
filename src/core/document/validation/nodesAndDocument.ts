@@ -117,6 +117,7 @@ function isCommonNode(value: Record<string, unknown>): boolean {
     (value.cursor === undefined || CURSOR_TYPES.has(String(value.cursor))) &&
     (value.pointerEvents === undefined || AUTO_NONE_VALUES.has(String(value.pointerEvents))) &&
     (value.userSelect === undefined || AUTO_NONE_VALUES.has(String(value.userSelect))) &&
+    (value.disabled === undefined || typeof value.disabled === 'boolean') &&
     (value.transition === undefined || isNodeTransitionConfig(value.transition)) &&
     (value.stateOverrides === undefined || isNodeStateOverrides(value.stateOverrides)) &&
     (value.surface3d === undefined || isNodeSurface3D(value.surface3d)) &&

@@ -157,7 +157,7 @@ function prototypeEventDiagnosticsExpression(workspace, nodeId) {
       storageMemory: (() => {
         const scopeId = document.querySelector('.prototype-canvas-panel small')?.textContent;
         return scopeId
-          ? JSON.parse(localStorage.getItem('folio.prototype-canvas.editor-memory.v1') || '{}')[scopeId] ?? null
+          ? JSON.parse(localStorage.getItem('folio.prototype-canvas.runtime-memory.v1') || '{}')[scopeId] ?? null
           : null;
       })(),
       targetSvgWorkspace: target?.closest('svg')?.getAttribute('data-workspace') ?? null,
@@ -235,16 +235,129 @@ describe('Prototype Canvas Phase 1 render gate and state freeze (Chromium)', () 
       );
       expect(chunksAfter.length).toBeGreaterThan(0);
 
-      await browser.click('.prototype-canvas-toolbar button');
-      await waitFor(browser, 'document.querySelectorAll("[data-state-id]").length === 1', 'first state creation');
-      await browser.click('.prototype-canvas-toolbar button');
-      await waitFor(browser, 'document.querySelectorAll("[data-state-id]").length === 2', 'second state creation');
-      await waitFor(browser, 'JSON.parse(localStorage.getItem("folio.prototype-canvas.editor-memory.v1") || "{}")[document.querySelector(".prototype-canvas-panel small").textContent]?.editPreviewStateId', 'scoped state preview memory');
+      await browser.click('[data-testid="prototype-create-default-state"]');
+      await waitFor(browser, 'document.querySelectorAll("[data-state-id]").length === 1', 'first Base state creation');
+      await browser.click('[data-testid="prototype-create-state"]');
+      await waitFor(browser, 'document.querySelectorAll("[data-state-id]").length === 2', 'second Modifier state creation');
+      await waitFor(browser, 'JSON.parse(localStorage.getItem("folio.prototype-canvas.runtime-memory.v1") || "{}")[document.querySelector(".prototype-canvas-panel small").textContent]?.editPreviewStateId', 'scoped state preview memory');
 
-      const interactionRuntimeBefore = await browser.evaluate(
+      for (let zoomStep = 0; zoomStep < 6; zoomStep += 1) {
+        await browser.click('[aria-label="Zoom out prototype graph"]');
+      }
+      await waitFor(browser, 'document.querySelector(".prototype-graph-tools")?.textContent?.includes("53%")', 'fit both transition connector ports inside the graph viewport');
+      const wireGesture = await browser.evaluate(`(() => {
+        const scopeId = document.querySelector('.prototype-canvas-panel small')?.textContent ?? '';
+        const runtimeMemory = JSON.parse(localStorage.getItem('folio.prototype-canvas.runtime-memory.v1') || '{}')[scopeId];
+        const activeStateId = runtimeMemory?.editPreviewStateId;
+        const source = Array.from(document.querySelectorAll('[data-prototype-connect-source]'))
+          .find((candidate) => candidate.dataset.prototypeConnectSource === activeStateId);
+        const target = Array.from(document.querySelectorAll('[data-prototype-connect-target]'))
+          .find((candidate) => candidate.dataset.prototypeConnectTarget !== activeStateId);
+        if (!source || !target) throw new Error('Prototype graph connection handles for the active preview state are missing.');
+        return {
+          source: source.dataset.prototypeConnectSource,
+          target: target.dataset.prototypeConnectTarget,
+          sourceSelector: '[data-prototype-connect-source="' + source.dataset.prototypeConnectSource + '"]',
+          targetSelector: '[data-prototype-connect-target="' + target.dataset.prototypeConnectTarget + '"]',
+        };
+      })()`);
+      expect(wireGesture.source).not.toBe(wireGesture.target);
+      await browser.drag(wireGesture.sourceSelector, wireGesture.targetSelector);
+      await waitFor(browser, 'document.querySelectorAll("[data-edge-id]").length === 1', 'drag state graph connection');
+      await browser.evaluate(`(() => {
+        const edge = document.querySelector('[data-edge-id]');
+        edge?.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+      })()`);
+      await waitFor(browser, '!!document.querySelector("[data-testid=prototype-edge-inspector]")', 'transition quick inspector');
+      await browser.click('[data-testid="prototype-inspector-toggle"]');
+      await waitFor(browser, 'document.querySelector("[data-testid=prototype-inspector-toggle]")?.getAttribute("aria-expanded") === "false" && !document.querySelector("[data-testid=prototype-edge-inspector]") && !document.querySelector("[data-testid=prototype-state-inspector]")', 'hide both graph inspectors');
+      await waitFor(browser, 'Object.values(JSON.parse(localStorage.getItem("folio.prototype-canvas.graph-ui-memory.v1") || "{}")).some((memory) => memory.inspectorOpen === false)', 'persist inspector closed state');
+      await browser.click('[data-testid="prototype-inspector-toggle"]');
+      await waitFor(browser, 'document.querySelector("[data-testid=prototype-inspector-toggle]")?.getAttribute("aria-expanded") === "true" && !!document.querySelector("[data-testid=prototype-edge-inspector]")', 'restore selected edge inspector');
+      await browser.evaluate(`(() => {
+        const button = Array.from(document.querySelectorAll('button')).find((item) => item.textContent.includes('Attach Custom Logic'));
+        button?.click();
+      })()`);
+      await waitFor(browser, '!!document.querySelector("[data-testid=prototype-custom-logic-badge]")', 'attach Custom Logic fragment');
+      await browser.click('[data-testid="prototype-custom-logic-badge"]');
+      await waitFor(browser, '!!document.querySelector("[role=dialog][aria-label=\\"Custom Logic editor\\"]")', 'X-Ray Node Logic projection');
+      const projectionEvidence = await browser.evaluate(`(() => ({
+        visible: !!document.querySelector('[role="dialog"][aria-label="Custom Logic editor"]'),
+        projectGraphCount: window.__folioEditorStore?.getState?.().editorState?.project?.logicGraphs?.length ?? null,
+      }))()`);
+      expect(projectionEvidence.visible).toBe(true);
+      await browser.evaluate(`(() => {
+        const close = document.querySelector('.prototype-edge-logic-header button');
+        close?.click();
+      })()`);
+      await waitFor(browser, '!document.querySelector("[role=dialog][aria-label=\\"Custom Logic editor\\"]")', 'close X-Ray projection');
+      await browser.evaluate(`(() => {
+        const button = Array.from(document.querySelectorAll('button')).find((item) => item.textContent.includes('Detach Custom Logic'));
+        button?.click();
+      })()`);
+      await waitFor(browser, '!document.querySelector("[data-testid=prototype-custom-logic-badge]")', 'detach edge Custom Logic');
+
+      await browser.evaluate(`(() => {
+        const trigger = document.querySelector('[data-testid="prototype-edge-inspector"] select');
+        if (!trigger) throw new Error('Transition trigger control is missing.');
+        trigger.value = 'scrollTrigger';
+        trigger.dispatchEvent(new Event('change', { bubbles: true }));
+      })()`);
+      await waitFor(browser, '!!document.querySelector("[data-testid=prototype-scroll-trigger-fields]")', 'scroll-trigger configuration');
+      const scrollConfig = await browser.evaluate(`(() => {
+        const fields = document.querySelector('[data-testid="prototype-scroll-trigger-fields"]');
+        const section = fields?.querySelector('select');
+        const range = fields?.querySelectorAll('input[type="number"]');
+        if (!section || !range || range.length !== 2 || !section.value) throw new Error('Scroll trigger section/range controls are incomplete.');
+        range[0].value = '0.2';
+        range[0].dispatchEvent(new Event('input', { bubbles: true }));
+        range[0].dispatchEvent(new Event('change', { bubbles: true }));
+        range[1].value = '0.8';
+        range[1].dispatchEvent(new Event('input', { bubbles: true }));
+        range[1].dispatchEvent(new Event('change', { bubbles: true }));
+        return { sectionId: section.value, start: range[0].value, end: range[1].value };
+      })()`);
+      expect(Number(scrollConfig.start)).toBe(0.2);
+      expect(Number(scrollConfig.end)).toBe(0.8);
+      const interactionRuntimeBeforeFirstInteract = await browser.evaluate(
         'performance.getEntriesByType("resource").map((entry)=>entry.name).filter((name)=>/scopeEventEvaluator|scopeTransitionAnimation/.test(name))',
       );
-      expect(interactionRuntimeBefore).toEqual([]);
+      expect(interactionRuntimeBeforeFirstInteract).toEqual([]);
+      await browser.click('[data-testid="main-prototype-interact-mode"]');
+      await waitFor(browser, 'document.querySelector("[data-testid=main-prototype-interact-mode]")?.getAttribute("aria-pressed") === "true"', 'Interact Mode for scroll bridge');
+      await waitFor(browser, 'performance.getEntriesByType("resource").some((entry) => entry.name.includes("prototypeScrollExperienceBridge"))', 'lazy Scroll Experience bridge chunk');
+      await browser.evaluate(`(() => {
+        document.dispatchEvent(new CustomEvent('folio-scroll-progress', {
+          detail: {
+            clipId: 'prototype-browser-scroll',
+            sectionId: ${JSON.stringify(scrollConfig.sectionId)},
+            scrollContainerNodeId: null,
+            componentId: null,
+            instanceId: null,
+            targetNodeIds: [],
+            progress: 0.5,
+            timeMs: 0,
+          },
+        }));
+      })()`);
+      await waitFor(
+        browser,
+        'window.__folioPrototypeBridgeDebug?.some((entry) => (entry.stage === "transition-animation-started" || entry.stage === "transition-has-no-animation-tracks" || entry.stage === "transition-committed-without-animation") && entry.toStateId === ' + JSON.stringify(wireGesture.target) + ')',
+        'Scroll Experience drives Prototype Main Canvas transition',
+      );
+      await browser.click('[data-testid="main-prototype-edit-mode"]');
+      await waitFor(browser, 'document.querySelector("[data-testid=main-prototype-edit-mode]")?.getAttribute("aria-pressed") === "true"', 'return to Edit Mode after scroll transition');
+      await browser.evaluate(`(() => {
+        const button = Array.from(document.querySelectorAll('[data-testid="prototype-edge-inspector"] button'))
+          .find((item) => item.textContent.includes('Delete edge'));
+        button?.click();
+      })()`);
+      await waitFor(browser, 'document.querySelectorAll("[data-edge-id]").length === 0', 'delete transition edge');
+
+      const interactionRuntimeAfterScroll = await browser.evaluate(
+        'performance.getEntriesByType("resource").map((entry)=>entry.name).filter((name)=>/scopeEventEvaluator|scopeTransitionAnimation/.test(name))',
+      );
+      expect(interactionRuntimeAfterScroll.length).toBeGreaterThan(0);
 
       await browser.click('[data-testid="main-prototype-interact-mode"]');
       await waitFor(browser, 'document.querySelector("[data-testid=main-prototype-interact-mode]")?.getAttribute("aria-pressed") === "true"', 'Interact Mode');
@@ -264,7 +377,7 @@ describe('Prototype Canvas Phase 1 render gate and state freeze (Chromium)', () 
       const resetControlEvidence = await browser.evaluate(`(() => ({
         controls: Array.from(document.querySelectorAll('.prototype-mode-controls')).map((control) => control.outerHTML),
         bridgeTrace: window.__folioPrototypeBridgeDebug ?? [],
-        storageMemory: JSON.parse(localStorage.getItem('folio.prototype-canvas.editor-memory.v1') || '{}')
+        storageMemory: JSON.parse(localStorage.getItem('folio.prototype-canvas.runtime-memory.v1') || '{}')
           [document.querySelector('.prototype-canvas-panel small')?.textContent ?? ''] ?? null,
         editingLabel: document.querySelector('[data-testid="main-editing-state"]')?.textContent ?? null,
         editModePressed: document.querySelector('[data-testid="main-prototype-edit-mode"]')?.getAttribute('aria-pressed') ?? null,
@@ -289,7 +402,7 @@ describe('Prototype Canvas Phase 1 render gate and state freeze (Chromium)', () 
       await browser.click('[data-testid="prototype-canvas-toggle"]');
       await waitFor(browser, 'document.querySelectorAll("[data-state-id]").length === 2', 'scoped card memory restore');
       const memoryAfterRemount = await browser.evaluate(
-        'JSON.parse(localStorage.getItem("folio.prototype-canvas.v1:" + document.querySelector(".prototype-canvas-panel small").textContent) || "{}")',
+        'JSON.parse(localStorage.getItem("folio.prototype-canvas.graph-ui-memory.v1") || "{}")[document.querySelector(".prototype-canvas-panel small").textContent] || {}',
       );
       expect(memoryAfterRemount.selectedStateId).toBeTruthy();
     } catch (error) {
@@ -601,7 +714,7 @@ describe('Prototype Canvas Phase 1 render gate and state freeze (Chromium)', () 
       const resetEvidence = await browser.evaluate(`(() => ({
         editingState: !!document.querySelector('[data-testid="main-editing-state"]'),
         initialState: Array.from(document.querySelectorAll('.prototype-state-card em')).map((node)=>node.textContent),
-        closedOverrideMemory: JSON.parse(localStorage.getItem('folio.prototype-canvas.editor-memory.v1') || '{}')
+        closedOverrideMemory: JSON.parse(localStorage.getItem('folio.prototype-canvas.runtime-memory.v1') || '{}')
           [document.querySelector('.prototype-canvas-panel small').textContent]?.editPreviewStateId ?? null,
       }))()`);
       expect(resetEvidence.editingState).toBe(false);
@@ -619,7 +732,7 @@ describe('Prototype Canvas Phase 1 render gate and state freeze (Chromium)', () 
       await browser.click(drawerLayerSelector);
       await waitFor(
         browser,
-        'JSON.parse(localStorage.getItem("folio.prototype-canvas.editor-memory.v1") || "{}")[document.querySelector(".prototype-canvas-panel small").textContent]?.autoRevealNodeIds?.includes("drawer-panel")',
+        'JSON.parse(localStorage.getItem("folio.prototype-canvas.runtime-memory.v1") || "{}")[document.querySelector(".prototype-canvas-panel small").textContent]?.autoRevealNodeIds?.includes("drawer-panel")',
         'hidden DrawerPanel Auto-Reveal UI memory',
       );
       await waitFor(
@@ -842,7 +955,7 @@ describe('Prototype Canvas Phase 1 render gate and state freeze (Chromium)', () 
       await browser.click('[data-testid="component-reset-prototype-state"]');
       await waitFor(
         browser,
-        '!JSON.parse(localStorage.getItem("folio.prototype-canvas.editor-memory.v1") || "{}")["component:" + "component-prototype-menu"]?.editPreviewStateId',
+        '!JSON.parse(localStorage.getItem("folio.prototype-canvas.runtime-memory.v1") || "{}")["component:" + "component-prototype-menu"]?.editPreviewStateId',
         'component preview reset to Initial State',
       );
       const persistedInitialState = await browser.evaluate(`(async () => {

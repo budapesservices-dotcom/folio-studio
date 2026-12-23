@@ -2231,7 +2231,8 @@ export interface LivePreviewScrollClipDescriptor {
   className: string;
   keyframePrefix: string;
   durationMs: number;
-  targetNodeIds: string[];
+  componentId?: string;
+  instanceId?: string;
   scrollTrigger: ScrollTriggerConfig;
 }
 
@@ -2253,7 +2254,8 @@ export function compilePageScrollClipDescriptors(
       className: entry.cssClassName,
       keyframePrefix: `folio-kf-${slugifyMotionId(entry.scopedClipId)}-`,
       durationMs: entry.clip.durationMs,
-      targetNodeIds: [...entry.targetNodeIds],
+      ...(entry.owner.componentId ? { componentId: entry.owner.componentId } : {}),
+      ...(entry.owner.instanceId ? { instanceId: entry.owner.instanceId } : {}),
       scrollTrigger: entry.clip.scrollTrigger!,
     }));
 }
@@ -2427,7 +2429,9 @@ function buildLivePreviewScrollRuntime(serialized: string): string {
     '        if(!an||typeof an.animationName!=="string"||an.animationName.indexOf(c.keyframePrefix)!==0)continue;',
     '        try{an.pause();an.currentTime=timeMs;}catch(_e){}',
     '      }',
-    '      try{document.dispatchEvent(new CustomEvent("folio-scroll-progress",{detail:{clipId:c.id,progress:progress,timeMs:timeMs}}));}catch(_e){}',
+    '      var progressDetail={clipId:c.id,sectionId:c.scrollTrigger.triggerNodeId||null,componentId:c.componentId||null,instanceId:c.instanceId||null,progress:progress,timeMs:timeMs};',
+    '      try{document.dispatchEvent(new CustomEvent("folio-scroll-progress",{detail:progressDetail}));}catch(_e){}',
+    '      try{if(window.parent&&window.parent!==window)window.parent.postMessage({type:"folio-scroll-progress",detail:progressDetail},"*");}catch(_e){}',
     '    }',
     '  }',
     '  var measureScheduled=false;',
