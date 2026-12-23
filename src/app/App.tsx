@@ -719,8 +719,15 @@ export function App() {
         return;
       }
       if (action.newTab) {
-        const opened = window.open(target.toString(), '_blank', 'noopener,noreferrer');
-        if (!opened) setNotice('The browser blocked the Prototype external link popup.');
+        const link = document.createElement('a');
+        link.href = target.toString();
+        link.target = '_blank';
+        link.rel = 'noopener noreferrer';
+        link.referrerPolicy = 'no-referrer';
+        link.hidden = true;
+        document.body.appendChild(link);
+        link.click();
+        link.remove();
       } else {
         window.location.assign(target.toString());
       }
