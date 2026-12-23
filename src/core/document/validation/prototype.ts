@@ -230,11 +230,9 @@ export function isPrototypeScopeAST(
           ? [edge.action.stateAId, edge.action.stateBId]
           : [];
       const statesById = value.states as Record<string, unknown>;
-      if (modifierTargetIds.length === 0 ||
-          modifierTargetIds.some((stateId) => {
-            const targetState = statesById[stateId];
-            return !isRecord(targetState) || targetState.layer !== 'modifier';
-          })) return false;
+      if (!isRecord(statesById[edge.sourceStateId]) || statesById[edge.sourceStateId].layer !== 'base' ||
+          modifierTargetIds.length === 0 ||
+          modifierTargetIds.some((stateId) => !isRecord(statesById[stateId]) || statesById[stateId].layer !== 'modifier')) return false;
     }
   }
   return true;
