@@ -282,14 +282,6 @@ export default defineConfig(({ command, mode }) => {
               entriesAware: true,
             },
             {
-              name: 'inspector-panel',
-              test: (id) =>
-                id.includes('/src/app/workspace/Inspector') ||
-                id.includes('/src/app/InspectorPanel'),
-              priority: 40,
-              entriesAware: true,
-            },
-            {
               name: 'studio-engines',
               test: (id) =>
                 id.includes('/src/engines/layout/') ||
