@@ -63,6 +63,7 @@ export function PrototypeCanvasPhase2Host({
     name: node.name,
     type: node.type,
     supportsFill: 'style' in node && 'fill' in node.style,
+    overlay: node.overlay === true,
   })) ?? [];
 
   useEffect(() => {
@@ -77,6 +78,8 @@ export function PrototypeCanvasPhase2Host({
           scopeId={scopeId}
           scopeKind={scopeKind}
           ownerId={ownerId}
+          activePageId={activePageId}
+          pages={project.pages.map((page) => ({ id: page.id, name: page.name }))}
           scope={owner?.prototypeScope}
           previewStateId={previewStateId}
           uiMemory={graphUiMemory}
