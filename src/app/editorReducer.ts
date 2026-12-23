@@ -292,7 +292,8 @@ function applyPrototypeScopeMutation(
   }
   if (current.scopeId !== scopeId || current.scopeKind !== scopeKind) return null;
   if (mutation.type === 'state.create') {
-    if (current.states[mutation.state.id] || Object.keys(current.states).length >= 128) return null;
+    if (current.states[mutation.state.id] || Object.keys(current.states).length >= 128 ||
+        mutation.state.layer === 'base') return null;
     return { ...current, states: { ...current.states, [mutation.state.id]: mutation.state } };
   }
 
@@ -363,7 +364,7 @@ function applyPrototypeScopeMutation(
     case 'state.rename':
       return { ...current, states: { ...current.states, [mutation.stateId]: { ...existing, name: mutation.name } } };
     case 'state.delete': {
-      if (Object.keys(current.states).length <= 1) return null;
+      if (Object.keys(current.states).length <= 1 || existing.layer === 'base') return null;
       const states = { ...current.states };
       delete states[mutation.stateId];
       const transitions = Object.fromEntries(Object.entries(current.transitions).filter(([, edge]) =>
@@ -375,7 +376,7 @@ function applyPrototypeScopeMutation(
         initialStateId: current.initialStateId === mutation.stateId ? Object.keys(states)[0] : current.initialStateId };
     }
     case 'initial.set':
-      return { ...current, initialStateId: mutation.stateId };
+      return existing.layer === 'base' ? { ...current, initialStateId: mutation.stateId } : null;
     case 'override.upsert':
       return { ...current, states: { ...current.states, [mutation.stateId]: { ...existing,
         propertyOverrides: { ...existing.propertyOverrides,
