@@ -695,6 +695,9 @@ export function usePrototypeCanvasWorkspaceBridge({
 
   const setPageMode = useCallback((mode: PrototypeCanvasMode) => {
     if (mode === 'interact') {
+      void import('../../engines/prototype/prototypeInteractionBridge').catch((error: unknown) => {
+        console.error('FOLIO could not preload the Prototype interaction bridge:', error);
+      });
       void loadPrototypeScopeEventRuntime().catch((error: unknown) => {
         console.error('FOLIO could not preload the Prototype interaction runtime:', error);
       });
@@ -734,6 +737,9 @@ export function usePrototypeCanvasWorkspaceBridge({
 
   const setComponentMode = useCallback((mode: PrototypeCanvasMode) => {
     if (mode === 'interact') {
+      void import('../../engines/prototype/prototypeInteractionBridge').catch((error: unknown) => {
+        console.error('FOLIO could not preload the Prototype interaction bridge:', error);
+      });
       void loadPrototypeScopeEventRuntime().catch((error: unknown) => {
         console.error('FOLIO could not preload the Prototype interaction runtime:', error);
       });
