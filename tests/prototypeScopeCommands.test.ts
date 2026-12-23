@@ -272,4 +272,46 @@ describe('Prototype transition graph and edge-owned Custom Logic', () => {
       'schemaVersion', 'scopeId', 'scopeKind', 'initialStateId', 'states', 'transitions',
     ]);
   });
+  it('rejects malformed transition scalar IDs and missing Custom Logic fragments at the command boundary', () => {
+    const f = createFixture();
+    expect(f.mutate({
+      type: 'transition.create',
+      edge: {
+        id: 'edge-validation',
+        sourceStateId: 'closed',
+        targetStateId: 'open',
+        trigger: { type: 'click' },
+        action: { type: 'setState', targetStateId: 'open' },
+        motion: { easing: 'linear', durationMs: 120 },
+      },
+    }).status).toBe('applied');
+    const before = f.store.getSnapshot().projectRevision;
+
+    expect(f.mutate({
+      type: 'transition.update',
+      transitionId: 'edge-validation',
+      patch: { sourceStateId: 42 },
+    }).status).toBe('rejected');
+    expect(f.mutate({
+      type: 'transition.custom-logic.attach',
+      transitionId: 'edge-validation',
+    }).status).toBe('rejected');
+    expect(f.mutate({
+      type: 'transition.custom-logic.update',
+      transitionId: 'edge-validation',
+      customLogicPatch: null,
+    }).status).toBe('rejected');
+    expect(f.mutate({
+      type: 'transition.create',
+      edge: {
+        id: 'edge-invalid-source',
+        sourceStateId: 42,
+        trigger: { type: 'click' },
+        action: { type: 'setState', targetStateId: 'open' },
+        motion: { easing: 'linear', durationMs: 120 },
+      },
+    }).status).toBe('rejected');
+    expect(f.store.getSnapshot().projectRevision).toBe(before);
+  });
+
 });
