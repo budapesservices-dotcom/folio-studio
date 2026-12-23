@@ -31,15 +31,15 @@ export interface PrototypeScrollExperienceBridgeOptions {
   activePageScope?: PrototypeScopeAST;
   components: readonly ComponentDefinition[];
   pageDocument?: FolioDocument | null;
-  pageAmbientOverrides: Readonly<Record<string, PrototypeNodeOverride>>;
+  pageAmbientOverrides?: Readonly<Record<string, PrototypeNodeOverride>>;
   getCurrentState: (candidate: PrototypeScrollScopeCandidate) => string;
-  componentInstanceStateByPageScopeRef: { current: Map<string, Map<string, string>> };
-  setComponentInstanceOverridesByPageScope: (
+  componentInstanceStateByPageScopeRef?: { current: Map<string, Map<string, string>> };
+  setComponentInstanceOverridesByPageScope?: (
     updater: (current: Record<string, Readonly<Record<string, PrototypeNodeOverride>>>) =>
       Record<string, Readonly<Record<string, PrototypeNodeOverride>>>,
   ) => void;
-  loadRuntime: () => Promise<PrototypeScopeEventRuntime>;
-  runScopeTransition: (
+  loadRuntime?: () => Promise<PrototypeScopeEventRuntime>;
+  runScopeTransition?: (
     scopeId: string,
     scope: PrototypeScopeAST,
     document: FolioDocument | null,
@@ -50,9 +50,20 @@ export interface PrototypeScrollExperienceBridgeOptions {
     transition: import('../../core/document/types').PrototypeTransitionEdge,
     runtime: PrototypeScopeEventRuntime,
   ) => void;
-  setOverlayVisibility: (scopeId: string, nodeId: string, visible: boolean) => void;
-  closeOverlayVisibility: (scopeId: string, nodeId?: string) => void;
+  setOverlayVisibility?: (scopeId: string, nodeId: string, visible: boolean) => void;
+  closeOverlayVisibility?: (scopeId: string, nodeId?: string) => void;
   onPrototypeAction?: (action: PrototypeAction, scopeId: string) => void;
+  onStateAction?: (
+    candidate: PrototypeScrollScopeCandidate,
+    match: PrototypeScopeActionMatch,
+    targetStateId: string,
+    targetInstanceId: string | null,
+  ) => void;
+  onSideEffect?: (
+    candidate: PrototypeScrollScopeCandidate,
+    match: PrototypeScopeActionMatch,
+    action: PrototypeAction,
+  ) => void;
 }
 
 function resolveInstanceOverrides(
@@ -161,7 +172,10 @@ export function attachPrototypeScrollExperienceBridge(
           const targetInstanceId = action.type === 'setState'
             ? (action.targetInstanceId ?? (candidate.instanceScoped ? candidate.instanceId : null))
             : (candidate.instanceScoped ? candidate.instanceId : null);
-          if (targetInstanceId) {
+          if (options.onStateAction) {
+            options.onStateAction(candidate, match, targetStateId, targetInstanceId);
+          } else if (targetInstanceId && options.setComponentInstanceOverridesByPageScope &&
+              options.componentInstanceStateByPageScopeRef) {
             const nextOverrides = resolveInstanceOverrides(candidate.scope, targetStateId, targetInstanceId);
             options.setComponentInstanceOverridesByPageScope((current) => {
               const merged = { ...(current[options.pageScopeId] ?? {}) };
@@ -173,17 +187,21 @@ export function attachPrototypeScrollExperienceBridge(
             const states = options.componentInstanceStateByPageScopeRef.current.get(options.pageScopeId) ?? new Map<string, string>();
             states.set(targetInstanceId, targetStateId);
             options.componentInstanceStateByPageScopeRef.current.set(options.pageScopeId, states);
-          } else {
+          } else if (!targetInstanceId && options.loadRuntime && options.runScopeTransition) {
             void options.loadRuntime().then((runtime) => {
               if (disposed) return;
-              options.runScopeTransition(
+              options.runScopeTransition!(
                 candidate.scopeId, candidate.scope, options.pageDocument ?? null, 'main',
-                options.pageAmbientOverrides, match.fromStateId, targetStateId, match.transition, runtime,
+                options.pageAmbientOverrides ?? {}, match.fromStateId, targetStateId, match.transition, runtime,
               );
             }).catch(() => {
               // Runtime loading failures must not mutate the active Prototype state.
             });
           }
+          continue;
+        }
+        if (options.onSideEffect) {
+          options.onSideEffect(candidate, match, action);
           continue;
         }
         if (action.type === 'openOverlay') {
@@ -196,14 +214,14 @@ export function attachPrototypeScrollExperienceBridge(
           const overlayId = component && candidate.instanceId
             ? `${candidate.instanceId}__${action.overlayNodeId}`
             : action.overlayNodeId;
-          if (overlayNode?.overlay) options.setOverlayVisibility(options.pageScopeId, overlayId, true);
+          if (overlayNode?.overlay) options.setOverlayVisibility?.(options.pageScopeId, overlayId, true);
           continue;
         }
         if (action.type === 'closeOverlay') {
           const overlayId = candidate.instanceScoped && candidate.instanceId && action.overlayNodeId
             ? `${candidate.instanceId}__${action.overlayNodeId}`
             : action.overlayNodeId;
-          options.closeOverlayVisibility(options.pageScopeId, overlayId);
+          options.closeOverlayVisibility?.(options.pageScopeId, overlayId);
           continue;
         }
         const resolvedAction = candidate.instanceScoped && candidate.instanceId && action.type === 'scrollToSection'
