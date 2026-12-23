@@ -125,36 +125,21 @@ function isPrototypeAction(value: unknown): value is PrototypeAction {
 }
 
 function isPrototypeLogicFragment(value: unknown): value is Pick<PrototypeCustomLogicPatch, 'nodes' | 'connections'> {
-  if (!isRecord(value) || !hasOnlyKeys(value, ['nodes', 'connections']) ||
-      !Array.isArray(value.nodes) || value.nodes.length > MAX_PROTOTYPE_NODES_PER_STATE ||
-      !Array.isArray(value.connections) || value.connections.length > MAX_PROTOTYPE_NODES_PER_STATE * 4 ||
-      !isAstDepthWithinLimit(value)) return false;
-  const nodeKeys = ['id', 'type', 'x', 'y', 'data'];
-  const connectionKeys = ['id', 'sourceNodeId', 'sourcePortId', 'targetNodeId', 'targetPortId'];
-  if (!value.nodes.every((node) =>
-    isRecord(node) && hasOnlyKeys(node, nodeKeys) &&
-    isString(node.id) && node.id.length <= 128 &&
-    isString(node.type) && node.type.length <= 128 &&
-    isFiniteNumber(node.x) && Math.abs(node.x) <= 100000 &&
-    isFiniteNumber(node.y) && Math.abs(node.y) <= 100000 &&
-    isRecord(node.data) && Object.keys(node.data).length <= 128,
-  )) return false;
-  if (!value.connections.every((edge) =>
-    isRecord(edge) && hasOnlyKeys(edge, connectionKeys) &&
-    isString(edge.id) && edge.id.length <= 128 &&
-    isString(edge.sourcePortId) && edge.sourcePortId.length <= 128 &&
-    isString(edge.targetPortId) && edge.targetPortId.length <= 128,
-  )) return false;
-  return isLogicGraph({
-    id: 'prototype-edge-fragment',
-    name: 'Prototype Edge Fragment',
-    scope: 'page',
-    targetId: '__prototype_scope__',
-    createdAt: '',
-    updatedAt: '',
-    nodes: value.nodes,
-    connections: value.connections,
-  });
+  return isRecord(value) && Array.isArray(value.nodes) &&
+    value.nodes.length <= MAX_PROTOTYPE_NODES_PER_STATE &&
+    Array.isArray(value.connections) &&
+    value.connections.length <= MAX_PROTOTYPE_NODES_PER_STATE * 4 &&
+    isAstDepthWithinLimit(value) &&
+    isLogicGraph({
+      id: 'prototype-edge-fragment',
+      name: 'Prototype Edge Logic',
+      scope: 'page',
+      targetId: '__prototype_scope__',
+      createdAt: '',
+      updatedAt: '',
+      nodes: value.nodes,
+      connections: value.connections,
+    });
 }
 
 function isPrototypeCustomLogicPatch(value: unknown): value is PrototypeCustomLogicPatch {
@@ -162,7 +147,7 @@ function isPrototypeCustomLogicPatch(value: unknown): value is PrototypeCustomLo
     'guardNodeIds', 'sideEffectNodeIds', 'preservedRawGraph', 'nodes', 'connections',
   ]) || !Array.isArray(value.guardNodeIds) || value.guardNodeIds.length > MAX_PROTOTYPE_NODES_PER_STATE ||
       !Array.isArray(value.sideEffectNodeIds) || value.sideEffectNodeIds.length > MAX_PROTOTYPE_NODES_PER_STATE ||
-      value.preservedRawGraph !== true ||
+      value.preservedRawGraph !== true || !isAstDepthWithinLimit(value) ||
       !isPrototypeLogicFragment({ nodes: value.nodes, connections: value.connections })) return false;
   const ids = new Set((value.nodes as Array<{ id: string }>).map((node) => node.id));
   const validIds = (list: unknown[]) => list.every((id) => isString(id) && ids.has(id));
