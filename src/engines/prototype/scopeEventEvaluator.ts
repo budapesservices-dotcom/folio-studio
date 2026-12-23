@@ -137,12 +137,16 @@ export function resolvePrototypeScrollTransition(
   currentStateId: string,
   sectionId: string,
   progress: number,
+  instanceId?: string | null,
 ): PrototypeScopeActionMatch | null {
   if (!scope || !scope.states[currentStateId] || !Number.isFinite(progress)) return null;
   const winner = Object.values(scope.transitions)
     .filter((edge) => edge.sourceStateId === currentStateId &&
       edge.trigger.type === 'scrollTrigger' &&
       edge.trigger.sectionId === sectionId &&
+      (edge.trigger.targetInstanceId ?? null) === (instanceId ?? null) &&
+      (edge.action.type !== 'setState' || !edge.action.targetInstanceId ||
+        edge.action.targetInstanceId === edge.trigger.targetInstanceId) &&
       progress >= edge.trigger.start &&
       progress <= edge.trigger.end)
     .sort((a, b) => a.id.localeCompare(b.id))[0];
