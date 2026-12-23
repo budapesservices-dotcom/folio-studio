@@ -273,6 +273,7 @@ const optionalSourcePaths = [
   'src/app/workspace/prototypeActionDispatcher.ts',
   'src/app/workspace/PrototypeStateGraph.tsx',
   'src/app/workspace/PrototypeEdgeNodeLogicProjection.tsx',
+  'src/app/workspace/prototypeScopeRuntimeMemory.ts',
 ];
 
 function staticOptionalRuntimeModules(analysis) {
@@ -341,6 +342,7 @@ const requiredLazySources = [
   'src/app/workspace/PrototypeCanvasPhase2Host.tsx',
   'src/app/workspace/PrototypeCanvasWorkspace.tsx',
   'src/app/workspace/prototypeScopeUiMemory.ts',
+  'src/app/workspace/prototypeScopeRuntimeMemory.ts',
   'src/app/workspace/PrototypeStateGraph.tsx',
   'src/app/workspace/PrototypeEdgeNodeLogicProjection.tsx',
   'src/app/workspace/prototypeActionDispatcher.ts',
