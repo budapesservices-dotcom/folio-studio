@@ -1016,14 +1016,12 @@ export function Canvas({
       prototypePointerDownRef.current = null;
       return;
     }
-    const nodePath = getPrototypeNodePathForPointer(event.target);
     prototypePointerDownRef.current = {
       pointerId: event.pointerId,
       clientX: event.clientX,
       clientY: event.clientY,
-      nodePath,
+      nodePath: getPrototypeNodePathForPointer(event.target),
     };
-    dispatchPrototypeEvent('pointerDown', nodePath);
   };
 
   const handlePrototypePointerUpCapture = (event: JSX.TargetedPointerEvent<SVGSVGElement>) => {
@@ -1031,7 +1029,6 @@ export function Canvas({
     const pointerDown = prototypePointerDownRef.current;
     prototypePointerDownRef.current = null;
     if (!pointerDown || pointerDown.pointerId !== event.pointerId || event.button !== 0 || !event.isPrimary) return;
-    dispatchPrototypeEvent('pointerUp', pointerDown.nodePath);
     const moved = Math.hypot(
       event.clientX - pointerDown.clientX,
       event.clientY - pointerDown.clientY,
@@ -1578,12 +1575,6 @@ export function Canvas({
             aria-busy={!toolReady}
             aria-label="Folio design artboard. Use the active Tool Rack tool to select, draw, edit vector paths, navigate, or inspect artwork."
             onPointerDownCapture={handlePrototypePointerDownCapture}
-            onFocusCapture={(event) => {
-              if (prototypeMode === 'interact') dispatchPrototypeEvent('focus', resolvePrototypeNodePath(event.target));
-            }}
-            onBlurCapture={(event) => {
-              if (prototypeMode === 'interact') dispatchPrototypeEvent('blur', resolvePrototypeNodePath(event.target));
-            }}
             onPointerDown={handlePointerDown}
             onPointerMove={handlePointerMove}
             onPointerOver={handlePrototypePointerOver}

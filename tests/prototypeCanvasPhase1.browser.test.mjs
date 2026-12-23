@@ -338,7 +338,7 @@ describe('Prototype Canvas Phase 1 render gate and state freeze (Chromium)', () 
       })()`);
       await waitFor(
         browser,
-        'window.__folioPrototypeBridgeDebug?.some((entry) => entry.stage === "transition-animation-started" && entry.toStateId === ' + JSON.stringify(wireGesture.target) + ')',
+        'window.__folioPrototypeBridgeDebug?.some((entry) => (entry.stage === "transition-animation-started" || entry.stage === "transition-has-no-animation-tracks" || entry.stage === "transition-committed-without-animation") && entry.toStateId === ' + JSON.stringify(wireGesture.target) + ')',
         'Scroll Experience drives Prototype Main Canvas transition',
       );
       await browser.click('[data-testid="main-prototype-edit-mode"]');

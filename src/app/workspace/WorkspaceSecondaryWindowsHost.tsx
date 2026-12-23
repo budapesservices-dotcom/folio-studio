@@ -13,7 +13,7 @@ const AnimationWorkspaceWindow = lazy(() =>
 );
 import { ComponentCanvasWindow, NodeLogicWindow } from './CanvasWindows';
 
-const LazyPrototypeCanvasPhase2Host = lazy(() => import('./PrototypeCanvasPhase2Host').then((module) => ({ default: module.PrototypeCanvasPhase2Host })));
+const LazyPrototypeCanvasWorkspace = lazy(() => import('./PrototypeCanvasWorkspace').then((module) => ({ default: module.PrototypeCanvasWorkspace })));
 import type { NodeLogicOwnerContext } from './nodeLogicGraphHelpers';
 import type { CanvasPathStudioBridge } from './useCanvasPathStudioBridge';
 import type { MotionPlaybackController } from './useMotionPlayback';
@@ -164,21 +164,37 @@ export function WorkspaceSecondaryWindowsHost({
           {prototypeCanvasVisible ? 'Hide' : 'Show'} Prototype Canvas
         </button>
       </div>
-      {prototypeCanvasVisible && (
-        <Suspense fallback={<div class="prototype-canvas-loading" role="status">Loading Prototype Canvas…</div>}>
-          <LazyPrototypeCanvasPhase2Host
-            project={project}
-            activePageId={activePageId}
-            activeEditorId={activeEditorId}
-            editingComponentId={componentMaster.editingComponent?.id}
-            previewStateId={prototypeCanvasPreviewStateId}
-            commandClient={mainCommandClient}
-            onClose={onTogglePrototypeCanvas}
-            onSelectStatePreview={onSelectPrototypeStatePreview}
-            onNotice={onNotice}
-          />
-        </Suspense>
-      )}
+      {prototypeCanvasVisible && (() => {
+        const componentOwner = activeEditorId === 'component' && componentMaster.editingComponent
+          ? project.components.find((item) => item.id === componentMaster.editingComponent!.id)
+          : undefined;
+        const pageOwner = project.pages.find((item) => item.id === activePageId);
+        const owner = componentOwner ?? pageOwner;
+        const scopeKind = componentOwner ? 'component' as const : 'page' as const;
+        const ownerId = owner?.id ?? activePageId;
+        const nodes = owner?.document.nodes.map((node) => ({
+          id: node.id,
+          name: node.name,
+          type: node.type,
+          supportsFill: 'style' in node && 'fill' in node.style,
+        })) ?? [];
+        return (
+          <Suspense fallback={<div class="prototype-canvas-loading" role="status">Loading Prototype Canvas…</div>}>
+            <LazyPrototypeCanvasWorkspace
+              key={`${scopeKind}:${ownerId}`}
+              scopeId={`${scopeKind}:${ownerId}`}
+              scopeKind={scopeKind}
+              ownerId={ownerId}
+              scope={owner?.prototypeScope}
+              previewStateId={prototypeCanvasPreviewStateId}
+              nodes={nodes}
+              commandClient={mainCommandClient}
+              onClose={onTogglePrototypeCanvas}
+              onSelectStatePreview={(stateId) => onSelectPrototypeStatePreview?.(`${scopeKind}:${ownerId}`, stateId)}
+            />
+          </Suspense>
+        );
+      })()}
       <ComponentCanvasWindow
         prototypeMode={componentPrototypeMode}
         editingStateLabel={componentEditingStateLabel}
