@@ -289,6 +289,50 @@ describe('Prototype Canvas Phase 1 render gate and state freeze (Chromium)', () 
         button?.click();
       })()`);
       await waitFor(browser, '!document.querySelector("[data-testid=prototype-custom-logic-badge]")', 'detach edge Custom Logic');
+
+      await browser.evaluate(`(() => {
+        const trigger = document.querySelector('[data-testid="prototype-edge-inspector"] select');
+        if (!trigger) throw new Error('Transition trigger control is missing.');
+        trigger.value = 'scrollTrigger';
+        trigger.dispatchEvent(new Event('change', { bubbles: true }));
+      })()`);
+      await waitFor(browser, '!!document.querySelector("[data-testid=prototype-scroll-trigger-fields]")', 'scroll-trigger configuration');
+      const scrollConfig = await browser.evaluate(`(() => {
+        const fields = document.querySelector('[data-testid="prototype-scroll-trigger-fields"]');
+        const section = fields?.querySelector('select');
+        const range = fields?.querySelectorAll('input[type="number"]');
+        if (!section || !range || range.length !== 2 || !section.value) throw new Error('Scroll trigger section/range controls are incomplete.');
+        range[0].value = '0.2';
+        range[0].dispatchEvent(new Event('input', { bubbles: true }));
+        range[1].value = '0.8';
+        range[1].dispatchEvent(new Event('input', { bubbles: true }));
+        return { sectionId: section.value, start: range[0].value, end: range[1].value };
+      })()`);
+      expect(Number(scrollConfig.start)).toBe(0.2);
+      expect(Number(scrollConfig.end)).toBe(0.8);
+      await browser.click('[data-testid="main-prototype-interact-mode"]');
+      await waitFor(browser, 'document.querySelector("[data-testid=main-prototype-interact-mode]")?.getAttribute("aria-pressed") === "true"', 'Interact Mode for scroll bridge');
+      await browser.evaluate(`(() => {
+        document.dispatchEvent(new CustomEvent('folio-scroll-progress', {
+          detail: {
+            clipId: 'prototype-browser-scroll',
+            sectionId: ${JSON.stringify(scrollConfig.sectionId)},
+            scrollContainerNodeId: null,
+            componentId: null,
+            instanceId: null,
+            targetNodeIds: [],
+            progress: 0.5,
+            timeMs: 0,
+          },
+        }));
+      })()`);
+      await waitFor(
+        browser,
+        'window.__folioPrototypeBridgeDebug?.some((entry) => entry.stage === "transition-animation-started" && entry.toStateId === ' + JSON.stringify(wireGesture.target) + ')',
+        'Scroll Experience drives Prototype Main Canvas transition',
+      );
+      await browser.click('[data-testid="main-prototype-edit-mode"]');
+      await waitFor(browser, 'document.querySelector("[data-testid=main-prototype-edit-mode]")?.getAttribute("aria-pressed") === "true"', 'return to Edit Mode after scroll transition');
       await browser.evaluate(`(() => {
         const button = Array.from(document.querySelectorAll('[data-testid="prototype-edge-inspector"] button'))
           .find((item) => item.textContent.includes('Delete edge'));
