@@ -1,9 +1,5 @@
-export type PrototypeCanvasMode = 'edit' | 'interact';
-
+/** Editor-only graph memory; never serialized into the .flop AST. */
 export interface PrototypeScopeUiMemory {
-  mode: PrototypeCanvasMode;
-  editPreviewStateId: string | null;
-  /** Graph position and selection stay editor-only and are never serialized to .flop. */
   graphPanX: number;
   graphPanY: number;
   graphZoom: number;
@@ -11,14 +7,11 @@ export interface PrototypeScopeUiMemory {
   selectedNodeId: string | null;
   selectedEdgeId: string | null;
   inspectorOpen: boolean;
-  autoRevealNodeIds: string[];
 }
 
 export type PrototypeScopeUiMemoryMap = Readonly<Record<string, PrototypeScopeUiMemory>>;
 
 export const DEFAULT_PROTOTYPE_SCOPE_UI_MEMORY: PrototypeScopeUiMemory = Object.freeze({
-  mode: 'edit',
-  editPreviewStateId: null,
   graphPanX: 0,
   graphPanY: 0,
   graphZoom: 1,
@@ -26,44 +19,25 @@ export const DEFAULT_PROTOTYPE_SCOPE_UI_MEMORY: PrototypeScopeUiMemory = Object.
   selectedNodeId: null,
   selectedEdgeId: null,
   inspectorOpen: true,
-  autoRevealNodeIds: Object.freeze([]) as unknown as string[],
 });
 
 const isRecord = (value: unknown): value is Record<string, unknown> =>
   value !== null && typeof value === 'object' && !Array.isArray(value);
 const bounded = (value: unknown, fallback: number, min: number, max: number): number =>
   typeof value === 'number' && Number.isFinite(value) ? Math.max(min, Math.min(max, value)) : fallback;
-const optionalId = (value: unknown, fallback: string | null): string | null =>
-  typeof value === 'string' && value.length > 0 && value.length <= 128 ? value
-    : value === null ? null : fallback;
+const optionalId = (value: unknown): string | null =>
+  typeof value === 'string' && value.length > 0 && value.length <= 128 ? value : null;
 
-function normalizeMemory(
-  value: unknown,
-  fallback: PrototypeScopeUiMemory = DEFAULT_PROTOTYPE_SCOPE_UI_MEMORY,
-): PrototypeScopeUiMemory {
+function normalizeMemory(value: unknown): PrototypeScopeUiMemory {
   const record = isRecord(value) ? value : {};
-  const autoRevealNodeIds = Array.isArray(record.autoRevealNodeIds)
-    ? [...new Set(record.autoRevealNodeIds.filter((id): id is string =>
-        typeof id === 'string' && id.length > 0 && id.length <= 128,
-      ))].slice(0, 512)
-    : fallback.autoRevealNodeIds;
-  const sameIds = autoRevealNodeIds.length === fallback.autoRevealNodeIds.length &&
-    autoRevealNodeIds.every((id, index) => id === fallback.autoRevealNodeIds[index]);
   return {
-    mode: record.mode === undefined ? fallback.mode : record.mode === 'interact' ? 'interact' : 'edit',
-    editPreviewStateId: record.editPreviewStateId === undefined
-      ? fallback.editPreviewStateId : optionalId(record.editPreviewStateId, fallback.editPreviewStateId),
-    graphPanX: bounded(record.graphPanX, fallback.graphPanX, -100000, 100000),
-    graphPanY: bounded(record.graphPanY, fallback.graphPanY, -100000, 100000),
-    graphZoom: bounded(record.graphZoom, fallback.graphZoom, 0.25, 2.5),
-    selectedStateId: record.selectedStateId === undefined
-      ? fallback.selectedStateId : optionalId(record.selectedStateId, fallback.selectedStateId),
-    selectedNodeId: record.selectedNodeId === undefined
-      ? fallback.selectedNodeId : optionalId(record.selectedNodeId, fallback.selectedNodeId),
-    selectedEdgeId: record.selectedEdgeId === undefined
-      ? fallback.selectedEdgeId : optionalId(record.selectedEdgeId, fallback.selectedEdgeId),
-    inspectorOpen: record.inspectorOpen === undefined ? fallback.inspectorOpen : record.inspectorOpen === true,
-    autoRevealNodeIds: sameIds ? fallback.autoRevealNodeIds : autoRevealNodeIds,
+    graphPanX: bounded(record.graphPanX, 0, -100000, 100000),
+    graphPanY: bounded(record.graphPanY, 0, -100000, 100000),
+    graphZoom: bounded(record.graphZoom, 1, 0.25, 2.5),
+    selectedStateId: optionalId(record.selectedStateId),
+    selectedNodeId: optionalId(record.selectedNodeId),
+    selectedEdgeId: optionalId(record.selectedEdgeId),
+    inspectorOpen: record.inspectorOpen !== false,
   };
 }
 
@@ -90,6 +64,14 @@ export function readPrototypeScopeUiMemory(): Record<string, PrototypeScopeUiMem
   }
 }
 
+export function writePrototypeScopeUiMemory(memory: PrototypeScopeUiMemoryMap): void {
+  try {
+    localStorage.setItem('folio.prototype-canvas.editor-memory.v1', JSON.stringify(memory));
+  } catch {
+    // Graph UI memory is best-effort and never blocks project editing.
+  }
+}
+
 export function updatePrototypeScopeUiMemory(
   current: PrototypeScopeUiMemoryMap,
   scopeId: string,
@@ -97,11 +79,11 @@ export function updatePrototypeScopeUiMemory(
 ): Record<string, PrototypeScopeUiMemory> {
   if (!scopeId || scopeId.length > 256) return { ...current };
   const previous = current[scopeId] ?? DEFAULT_PROTOTYPE_SCOPE_UI_MEMORY;
-  const next = normalizeMemory({ ...previous, ...patch }, previous);
-  const unchanged = Object.keys(next).every((key) =>
+  const next = normalizeMemory({ ...previous, ...patch });
+  if (Object.keys(next).every((key) =>
     Object.is(next[key as keyof PrototypeScopeUiMemory], previous[key as keyof PrototypeScopeUiMemory]),
-  );
-  return unchanged && Object.prototype.hasOwnProperty.call(current, scopeId)
-    ? current as Record<string, PrototypeScopeUiMemory>
-    : { ...current, [scopeId]: next };
+  ) && Object.prototype.hasOwnProperty.call(current, scopeId)) return current as Record<string, PrototypeScopeUiMemory>;
+  const result = { ...current, [scopeId]: next };
+  writePrototypeScopeUiMemory(result);
+  return result;
 }
