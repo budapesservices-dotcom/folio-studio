@@ -12,8 +12,7 @@ import { validateLogicGraphFragment } from './logic';
 import { isAstDepthWithinLimit } from './nodesAndDocument';
 
 function hasOnlyKeys(value: Record<string, unknown>, allowed: readonly string[]): boolean {
-  const keys = new Set(allowed);
-  return Object.keys(value).every((key) => keys.has(key));
+  return Object.keys(value).every((key) => allowed.includes(key));
 }
 
 
@@ -194,17 +193,13 @@ export function isPrototypeScopeAST(
   const transitionEntries = Object.entries(value.transitions);
   if (stateEntries.length === 0 || stateEntries.length > MAX_PROTOTYPE_STATES ||
       transitionEntries.length > MAX_PROTOTYPE_TRANSITIONS || !Object.prototype.hasOwnProperty.call(value.states, value.initialStateId)) return false;
-  let baseStateId: string | undefined;
-  for (const [id, state] of stateEntries) {
-    if (!id || !isPrototypeStateDef(state) || state.id !== id) return false;
-    if (state.layer === 'base') {
-      if (baseStateId) return false;
-      baseStateId = id;
-    }
-    if (state.addedNodeIds.some((nodeId) => !nodeIds.has(nodeId))) return false;
-  }
-  if (baseStateId !== value.initialStateId) return false;
   const statesById = value.states as Record<string, PrototypeStateDef>;
+  for (const [id, state] of stateEntries) {
+    if (!id || !isPrototypeStateDef(state) || state.id !== id ||
+        (state.layer === 'base' && id !== value.initialStateId) ||
+        state.addedNodeIds.some((nodeId) => !nodeIds.has(nodeId))) return false;
+  }
+  if (statesById[value.initialStateId].layer !== 'base') return false;
   for (const [id, edge] of transitionEntries) {
     if (!isPrototypeTransitionEdge(edge) || edge.id !== id ||
         !Object.prototype.hasOwnProperty.call(value.states, edge.sourceStateId) ||
@@ -233,13 +228,11 @@ export function isPrototypeScopeAST(
          !Object.prototype.hasOwnProperty.call(value.states, edge.action.stateBId))) return false;
     if (edge.trigger.type === 'hover' || edge.trigger.type === 'focus' ||
         (edge.trigger.type === 'pointerDown' && edge.trigger.reversible)) {
-      if (statesById[edge.sourceStateId].layer !== 'base') return false;
-      if (edge.action.type === 'setState') {
-        if (statesById[edge.action.targetStateId].layer !== 'modifier') return false;
-      } else if (edge.action.type === 'toggleState') {
-        if (statesById[edge.action.stateAId].layer !== 'modifier' ||
-            statesById[edge.action.stateBId].layer !== 'modifier') return false;
-      } else return false;
+      const targetIds = edge.action.type === 'setState'
+        ? [edge.action.targetStateId]
+        : edge.action.type === 'toggleState' ? [edge.action.stateAId, edge.action.stateBId] : [];
+      if (statesById[edge.sourceStateId].layer !== 'base' || !targetIds.length ||
+          targetIds.some((stateId) => statesById[stateId].layer !== 'modifier')) return false;
     }
   }
   return true;
