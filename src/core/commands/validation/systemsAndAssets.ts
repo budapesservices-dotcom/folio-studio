@@ -56,9 +56,8 @@ export function validatePrototypeScopeUpdatePayload(
   const mutation = data.mutation;
   const kind = mutation.type;
   if (kind === 'state.create') {
-    if (!hasOnlyKeys(mutation, ['type', 'state']) || !isPrototypeStateDef(mutation.state) ||
-        mutation.state.layer !== 'modifier') {
-      return invalid('INVALID_PAYLOAD', 'A scope already owns its single Base State; newly created states must be reversible Modifiers.');
+    if (!hasOnlyKeys(mutation, ['type', 'state']) || !isPrototypeStateDef(mutation.state)) {
+      return invalid('INVALID_PAYLOAD', 'Creating a prototype state requires a complete valid state definition.');
     }
   } else if (kind === 'state.rename') {
     if (!hasOnlyKeys(mutation, ['type', 'stateId', 'name']) ||
