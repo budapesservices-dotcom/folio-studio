@@ -601,6 +601,36 @@ async function launchChromiumAttempt(targetUrl, options, attemptNumber) {
       });
     };
 
+    const drag = async (sourceSelector, targetSelector) => {
+      const points = await evaluate(
+        '(() => { const source = document.querySelector(' + JSON.stringify(sourceSelector) +
+        '), target = document.querySelector(' + JSON.stringify(targetSelector) +
+        '); if (!source || !target) throw new Error("Drag source or target is missing"); ' +
+        'source.scrollIntoView({ block: "center", inline: "center", behavior: "instant" }); ' +
+        'const a = source.getBoundingClientRect(), b = target.getBoundingClientRect(); ' +
+        'const start = { x: a.left + a.width / 2, y: a.top + a.height / 2 }; ' +
+        'const end = { x: b.left + b.width / 2, y: b.top + b.height / 2 }; ' +
+        'const hit = document.elementFromPoint(end.x, end.y); ' +
+        'if (!hit || !(hit === target || target.contains(hit))) throw new Error("Drag target is occluded by: " + (hit?.outerHTML?.slice(0, 180) || "nothing")); ' +
+        'return { start, end }; })()',
+      );
+      await send('Input.dispatchMouseEvent', {
+        type: 'mouseMoved', x: points.start.x, y: points.start.y,
+      });
+      await send('Input.dispatchMouseEvent', {
+        type: 'mousePressed', x: points.start.x, y: points.start.y,
+        button: 'left', buttons: 1, clickCount: 1,
+      });
+      await send('Input.dispatchMouseEvent', {
+        type: 'mouseMoved', x: points.end.x, y: points.end.y,
+        button: 'left', buttons: 1,
+      });
+      await send('Input.dispatchMouseEvent', {
+        type: 'mouseReleased', x: points.end.x, y: points.end.y,
+        button: 'left', buttons: 0, clickCount: 1,
+      });
+    };
+
     const wheel = async (selector, deltaY = 180) => {
       const point = await evaluate(
         '(() => { const element = document.querySelector(' +
@@ -783,6 +813,7 @@ async function launchChromiumAttempt(targetUrl, options, attemptNumber) {
       pressTabs,
       focus,
       click,
+      drag,
       wheel,
       insertText: (text) => send('Input.insertText', { text }),
       navigate: (url) => send('Page.navigate', { url }),
