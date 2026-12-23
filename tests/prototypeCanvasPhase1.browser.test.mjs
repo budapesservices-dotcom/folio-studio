@@ -312,6 +312,7 @@ describe('Prototype Canvas Phase 1 render gate and state freeze (Chromium)', () 
       expect(Number(scrollConfig.end)).toBe(0.8);
       await browser.click('[data-testid="main-prototype-interact-mode"]');
       await waitFor(browser, 'document.querySelector("[data-testid=main-prototype-interact-mode]")?.getAttribute("aria-pressed") === "true"', 'Interact Mode for scroll bridge');
+      await waitFor(browser, 'performance.getEntriesByType("resource").some((entry) => entry.name.includes("prototypeScrollExperienceBridge"))', 'lazy Scroll Experience bridge chunk');
       await browser.evaluate(`(() => {
         document.dispatchEvent(new CustomEvent('folio-scroll-progress', {
           detail: {
