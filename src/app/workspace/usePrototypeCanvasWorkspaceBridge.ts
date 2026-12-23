@@ -24,7 +24,10 @@ interface PrototypeCanvasWorkspaceBridgeOptions {
   prototypeInteractModeRef?: { current: boolean };
 }
 
+type ReversibleModifierKind = 'hover' | 'focus' | 'pressed';
+
 interface ReversibleHoverOrigin {
+  readonly kind: ReversibleModifierKind;
   readonly fromStateId: string;
   readonly toStateId: string;
   readonly transition: PrototypeTransitionEdge;
@@ -103,6 +106,15 @@ function mergeNodeOverrides(
     }
   }
   return merged;
+}
+
+function isDisabledPrototypePath(
+  document: FolioDocument | null,
+  nodePath: readonly string[],
+): boolean {
+  if (!document || nodePath.length === 0) return false;
+  const nodeById = new Map(document.nodes.map((node) => [node.id, node]));
+  return nodePath.some((nodeId) => nodeById.get(nodeId)?.disabled === true);
 }
 
 function collectHiddenAncestors(nodes: readonly DesignNode[], nodeId: string): string[] {
@@ -484,7 +496,10 @@ export function usePrototypeCanvasWorkspaceBridge({
     if (!fromState || !toState) return;
 
     const tracks = runtime.createPrototypeScopeAnimationTracks(document, fromState, toState);
-    const durationMs = Math.max(0, Math.min(60000, transition.motion.durationMs));
+    const reducedMotion = typeof window !== 'undefined' &&
+      typeof window.matchMedia === 'function' &&
+      window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    const durationMs = reducedMotion ? 0 : Math.max(0, Math.min(60000, transition.motion.durationMs));
     if (tracks.length === 0 || durationMs <= 0 || typeof requestAnimationFrame !== 'function') {
       if (import.meta.env.MODE === 'test') recordPrototypeBridgeDebug({
         stage: 'transition-has-no-animation-tracks',
@@ -519,6 +534,16 @@ export function usePrototypeCanvasWorkspaceBridge({
     });
     const startedAt = typeof performance !== 'undefined' ? performance.now() : Date.now();
     const tick = (now: number) => {
+      const reduceMotionNow = typeof window !== 'undefined' &&
+        typeof window.matchMedia === 'function' &&
+        window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+      if (reduceMotionNow) {
+        commitPreviewState(scopeId, toStateId);
+        setScopeAnimationVisibilityOverrides(scopeId, null);
+        animationFrameIdsByScopeRef.current.delete(scopeId);
+        publishCanvasAnimationFrame(frameScopeKey, 'prototype', null);
+        return;
+      }
       const rawProgress = Math.max(0, Math.min(1, (now - startedAt) / durationMs));
       const spring = transition.motion.spring
         ? {
@@ -599,22 +624,27 @@ export function usePrototypeCanvasWorkspaceBridge({
       eventType: event.type,
       nodePath: [...event.nodePath],
     });
-    if (!scope || eventMemory.mode !== 'interact') return;
+    if (!scope || eventMemory.mode !== 'interact' || isDisabledPrototypePath(document, event.nodePath)) return;
 
     void loadPrototypeScopeEventRuntime().then((runtime) => {
       const memory = uiMemoryByScopeRef.current[scopeId] ?? eventMemory;
       // The user may leave Interact Mode while the lazy runtime chunk is loading.
       // Drop the queued input rather than changing the selected Edit Mode preview.
-      if (memory.mode !== 'interact') return;
+      if (memory.mode !== 'interact' || isDisabledPrototypePath(document, event.nodePath)) return;
       const currentStateId = currentStateForScope(scopeId, scope, memory);
       const hoverMap = hoverOriginsByScopeRef.current.get(scopeId) ?? new Map<string, ReversibleHoverOrigin>();
       hoverOriginsByScopeRef.current.set(scopeId, hoverMap);
 
-      if (event.type === 'pointerLeave') {
+      const releaseKind: ReversibleModifierKind | null =
+        event.type === 'pointerLeave' ? 'hover' :
+        event.type === 'blur' ? 'focus' :
+        event.type === 'pointerUp' ? 'pressed' : null;
+      if (releaseKind) {
         for (const nodeId of event.nodePath) {
-          const origin = hoverMap.get(nodeId);
+          const key = `${releaseKind}:${nodeId}`;
+          const origin = hoverMap.get(key);
           if (!origin) continue;
-          hoverMap.delete(nodeId);
+          hoverMap.delete(key);
           const activeStateId = currentStateForScope(scopeId, scope, memory);
           if (activeStateId !== origin.toStateId) continue;
           runScopeTransition(
@@ -656,19 +686,20 @@ export function usePrototypeCanvasWorkspaceBridge({
         } : null,
       });
       if (!match) return;
-      if (
-        event.type === 'pointerEnter' &&
-        match.transition.trigger.type === 'hover' &&
-        match.transition.trigger.reversible
-      ) {
+      const modifierKind: ReversibleModifierKind | null =
+        event.type === 'pointerEnter' && match.transition.trigger.type === 'hover' ? 'hover' :
+        event.type === 'focus' && match.transition.trigger.type === 'focus' ? 'focus' :
+        event.type === 'pointerDown' && match.transition.trigger.type === 'pointerDown' ? 'pressed' :
+        null;
+      if (modifierKind && match.transition.trigger.type !== 'click' &&
+          ('reversible' in match.transition.trigger) && match.transition.trigger.reversible) {
         const nodeId = match.transition.sourceNodeId ?? event.nodePath[0] ?? '__scope__';
-        hoverMap.set(nodeId, {
+        hoverMap.set(`${modifierKind}:${nodeId}`, {
+          kind: modifierKind,
           fromStateId: match.fromStateId,
           toStateId: match.toStateId,
           transition: match.transition,
         });
-      } else if (event.type === 'click' || event.type === 'doubleClick') {
-        hoverMap.clear();
       }
 
       runScopeTransition(
