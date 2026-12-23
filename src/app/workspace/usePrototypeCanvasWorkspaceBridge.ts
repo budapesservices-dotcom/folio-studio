@@ -294,17 +294,14 @@ export function usePrototypeCanvasWorkspaceBridge({
     // During a tween, mount target-visible nodes without applying the target pose;
     // the imperative frame continues to own interpolation.
     transientNodeOverridesByScope[pageScopeId],
-    transientNodeOverridesByScope[pageScopeId],
-    transientNodeOverridesByScope[pageScopeId],
-  ), [pageRuntimeOverrides, pageAutoRevealOverrides, activePage.prototypeScope, pageMemory.editPreviewStateId, transientNodeOverridesByScope, transientNodeOverridesByScope, transientNodeOverridesByScope, pageScopeId]);
+  ), [pageRuntimeOverrides, pageAutoRevealOverrides, activePage.prototypeScope, pageMemory.editPreviewStateId, transientNodeOverridesByScope, pageScopeId]);
 
   const componentNodeOverrides = useMemo(() => mergeNodeOverrides(
     componentRuntimeOverrides,
     resolveStateOverrides(componentOwner?.prototypeScope, componentMemory.editPreviewStateId),
     componentAutoRevealOverrides,
     componentScopeId ? transientNodeOverridesByScope[componentScopeId] : undefined,
-    componentScopeId ? transientNodeOverridesByScope[componentScopeId] : undefined,
-  ), [componentRuntimeOverrides, componentAutoRevealOverrides, componentOwner?.prototypeScope, componentMemory.editPreviewStateId, transientNodeOverridesByScope, transientNodeOverridesByScope, componentScopeId]);
+  ), [componentRuntimeOverrides, componentAutoRevealOverrides, componentOwner?.prototypeScope, componentMemory.editPreviewStateId, transientNodeOverridesByScope, componentScopeId]);
 
   const pageEditingPreviewStateId = pageMemory.editPreviewStateId
     ?? currentStateByScopeRef.current.get(pageScopeId)
@@ -825,7 +822,7 @@ export function usePrototypeCanvasWorkspaceBridge({
         pageAmbientOverrides,
         getPageState: (scopeId, scope) => currentStateForScope(scopeId, scope, pageMemory),
         componentInstanceStateByPageScopeRef,
-        setComponentInstanceOverridesByPageScope,
+        setComponentInstanceOverridesByPageScope: setTransientNodeOverridesByScope,
         loadRuntime: loadPrototypeScopeEventRuntime,
         runScopeTransition,
         setOverlayVisibility,
