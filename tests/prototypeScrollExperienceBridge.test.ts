@@ -159,4 +159,63 @@ describe('Prototype Scroll Experience bridge', () => {
     detach();
     expect(documentTarget).toBeInstanceOf(EventTarget);
   });
+
+  it('accepts iframe progress only from an owned sandbox frame with a bounded numeric payload', () => {
+    const documentTarget = Object.assign(new EventTarget(), {
+      querySelectorAll: () => [{ contentWindow: ownedFrameWindow }],
+    });
+    const ownedFrameWindow = {} as Window;
+    const unownedFrameWindow = {} as Window;
+    const windowTarget = Object.assign(new EventTarget(), {
+      location: { origin: 'https://folio.local' },
+    });
+    vi.stubGlobal('document', documentTarget);
+    vi.stubGlobal('window', windowTarget);
+
+    const component = {
+      id: 'component-menu',
+      prototypeScope: makeScope(),
+    } as ComponentDefinition;
+    const stateActions: string[] = [];
+    const detach = attachPrototypeScrollExperienceBridge({
+      pageScopeId: 'page:home',
+      components: [component],
+      getPageState: () => 'base',
+      onStateAction: (_candidate, match) => stateActions.push(match.transition.id),
+    });
+
+    const dispatchMessage = (
+      source: Window,
+      origin: string,
+      detail: Record<string, unknown>,
+    ) => {
+      const event = new Event('message');
+      Object.defineProperties(event, {
+        data: { value: { type: 'folio-scroll-progress', detail } },
+        origin: { value: origin },
+        source: { value: source },
+      });
+      windowTarget.dispatchEvent(event);
+    };
+    const validDetail = {
+      sectionId: 'instance-a__section',
+      progress: 0.5,
+      componentId: 'component-menu',
+      instanceId: 'instance-a',
+    };
+
+    dispatchMessage(unownedFrameWindow, 'null', validDetail);
+    dispatchMessage(ownedFrameWindow, 'https://attacker.example', validDetail);
+    dispatchMessage(ownedFrameWindow, 'null', { ...validDetail, progress: '0.5' });
+    dispatchMessage(ownedFrameWindow, 'null', { ...validDetail, progress: 1.01 });
+    dispatchMessage(ownedFrameWindow, 'null', { ...validDetail, componentId: 42 });
+    expect(stateActions).toHaveLength(0);
+
+    dispatchMessage(ownedFrameWindow, 'null', validDetail);
+    expect(stateActions).toEqual(['scrollOpen']);
+
+    detach();
+    dispatchMessage(ownedFrameWindow, 'null', validDetail);
+    expect(stateActions).toEqual(['scrollOpen']);
+  });
 });
