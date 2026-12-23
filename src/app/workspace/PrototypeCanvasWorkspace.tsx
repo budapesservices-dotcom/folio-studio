@@ -70,6 +70,7 @@ export function PrototypeCanvasWorkspace({
   const [overrideTextDraft, setOverrideTextDraft] = useState('');
   const [overrideFillDraft, setOverrideFillDraft] = useState('');
   const [overrideVisible, setOverrideVisible] = useState(true);
+  const [externalUrlDraft, setExternalUrlDraft] = useState('https://example.com');
 
   useEffect(() => {
     setRenameDraft('');
@@ -132,6 +133,9 @@ export function PrototypeCanvasWorkspace({
     : (nodes[0]?.id ?? null);
   const selectedNode = nodes.find((node) => node.id === selectedNodeId);
   const selectedEdge = uiMemory.selectedEdgeId ? scope?.transitions[uiMemory.selectedEdgeId] : undefined;
+  useEffect(() => {
+    setExternalUrlDraft(selectedEdge?.action.type === 'externalUrl' ? selectedEdge.action.url : 'https://example.com');
+  }, [selectedEdge?.id, selectedEdge?.action.type === 'externalUrl' ? selectedEdge.action.url : null]);
   const selectedOverride = activeState && selectedNodeId
     ? activeState.propertyOverrides[selectedNodeId] ?? {}
     : {};
@@ -325,6 +329,17 @@ export function PrototypeCanvasWorkspace({
     else if (action.type === 'openOverlay') updateSelectedEdge({ action: { ...action, overlayNodeId: value } });
     else if (action.type === 'scrollToSection') updateSelectedEdge({ action: { ...action, sectionId: value } });
     else if (action.type === 'externalUrl') updateSelectedEdge({ action: { ...action, url: value } });
+  };
+
+  const applyExternalUrl = () => {
+    try {
+      const url = new URL(externalUrlDraft);
+      if (url.protocol === 'http:' || url.protocol === 'https:') {
+        setSelectedEdgeActionTarget(url.toString());
+      }
+    } catch {
+      // Keep the draft until it becomes a valid HTTP(S) URL.
+    }
   };
 
   const attachCustomLogic = () => {
@@ -608,10 +623,23 @@ export function PrototypeCanvasWorkspace({
             </label>
           )}
           {selectedEdge.action.type === 'externalUrl' && (
-            <label class="prototype-field">
-              <span>URL</span>
-              <input value={selectedEdge.action.url} onChange={(event) => setSelectedEdgeActionTarget(event.currentTarget.value)} />
-            </label>
+            <>
+              <label class="prototype-field">
+                <span>URL</span>
+                <div class="prototype-inline-field">
+                  <input value={externalUrlDraft} onInput={(event) => setExternalUrlDraft(event.currentTarget.value)} />
+                  <button type="button" onClick={applyExternalUrl} disabled={!/^https?:\/\//i.test(externalUrlDraft)}>Apply</button>
+                </div>
+              </label>
+              <label class="prototype-check-field">
+                <input
+                  type="checkbox"
+                  checked={selectedEdge.action.newTab}
+                  onChange={(event) => updateSelectedEdge({ action: { ...selectedEdge.action, newTab: event.currentTarget.checked } })}
+                />
+                <span>Open in new tab</span>
+              </label>
+            </>
           )}
           <label class="prototype-field">
             <span>Transition duration (ms)</span>
