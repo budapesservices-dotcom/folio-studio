@@ -444,7 +444,7 @@ export function PrototypeCanvasWorkspace({
         </div>
       )}
 
-      {activeState && (
+      {uiMemory.inspectorOpen && activeState && (
         <section class="prototype-state-inspector" data-testid="prototype-state-inspector">
           <div class="prototype-state-title-row">
             <div>
@@ -519,7 +519,7 @@ export function PrototypeCanvasWorkspace({
         </section>
       )}
 
-      {selectedEdge && (
+      {uiMemory.inspectorOpen && selectedEdge && (
         <section class="prototype-state-inspector" data-testid="prototype-edge-inspector">
           <div class="prototype-state-title-row">
             <div>
