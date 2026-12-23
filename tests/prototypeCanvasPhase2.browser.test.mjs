@@ -479,6 +479,68 @@ describe('Prototype Canvas Phase 2 — real Chromium end-to-end', () => {
       );
       expect(await browser.evaluate('document.querySelector("[data-testid=prototype-edge-inspector] select")?.value')).toBe('click');
 
+
+      // The connected cards share a Y coordinate, so the SVG path has a
+      // zero-height bounding box. Hit the real transparent stroke via Chromium
+      // mouse input instead of the selector-center helper.
+      await browser.click('[data-state-id="base"]');
+      await waitFor(
+        browser,
+        '!document.querySelector("[data-testid=prototype-edge-inspector]") && !!document.querySelector("[data-testid=prototype-state-inspector]")',
+        'select a state and close the previously selected edge inspector',
+      );
+      const horizontalEdgePoint = await browser.evaluate(`(() => {
+        const selector = '[data-testid="prototype-graph-edge-hit-target"][data-edge-id="${saved.edgeId}"]';
+        const path = document.querySelector(selector);
+        if (!path) throw new Error('Horizontal SVG edge hit target is missing.');
+        const local = path.getPointAtLength(path.getTotalLength() / 2);
+        const svgPoint = path.ownerSVGElement.createSVGPoint();
+        svgPoint.x = local.x;
+        svgPoint.y = local.y;
+        const screenPoint = svgPoint.matrixTransform(path.getScreenCTM());
+        return {
+          x: screenPoint.x,
+          y: screenPoint.y,
+          geometryHeight: path.getBBox().height,
+          pointerEvents: getComputedStyle(path).pointerEvents,
+          strokeWidth: Number.parseFloat(getComputedStyle(path).strokeWidth),
+          isHitTarget: document.elementFromPoint(screenPoint.x, screenPoint.y) === path,
+          isKeyboardAccessible: path.getAttribute('tabindex') === '0' &&
+            path.getAttribute('role') === 'button' &&
+            Boolean(path.getAttribute('aria-label')),
+        };
+      })()`);
+      expect(horizontalEdgePoint.geometryHeight).toBe(0);
+      expect(horizontalEdgePoint.pointerEvents).toBe('stroke');
+      expect(horizontalEdgePoint.strokeWidth).toBeGreaterThanOrEqual(16);
+      expect(horizontalEdgePoint.isHitTarget).toBe(true);
+      expect(horizontalEdgePoint.isKeyboardAccessible).toBe(true);
+      await browser.send('Input.dispatchMouseEvent', {
+        type: 'mouseMoved',
+        x: horizontalEdgePoint.x,
+        y: horizontalEdgePoint.y,
+      });
+      await browser.send('Input.dispatchMouseEvent', {
+        type: 'mousePressed',
+        x: horizontalEdgePoint.x,
+        y: horizontalEdgePoint.y,
+        button: 'left',
+        buttons: 1,
+        clickCount: 1,
+      });
+      await browser.send('Input.dispatchMouseEvent', {
+        type: 'mouseReleased',
+        x: horizontalEdgePoint.x,
+        y: horizontalEdgePoint.y,
+        button: 'left',
+        buttons: 0,
+        clickCount: 1,
+      });
+      await waitFor(
+        browser,
+        '!!document.querySelector("[data-testid=prototype-edge-inspector]") && document.querySelector("[data-testid=prototype-graph-edge-visual]")?.classList.contains("is-selected")',
+        'real Chromium mouse click on a horizontal edge to reopen its edge inspector',
+      );
       await browser.click('[aria-label="Hide Prototype Canvas"]');
       await waitFor(
         browser,
@@ -700,11 +762,24 @@ describe('Prototype Canvas Phase 2 — real Chromium end-to-end', () => {
       await browser.evaluate(`(() => {
         const trigger = document.querySelector('[data-testid=prototype-edge-inspector] select');
         if (!trigger) throw new Error('Prototype edge trigger control is missing.');
-        trigger.value = 'doubleClick';
+        const setValue = Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, 'value')?.set;
+        if (!setValue) throw new Error('Native select value setter is unavailable.');
+        setValue.call(trigger, 'doubleClick');
+        trigger.dispatchEvent(new Event('input', { bubbles: true }));
         trigger.dispatchEvent(new Event('change', { bubbles: true }));
+      })()`);
+      await waitFor(
+        browser,
+        'document.querySelector("[data-testid=prototype-edge-inspector] select")?.value === "doubleClick"',
+        'double-click trigger update to reach the selected Prototype edge',
+      );
+      await browser.evaluate(`() => {
         const duration = document.querySelector('[data-testid=prototype-edge-inspector] input[type=number]');
         if (!duration) throw new Error('Prototype edge motion control is missing.');
-        duration.value = '640';
+        const setValue = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')?.set;
+        if (!setValue) throw new Error('Native number-input value setter is unavailable.');
+        setValue.call(duration, '640');
+        duration.dispatchEvent(new Event('input', { bubbles: true }));
         duration.dispatchEvent(new Event('change', { bubbles: true }));
       })()`);
       await waitFor(
@@ -806,18 +881,18 @@ describe('Prototype Canvas Phase 2 — real Chromium end-to-end', () => {
       expect(previewHtml).toContain('scroll-instance-a__component-scroll-section');
       expect(previewHtml).toContain('scroll-instance-a__component-scroll-progress');
       await waitFor(browser, 'window.__folioPhase2PreviewReady === true', 'sandboxed Live Preview iframe to load');
-      await browser.evaluate(`() => {
+      await browser.evaluate(`(() => {
         const frame = document.querySelector('[data-testid="phase2-scroll-experience-preview"]');
         if (!frame?.contentWindow) throw new Error('Sandboxed Live Preview frame is unavailable.');
         frame.contentWindow.postMessage({type:'FOLIO_PHASE2_TEST_REQUEST_GEOMETRY'}, '*');
-      }`);
+      })()`);
       await waitFor(browser,'Boolean(window.__folioPhase2ScrollGeometry) || window.__folioPhase2ScrollDriverErrors.length > 0','Live Preview driver to resolve trigger geometry',5_000);
       const scrollGeometry = await browser.evaluate('window.__folioPhase2ScrollGeometry');
       const scrollDriverErrors = await browser.evaluate('window.__folioPhase2ScrollDriverErrors');
       expect(scrollDriverErrors).toEqual([]);
       expect(scrollGeometry.triggerSize).toBeGreaterThan(0);
       expect(scrollGeometry.contentHeight).toBeGreaterThan(scrollGeometry.viewportHeight);
-      await browser.evaluate(`() => {
+      await browser.evaluate(`(() => {
         const frame = document.querySelector('[data-testid="phase2-scroll-experience-preview"]');
         if (!frame?.contentWindow) throw new Error('Sandboxed Live Preview frame is unavailable.');
         const targetTop = window.__folioPhase2ScrollGeometry.triggerStart + window.__folioPhase2ScrollGeometry.triggerSize * 0.5;
@@ -828,7 +903,7 @@ describe('Prototype Canvas Phase 2 — real Chromium end-to-end', () => {
           nextTop = nextTop === 0 ? targetTop : 0;
           activeFrame.contentWindow.postMessage({type:'FOLIO_PHASE2_TEST_SCROLL',top:nextTop}, '*');
         }, 180);
-      }`);
+      })()`);
       await waitFor(browser,'window.__folioPhase2ScrollApplied.some((entry) => Math.abs(entry.pageYOffset - (window.__folioPhase2ScrollGeometry.triggerStart + window.__folioPhase2ScrollGeometry.triggerSize * 0.5)) < 2)','sandboxed preview to apply the measured midpoint scroll offset',5_000);
       await waitFor(browser,'window.__folioPhase2ScrollEvents.length > 0','Scroll Experience Engine to publish progress after actual iframe scrolling',5_000);
       const scrollProgressEvents = await browser.evaluate('window.__folioPhase2ScrollEvents');

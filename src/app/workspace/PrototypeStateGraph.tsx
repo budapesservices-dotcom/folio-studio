@@ -242,6 +242,11 @@ export default function PrototypeStateGraph({
                 <path
                   d={d}
                   class="prototype-graph-edge-hit-target"
+                  fill="none"
+                  stroke="transparent"
+                  strokeWidth={16}
+                  pointerEvents="stroke"
+                  style={{ cursor: 'pointer', fill: 'none', stroke: 'transparent', strokeWidth: 16, pointerEvents: 'stroke' }}
                   data-edge-id={edge.id}
                   data-testid="prototype-graph-edge-hit-target"
                   tabindex={0}
