@@ -268,10 +268,12 @@ const optionalSourcePaths = [
   'src/engines/prototype/scopeEventEvaluator.ts',
   'src/engines/prototype/scopeTransitionAnimation.ts',
   'src/engines/prototype/prototypeScrollExperienceBridge.ts',
+  'src/engines/prototype/prototypeInteractionBridge.ts',
   'src/app/workspace/PrototypeCanvasWorkspace.tsx',
   'src/app/workspace/PrototypeStateGraph.tsx',
   'src/app/workspace/PrototypeEdgeNodeLogicProjection.tsx',
   'src/engines/prototype/prototypeScrollExperienceBridge.ts',
+  'src/engines/prototype/prototypeInteractionBridge.ts',
 ];
 
 function staticOptionalRuntimeModules(analysis) {
