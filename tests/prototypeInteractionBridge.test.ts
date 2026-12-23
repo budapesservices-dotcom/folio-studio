@@ -1,6 +1,6 @@
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { ComponentDefinition, FolioDocument, PrototypeScopeAST } from '../src/core/document/types';
-import { applyPrototypeScopeModeUpdate, isDisabledPrototypePath, dispatchPrototypeScopeEvent, type PrototypeScopeEventRuntime } from '../src/engines/prototype/prototypeInteractionBridge';
+import { applyPrototypeScopeModeUpdate, isDisabledPrototypePath, dispatchPrototypeScopeEvent, runPrototypeScopeTransition, type PrototypeScopeEventRuntime } from '../src/engines/prototype/prototypeInteractionBridge';
 import { resolvePrototypeScopeAction, resolvePrototypeScrollTransition, resolvePrototypeScopeTransition } from '../src/engines/prototype/scopeEventEvaluator';
 
 const pageDocument = {
@@ -185,5 +185,96 @@ describe('Prototype Edit Mode state restoration', () => {
     expect(settledStateId).toBe('open');
     expect(currentStateByScopeRef.current.get('page:home')).toBe('open');
     expect(memoryPatch).toEqual({ mode: 'edit', editPreviewStateId: 'open' });
+  });
+});
+
+
+afterEach(() => {
+  vi.unstubAllGlobals();
+});
+
+describe('Prototype live reduced-motion handling', () => {
+  it('finishes an active tween and releases its frame when reduced motion is enabled mid-transition', () => {
+    let prefersReducedMotion = false;
+    let nextFrameId = 1;
+    const callbacks = new Map<number, FrameRequestCallback>();
+    const requestFrame = vi.fn((callback: FrameRequestCallback) => {
+      const id = nextFrameId++;
+      callbacks.set(id, callback);
+      return id;
+    });
+    vi.stubGlobal('window', {
+      matchMedia: vi.fn(() => ({
+        get matches() { return prefersReducedMotion; },
+      })),
+    });
+    vi.stubGlobal('requestAnimationFrame', requestFrame);
+
+    const scope: PrototypeScopeAST = {
+      schemaVersion: 1,
+      scopeId: 'page:home',
+      scopeKind: 'page',
+      initialStateId: 'base',
+      states: {
+        base: { id: 'base', name: 'Base', layer: 'base', propertyOverrides: {}, addedNodeIds: [], graphPosition: { x: 0, y: 0 } },
+        open: { id: 'open', name: 'Open', layer: 'modifier', propertyOverrides: {}, addedNodeIds: [], graphPosition: { x: 220, y: 0 } },
+      },
+      transitions: {},
+    };
+    const document = { id: 'document-home', nodes: [] } as unknown as FolioDocument;
+    const transition: PrototypeTransitionEdge = {
+      id: 'transition-open',
+      sourceStateId: 'base',
+      targetStateId: 'open',
+      trigger: { type: 'click' },
+      action: { type: 'setState', targetStateId: 'open' },
+      motion: { easing: 'linear', durationMs: 500 },
+    };
+    const currentStateByScopeRef = { current: new Map<string, string>() };
+    const animationFrameIdsByScopeRef = { current: new Map<string, number>() };
+    const commitPreviewState = vi.fn();
+    const setScopeAnimationVisibilityOverrides = vi.fn();
+    const runtime = {
+      createPrototypeScopeAnimationTracks: vi.fn(() => [{ id: 'track-open' }]),
+      evaluateLayerTransitionProgress: vi.fn((progress: number) => progress),
+      samplePrototypeScopeAnimationTracks: vi.fn(() => ({ button: { x: 10 } })),
+    } as unknown as PrototypeScopeEventRuntime;
+
+    runPrototypeScopeTransition(
+      {
+        currentStateByScopeRef,
+        animationFrameIdsByScopeRef,
+        getMemory: () => ({ mode: 'interact', editPreviewStateId: null, autoRevealNodeIds: [] }),
+        resolveStateOverrides: () => ({ button: { visible: true } }),
+        mergeNodeOverrides: (...sources) => Object.assign({}, ...sources),
+        cancelScopeAnimation: vi.fn(),
+        commitPreviewState,
+        setScopeAnimationVisibilityOverrides,
+      },
+      {
+        scopeId: 'page:home',
+        scope,
+        document,
+        workspace: 'main',
+        ambientOverrides: {},
+        fromStateId: 'base',
+        toStateId: 'open',
+        transition,
+        runtime,
+      },
+    );
+
+    expect(requestFrame).toHaveBeenCalledTimes(1);
+    expect(animationFrameIdsByScopeRef.current.get('page:home')).toBe(1);
+    expect(setScopeAnimationVisibilityOverrides).toHaveBeenLastCalledWith('page:home', {});
+
+    prefersReducedMotion = true;
+    callbacks.get(1)?.(16);
+
+    expect(commitPreviewState).toHaveBeenCalledExactlyOnceWith('page:home', 'open');
+    expect(setScopeAnimationVisibilityOverrides).toHaveBeenLastCalledWith('page:home', null);
+    expect(animationFrameIdsByScopeRef.current.has('page:home')).toBe(false);
+    expect(requestFrame).toHaveBeenCalledTimes(1);
+    expect(runtime.samplePrototypeScopeAnimationTracks).not.toHaveBeenCalled();
   });
 });
