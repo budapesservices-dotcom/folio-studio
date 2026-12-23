@@ -170,6 +170,31 @@ export function isLogicFrame(
   return true;
 }
 
+/** Validates the structural node/connection portion shared by full graphs and bounded Prototype edge fragments. */
+export function validateLogicGraphFragment(nodes: unknown, connections: unknown): Set<string> | null {
+  if (!Array.isArray(nodes) || !Array.isArray(connections)) return null;
+  const nodeIds = new Set<string>();
+  for (const node of nodes) {
+    if (!isRecord(node) || !isString(node.id) || node.id.trim().length === 0 ||
+        !isString(node.type) || node.type.trim().length === 0 ||
+        !isFiniteNumber(node.x) || !isFiniteNumber(node.y) || !isRecord(node.data) ||
+        nodeIds.has(node.id) || !Object.values(node.data).every((item) =>
+          item === null || typeof item === 'string' || typeof item === 'boolean' || isFiniteNumber(item),
+        )) return null;
+    nodeIds.add(node.id);
+  }
+  const connectionIds = new Set<string>();
+  for (const connection of connections) {
+    if (!isRecord(connection) || !isString(connection.id) || connection.id.trim().length === 0 ||
+        !isString(connection.sourceNodeId) || !isString(connection.sourcePortId) || connection.sourcePortId.trim().length === 0 ||
+        !isString(connection.targetNodeId) || !isString(connection.targetPortId) || connection.targetPortId.trim().length === 0 ||
+        !nodeIds.has(connection.sourceNodeId) || !nodeIds.has(connection.targetNodeId) ||
+        connectionIds.has(connection.id)) return null;
+    connectionIds.add(connection.id);
+  }
+  return nodeIds;
+}
+
 export function isLogicGraph(value: unknown): value is LogicGraph {
   if (!isRecord(value) || !isString(value.id) || value.id.trim().length === 0 || !isString(value.name) || value.name.trim().length === 0) return false;
   if (!['project', 'page', 'component'].includes(String(value.scope))) return false;
@@ -179,49 +204,8 @@ export function isLogicGraph(value: unknown): value is LogicGraph {
     return false;
   }
   if (!isString(value.createdAt) || !isString(value.updatedAt)) return false;
-  if (!Array.isArray(value.nodes) || !Array.isArray(value.connections)) return false;
-
-  if (value.networkSettings !== undefined && !isLogicNetworkSettings(value.networkSettings)) {
-    return false;
-  }
-
-  if (value.variables !== undefined) {
-    if (!Array.isArray(value.variables)) return false;
-    const variableIds = new Set<string>();
-    const variableNames = new Set<string>();
-    for (const variable of value.variables) {
-      if (!isLogicVariableDefinition(variable)) return false;
-      const normalizedName = variable.name.trim().toLowerCase();
-      if (variableIds.has(variable.id) || variableNames.has(normalizedName)) return false;
-      variableIds.add(variable.id);
-      variableNames.add(normalizedName);
-    }
-  }
-
-  const nodeIds = new Set<string>();
-  for (const node of value.nodes) {
-    if (!isRecord(node) || !isString(node.id) || node.id.trim().length === 0 ||
-        !isString(node.type) || node.type.trim().length === 0 ||
-        !isFiniteNumber(node.x) || !isFiniteNumber(node.y) || !isRecord(node.data)) return false;
-    if (nodeIds.has(node.id)) return false;
-    nodeIds.add(node.id);
-    if (!Object.values(node.data).every((item) =>
-      item === null ||
-      typeof item === 'string' ||
-      typeof item === 'boolean' ||
-      isFiniteNumber(item),
-    )) return false;
-  }
-
-  const connectionIds = new Set<string>();
-  for (const connection of value.connections) {
-    if (!isRecord(connection) || !isString(connection.id) || connection.id.trim().length === 0 ||
-        !isString(connection.sourceNodeId) || !isString(connection.sourcePortId) || connection.sourcePortId.trim().length === 0 ||
-        !isString(connection.targetNodeId) || !isString(connection.targetPortId) || connection.targetPortId.trim().length === 0 ||
-        !nodeIds.has(connection.sourceNodeId) || !nodeIds.has(connection.targetNodeId)) return false;
-    if (connectionIds.has(connection.id)) return false;
-    connectionIds.add(connection.id);
-  }
+  const nodeIds = validateLogicGraphFragment(value.nodes, value.connections);
+  if (!nodeIds) return false;
 
   if (value.frames !== undefined) {
     if (!Array.isArray(value.frames) || value.frames.length > 256) return false;
