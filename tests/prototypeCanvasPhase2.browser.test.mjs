@@ -1,0 +1,557 @@
+import { setTimeout as delay } from 'node:timers/promises';
+import { describe, expect, it } from 'vitest';
+import { createServer as createViteServer } from 'vite';
+import { resolve } from 'node:path';
+import { findChromium, launchChromiumSession } from './helpers/chromiumHarness.mjs';
+
+const chromium = findChromium();
+const browserIt = chromium && typeof WebSocket !== 'undefined' ? it : it.skip;
+
+async function startViteApp() {
+  const server = await createViteServer({
+    configFile: resolve(process.cwd(), 'vite.config.ts'),
+    base: '/',
+    mode: 'test',
+    logLevel: 'error',
+    clearScreen: false,
+    server: { host: '127.0.0.1', port: 0, strictPort: false, open: false },
+  });
+  await server.listen();
+  const address = server.httpServer?.address();
+  if (!address || typeof address === 'string') {
+    await server.close();
+    throw new Error('Vite did not expose an HTTP server address.');
+  }
+  return { url: 'http://127.0.0.1:' + address.port + '/', close: () => server.close() };
+}
+
+async function waitFor(browser, expression, description, timeout = 30000) {
+  const deadline = Date.now() + timeout;
+  while (Date.now() < deadline) {
+    try {
+      if (await browser.evaluate('Boolean(' + expression + ')')) return;
+    } catch (error) {
+      if (!/Execution context was destroyed|Inspected target navigated or closed|Cannot find context with specified id|No frame with given id/i.test(String(error))) {
+        throw new Error('Browser wait failed (' + description + '): ' + String(error));
+      }
+    }
+    await delay(60);
+  }
+  throw new Error('Timed out waiting for ' + description);
+}
+
+async function openSeededApp(browser, vite) {
+  await browser.navigate(vite.url);
+  await waitFor(
+    browser,
+    'document.querySelector(".app-shell") && document.querySelector(".app-shell").getAttribute("aria-busy") === "false"',
+    'FOLIO App hydration',
+    45000,
+  );
+}
+
+async function createBrowserFixture(prefix) {
+  const vite = await startViteApp();
+  let browser;
+  try {
+    browser = await launchChromiumSession(vite.url, {
+      chromiumBin: chromium,
+      profilePrefix: prefix,
+      matchUrlPrefix: vite.url,
+      waitForComplete: true,
+      commandTimeoutMs: 30000,
+    });
+    await browser.navigateToSeedPage();
+    return { vite, browser };
+  } catch (error) {
+    await browser?.cleanup?.();
+    await vite.close();
+    throw error;
+  }
+}
+
+async function seedMainCanvasActions(browser) {
+  return browser.evaluate('(' + (async function seed() {
+    const factory = await import(new URL('/src/core/document/factory.ts', location.origin).href);
+    const persistence = await import(new URL('/src/core/persistence/indexedDb.ts', location.origin).href);
+    const project = factory.createInitialProject('Prototype Canvas Phase 2 Main Canvas Browser');
+    const page = project.pages.find((item) => item.id === project.activePageId) ?? project.pages[0];
+    const makeRect = (id, name, x, y) => {
+      const node = factory.createRectNode();
+      node.id = id;
+      node.name = name;
+      node.x = x;
+      node.y = y;
+      node.width = 132;
+      node.height = 54;
+      return node;
+    };
+    const hoverTrigger = makeRect('hover-trigger', 'Hover Trigger', 80, 80);
+    const hoverTarget = makeRect('hover-target', 'Hover Target', 245, 80);
+    const overlayTrigger = makeRect('overlay-trigger', 'Overlay Trigger', 410, 80);
+    const scrollTrigger = makeRect('scroll-trigger', 'Scroll Trigger', 575, 80);
+    const navigateTrigger = makeRect('navigate-trigger', 'Navigate Trigger', 575, 1430);
+    const overlay = factory.createFrameNode(410, 170, 220, 130, { name: 'Overlay Panel' });
+    overlay.id = 'overlay-panel';
+    overlay.overlay = true;
+    overlay.visible = false;
+    const section = factory.createFrameNode(80, 1220, 480, 190, { name: 'Target Section' });
+    section.id = 'target-section';
+    section.isSection = true;
+    page.document.nodes = [
+      hoverTrigger,
+      hoverTarget,
+      overlayTrigger,
+      scrollTrigger,
+      navigateTrigger,
+      overlay,
+      section,
+    ];
+    page.document.height = 2100;
+
+    const destinationMarker = makeRect('destination-marker', 'Destination Marker', 80, 80);
+    const destinationPage = {
+      ...page,
+      id: 'destination-page',
+      name: 'Destination Page',
+      route: '/destination',
+      document: {
+        ...page.document,
+        id: 'destination-document',
+        name: 'Destination Document',
+        nodes: [destinationMarker],
+      },
+      prototypeScope: undefined,
+    };
+    project.pages = [...project.pages, destinationPage];
+    page.prototypeScope = {
+      schemaVersion: 1,
+      scopeId: 'page:' + page.id,
+      scopeKind: 'page',
+      initialStateId: 'base',
+      states: {
+        base: {
+          id: 'base',
+          name: 'Base',
+          layer: 'base',
+          propertyOverrides: {},
+          addedNodeIds: [],
+          graphPosition: { x: 40, y: 40 },
+        },
+        hovered: {
+          id: 'hovered',
+          name: 'Hovered',
+          layer: 'modifier',
+          propertyOverrides: { [hoverTarget.id]: { visible: false } },
+          addedNodeIds: [],
+          graphPosition: { x: 320, y: 40 },
+        },
+      },
+      transitions: {
+        'hover-reversible': {
+          id: 'hover-reversible',
+          sourceStateId: 'base',
+          sourceNodeId: hoverTrigger.id,
+          targetStateId: 'hovered',
+          trigger: { type: 'hover', reversible: true },
+          action: { type: 'setState', targetStateId: 'hovered' },
+          motion: { easing: 'linear', durationMs: 100 },
+        },
+        'open-overlay': {
+          id: 'open-overlay',
+          sourceStateId: 'base',
+          sourceNodeId: overlayTrigger.id,
+          trigger: { type: 'click' },
+          action: { type: 'openOverlay', overlayNodeId: overlay.id },
+          motion: { easing: 'linear', durationMs: 0 },
+        },
+        'scroll-to-section': {
+          id: 'scroll-to-section',
+          sourceStateId: 'base',
+          sourceNodeId: scrollTrigger.id,
+          trigger: { type: 'click' },
+          action: { type: 'scrollToSection', sectionId: section.id, behavior: 'instant' },
+          motion: { easing: 'linear', durationMs: 0 },
+        },
+        'navigate-page': {
+          id: 'navigate-page',
+          sourceStateId: 'base',
+          sourceNodeId: navigateTrigger.id,
+          trigger: { type: 'click' },
+          action: { type: 'navigatePage', targetPageId: destinationPage.id },
+          motion: { easing: 'linear', durationMs: 0 },
+        },
+      },
+    };
+    await persistence.saveProjectAndActivate(project);
+    return { pageId: page.id, destinationPageId: destinationPage.id };
+  }).toString() + ')()');
+}
+
+async function seedCustomLogicProject(browser) {
+  return browser.evaluate('(' + (async function seed() {
+    const factory = await import(new URL('/src/core/document/factory.ts', location.origin).href);
+    const persistence = await import(new URL('/src/core/persistence/indexedDb.ts', location.origin).href);
+    const helpers = await import(new URL('/src/app/workspace/nodeLogicGraphHelpers.ts', location.origin).href);
+    const project = factory.createInitialProject('Prototype Canvas Phase 2 Custom Logic Browser');
+    const page = project.pages.find((item) => item.id === project.activePageId) ?? project.pages[0];
+    const source = factory.createRectNode();
+    source.id = 'logic-source-button';
+    source.name = 'Logic Source Button';
+    source.x = 80;
+    source.y = 80;
+    source.width = 140;
+    source.height = 56;
+    const target = factory.createRectNode();
+    target.id = 'logic-target-layer';
+    target.name = 'Logic Target Layer';
+    target.x = 260;
+    target.y = 80;
+    target.width = 140;
+    target.height = 56;
+    page.document.nodes = [source, target];
+    const graph = helpers.createLogicPresetGraph('toggle-visibility', project, page);
+    const guardNodeId = graph.nodes[0].id;
+    const sideEffectNodeId = graph.nodes[1].id;
+    const patch = {
+      guardNodeIds: [guardNodeId],
+      sideEffectNodeIds: [sideEffectNodeId],
+      preservedRawGraph: true,
+      nodes: graph.nodes,
+      connections: graph.connections,
+    };
+    page.prototypeScope = {
+      schemaVersion: 1,
+      scopeId: 'page:' + page.id,
+      scopeKind: 'page',
+      initialStateId: 'closed',
+      states: {
+        closed: {
+          id: 'closed',
+          name: 'Closed',
+          layer: 'base',
+          propertyOverrides: {},
+          addedNodeIds: [],
+          graphPosition: { x: 40, y: 40 },
+        },
+        open: {
+          id: 'open',
+          name: 'Open',
+          layer: 'modifier',
+          propertyOverrides: {},
+          addedNodeIds: [],
+          graphPosition: { x: 320, y: 40 },
+        },
+      },
+      transitions: {
+        'logic-edge': {
+          id: 'logic-edge',
+          sourceStateId: 'closed',
+          sourceNodeId: source.id,
+          targetStateId: 'open',
+          trigger: { type: 'click' },
+          action: { type: 'setState', targetStateId: 'open' },
+          motion: { easing: 'linear', durationMs: 100 },
+          customLogicPatch: patch,
+        },
+      },
+    };
+    project.logicGraphs = [];
+    await persistence.saveProjectAndActivate(project);
+    return {
+      pageId: page.id,
+      guardNodeId,
+      sideEffectNodeId,
+      originalNodeCount: graph.nodes.length,
+    };
+  }).toString() + ')()');
+}
+
+async function seedComponentInstanceScrollProject(browser) {
+  return browser.evaluate('(' + (async function seed() {
+    const factory = await import(new URL('/src/core/document/factory.ts', location.origin).href);
+    const persistence = await import(new URL('/src/core/persistence/indexedDb.ts', location.origin).href);
+    const project = factory.createInitialProject('Prototype Canvas Phase 2 Component Scroll Browser');
+    const page = project.pages.find((item) => item.id === project.activePageId) ?? project.pages[0];
+    const section = factory.createTextNode();
+    section.id = 'component-scroll-section';
+    section.name = 'Component Scroll Section';
+    section.text = 'INSTANCE SCROLL MARKER';
+    section.x = 20;
+    section.y = 60;
+    const componentId = 'scrollable-component';
+    const component = {
+      id: componentId,
+      name: 'Scrollable Component',
+      createdAt: '2026-12-23T00:00:00.000Z',
+      updatedAt: '2026-12-23T00:00:00.000Z',
+      document: {
+        ...page.document,
+        id: 'scrollable-component-document',
+        name: 'Scrollable Component',
+        width: 220,
+        height: 140,
+        nodes: [section],
+      },
+      prototypeScope: {
+        schemaVersion: 1,
+        scopeId: 'component:' + componentId,
+        scopeKind: 'component',
+        initialStateId: 'before-scroll',
+        states: {
+          'before-scroll': {
+            id: 'before-scroll',
+            name: 'Before Scroll',
+            layer: 'base',
+            propertyOverrides: {},
+            addedNodeIds: [],
+            graphPosition: { x: 40, y: 40 },
+          },
+          'after-scroll': {
+            id: 'after-scroll',
+            name: 'After Scroll',
+            layer: 'modifier',
+            propertyOverrides: { [section.id]: { visible: false } },
+            addedNodeIds: [],
+            graphPosition: { x: 320, y: 40 },
+          },
+        },
+        transitions: {
+          'instance-scroll-trigger': {
+            id: 'instance-scroll-trigger',
+            sourceStateId: 'before-scroll',
+            trigger: {
+              type: 'scrollTrigger',
+              sectionId: section.id,
+              start: 0.4,
+              end: 0.6,
+              targetInstanceId: 'scroll-instance-a',
+            },
+            action: { type: 'setState', targetStateId: 'after-scroll' },
+            motion: { easing: 'linear', durationMs: 0 },
+          },
+        },
+      },
+    };
+    const makeInstance = (id, x) => ({
+      type: 'component-instance',
+      id,
+      name: id,
+      componentId,
+      x,
+      y: 160,
+      width: 220,
+      height: 140,
+      rotation: 0,
+      opacity: 1,
+      visible: true,
+      locked: false,
+      overrides: {},
+    });
+    page.document.nodes = [
+      makeInstance('scroll-instance-a', 80),
+      makeInstance('scroll-instance-b', 380),
+    ];
+    page.document.height = 900;
+    page.prototypeScope = {
+      schemaVersion: 1,
+      scopeId: 'page:' + page.id,
+      scopeKind: 'page',
+      initialStateId: 'page-base',
+      states: {
+        'page-base': {
+          id: 'page-base',
+          name: 'Page Base',
+          layer: 'base',
+          propertyOverrides: {},
+          addedNodeIds: [],
+          graphPosition: { x: 40, y: 40 },
+        },
+      },
+      transitions: {},
+    };
+    project.components = [component];
+    await persistence.saveProjectAndActivate(project);
+    return { pageId: page.id, componentId, sectionId: section.id };
+  }).toString() + ')()');
+}
+
+async function readSavedProject(browser) {
+  return browser.evaluate('(' + (async function read() {
+    const persistence = await import(new URL('/src/core/persistence/indexedDb.ts', location.origin).href);
+    return persistence.loadMostRecentProject();
+  }).toString() + ')()');
+}
+
+describe('Prototype Canvas Phase 2 — real Chromium end-to-end', () => {
+  browserIt('reverses a fast Hover modifier on pointer leave without leaving the preview state active', async () => {
+    const fixture = await createBrowserFixture('folio-prototype-phase2-hover-');
+    const { vite, browser } = fixture;
+    try {
+      await seedMainCanvasActions(browser);
+      await openSeededApp(browser, vite);
+      await browser.click('[data-testid="prototype-canvas-toggle"]');
+      await waitFor(browser, '!!document.querySelector("[data-testid=prototype-canvas-panel]")', 'Prototype Canvas mount');
+      await browser.click('[data-testid="main-prototype-interact-mode"]');
+      await waitFor(
+        browser,
+        'document.querySelector("[data-testid=main-prototype-interact-mode]")?.getAttribute("aria-pressed") === "true"',
+        'Main Canvas Interact Mode',
+      );
+
+      const hoverPoint = await browser.evaluate('(() => { const element = document.querySelector("[data-node-id=hover-trigger]"); if (!element) throw new Error("Hover trigger is missing"); const rect = element.getBoundingClientRect(); return { x: rect.left + rect.width / 2, y: rect.top + rect.height / 2 }; })()');
+      await browser.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: hoverPoint.x, y: hoverPoint.y });
+      await waitFor(
+        browser,
+        '!document.querySelector("[data-node-id=hover-target]")',
+        'reversible Hover modifier to hide the target layer',
+      );
+
+      const leavePoint = await browser.evaluate('(() => { const element = document.querySelector("[data-testid=main-prototype-edit-mode]"); if (!element) throw new Error("Edit Mode control is missing"); const rect = element.getBoundingClientRect(); return { x: rect.left + rect.width / 2, y: rect.top + rect.height / 2 }; })()');
+      await browser.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: leavePoint.x, y: leavePoint.y });
+      await waitFor(
+        browser,
+        '!!document.querySelector("[data-node-id=hover-target]")',
+        'pointer leave to reverse the Hover modifier back to Base',
+      );
+      expect(await browser.evaluate('document.querySelector("[data-testid=main-prototype-interact-mode]")?.getAttribute("aria-pressed")')).toBe('true');
+    } finally {
+      await browser.cleanup();
+      await vite.close();
+    }
+  });
+
+  browserIt('executes openOverlay, scrollToSection and navigatePage from Main Canvas click actions', async () => {
+    const fixture = await createBrowserFixture('folio-prototype-phase2-main-actions-');
+    const { vite, browser } = fixture;
+    try {
+      await seedMainCanvasActions(browser);
+      await openSeededApp(browser, vite);
+      await browser.click('[data-testid="main-prototype-interact-mode"]');
+      await waitFor(
+        browser,
+        'document.querySelector("[data-testid=main-prototype-interact-mode]")?.getAttribute("aria-pressed") === "true"',
+        'Main Canvas Interact Mode',
+      );
+
+      await browser.click('[data-node-id="overlay-trigger"]');
+      await waitFor(browser, '!!document.querySelector("[data-node-id=overlay-panel]")', 'openOverlay action to reveal the overlay layer');
+
+      await browser.click('[data-node-id="scroll-trigger"]');
+      await waitFor(
+        browser,
+        'document.querySelector(".canvas-scroll-area")?.scrollTop > 0',
+        'scrollToSection action to move the existing Main Canvas scroll container',
+      );
+
+      await browser.click('[data-node-id="navigate-trigger"]');
+      await waitFor(
+        browser,
+        '!!document.querySelector("[data-node-id=destination-marker]")',
+        'navigatePage action to switch to the target page',
+        45000,
+      );
+      expect(await browser.evaluate('document.querySelector("[data-node-id=destination-marker]")?.getAttribute("data-node-id")')).toBe('destination-marker');
+    } finally {
+      await browser.cleanup();
+      await vite.close();
+    }
+  });
+
+  browserIt('round-trips an edge-owned raw Logic fragment through Custom Logic X-Ray and back to Prototype Canvas', async () => {
+    const fixture = await createBrowserFixture('folio-prototype-phase2-custom-logic-');
+    const { vite, browser } = fixture;
+    try {
+      const seed = await seedCustomLogicProject(browser);
+      await openSeededApp(browser, vite);
+      await browser.click('[data-testid="prototype-canvas-toggle"]');
+      await waitFor(browser, '!!document.querySelector("[data-edge-id=logic-edge]")', 'seeded Prototype transition edge');
+      await browser.click('[data-edge-id="logic-edge"]');
+      await waitFor(browser, '!!document.querySelector("[data-testid=prototype-custom-logic-badge]")', 'Custom Logic badge on the selected edge');
+      await browser.click('[data-testid="prototype-custom-logic-badge"]');
+      await waitFor(browser, '!!document.querySelector("[data-testid=node-logic-palette]")', 'Node Logic X-Ray projection');
+
+      await waitFor(
+        browser,
+        'document.querySelector("[data-logic-node-id=' + seed.guardNodeId + '].is-selected") && document.querySelector("[data-logic-node-id=' + seed.sideEffectNodeId + '].is-selected")',
+        'X-Ray to focus the guard and side-effect Logic nodes',
+      );
+
+      await browser.click('[data-testid="node-logic-palette"] .nl-palette-item');
+      const deadline = Date.now() + 45000;
+      let persisted = null;
+      while (Date.now() < deadline) {
+        const saved = await readSavedProject(browser);
+        const page = saved?.pages?.find((item) => item.id === seed.pageId);
+        const patch = page?.prototypeScope?.transitions?.['logic-edge']?.customLogicPatch;
+        if (patch && patch.nodes.length > seed.originalNodeCount) {
+          persisted = { nodeCount: patch.nodes.length, newNodeId: patch.nodes[patch.nodes.length - 1].id, logicGraphCount: saved.logicGraphs.length };
+          break;
+        }
+        await delay(120);
+      }
+      expect(persisted).not.toBeNull();
+      expect(persisted.logicGraphCount).toBe(0);
+
+      await browser.click('[aria-label="Custom Logic editor"] .prototype-edge-logic-header button');
+      await waitFor(browser, '!!document.querySelector("[data-testid=prototype-custom-logic-badge]")', 'return to the Prototype Edge inspector');
+      await browser.click('[data-testid="prototype-custom-logic-badge"]');
+      await waitFor(
+        browser,
+        '!!document.querySelector("[data-logic-node-id=' + persisted.newNodeId + ']")',
+        'Prototype AST projection to restore the newly authored Logic node',
+      );
+      await waitFor(
+        browser,
+        'document.querySelector("[data-logic-node-id=' + seed.guardNodeId + '].is-selected")',
+        'X-Ray selection to remain anchored on the guard node after round-trip',
+      );
+      const finalProject = await readSavedProject(browser);
+      const finalPage = finalProject.pages.find((item) => item.id === seed.pageId);
+      const finalPatch = finalPage.prototypeScope.transitions['logic-edge'].customLogicPatch;
+      expect(finalPatch.nodes).toHaveLength(persisted.nodeCount);
+      expect(finalProject.logicGraphs).toHaveLength(0);
+      expect(finalPatch.guardNodeIds).toContain(seed.guardNodeId);
+      expect(finalPatch.sideEffectNodeIds).toContain(seed.sideEffectNodeId);
+    } finally {
+      await browser.cleanup();
+      await vite.close();
+    }
+  });
+
+  browserIt('routes Scroll Experience progress to one targeted Component Instance without mutating its sibling instance', async () => {
+    const fixture = await createBrowserFixture('folio-prototype-phase2-component-scroll-');
+    const { vite, browser } = fixture;
+    try {
+      const seed = await seedComponentInstanceScrollProject(browser);
+      await openSeededApp(browser, vite);
+      await browser.click('[data-testid="main-prototype-interact-mode"]');
+      await waitFor(
+        browser,
+        'document.querySelector("[data-testid=main-prototype-interact-mode]")?.getAttribute("aria-pressed") === "true"',
+        'Main Canvas Interact Mode',
+      );
+      await waitFor(
+        browser,
+        'performance.getEntriesByType("resource").some((entry) => entry.name.includes("prototypeScrollExperienceBridge"))',
+        'lazy Scroll Experience bridge chunk',
+      );
+
+      const before = await browser.evaluate('(() => ({ a: document.querySelector("[data-node-id=scroll-instance-a]")?.querySelectorAll("text").length ?? -1, b: document.querySelector("[data-node-id=scroll-instance-b]")?.querySelectorAll("text").length ?? -1 }))()');
+      expect(before).toEqual({ a: 1, b: 1 });
+
+      await browser.evaluate('document.dispatchEvent(new CustomEvent("folio-scroll-progress", { detail: { sectionId: "' + seed.sectionId + '", progress: 0.5, componentId: "' + seed.componentId + '", instanceId: "scroll-instance-a" } }))');
+      await waitFor(
+        browser,
+        'document.querySelector("[data-node-id=scroll-instance-a]")?.querySelectorAll("text").length === 0 && document.querySelector("[data-node-id=scroll-instance-b]")?.querySelectorAll("text").length === 1',
+        'scrollTrigger to affect only scroll-instance-a while preserving scroll-instance-b',
+      );
+      const after = await browser.evaluate('(() => ({ a: document.querySelector("[data-node-id=scroll-instance-a]")?.textContent ?? "", b: document.querySelector("[data-node-id=scroll-instance-b]")?.textContent ?? "" }))()');
+      expect(after.a).not.toContain('INSTANCE SCROLL MARKER');
+      expect(after.b).toContain('INSTANCE SCROLL MARKER');
+    } finally {
+      await browser.cleanup();
+      await vite.close();
+    }
+  });
+});
