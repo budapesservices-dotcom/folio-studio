@@ -116,12 +116,47 @@ function visitModuleGraph(build) {
     return path.reverse();
   }
 
+  // Resolve output assets from Rollup's finalized chunk graph, not by mapping
+  // individual module IDs to a single chunk. A module may be shared by more
+  // than one output chunk; last-write-wins module maps can otherwise report a
+  // stale lazy asset name that is not part of the emitted graph.
+  const staticChunkFiles = new Set();
+  const staticChunkQueue = entryChunks.map((chunk) => chunk.fileName);
+  while (staticChunkQueue.length > 0) {
+    const file = staticChunkQueue.shift();
+    if (!file || staticChunkFiles.has(file)) continue;
+    const chunk = graph.chunksByFile.get(file);
+    if (!chunk) continue;
+    staticChunkFiles.add(file);
+    for (const dependency of chunk.imports ?? []) {
+      if (!staticChunkFiles.has(dependency)) staticChunkQueue.push(dependency);
+    }
+  }
+
+  const lazyChunkFiles = new Set();
+  const lazyChunkQueue = [...staticChunkFiles]
+    .flatMap((file) => graph.chunksByFile.get(file)?.dynamicImports ?? []);
+  while (lazyChunkQueue.length > 0) {
+    const file = lazyChunkQueue.shift();
+    if (!file || staticChunkFiles.has(file) || lazyChunkFiles.has(file)) continue;
+    const chunk = graph.chunksByFile.get(file);
+    if (!chunk) continue;
+    lazyChunkFiles.add(file);
+    for (const dependency of [...(chunk.imports ?? []), ...(chunk.dynamicImports ?? [])]) {
+      if (!staticChunkFiles.has(dependency) && !lazyChunkFiles.has(dependency)) lazyChunkQueue.push(dependency);
+    }
+  }
+
+  const emittedJavaScriptFiles = (files) => [...files]
+    .filter((file) => file.endsWith('.js') || file.endsWith('.mjs'))
+    .sort();
+
   return {
     ...graph,
     staticModules,
     lazyModules,
-    staticFiles: filesForModules(staticModules),
-    lazyFiles: filesForModules(new Set([...lazyModules].filter((id) => !staticModules.has(id)))),
+    staticFiles: emittedJavaScriptFiles(staticChunkFiles),
+    lazyFiles: emittedJavaScriptFiles(lazyChunkFiles),
     staticParentByModule: parentByModule,
     lazyParentByModule,
     pathToRoot,
