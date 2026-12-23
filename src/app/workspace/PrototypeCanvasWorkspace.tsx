@@ -12,12 +12,15 @@ interface PrototypeNodeOption {
   name: string;
   type: string;
   supportsFill: boolean;
+  overlay?: boolean;
 }
 
 interface PrototypeCanvasWorkspaceProps {
   scopeId: string;
   scopeKind: PrototypeScopeKind;
   ownerId: string;
+  activePageId: string;
+  pages: readonly { id: string; name: string }[];
   scope?: PrototypeScopeAST;
   previewStateId?: string | null;
   uiMemory: PrototypeScopeUiMemory;
@@ -43,6 +46,8 @@ export function PrototypeCanvasWorkspace({
   scopeId,
   scopeKind,
   ownerId,
+  activePageId,
+  pages,
   scope,
   previewStateId,
   uiMemory,
@@ -297,11 +302,17 @@ export function PrototypeCanvasWorkspace({
   const setSelectedEdgeAction = (actionType: string) => {
     if (!selectedEdge) return;
     let action: PrototypeAction;
-    if (actionType === 'navigatePage') action = { type: 'navigatePage', targetPageId: '' };
-    else if (actionType === 'openOverlay') action = { type: 'openOverlay', overlayNodeId: '' };
-    else if (actionType === 'closeOverlay') action = { type: 'closeOverlay' };
-    else if (actionType === 'scrollToSection') action = { type: 'scrollToSection', sectionId: '', behavior: 'smooth' };
-    else if (actionType === 'externalUrl') action = { type: 'externalUrl', url: 'https://', newTab: true };
+    if (actionType === 'navigatePage') action = { type: 'navigatePage', targetPageId: pages[0]?.id ?? activePageId };
+    else if (actionType === 'openOverlay') {
+      const overlay = nodes.find((node) => node.overlay);
+      if (!overlay) return;
+      action = { type: 'openOverlay', overlayNodeId: overlay.id };
+    } else if (actionType === 'closeOverlay') action = { type: 'closeOverlay' };
+    else if (actionType === 'scrollToSection') {
+      const section = nodes[0];
+      if (!section) return;
+      action = { type: 'scrollToSection', sectionId: section.id, behavior: 'smooth' };
+    } else if (actionType === 'externalUrl') action = { type: 'externalUrl', url: 'https://example.com', newTab: true };
     else action = { type: 'setState', targetStateId: selectedEdge.targetStateId ?? scope?.initialStateId ?? '' };
     updateSelectedEdge({ action });
   };
@@ -564,20 +575,42 @@ export function PrototypeCanvasWorkspace({
               <option value="externalUrl">External URL</option>
             </select>
           </label>
-          {selectedEdge.action.type !== 'closeOverlay' && (
+          {selectedEdge.action.type === 'setState' && (
             <label class="prototype-field">
-              <span>{selectedEdge.action.type === 'setState' ? 'Target state ID' :
-                selectedEdge.action.type === 'navigatePage' ? 'Target page ID' :
-                selectedEdge.action.type === 'openOverlay' ? 'Overlay layer ID' :
-                selectedEdge.action.type === 'scrollToSection' ? 'Section ID' : 'URL'}</span>
-              <input
-                value={selectedEdge.action.type === 'setState' ? selectedEdge.action.targetStateId :
-                  selectedEdge.action.type === 'navigatePage' ? selectedEdge.action.targetPageId :
-                  selectedEdge.action.type === 'openOverlay' ? selectedEdge.action.overlayNodeId :
-                  selectedEdge.action.type === 'scrollToSection' ? selectedEdge.action.sectionId :
-                  selectedEdge.action.type === 'externalUrl' ? selectedEdge.action.url : ''}
-                onChange={(event) => setSelectedEdgeActionTarget(event.currentTarget.value)}
-              />
+              <span>Target state</span>
+              <select value={selectedEdge.action.targetStateId} onChange={(event) => setSelectedEdgeActionTarget(event.currentTarget.value)}>
+                {stateEntries.map((state) => <option key={state.id} value={state.id}>{state.name}</option>)}
+              </select>
+            </label>
+          )}
+          {selectedEdge.action.type === 'navigatePage' && (
+            <label class="prototype-field">
+              <span>Target page</span>
+              <select value={selectedEdge.action.targetPageId} onChange={(event) => setSelectedEdgeActionTarget(event.currentTarget.value)}>
+                {pages.map((page) => <option key={page.id} value={page.id}>{page.name}</option>)}
+              </select>
+            </label>
+          )}
+          {selectedEdge.action.type === 'openOverlay' && (
+            <label class="prototype-field">
+              <span>Overlay layer</span>
+              <select value={selectedEdge.action.overlayNodeId} onChange={(event) => setSelectedEdgeActionTarget(event.currentTarget.value)}>
+                {nodes.filter((node) => node.overlay).map((node) => <option key={node.id} value={node.id}>{node.name || node.id}</option>)}
+              </select>
+            </label>
+          )}
+          {selectedEdge.action.type === 'scrollToSection' && (
+            <label class="prototype-field">
+              <span>Section</span>
+              <select value={selectedEdge.action.sectionId} onChange={(event) => setSelectedEdgeActionTarget(event.currentTarget.value)}>
+                {nodes.map((node) => <option key={node.id} value={node.id}>{node.name || node.id}</option>)}
+              </select>
+            </label>
+          )}
+          {selectedEdge.action.type === 'externalUrl' && (
+            <label class="prototype-field">
+              <span>URL</span>
+              <input value={selectedEdge.action.url} onChange={(event) => setSelectedEdgeActionTarget(event.currentTarget.value)} />
             </label>
           )}
           <label class="prototype-field">
