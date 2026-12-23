@@ -58,7 +58,12 @@ export function parsePrototypeScopeUiMemory(raw: string | null | undefined): Rec
 
 export function readPrototypeScopeUiMemory(): Record<string, PrototypeScopeUiMemory> {
   try {
-    return parsePrototypeScopeUiMemory(localStorage.getItem('folio.prototype-canvas.editor-memory.v1'));
+    const current = localStorage.getItem('folio.prototype-canvas.graph-ui-memory.v1');
+    if (current) return parsePrototypeScopeUiMemory(current);
+    const legacy = localStorage.getItem('folio.prototype-canvas.editor-memory.v1');
+    const parsed = parsePrototypeScopeUiMemory(legacy);
+    if (legacy) localStorage.setItem('folio.prototype-canvas.graph-ui-memory.v1', JSON.stringify(parsed));
+    return parsed;
   } catch {
     return {};
   }
@@ -66,7 +71,7 @@ export function readPrototypeScopeUiMemory(): Record<string, PrototypeScopeUiMem
 
 export function writePrototypeScopeUiMemory(memory: PrototypeScopeUiMemoryMap): void {
   try {
-    localStorage.setItem('folio.prototype-canvas.editor-memory.v1', JSON.stringify(memory));
+    localStorage.setItem('folio.prototype-canvas.graph-ui-memory.v1', JSON.stringify(memory));
   } catch {
     // Graph UI memory is best-effort and never blocks project editing.
   }
