@@ -242,11 +242,15 @@ describe('Prototype Canvas Phase 1 render gate and state freeze (Chromium)', () 
       await waitFor(browser, 'JSON.parse(localStorage.getItem("folio.prototype-canvas.runtime-memory.v1") || "{}")[document.querySelector(".prototype-canvas-panel small").textContent]?.editPreviewStateId', 'scoped state preview memory');
 
       const wireGesture = await browser.evaluate(`(() => {
-        const source = document.querySelector('[data-prototype-connect-source]');
+        const scopeId = document.querySelector('.prototype-canvas-panel small')?.textContent ?? '';
+        const runtimeMemory = JSON.parse(localStorage.getItem('folio.prototype-canvas.runtime-memory.v1') || '{}')[scopeId];
+        const activeStateId = runtimeMemory?.editPreviewStateId;
+        const source = Array.from(document.querySelectorAll('[data-prototype-connect-source]'))
+          .find((candidate) => candidate.dataset.prototypeConnectSource === activeStateId);
         const target = Array.from(document.querySelectorAll('[data-prototype-connect-target]'))
-          .find((candidate) => candidate.dataset.prototypeConnectTarget !== source?.dataset.prototypeConnectSource);
+          .find((candidate) => candidate.dataset.prototypeConnectTarget !== activeStateId);
         const stage = document.querySelector('[data-testid="prototype-graph-stage"]');
-        if (!source || !target || !stage) throw new Error('Prototype graph connection handles are missing.');
+        if (!source || !target || !stage) throw new Error('Prototype graph connection handles for the active preview state are missing.');
         const rect = target.getBoundingClientRect();
         const x = rect.left + rect.width / 2;
         const y = rect.top + rect.height / 2;
@@ -309,8 +313,10 @@ describe('Prototype Canvas Phase 1 render gate and state freeze (Chromium)', () 
         if (!section || !range || range.length !== 2 || !section.value) throw new Error('Scroll trigger section/range controls are incomplete.');
         range[0].value = '0.2';
         range[0].dispatchEvent(new Event('input', { bubbles: true }));
+        range[0].dispatchEvent(new Event('change', { bubbles: true }));
         range[1].value = '0.8';
         range[1].dispatchEvent(new Event('input', { bubbles: true }));
+        range[1].dispatchEvent(new Event('change', { bubbles: true }));
         return { sectionId: section.value, start: range[0].value, end: range[1].value };
       })()`);
       expect(Number(scrollConfig.start)).toBe(0.2);
