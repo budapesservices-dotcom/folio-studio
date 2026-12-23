@@ -573,9 +573,13 @@ export function usePrototypeCanvasWorkspaceBridge({
     if (mode === 'edit' && activePage.prototypeScope) {
       const memoryBefore = uiMemoryByScopeRef.current[pageScopeId] ?? DEFAULT_PROTOTYPE_SCOPE_RUNTIME_MEMORY;
       const selectedPreviewId = memoryBefore.editPreviewStateId;
+      const runtimeStateId = currentStateByScopeRef.current.get(pageScopeId);
       const currentStateId = selectedPreviewId && activePage.prototypeScope.states[selectedPreviewId]
         ? selectedPreviewId
-        : activePage.prototypeScope.initialStateId;
+        : runtimeStateId && activePage.prototypeScope.states[runtimeStateId]
+          ? runtimeStateId
+          : activePage.prototypeScope.initialStateId;
+      currentStateByScopeRef.current.set(pageScopeId, currentStateId);
       if (import.meta.env.MODE === 'test') recordPrototypeBridgeDebug({
         stage: 'page-mode-edit',
         scopeId: pageScopeId,
@@ -614,9 +618,13 @@ export function usePrototypeCanvasWorkspaceBridge({
     if (mode === 'edit' && componentOwner?.prototypeScope && componentScopeId) {
       const memoryBefore = uiMemoryByScopeRef.current[componentScopeId] ?? DEFAULT_PROTOTYPE_SCOPE_RUNTIME_MEMORY;
       const selectedPreviewId = memoryBefore.editPreviewStateId;
+      const runtimeStateId = currentStateByScopeRef.current.get(componentScopeId);
       const currentStateId = selectedPreviewId && componentOwner.prototypeScope.states[selectedPreviewId]
         ? selectedPreviewId
-        : componentOwner.prototypeScope.initialStateId;
+        : runtimeStateId && componentOwner.prototypeScope.states[runtimeStateId]
+          ? runtimeStateId
+          : componentOwner.prototypeScope.initialStateId;
+      currentStateByScopeRef.current.set(componentScopeId, currentStateId);
       settleScopeAnimation(componentScopeId, 'component', componentCanvasDocument, mergeNodeOverrides(
         componentRuntimeOverrides,
         resolveStateOverrides(componentOwner.prototypeScope, currentStateId),
