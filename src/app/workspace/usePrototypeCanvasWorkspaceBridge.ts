@@ -186,9 +186,8 @@ export function usePrototypeCanvasWorkspaceBridge({
     : null;
   const [visibilityByScope, setVisibilityByScope] = useState<Record<string, boolean>>(readVisibilityByScope);
   const [uiMemoryByScope, setUiMemoryByScope] = useState<Record<string, PrototypeScopeRuntimeMemory>>({});
-  // The memory codec is a lazy module; queue any interaction before its store loads.
+  // Seed the lazy store from the latest snapshot so pre-load edits are not lost.
   const runtimeMemoryStoreRef = useRef<PrototypeScopeRuntimeMemoryStore | null>(null);
-  const pendingRuntimeMemoryPatchesRef = useRef<Array<{ scopeId: string; patch: Partial<PrototypeScopeRuntimeMemory> }>>([]);
   // Keep target-state-only visibility changes separate from the selected preview
   // state so hidden nodes can mount before a tween without pre-applying geometry.
   const [transientNodeOverridesByScope, setTransientNodeOverridesByScope] = useState<
@@ -206,11 +205,9 @@ export function usePrototypeCanvasWorkspaceBridge({
     let disposed = false;
     void import('./prototypeScopeRuntimeMemory').then(({ createPrototypeScopeRuntimeMemoryStore }) => {
       if (disposed) return;
-      const store = createPrototypeScopeRuntimeMemoryStore();
-      for (const pending of pendingRuntimeMemoryPatchesRef.current) store.update(pending.scopeId, pending.patch);
-      pendingRuntimeMemoryPatchesRef.current = [];
+      const store = createPrototypeScopeRuntimeMemoryStore(uiMemoryByScopeRef.current);
       runtimeMemoryStoreRef.current = store;
-      const loaded = { ...store.getSnapshot(), ...uiMemoryByScopeRef.current };
+      const loaded = store.getSnapshot();
       uiMemoryByScopeRef.current = loaded;
       setUiMemoryByScope(loaded);
     }).catch(() => {
@@ -253,7 +250,6 @@ export function usePrototypeCanvasWorkspaceBridge({
     const next = store
       ? store.update(scopeId, patch)
       : { ...uiMemoryByScopeRef.current, [scopeId]: { ...previous, ...patch } as PrototypeScopeRuntimeMemory };
-    if (!store) pendingRuntimeMemoryPatchesRef.current.push({ scopeId, patch });
     uiMemoryByScopeRef.current = next;
     setUiMemoryByScope(next);
     if (import.meta.env.MODE === 'test') recordPrototypeBridgeDebug({

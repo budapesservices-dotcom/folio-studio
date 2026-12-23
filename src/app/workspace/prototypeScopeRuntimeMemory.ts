@@ -62,8 +62,13 @@ export function updatePrototypeScopeRuntimeMemory(
 }
 
 
-export function createPrototypeScopeRuntimeMemoryStore() {
-  let memory = readPrototypeScopeRuntimeMemory();
+export function createPrototypeScopeRuntimeMemoryStore(
+  initialMemory: PrototypeScopeRuntimeMemoryMap = {},
+) {
+  let memory = { ...readPrototypeScopeRuntimeMemory(), ...initialMemory };
+  if (Object.keys(initialMemory).length > 0) {
+    try { localStorage.setItem('folio.prototype-canvas.runtime-memory.v1', JSON.stringify(memory)); } catch { /* best effort */ }
+  }
   return {
     getSnapshot: () => memory,
     update: (scopeId: string, patch: Partial<PrototypeScopeRuntimeMemory>) => {

@@ -192,7 +192,7 @@ export function isPrototypeScopeAST(
   const stateEntries = Object.entries(value.states);
   const transitionEntries = Object.entries(value.transitions);
   if (stateEntries.length === 0 || stateEntries.length > MAX_PROTOTYPE_STATES ||
-      transitionEntries.length > MAX_PROTOTYPE_TRANSITIONS || !Object.prototype.hasOwnProperty.call(value.states, value.initialStateId)) return false;
+      transitionEntries.length > MAX_PROTOTYPE_TRANSITIONS || !Object.hasOwn(value.states, value.initialStateId)) return false;
   const statesById = value.states as Record<string, PrototypeStateDef>;
   for (const [id, state] of stateEntries) {
     if (!id || !isPrototypeStateDef(state) || state.id !== id ||
@@ -202,11 +202,11 @@ export function isPrototypeScopeAST(
   if (statesById[value.initialStateId].layer !== 'base') return false;
   for (const [id, edge] of transitionEntries) {
     if (!isPrototypeTransitionEdge(edge) || edge.id !== id ||
-        !Object.prototype.hasOwnProperty.call(value.states, edge.sourceStateId) ||
-        (edge.targetStateId !== undefined && !Object.prototype.hasOwnProperty.call(value.states, edge.targetStateId))) return false;
+        !Object.hasOwn(value.states, edge.sourceStateId) ||
+        (edge.targetStateId !== undefined && !Object.hasOwn(value.states, edge.targetStateId))) return false;
     if (edge.sourceNodeId !== undefined && !nodeIds.has(edge.sourceNodeId)) return false;
     if (edge.action.type === 'setState' && (
-      !Object.prototype.hasOwnProperty.call(value.states, edge.action.targetStateId) ||
+      !Object.hasOwn(value.states, edge.action.targetStateId) ||
       (expectedScopeKind === 'page' && edge.action.targetInstanceId !== undefined &&
         !nodeIds.has(edge.action.targetInstanceId))
     )) return false;
@@ -224,8 +224,8 @@ export function isPrototypeScopeAST(
     // Custom Logic IDs belong to this edge's own LogicNode fragment, never to
     // the visual document node set used by sourceNodeId/overlay references.
     if (edge.action.type === 'toggleState' &&
-        (!Object.prototype.hasOwnProperty.call(value.states, edge.action.stateAId) ||
-         !Object.prototype.hasOwnProperty.call(value.states, edge.action.stateBId))) return false;
+        (!Object.hasOwn(value.states, edge.action.stateAId) ||
+         !Object.hasOwn(value.states, edge.action.stateBId))) return false;
     if (edge.trigger.type === 'hover' || edge.trigger.type === 'focus' ||
         (edge.trigger.type === 'pointerDown' && edge.trigger.reversible)) {
       const targetIds = edge.action.type === 'setState'

@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   DEFAULT_PROTOTYPE_SCOPE_RUNTIME_MEMORY,
+  createPrototypeScopeRuntimeMemoryStore,
   parsePrototypeScopeRuntimeMemory,
   updatePrototypeScopeRuntimeMemory,
   type PrototypeScopeRuntimeMemory,
@@ -53,4 +54,22 @@ describe('Prototype Canvas interaction memory', () => {
     });
     expect(parsePrototypeScopeRuntimeMemory('{broken')).toEqual({});
   });
+
+  it('seeds a delayed runtime store with changes made before its lazy chunk loaded', () => {
+    const initial = updatePrototypeScopeRuntimeMemory({}, 'page:home', {
+      mode: 'interact',
+      editPreviewStateId: 'menu-open',
+      autoRevealNodeIds: ['drawer'],
+    });
+    const store = createPrototypeScopeRuntimeMemoryStore(initial);
+    expect(store.getSnapshot()).toEqual(initial);
+    const next = store.update('page:home', { editPreviewStateId: 'menu-closed' });
+    expect(next['page:home']).toEqual({
+      ...DEFAULT_PROTOTYPE_SCOPE_RUNTIME_MEMORY,
+      mode: 'interact',
+      editPreviewStateId: 'menu-closed',
+      autoRevealNodeIds: ['drawer'],
+    });
+  });
+
 });
