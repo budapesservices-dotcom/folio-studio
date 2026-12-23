@@ -244,7 +244,7 @@ export default function PrototypeStateGraph({
                   class="prototype-graph-edge-hit-target"
                   data-edge-id={edge.id}
                   data-testid="prototype-graph-edge-hit-target"
-                  tabindex="0"
+                  tabindex={0}
                   focusable="true"
                   role="button"
                   aria-label={`Select transition ${edge.id}`}
