@@ -40,6 +40,12 @@ function preloadRigEditorRuntime(): Promise<RigEditorRuntime> {
   }
   return rigEditorRuntimePromise;
 }
+
+/** Load rig authoring modules before exposing a user-facing rig workspace. */
+export function preloadRigEditorAuthoringRuntime(): Promise<void> {
+  return preloadRigEditorRuntime().then(() => undefined);
+}
+
 import type { InstanceRigPoseMap } from '../../engines/canvas/artwork';
 import type {
   CanvasRigEditorProps,
@@ -133,6 +139,9 @@ export function useRigEditorController({
   const activeRigs = activeScope === 'component' ? componentRigs : mainRigs;
   const [rigEditorRuntimeReady, setRigEditorRuntimeReady] = useState(Boolean(cachedRigEditorRuntime));
   const rigEditorRuntimeRef = useRef<RigEditorRuntime | null>(cachedRigEditorRuntime);
+  // A workspace may be opened only after the shared loader has completed.
+  // Sync the module cache into this controller before its first interaction render.
+  if (cachedRigEditorRuntime) rigEditorRuntimeRef.current = cachedRigEditorRuntime;
   useEffect(() => {
     if (
       !isComponentRigContext &&
@@ -1020,12 +1029,30 @@ export function useRigEditorController({
     [disabledAnimationToolIds],
   );
 
+  const togglePageRigMode = useCallback(() => {
+    if (pageRigModeActive) {
+      setPageRigModeActive(false);
+      return;
+    }
+    // Do not expose Animation tools until their authoring callbacks are usable.
+    void preloadRigEditorRuntime()
+      .then((runtime) => {
+        rigEditorRuntimeRef.current = runtime;
+        setRigEditorRuntimeReady(true);
+        setPageRigModeActive(true);
+      })
+      .catch((error: unknown) => {
+        const detail = error instanceof Error ? error.message : 'Unknown Rig authoring loading error.';
+        onNotice(`Rig authoring tools could not be loaded. ${detail}`);
+      });
+  }, [pageRigModeActive, setPageRigModeActive, onNotice]);
+
   return {
     activeScope,
     workspaceToolMode,
     pageRigModeActive,
     setPageRigModeActive,
-    togglePageRigMode: useCallback(() => setPageRigModeActive((open) => !open), []),
+    togglePageRigMode,
     leftPanelTab,
     setLeftPanelTab,
     rigPanelAvailable:
