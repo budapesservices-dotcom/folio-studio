@@ -257,10 +257,7 @@ export function usePrototypeCanvasWorkspaceBridge({
       uiMemoryByScopeRef.current = normalized;
       setUiMemoryByScope(normalized);
     };
-    if (runtimeMemoryModuleRef.current) persist(runtimeMemoryModuleRef.current);
-    else void loadPrototypeScopeRuntimeMemory().then(persist).catch(() => {
-      // Keep the in-memory mode/preview change even if persistence cannot load.
-    });
+    setUiMemoryByScope(next);
     if (import.meta.env.MODE === 'test') recordPrototypeBridgeDebug({
       stage: 'memory-update',
       scopeId,
@@ -269,7 +266,10 @@ export function usePrototypeCanvasWorkspaceBridge({
       next: next[scopeId] ?? null,
       callsite: new Error().stack?.split('\n').slice(1, 5),
     });
-    setUiMemoryByScope(next);
+    if (runtimeMemoryModuleRef.current) persist(runtimeMemoryModuleRef.current);
+    else void loadPrototypeScopeRuntimeMemory().then(persist).catch(() => {
+      // Keep the in-memory mode/preview change even if persistence cannot load.
+    });
   }, []);
 
   const pageScopeId = `page:${activePage.id}`;
