@@ -124,6 +124,34 @@ function isPrototypeAction(value: unknown): value is PrototypeAction {
   }
 }
 
+function isPrototypeMotion(value: unknown): value is PrototypeTransitionEdge['motion'] {
+  if (!isRecord(value) || !hasOnlyKeys(value, ['easing', 'durationMs', 'spring']) ||
+      !isString(value.easing) || value.easing.length > 128 ||
+      !isFiniteNumber(value.durationMs) || value.durationMs < 0 || value.durationMs > 60000) return false;
+  const spring = value.spring;
+  return spring === undefined || (
+    isRecord(spring) && hasOnlyKeys(spring, ['stiffness', 'damping', 'mass']) &&
+    isFiniteNumber(spring.stiffness) && spring.stiffness > 0 &&
+    isFiniteNumber(spring.damping) && spring.damping >= 0 &&
+    (spring.mass === undefined || (isFiniteNumber(spring.mass) && spring.mass > 0))
+  );
+}
+
+export function isPrototypeTransitionPatch(value: unknown): value is Partial<Pick<
+  PrototypeTransitionEdge, 'sourceStateId' | 'sourceNodeId' | 'targetStateId' | 'trigger' | 'action' | 'motion'
+>> {
+  if (!isRecord(value) || !Object.keys(value).length ||
+      !hasOnlyKeys(value, ['sourceStateId', 'sourceNodeId', 'targetStateId', 'trigger', 'action', 'motion'])) return false;
+  return (
+    (value.sourceStateId === undefined || (isString(value.sourceStateId) && !!value.sourceStateId.trim())) &&
+    (value.sourceNodeId === undefined || (isString(value.sourceNodeId) && !!value.sourceNodeId.trim())) &&
+    (value.targetStateId === undefined || (isString(value.targetStateId) && !!value.targetStateId.trim())) &&
+    (value.trigger === undefined || isPrototypeTrigger(value.trigger)) &&
+    (value.action === undefined || isPrototypeAction(value.action)) &&
+    (value.motion === undefined || isPrototypeMotion(value.motion))
+  );
+}
+
 function isPrototypeLogicFragment(value: unknown): value is Pick<PrototypeCustomLogicPatch, 'nodes' | 'connections'> {
   return isRecord(value) && Array.isArray(value.nodes) &&
     value.nodes.length <= MAX_PROTOTYPE_NODES_PER_STATE &&
@@ -162,13 +190,7 @@ export function isPrototypeTransitionEdge(value: unknown): value is PrototypeTra
       (value.sourceNodeId !== undefined && (!isString(value.sourceNodeId) || !value.sourceNodeId.trim())) ||
       (value.targetStateId !== undefined && (!isString(value.targetStateId) || !value.targetStateId.trim())) ||
       !isPrototypeTrigger(value.trigger) || !isPrototypeAction(value.action) ||
-      !isRecord(value.motion) || !hasOnlyKeys(value.motion, ['easing', 'durationMs', 'spring']) || !isString(value.motion.easing) || value.motion.easing.length > 128 ||
-      !isFiniteNumber(value.motion.durationMs) || value.motion.durationMs < 0 || value.motion.durationMs > 60000) return false;
-  if (value.motion.spring !== undefined &&
-      (!isRecord(value.motion.spring) || !hasOnlyKeys(value.motion.spring, ['stiffness', 'damping', 'mass']) || !isFiniteNumber(value.motion.spring.stiffness) ||
-       !isFiniteNumber(value.motion.spring.damping) || value.motion.spring.stiffness <= 0 ||
-       value.motion.spring.damping < 0 ||
-       (value.motion.spring.mass !== undefined && (!isFiniteNumber(value.motion.spring.mass) || value.motion.spring.mass <= 0)))) return false;
+      !isPrototypeMotion(value.motion)) return false;
   if (value.customLogicPatch !== undefined && !isPrototypeCustomLogicPatch(value.customLogicPatch)) return false;
   return true;
 }
