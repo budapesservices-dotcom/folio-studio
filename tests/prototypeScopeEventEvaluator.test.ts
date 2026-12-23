@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import type { PrototypeScopeAST, PrototypeTransitionEdge } from '../src/core/document/types';
 import {
   resolvePrototypeScopeAction,
-  resolvePrototypeScopeScrollTransition,
+  resolvePrototypeScrollTransition,
   resolvePrototypeScopeTransition,
 } from '../src/engines/prototype/scopeEventEvaluator';
 
@@ -182,13 +182,13 @@ describe('Prototype action arbitration and Scroll Experience bridge', () => {
         { type: 'setState', targetStateId: 'selected', targetInstanceId: 'instance-b' },
       ),
     };
-    expect(resolvePrototypeScopeScrollTransition(scope, 'closed', 'instance-a__section', 0.5, 'instance-a')?.transition.id)
+    expect(resolvePrototypeScrollTransition(scope, 'closed', 'instance-a__section', 0.5, 'instance-a')?.transition.id)
       .toBe('instance-a');
-    expect(resolvePrototypeScopeScrollTransition(scope, 'closed', 'instance-b__section', 0.5, 'instance-b')?.transition.id)
+    expect(resolvePrototypeScrollTransition(scope, 'closed', 'instance-b__section', 0.5, 'instance-b')?.transition.id)
       .toBe('instance-b');
-    expect(resolvePrototypeScopeScrollTransition(scope, 'closed', 'instance-a__section', 0.5, 'instance-b'))
+    expect(resolvePrototypeScrollTransition(scope, 'closed', 'instance-a__section', 0.5, 'instance-b'))
       .toBeNull();
-    expect(resolvePrototypeScopeScrollTransition(scope, 'closed', 'instance-a__section', 0.9, 'instance-a'))
+    expect(resolvePrototypeScrollTransition(scope, 'closed', 'instance-a__section', 0.9, 'instance-a'))
       .toBeNull();
   });
 });
