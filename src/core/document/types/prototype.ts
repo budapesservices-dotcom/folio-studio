@@ -92,4 +92,5 @@ export type PrototypeScopeMutation =
     }
   | { type: 'transition.delete'; transitionId: string }
   | { type: 'transition.custom-logic.attach'; transitionId: string; customLogicPatch: PrototypeCustomLogicPatch }
+  | { type: 'transition.custom-logic.update'; transitionId: string; customLogicPatch: PrototypeCustomLogicPatch }
   | { type: 'transition.custom-logic.detach'; transitionId: string };
