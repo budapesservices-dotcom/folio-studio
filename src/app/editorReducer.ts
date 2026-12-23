@@ -306,32 +306,37 @@ function applyPrototypeScopeMutation(
   }
 
   if ('transitionId' in mutation) {
-  const transitionId = mutation.transitionId;
-  const edge = current.transitions[transitionId];
-  if (!edge) return null;
-  const withEdge = (next: PrototypeTransitionEdge) => ({
-    ...current, transitions: { ...current.transitions, [transitionId]: next },
-  });
-  if (mutation.type === 'transition.update') {
-    const patch = mutation.patch;
-    if ((patch.sourceStateId !== undefined && !current.states[patch.sourceStateId]) ||
-        (patch.targetStateId !== undefined && !current.states[patch.targetStateId])) return null;
-    return withEdge({ ...edge, ...patch, customLogicPatch: edge.customLogicPatch });
-  }
-  if (mutation.type === 'transition.delete') {
+    const id = mutation.transitionId;
+    const edge = current.transitions[id];
+    if (!edge) return null;
     const transitions = { ...current.transitions };
-    delete transitions[transitionId];
+    switch (mutation.type) {
+      case 'transition.update': {
+        const patch = mutation.patch;
+        if ((patch.sourceStateId && !current.states[patch.sourceStateId]) ||
+            (patch.targetStateId && !current.states[patch.targetStateId])) return null;
+        transitions[id] = { ...edge, ...patch, customLogicPatch: edge.customLogicPatch };
+        break;
+      }
+      case 'transition.delete':
+        delete transitions[id];
+        break;
+      case 'transition.custom-logic.attach':
+        if (edge.customLogicPatch) return null;
+        transitions[id] = { ...edge, customLogicPatch: mutation.customLogicPatch };
+        break;
+      case 'transition.custom-logic.update':
+        if (!edge.customLogicPatch) return null;
+        transitions[id] = { ...edge, customLogicPatch: mutation.customLogicPatch };
+        break;
+      case 'transition.custom-logic.detach': {
+        if (!edge.customLogicPatch) return null;
+        const { customLogicPatch: _fragment, ...withoutFragment } = edge;
+        transitions[id] = withoutFragment;
+        break;
+      }
+    }
     return { ...current, transitions };
-  }
-  if (mutation.type === 'transition.custom-logic.attach' || mutation.type === 'transition.custom-logic.update') {
-    if (mutation.type === 'transition.custom-logic.attach' ? edge.customLogicPatch : !edge.customLogicPatch) return null;
-    return withEdge({ ...edge, customLogicPatch: mutation.customLogicPatch });
-  }
-  if (mutation.type === 'transition.custom-logic.detach') {
-    if (!edge.customLogicPatch) return null;
-    const { customLogicPatch: _fragment, ...withoutFragment } = edge;
-    return withEdge(withoutFragment);
-  }
   }
 
   const existing = current.states[mutation.stateId];
