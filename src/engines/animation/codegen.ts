@@ -1606,6 +1606,7 @@ export interface LivePreviewAnimationClipDescriptor {
   durationMs: number;
   loop: boolean;
   autoplay: boolean;
+  targetNodeIds: string[];
   scope?: MotionClipScope;
   componentId?: string;
   instanceId?: string;
@@ -2230,7 +2231,6 @@ export interface LivePreviewScrollClipDescriptor {
   className: string;
   keyframePrefix: string;
   durationMs: number;
-  targetNodeIds: string[];
   componentId?: string;
   instanceId?: string;
   scrollTrigger: ScrollTriggerConfig;
