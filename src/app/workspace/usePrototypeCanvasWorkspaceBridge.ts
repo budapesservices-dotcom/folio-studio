@@ -5,6 +5,10 @@ import type { EditorTarget } from '../editorContext';
 import type { CanvasPrototypeEvent } from '../../engines/canvas/canvasTypes';
 import { getCanvasAnimationFrameScopeKey, publishCanvasAnimationFrame } from '../../engines/canvas/animationFrameBridge';
 import type { PrototypeNodeOverride } from '../../engines/prototype/overrideResolution';
+import type {
+  PrototypeScopeEventRuntime,
+  ReversibleHoverOrigin,
+} from '../../engines/prototype/prototypeInteractionBridge';
 import {
   DEFAULT_PROTOTYPE_SCOPE_UI_MEMORY,
   readPrototypeScopeUiMemory,
@@ -24,23 +28,6 @@ interface PrototypeCanvasWorkspaceBridgeOptions {
   componentRuntimeOverrides?: Readonly<Record<string, PrototypeNodeOverride>>;
   prototypeInteractModeRef?: { current: boolean };
   onPrototypeAction?: (action: PrototypeAction, scopeId: string) => void;
-}
-
-type ReversibleModifierKind = 'hover' | 'focus' | 'pressed';
-
-interface ReversibleHoverOrigin {
-  readonly kind: ReversibleModifierKind;
-  readonly fromStateId: string;
-  readonly toStateId: string;
-  readonly transition: PrototypeTransitionEdge;
-}
-interface PrototypeScopeEventRuntime {
-  evaluateLayerTransitionProgress: typeof import('../../engines/prototype/layerTransition').evaluateLayerTransitionProgress;
-  createPrototypeScopeAnimationTracks: typeof import('../../engines/prototype/scopeTransitionAnimation').createPrototypeScopeAnimationTracks;
-  samplePrototypeScopeAnimationTracks: typeof import('../../engines/prototype/scopeTransitionAnimation').samplePrototypeScopeAnimationTracks;
-  resolvePrototypeScopeTransition: typeof import('../../engines/prototype/scopeEventEvaluator').resolvePrototypeScopeTransition;
-  resolvePrototypeScopeAction: typeof import('../../engines/prototype/scopeEventEvaluator').resolvePrototypeScopeAction;
-  resolvePrototypeScrollTransition: typeof import('../../engines/prototype/scopeEventEvaluator').resolvePrototypeScrollTransition;
 }
 
 let prototypeScopeEventRuntimePromise: Promise<PrototypeScopeEventRuntime> | null = null;
@@ -126,27 +113,6 @@ function mergeNodeOverrides(
     }
   }
   return merged;
-}
-
-function isDisabledPrototypePath(
-  document: FolioDocument | null,
-  nodePath: readonly string[],
-  components: readonly ComponentDefinition[],
-): boolean {
-  if (nodePath.length === 0) return false;
-  const pageNodeIds = new Set((document?.nodes ?? []).filter((node) => node.disabled === true).map((node) => node.id));
-  if (nodePath.some((nodeId) => pageNodeIds.has(nodeId))) return true;
-  // Nodes rendered from a Component Instance carry a stable instance prefix
-  // (instanceId__masterNodeId). Resolve disabled flags against the canonical
-  // Component master instead of expecting those projected IDs in page.document.
-  return components.some((component) => {
-    const disabledNodeIds = component.document.nodes
-      .filter((node) => node.disabled === true)
-      .map((node) => node.id);
-    return disabledNodeIds.some((masterNodeId) =>
-      nodePath.some((nodeId) => nodeId === masterNodeId || nodeId.endsWith(`__${masterNodeId}`)),
-    );
-  });
 }
 
 function collectHiddenAncestors(nodes: readonly DesignNode[], nodeId: string): string[] {
@@ -689,123 +655,26 @@ export function usePrototypeCanvasWorkspaceBridge({
     event: CanvasPrototypeEvent,
   ) => {
     const eventMemory = uiMemoryByScopeRef.current[scopeId] ?? DEFAULT_PROTOTYPE_SCOPE_UI_MEMORY;
-    if (import.meta.env.MODE === 'test') recordPrototypeBridgeDebug({
-      stage: 'received',
-      scopeId,
-      hasScope: Boolean(scope),
-      hasDocument: Boolean(document),
-      documentId: document?.id ?? null,
-      memoryMode: eventMemory.mode,
-      previewStateId: eventMemory.editPreviewStateId,
-      eventType: event.type,
-      nodePath: [...event.nodePath],
-    });
-    if (!scope || eventMemory.mode !== 'interact' || isDisabledPrototypePath(document, event.nodePath, components)) return;
-
-    void loadPrototypeScopeEventRuntime().then((runtime) => {
-      const memory = uiMemoryByScopeRef.current[scopeId] ?? eventMemory;
-      // The user may leave Interact Mode while the lazy runtime chunk is loading.
-      // Drop the queued input rather than changing the selected Edit Mode preview.
-      if (memory.mode !== 'interact' || isDisabledPrototypePath(document, event.nodePath, components)) return;
-      const currentStateId = currentStateForScope(scopeId, scope, memory);
-      const hoverMap = hoverOriginsByScopeRef.current.get(scopeId) ?? new Map<string, ReversibleHoverOrigin>();
-      hoverOriginsByScopeRef.current.set(scopeId, hoverMap);
-
-      const releaseKind: ReversibleModifierKind | null =
-        event.type === 'pointerLeave' ? 'hover' :
-        event.type === 'blur' ? 'focus' :
-        event.type === 'pointerUp' ? 'pressed' : null;
-      if (releaseKind) {
-        for (const nodeId of event.nodePath) {
-          const key = `${releaseKind}:${nodeId}`;
-          const origin = hoverMap.get(key);
-          if (!origin) continue;
-          hoverMap.delete(key);
-          const activeStateId = currentStateForScope(scopeId, scope, memory);
-          if (activeStateId !== origin.toStateId) continue;
-          runScopeTransition(
-            scopeId,
-            scope,
-            document,
-            workspace,
-            ambientOverrides,
-            activeStateId,
-            origin.fromStateId,
-            origin.transition,
-            runtime,
-          );
-          break;
-        }
-        return;
-      }
-
-      const actionMatch = runtime.resolvePrototypeScopeAction(scope, currentStateId, event);
-      if (actionMatch) {
-        const action = actionMatch.transition.action;
-        if (action.type === 'openOverlay') {
-          const overlayNode = document?.nodes.find((node) => node.id === action.overlayNodeId);
-          if (overlayNode?.overlay) setOverlayVisibility(scopeId, action.overlayNodeId, true);
-          return;
-        }
-        if (action.type === 'closeOverlay') {
-          closeOverlayVisibility(scopeId, action.overlayNodeId);
-          return;
-        }
-        if (action.type !== 'setState' && action.type !== 'toggleState') {
-          onPrototypeAction?.(action, scopeId);
-          return;
-        }
-      }
-      const match = runtime.resolvePrototypeScopeTransition(scope, currentStateId, event);
-      if (import.meta.env.MODE === 'test') recordPrototypeBridgeDebug({
-        stage: 'resolved',
-        scopeId,
-        memoryMode: memory.mode,
-        currentStateId,
-        stateIds: Object.keys(scope.states),
-        transitions: Object.values(scope.transitions).map((edge) => ({
-          id: edge.id,
-          sourceStateId: edge.sourceStateId,
-          sourceNodeId: edge.sourceNodeId ?? null,
-          trigger: edge.trigger.type,
-          action: edge.action,
-        })),
-        eventType: event.type,
-        nodePath: [...event.nodePath],
-        match: match ? {
-          transitionId: match.transition.id,
-          fromStateId: match.fromStateId,
-          toStateId: match.toStateId,
-        } : null,
-      });
-      if (!match) return;
-      const modifierKind: ReversibleModifierKind | null =
-        event.type === 'pointerEnter' && match.transition.trigger.type === 'hover' ? 'hover' :
-        event.type === 'focus' && match.transition.trigger.type === 'focus' ? 'focus' :
-        event.type === 'pointerDown' && match.transition.trigger.type === 'pointerDown' ? 'pressed' :
-        null;
-      if (modifierKind && match.transition.trigger.type !== 'click' &&
-          ('reversible' in match.transition.trigger) && match.transition.trigger.reversible) {
-        const nodeId = match.transition.sourceNodeId ?? event.nodePath[0] ?? '__scope__';
-        hoverMap.set(`${modifierKind}:${nodeId}`, {
-          kind: modifierKind,
-          fromStateId: match.fromStateId,
-          toStateId: match.toStateId,
-          transition: match.transition,
-        });
-      }
-
-      runScopeTransition(
+    if (!scope || eventMemory.mode !== 'interact') return;
+    void import('../../engines/prototype/prototypeInteractionBridge').then(({ dispatchPrototypeScopeEvent }) => {
+      dispatchPrototypeScopeEvent({
         scopeId,
         scope,
         document,
         workspace,
         ambientOverrides,
-        match.fromStateId,
-        match.toStateId,
-        match.transition,
-        runtime,
-      );
+        event,
+        components,
+        getMemory: (id) => uiMemoryByScopeRef.current[id] ?? DEFAULT_PROTOTYPE_SCOPE_UI_MEMORY,
+        hoverOriginsByScopeRef,
+        loadRuntime: loadPrototypeScopeEventRuntime,
+        currentStateForScope,
+        runScopeTransition,
+        setOverlayVisibility,
+        closeOverlayVisibility,
+        onPrototypeAction,
+        recordDebug: recordPrototypeBridgeDebug,
+      });
     }).catch((error: unknown) => {
       if (import.meta.env.MODE === 'test') recordPrototypeBridgeDebug({
         stage: 'runtime-error',
@@ -813,9 +682,16 @@ export function usePrototypeCanvasWorkspaceBridge({
         eventType: event.type,
         error: error instanceof Error ? error.message : String(error),
       });
-      console.error('FOLIO could not load the Prototype interaction runtime:', error);
+      console.error('FOLIO could not load the Prototype interaction bridge:', error);
     });
-  }, [closeOverlayVisibility, currentStateForScope, onPrototypeAction, runScopeTransition, setOverlayVisibility]);
+  }, [
+    closeOverlayVisibility,
+    components,
+    currentStateForScope,
+    onPrototypeAction,
+    runScopeTransition,
+    setOverlayVisibility,
+  ]);
 
   const setPageMode = useCallback((mode: PrototypeCanvasMode) => {
     if (mode === 'interact') {
