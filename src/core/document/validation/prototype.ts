@@ -136,21 +136,6 @@ function isPrototypeMotion(value: unknown): value is PrototypeTransitionEdge['mo
   );
 }
 
-export function isPrototypeTransitionPatch(value: unknown): value is Partial<Pick<
-  PrototypeTransitionEdge, 'sourceStateId' | 'sourceNodeId' | 'targetStateId' | 'trigger' | 'action' | 'motion'
->> {
-  return isRecord(value) && Object.keys(value).length > 0 &&
-    hasOnlyKeys(value, ['sourceStateId', 'sourceNodeId', 'targetStateId', 'trigger', 'action', 'motion']) &&
-    isPrototypeTransitionEdge({
-      id: '__prototype_patch__',
-      sourceStateId: '__prototype_source__',
-      trigger: { type: 'click' },
-      action: { type: 'closeOverlay' },
-      motion: { easing: 'linear', durationMs: 0 },
-      ...value,
-    });
-}
-
 export function isPrototypeCustomLogicPatch(value: unknown): value is PrototypeCustomLogicPatch {
   if (!isRecord(value) || !hasOnlyKeys(value, [
     'guardNodeIds', 'sideEffectNodeIds', 'preservedRawGraph', 'nodes', 'connections',

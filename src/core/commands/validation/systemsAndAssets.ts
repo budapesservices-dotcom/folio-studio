@@ -96,16 +96,13 @@ export function validatePrototypeScopeUpdatePayload(
   } else if (kind === 'transition.create' || kind === 'transition.update' ||
       kind === 'transition.delete' || kind === 'transition.custom-logic.detach' ||
       kind === 'transition.custom-logic.attach' || kind === 'transition.custom-logic.update') {
-    const create = kind === 'transition.create';
-    const update = kind === 'transition.update';
-    const detach = kind === 'transition.delete' || kind === 'transition.custom-logic.detach';
+    const create = kind === 'transition.create', update = kind === 'transition.update';
     const edge = mutation.edge;
-    const id = create && isRecord(edge) ? edge.id : mutation.transitionId;
-    const keys = create ? ['type', 'edge'] : update ? ['type', 'transitionId', 'patch']
-      : detach ? ['type', 'transitionId'] : ['type', 'transitionId', 'customLogicPatch'];
-    const payload = create ? isRecord(edge) : update ? isRecord(mutation.patch)
-      : detach || isRecord(mutation.customLogicPatch);
-    if (!isNonEmptyString(id, 128) || !hasOnlyKeys(mutation, keys) || !payload) {
+    if (!hasOnlyKeys(mutation, create ? ['type', 'edge'] : update ? ['type', 'transitionId', 'patch']
+      : kind === 'transition.delete' || kind === 'transition.custom-logic.detach'
+        ? ['type', 'transitionId'] : ['type', 'transitionId', 'customLogicPatch']) ||
+        !isNonEmptyString(create && isRecord(edge) ? edge.id : mutation.transitionId, 128) ||
+        (create ? !isRecord(edge) : update && !isRecord(mutation.patch))) {
       return invalid('INVALID_PAYLOAD', 'The prototype transition mutation is malformed.');
     }
   } else {
