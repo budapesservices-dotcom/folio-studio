@@ -1,14 +1,15 @@
 import type {
   ComponentDefinition,
+  FolioDocument,
   PrototypeAction,
   PrototypeScopeAST,
 } from '../../core/document/types';
 import {
   resolvePrototypeScrollTransition,
 } from './scopeEventEvaluator';
-import type {
-  PrototypeScopeActionMatch,
-} from './scopeEventEvaluator';
+import type { PrototypeScopeActionMatch } from './scopeEventEvaluator';
+import type { PrototypeNodeOverride } from './overrideResolution';
+import type { PrototypeScopeEventRuntime } from './prototypeInteractionBridge';
 
 export interface PrototypeScrollProgressDetail {
   sectionId?: string | null;
@@ -29,18 +30,43 @@ export interface PrototypeScrollExperienceBridgeOptions {
   pageScopeId: string;
   activePageScope?: PrototypeScopeAST;
   components: readonly ComponentDefinition[];
+  pageDocument?: FolioDocument | null;
+  pageAmbientOverrides: Readonly<Record<string, PrototypeNodeOverride>>;
   getCurrentState: (candidate: PrototypeScrollScopeCandidate) => string;
-  onStateAction: (
-    candidate: PrototypeScrollScopeCandidate,
-    match: PrototypeScopeActionMatch,
-    targetStateId: string,
-    targetInstanceId: string | null,
+  componentInstanceStateByPageScopeRef: { current: Map<string, Map<string, string>> };
+  setComponentInstanceOverridesByPageScope: (
+    updater: (current: Record<string, Readonly<Record<string, PrototypeNodeOverride>>>) =>
+      Record<string, Readonly<Record<string, PrototypeNodeOverride>>>,
   ) => void;
-  onSideEffect: (
-    candidate: PrototypeScrollScopeCandidate,
-    match: PrototypeScopeActionMatch,
-    action: PrototypeAction,
+  loadRuntime: () => Promise<PrototypeScopeEventRuntime>;
+  runScopeTransition: (
+    scopeId: string,
+    scope: PrototypeScopeAST,
+    document: FolioDocument | null,
+    workspace: 'main' | 'component',
+    ambientOverrides: Readonly<Record<string, PrototypeNodeOverride>>,
+    fromStateId: string,
+    toStateId: string,
+    transition: import('../../core/document/types').PrototypeTransitionEdge,
+    runtime: PrototypeScopeEventRuntime,
   ) => void;
+  setOverlayVisibility: (scopeId: string, nodeId: string, visible: boolean) => void;
+  closeOverlayVisibility: (scopeId: string, nodeId?: string) => void;
+  onPrototypeAction?: (action: PrototypeAction, scopeId: string) => void;
+}
+
+function resolveInstanceOverrides(
+  scope: PrototypeScopeAST,
+  stateId: string,
+  instanceId: string,
+): Record<string, PrototypeNodeOverride> {
+  const state = scope.states[stateId];
+  if (!state) return {};
+  const prefix = `${instanceId}__`;
+  return Object.fromEntries(Object.entries(state.propertyOverrides).map(([nodeId, properties]) => [
+    `${prefix}${nodeId}`,
+    properties as PrototypeNodeOverride,
+  ]));
 }
 
 function readProgressDetail(event: Event): PrototypeScrollProgressDetail | null {
@@ -135,10 +161,55 @@ export function attachPrototypeScrollExperienceBridge(
           const targetInstanceId = action.type === 'setState'
             ? (action.targetInstanceId ?? (candidate.instanceScoped ? candidate.instanceId : null))
             : (candidate.instanceScoped ? candidate.instanceId : null);
-          options.onStateAction(candidate, match, targetStateId, targetInstanceId);
-        } else {
-          options.onSideEffect(candidate, match, action);
+          if (targetInstanceId) {
+            const nextOverrides = resolveInstanceOverrides(candidate.scope, targetStateId, targetInstanceId);
+            options.setComponentInstanceOverridesByPageScope((current) => {
+              const merged = { ...(current[options.pageScopeId] ?? {}) };
+              const prefix = `${targetInstanceId}__`;
+              for (const nodeId of Object.keys(merged)) if (nodeId.startsWith(prefix)) delete merged[nodeId];
+              Object.assign(merged, nextOverrides);
+              return { ...current, [options.pageScopeId]: merged };
+            });
+            const states = options.componentInstanceStateByPageScopeRef.current.get(options.pageScopeId) ?? new Map<string, string>();
+            states.set(targetInstanceId, targetStateId);
+            options.componentInstanceStateByPageScopeRef.current.set(options.pageScopeId, states);
+          } else {
+            void options.loadRuntime().then((runtime) => {
+              if (disposed) return;
+              options.runScopeTransition(
+                candidate.scopeId, candidate.scope, options.pageDocument ?? null, 'main',
+                options.pageAmbientOverrides, match.fromStateId, targetStateId, match.transition, runtime,
+              );
+            }).catch(() => {
+              // Runtime loading failures must not mutate the active Prototype state.
+            });
+          }
+          continue;
         }
+        if (action.type === 'openOverlay') {
+          const component = candidate.instanceScoped && candidate.componentId
+            ? options.components.find((item) => item.id === candidate.componentId)
+            : undefined;
+          const overlayNode = component
+            ? component.document.nodes.find((node) => node.id === action.overlayNodeId)
+            : options.pageDocument?.nodes.find((node) => node.id === action.overlayNodeId);
+          const overlayId = component && candidate.instanceId
+            ? `${candidate.instanceId}__${action.overlayNodeId}`
+            : action.overlayNodeId;
+          if (overlayNode?.overlay) options.setOverlayVisibility(options.pageScopeId, overlayId, true);
+          continue;
+        }
+        if (action.type === 'closeOverlay') {
+          const overlayId = candidate.instanceScoped && candidate.instanceId && action.overlayNodeId
+            ? `${candidate.instanceId}__${action.overlayNodeId}`
+            : action.overlayNodeId;
+          options.closeOverlayVisibility(options.pageScopeId, overlayId);
+          continue;
+        }
+        const resolvedAction = candidate.instanceScoped && candidate.instanceId && action.type === 'scrollToSection'
+          ? { ...action, sectionId: `${candidate.instanceId}__${action.sectionId}` }
+          : action;
+        options.onPrototypeAction?.(resolvedAction, candidate.scopeId);
       }
     }
   };
