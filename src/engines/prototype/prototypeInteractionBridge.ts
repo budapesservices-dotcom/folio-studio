@@ -7,7 +7,7 @@ import type {
 } from '../../core/document/types';
 import type { CanvasPrototypeEvent } from '../canvas/canvasTypes';
 import type { PrototypeNodeOverride } from './overrideResolution';
-import type { PrototypeScopeUiMemory } from '../../app/workspace/prototypeScopeUiMemory';
+import type { PrototypeScopeRuntimeMemory } from '../../app/workspace/prototypeScopeRuntimeMemory';
 
 export type ReversibleModifierKind = 'hover' | 'focus' | 'pressed';
 
@@ -47,13 +47,13 @@ export interface PrototypeScopeEventDispatchOptions {
   ambientOverrides: Readonly<Record<string, PrototypeNodeOverride>>;
   event: CanvasPrototypeEvent;
   components: readonly ComponentDefinition[];
-  getMemory: (scopeId: string) => PrototypeScopeUiMemory;
+  getMemory: (scopeId: string) => PrototypeScopeRuntimeMemory;
   hoverOriginsByScopeRef: { current: Map<string, Map<string, ReversibleHoverOrigin>> };
   loadRuntime: () => Promise<PrototypeScopeEventRuntime>;
   currentStateForScope: (
     scopeId: string,
     scope: PrototypeScopeAST,
-    memory: PrototypeScopeUiMemory,
+    memory: PrototypeScopeRuntimeMemory,
   ) => string;
   runScopeTransition: TransitionRunner;
   setOverlayVisibility: (scopeId: string, nodeId: string, visible: boolean) => void;
