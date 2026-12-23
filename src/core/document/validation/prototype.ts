@@ -8,7 +8,7 @@ import type {
   PrototypeTrigger,
 } from '../types';
 import { isFiniteNumber, isRecord, isString } from './primitives';
-import { isLogicGraph } from './logic';
+import { validateLogicGraphFragment } from './logic';
 import { isAstDepthWithinLimit } from './nodesAndDocument';
 
 function hasOnlyKeys(value: Record<string, unknown>, allowed: readonly string[]): boolean {
@@ -160,16 +160,7 @@ export function isPrototypeCustomLogicPatch(value: unknown): value is PrototypeC
       value.preservedRawGraph !== true || !isAstDepthWithinLimit(value) ||
       !Array.isArray(value.nodes) || value.nodes.length > MAX_PROTOTYPE_NODES_PER_STATE ||
       !Array.isArray(value.connections) || value.connections.length > MAX_PROTOTYPE_NODES_PER_STATE * 4 ||
-      !isLogicGraph({
-        id: 'prototype-edge-fragment',
-        name: 'Prototype Edge Logic',
-        scope: 'page',
-        targetId: '__prototype_scope__',
-        createdAt: '',
-        updatedAt: '',
-        nodes: value.nodes,
-        connections: value.connections,
-      })) return false;
+      validateLogicGraphFragment(value.nodes, value.connections) === null) return false;
   const nodeIds = new Set((value.nodes as Array<{ id: string }>).map((node) => node.id));
   const validUniqueIds = (list: unknown[]) => {
     const seen = new Set<string>();
