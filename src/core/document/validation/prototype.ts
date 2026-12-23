@@ -228,14 +228,17 @@ export function isPrototypeScopeAST(
     if (edge.sourceNodeId !== undefined && !nodeIds.has(edge.sourceNodeId)) return false;
     if (edge.action.type === 'setState' && (
       !Object.prototype.hasOwnProperty.call(value.states, edge.action.targetStateId) ||
-      (edge.action.targetInstanceId !== undefined && !nodeIds.has(edge.action.targetInstanceId))
+      (expectedScopeKind === 'page' && edge.action.targetInstanceId !== undefined &&
+        !nodeIds.has(edge.action.targetInstanceId))
     )) return false;
     if (edge.action.type === 'navigatePage' && pageIds && !pageIds.has(edge.action.targetPageId)) return false;
     if (edge.trigger.type === 'scrollTrigger' &&
-        ((!edge.trigger.targetInstanceId && !nodeIds.has(edge.trigger.sectionId)) ||
-         (edge.trigger.targetInstanceId !== undefined && !nodeIds.has(edge.trigger.targetInstanceId)))) return false;
+        (!nodeIds.has(edge.trigger.sectionId) ||
+         (expectedScopeKind === 'page' && edge.trigger.targetInstanceId !== undefined &&
+          !nodeIds.has(edge.trigger.targetInstanceId)))) return false;
     if (edge.trigger.type === 'scrollTrigger' && edge.trigger.targetInstanceId &&
-        edge.action.type === 'setState' && edge.action.targetInstanceId !== edge.trigger.targetInstanceId) return false;
+        edge.action.type === 'setState' && edge.action.targetInstanceId !== undefined &&
+        edge.action.targetInstanceId !== edge.trigger.targetInstanceId) return false;
     if (edge.action.type === 'scrollToSection' && !nodeIds.has(edge.action.sectionId)) return false;
     if ((edge.action.type === 'openOverlay' && !nodeIds.has(edge.action.overlayNodeId)) ||
         (edge.action.type === 'closeOverlay' && edge.action.overlayNodeId !== undefined && !nodeIds.has(edge.action.overlayNodeId))) return false;
