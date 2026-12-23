@@ -142,7 +142,7 @@ function isPrototypeLogicFragment(value: unknown): value is Pick<PrototypeCustom
     });
 }
 
-function isPrototypeCustomLogicPatch(value: unknown): value is PrototypeCustomLogicPatch {
+export function isPrototypeCustomLogicPatch(value: unknown): value is PrototypeCustomLogicPatch {
   if (!isRecord(value) || !hasOnlyKeys(value, [
     'guardNodeIds', 'sideEffectNodeIds', 'preservedRawGraph', 'nodes', 'connections',
   ]) || !Array.isArray(value.guardNodeIds) || value.guardNodeIds.length > MAX_PROTOTYPE_NODES_PER_STATE ||
