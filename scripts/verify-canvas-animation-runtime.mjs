@@ -492,8 +492,8 @@ if (optionalRuntimeLeaks.length > 0) {
   );
 }
 if (groupReports['animation-runtime-total'].after.rawBytes >= groupReports['animation-runtime-total'].before.rawBytes) {
-  throw new Error('Combined lazy animation runtime raw size did not decrease versus cdf1f2a8.');
+  throw new Error('Combined lazy animation runtime raw size did not decrease versus post-PR #45 main baseline (79670ed).');
 }
 if (staticAfter.rawBytes > staticBefore.rawBytes || staticAfter.gzipBytes > staticBefore.gzipBytes) {
-  throw new Error('Estimated static initial JS load increased versus cdf1f2a8.');
+  throw new Error('Estimated static initial JS load increased versus post-PR #45 main baseline (79670ed).');
 }
