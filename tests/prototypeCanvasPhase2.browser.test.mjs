@@ -773,7 +773,7 @@ describe('Prototype Canvas Phase 2 — real Chromium end-to-end', () => {
         'document.querySelector("[data-testid=prototype-edge-inspector] select")?.value === "doubleClick"',
         'double-click trigger update to reach the selected Prototype edge',
       );
-      await browser.evaluate(`() => {
+      await browser.evaluate(`(() => {
         const duration = document.querySelector('[data-testid=prototype-edge-inspector] input[type=number]');
         if (!duration) throw new Error('Prototype edge motion control is missing.');
         const setValue = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')?.set;
