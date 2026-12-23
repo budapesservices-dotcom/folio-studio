@@ -273,9 +273,6 @@ const optionalSourcePaths = [
   'src/app/workspace/prototypeActionDispatcher.ts',
   'src/app/workspace/PrototypeStateGraph.tsx',
   'src/app/workspace/PrototypeEdgeNodeLogicProjection.tsx',
-  'src/app/workspace/prototypeActionDispatcher.ts',
-  'src/engines/prototype/prototypeScrollExperienceBridge.ts',
-  'src/engines/prototype/prototypeInteractionBridge.ts',
 ];
 
 function staticOptionalRuntimeModules(analysis) {
