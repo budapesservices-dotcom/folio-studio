@@ -1,6 +1,5 @@
 import { lazy, Suspense } from 'preact/compat';
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'preact/hooks';
-import type { JSX } from 'preact';
 import type { PrototypeScopeAST, PrototypeScopeKind, PrototypeStateDef, PrototypeTransitionEdge, PrototypeTrigger, PrototypeAction } from '../../core/document/types';
 import type { PrototypeScopeUiMemory } from './prototypeScopeUiMemory';
 import type { MainCanvasCommandClient } from '../mainCanvasCommandClient';
@@ -125,6 +124,7 @@ export function PrototypeCanvasWorkspace({
     ? uiMemory.selectedNodeId!
     : (nodes[0]?.id ?? null);
   const selectedNode = nodes.find((node) => node.id === selectedNodeId);
+  const selectedEdge = uiMemory.selectedEdgeId ? scope?.transitions[uiMemory.selectedEdgeId] : undefined;
   const selectedOverride = activeState && selectedNodeId
     ? activeState.propertyOverrides[selectedNodeId] ?? {}
     : {};
@@ -231,6 +231,84 @@ export function PrototypeCanvasWorkspace({
     update({ type: 'initial.set', stateId: activeState.id }, 'Set prototype initial state');
   };
 
+  const createTransition = (sourceStateId: string, targetStateId: string) => {
+    if (!scope || !scope.states[sourceStateId] || !scope.states[targetStateId]) return;
+    const edge: PrototypeTransitionEdge = {
+      id: createId().replace(/^state-/, 'transition-'),
+      sourceStateId,
+      targetStateId,
+      trigger: { type: 'click' },
+      action: { type: 'setState', targetStateId },
+      motion: { easing: 'ease-out', durationMs: 180 },
+    };
+    const result = update({ type: 'transition.create', edge }, 'Create prototype transition');
+    if (result.status === 'applied') onUiMemoryChange({ selectedEdgeId: edge.id });
+  };
+
+  const updateSelectedEdge = (patch: Partial<Pick<PrototypeTransitionEdge, 'trigger' | 'action' | 'motion' | 'sourceNodeId' | 'sourceStateId' | 'targetStateId'>>) => {
+    if (!selectedEdge) return;
+    update({ type: 'transition.update', transitionId: selectedEdge.id, patch }, 'Update prototype transition');
+  };
+
+  const setSelectedEdgeTrigger = (triggerType: string) => {
+    if (!selectedEdge) return;
+    let trigger: PrototypeTrigger;
+    if (triggerType === 'hover') trigger = { type: 'hover', reversible: true };
+    else if (triggerType === 'focus') trigger = { type: 'focus', reversible: true };
+    else if (triggerType === 'doubleClick') trigger = { type: 'doubleClick' };
+    else if (triggerType === 'pointerDown') trigger = { type: 'pointerDown', reversible: false };
+    else trigger = { type: 'click' };
+    updateSelectedEdge({ trigger });
+  };
+
+  const setSelectedEdgeAction = (actionType: string) => {
+    if (!selectedEdge) return;
+    let action: PrototypeAction;
+    if (actionType === 'navigatePage') action = { type: 'navigatePage', targetPageId: '' };
+    else if (actionType === 'openOverlay') action = { type: 'openOverlay', overlayNodeId: '' };
+    else if (actionType === 'closeOverlay') action = { type: 'closeOverlay' };
+    else if (actionType === 'scrollToSection') action = { type: 'scrollToSection', sectionId: '', behavior: 'smooth' };
+    else if (actionType === 'externalUrl') action = { type: 'externalUrl', url: 'https://', newTab: true };
+    else action = { type: 'setState', targetStateId: selectedEdge.targetStateId ?? scope?.initialStateId ?? '' };
+    updateSelectedEdge({ action });
+  };
+
+  const setSelectedEdgeActionTarget = (value: string) => {
+    if (!selectedEdge) return;
+    const action = selectedEdge.action;
+    if (action.type === 'setState') updateSelectedEdge({ action: { ...action, targetStateId: value }, targetStateId: value });
+    else if (action.type === 'navigatePage') updateSelectedEdge({ action: { ...action, targetPageId: value } });
+    else if (action.type === 'openOverlay') updateSelectedEdge({ action: { ...action, overlayNodeId: value } });
+    else if (action.type === 'scrollToSection') updateSelectedEdge({ action: { ...action, sectionId: value } });
+    else if (action.type === 'externalUrl') updateSelectedEdge({ action: { ...action, url: value } });
+  };
+
+  const attachCustomLogic = () => {
+    if (!selectedEdge || selectedEdge.customLogicPatch) return;
+    update({
+      type: 'transition.custom-logic.attach',
+      transitionId: selectedEdge.id,
+      customLogicPatch: {
+        guardNodeIds: [],
+        sideEffectNodeIds: [],
+        preservedRawGraph: true,
+        nodes: [],
+        connections: [],
+      },
+    }, 'Attach custom transition logic');
+  };
+
+  const detachCustomLogic = () => {
+    if (!selectedEdge?.customLogicPatch) return;
+    update({ type: 'transition.custom-logic.detach', transitionId: selectedEdge.id }, 'Detach custom transition logic');
+  };
+
+  const deleteSelectedEdge = () => {
+    if (!selectedEdge) return;
+    update({ type: 'transition.delete', transitionId: selectedEdge.id }, 'Delete prototype transition');
+    onUiMemoryChange({ selectedEdgeId: null });
+  };
+
   const saveGraphPosition = (state: PrototypeStateDef, position: { x: number; y: number }) => {
     update({
       type: 'graph.position',
@@ -263,56 +341,35 @@ export function PrototypeCanvasWorkspace({
         <button type="button" onClick={createState}>+ State</button>
       </div>
 
-      <div
-        ref={stateListRef}
-        class="prototype-canvas-state-list"
-        data-testid="prototype-state-list"
-        style={{ zoom: uiMemory.graphZoom } as never}
-        onScroll={(event) => setMemory((current) => ({ ...current, scrollTop: event.currentTarget.scrollTop, scrollLeft: event.currentTarget.scrollLeft }))}
-      >
-        <div
-          class="prototype-state-canvas"
-          style={{ width: graphWidth, height: graphHeight } as never}
-          data-testid="prototype-state-canvas"
-        >
-          {stateEntries.length === 0 && (
-            <div class="prototype-canvas-empty">
-              <strong>No prototype states</strong>
-              <p>Create the first base state. State records store deltas only; the master document is never cloned.</p>
-              <button type="button" onClick={createState}>Create Default State</button>
-            </div>
-          )}
-          {stateEntries.map((state) => {
-            const selected = state.id === activeStateId;
-            return (
-              <button
-                key={state.id}
-                type="button"
-                class={`prototype-state-card ${selected ? 'is-selected' : ''}`}
-                data-testid="prototype-state-card"
-                data-state-id={state.id}
-                aria-pressed={selected}
-                style={{
-                  left: state.graphPosition.x - graphMinX,
-                  top: state.graphPosition.y - graphMinY,
-                  width: 220,
-                } as never}
-                onPointerDown={(event) => beginCardDrag(state, event)}
-                onPointerMove={moveCardDrag}
-                onPointerUp={finishCardDrag}
-                onPointerCancel={finishCardDrag}
-                onClick={() => selectState(state.id)}
-              >
-                <span class="prototype-state-card-top">
-                  <strong>{state.name}</strong>
-                  {scope?.initialStateId === state.id && <em>Initial</em>}
-                </span>
-                <small>{state.layer} · {Object.keys(state.propertyOverrides).length} overrides · {state.addedNodeIds.length} added layers</small>
-              </button>
-            );
-          })}
+      {scope && (
+        <Suspense fallback={<div class="prototype-canvas-loading" role="status">Loading state graph…</div>}>
+          <LazyPrototypeStateGraph
+            scope={scope}
+            selectedStateId={activeStateId}
+            selectedEdgeId={uiMemory.selectedEdgeId}
+            viewport={{ x: uiMemory.graphPanX, y: uiMemory.graphPanY, zoom: uiMemory.graphZoom }}
+            onSelectState={selectState}
+            onSelectEdge={(edgeId) => onUiMemoryChange({ selectedEdgeId: edgeId })}
+            onViewportChange={(viewport) => onUiMemoryChange({
+              graphPanX: viewport.x,
+              graphPanY: viewport.y,
+              graphZoom: viewport.zoom,
+            })}
+            onMoveState={(stateId, position) => {
+              const state = scope.states[stateId];
+              if (state) saveGraphPosition(state, position);
+            }}
+            onConnect={createTransition}
+          />
+        </Suspense>
+      )}
+      {!scope && (
+        <div class="prototype-canvas-empty">
+          <strong>No prototype scope yet</strong>
+          <p>Create the first base state to initialize this scope.</p>
+          <button type="button" onClick={createState}>Create Default State</button>
         </div>
-      </div>
+      )}
 
       {activeState && (
         <section class="prototype-state-inspector" data-testid="prototype-state-inspector">
@@ -389,10 +446,88 @@ export function PrototypeCanvasWorkspace({
         </section>
       )}
 
+      {selectedEdge && (
+        <section class="prototype-state-inspector" data-testid="prototype-edge-inspector">
+          <div class="prototype-state-title-row">
+            <div>
+              <span class="prototype-canvas-eyebrow">SELECTED TRANSITION</span>
+              <h3>{selectedEdge.trigger.type} → {selectedEdge.action.type}</h3>
+            </div>
+            <button type="button" class="prototype-delete-state" onClick={deleteSelectedEdge}>Delete edge</button>
+          </div>
+          <label class="prototype-field">
+            <span>Trigger</span>
+            <select value={selectedEdge.trigger.type} onChange={(event) => setSelectedEdgeTrigger(event.currentTarget.value)}>
+              <option value="click">Click</option>
+              <option value="doubleClick">Double click</option>
+              <option value="hover">Hover (reversible)</option>
+              <option value="focus">Focus (reversible)</option>
+              <option value="pointerDown">Pressed</option>
+            </select>
+          </label>
+          <label class="prototype-field">
+            <span>Action</span>
+            <select value={selectedEdge.action.type} onChange={(event) => setSelectedEdgeAction(event.currentTarget.value)}>
+              <option value="setState">Set state</option>
+              <option value="navigatePage">Navigate page</option>
+              <option value="openOverlay">Open overlay</option>
+              <option value="closeOverlay">Close overlay</option>
+              <option value="scrollToSection">Scroll to section</option>
+              <option value="externalUrl">External URL</option>
+            </select>
+          </label>
+          {selectedEdge.action.type !== 'closeOverlay' && (
+            <label class="prototype-field">
+              <span>{selectedEdge.action.type === 'setState' ? 'Target state ID' :
+                selectedEdge.action.type === 'navigatePage' ? 'Target page ID' :
+                selectedEdge.action.type === 'openOverlay' ? 'Overlay layer ID' :
+                selectedEdge.action.type === 'scrollToSection' ? 'Section ID' : 'URL'}</span>
+              <input
+                value={selectedEdge.action.type === 'setState' ? selectedEdge.action.targetStateId :
+                  selectedEdge.action.type === 'navigatePage' ? selectedEdge.action.targetPageId :
+                  selectedEdge.action.type === 'openOverlay' ? selectedEdge.action.overlayNodeId :
+                  selectedEdge.action.type === 'scrollToSection' ? selectedEdge.action.sectionId :
+                  selectedEdge.action.type === 'externalUrl' ? selectedEdge.action.url : ''}
+                onChange={(event) => setSelectedEdgeActionTarget(event.currentTarget.value)}
+              />
+            </label>
+          )}
+          <label class="prototype-field">
+            <span>Transition duration (ms)</span>
+            <input
+              type="number"
+              min="0"
+              max="10000"
+              value={selectedEdge.motion.durationMs}
+              onChange={(event) => {
+                const durationMs = Number(event.currentTarget.value);
+                if (Number.isFinite(durationMs) && durationMs >= 0 && durationMs <= 10000) {
+                  updateSelectedEdge({ motion: { ...selectedEdge.motion, durationMs } });
+                }
+              }}
+            />
+          </label>
+          {selectedEdge.customLogicPatch ? (
+            <button
+              type="button"
+              class="prototype-custom-logic-badge"
+              data-testid="prototype-custom-logic-badge"
+              onClick={() => onUiMemoryChange({ selectedEdgeId: selectedEdge.id, inspectorOpen: true })}
+              title="Custom Logic fragment is attached to this transition"
+            >⚡ Custom Logic · {selectedEdge.customLogicPatch.nodes.length} nodes</button>
+          ) : (
+            <button type="button" onClick={attachCustomLogic}>Attach Custom Logic</button>
+          )}
+          {selectedEdge.customLogicPatch && (
+            <button type="button" class="prototype-reset-override" onClick={detachCustomLogic}>Detach Custom Logic</button>
+          )}
+        </section>
+      )}
+
       <footer class="prototype-canvas-footer">
         <label>
           <span>UI Zoom</span>
-          <input type="range" min="0.65" max="1.5" step="0.05" value={uiMemory.graphZoom} onInput={(event) => setMemory((current) => ({ ...current, zoom: Number(event.currentTarget.value) }))} />
+          <input type="range" min="0.25" max="2.5" step="0.05" value={uiMemory.graphZoom} onInput={(event) => onUiMemoryChange({ graphZoom: Number(event.currentTarget.value) })} />
         </label>
         <span>{scopeKind} scope</span>
       </footer>
