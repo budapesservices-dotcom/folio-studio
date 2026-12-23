@@ -1,6 +1,5 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'preact/hooks';
 import type { ComponentDefinition, DesignNode, FolioDocument, FolioPage, PrototypeAction, PrototypeScopeAST, PrototypeTransitionEdge } from '../../core/document/types';
-import type { PrototypeScrollScopeCandidate } from '../../engines/prototype/prototypeScrollExperienceBridge';
 import type { EditorTarget } from '../editorContext';
 import type { CanvasPrototypeEvent } from '../../engines/canvas/canvasTypes';
 import { getCanvasAnimationFrameScopeKey, publishCanvasAnimationFrame } from '../../engines/canvas/animationFrameBridge';
