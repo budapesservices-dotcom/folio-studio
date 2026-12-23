@@ -681,13 +681,7 @@ export function App() {
       : null;
   const activeLogicRuntime = activeEditorId === 'component' ? componentLogicRuntime : pageLogicRuntime;
 
-  const handlePrototypeAction = useCallback(
-    (action: Parameters<typeof dispatchPrototypeAction>[0]) => dispatchPrototypeAction(action, {
-      pages: state.project.pages, openMainCanvas: windows.openMainCanvas,
-      setActiveEditorId: () => setActiveEditorId('main'), switchPage: pageActions.switchPage, setNotice,
-    }),
-    [pageActions.switchPage, setNotice, state.project.pages, windows.openMainCanvas],
-  );
+  const handlePrototypeAction = useCallback((action: Parameters<typeof dispatchPrototypeAction>[0]) => dispatchPrototypeAction(action, { pages: state.project.pages, openMainCanvas: windows.openMainCanvas, setActiveEditorId: () => setActiveEditorId('main'), switchPage: pageActions.switchPage, setNotice }), [pageActions.switchPage, setNotice, state.project.pages, windows.openMainCanvas]);
 
   const prototypeBridge = usePrototypeCanvasWorkspaceBridge({
     activeEditorId,
