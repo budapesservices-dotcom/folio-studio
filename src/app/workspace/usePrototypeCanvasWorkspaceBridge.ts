@@ -85,20 +85,6 @@ function resolveStateOverrides(
  * Merge override patches at the property level so a visibility-only patch does
  * not discard state geometry, opacity, text, or style values for the same node.
  */
-function resolveComponentInstanceStateOverrides(
-  scope: PrototypeScopeAST,
-  stateId: string,
-  instanceId: string,
-): Record<string, PrototypeNodeOverride> {
-  const state = scope.states[stateId];
-  if (!state) return {};
-  const prefix = `${instanceId}__`;
-  return Object.fromEntries(Object.entries(state.propertyOverrides).map(([nodeId, properties]) => [
-    `${prefix}${nodeId}`,
-    properties as PrototypeNodeOverride,
-  ]));
-}
-
 function mergeNodeOverrides(
   ...sources: Array<Readonly<Record<string, PrototypeNodeOverride>> | undefined>
 ): Record<string, PrototypeNodeOverride> {
@@ -862,75 +848,23 @@ export function usePrototypeCanvasWorkspaceBridge({
         pageScopeId,
         activePageScope: activePage.prototypeScope,
         components,
-        getCurrentState: (candidate: PrototypeScrollScopeCandidate) => {
+        pageDocument,
+        pageAmbientOverrides,
+        getCurrentState: (candidate) => {
           const instanceStates = candidate.instanceScoped && candidate.instanceId
             ? componentInstanceStateByPageScopeRef.current.get(pageScopeId)
             : undefined;
           return candidate.instanceScoped && candidate.instanceId
-            ? (instanceStates?.get(candidate.instanceId) ?? candidate.scope.initialStateId)
+            ? instanceStates?.get(candidate.instanceId) ?? candidate.scope.initialStateId
             : currentStateForScope(candidate.scopeId, candidate.scope, pageMemory);
         },
-        onStateAction: (candidate, match, targetStateId, targetInstanceId) => {
-          if (targetInstanceId) {
-            const nextOverrides = resolveComponentInstanceStateOverrides(candidate.scope, targetStateId, targetInstanceId);
-            setComponentInstanceOverridesByPageScope((current) => {
-              const merged = { ...(current[pageScopeId] ?? {}) };
-              const prefix = `${targetInstanceId}__`;
-              for (const nodeId of Object.keys(merged)) {
-                if (nodeId.startsWith(prefix)) delete merged[nodeId];
-              }
-              Object.assign(merged, nextOverrides);
-              return { ...current, [pageScopeId]: merged };
-            });
-            const states = componentInstanceStateByPageScopeRef.current.get(pageScopeId) ?? new Map<string, string>();
-            states.set(targetInstanceId, targetStateId);
-            componentInstanceStateByPageScopeRef.current.set(pageScopeId, states);
-            return;
-          }
-          void loadPrototypeScopeEventRuntime().then((runtime) => {
-            if (disposed) return;
-            runScopeTransition(
-              candidate.scopeId,
-              candidate.scope,
-              pageDocument,
-              'main',
-              pageAmbientOverrides,
-              match.fromStateId,
-              targetStateId,
-              match.transition,
-              runtime,
-            );
-          }).catch(() => {
-            // Runtime loading failures must not mutate the active Prototype state.
-          });
-        },
-        onSideEffect: (candidate, _match, action) => {
-          if (action.type === 'openOverlay') {
-            const component = candidate.instanceScoped && candidate.componentId
-              ? components.find((item) => item.id === candidate.componentId)
-              : undefined;
-            const overlayNode = component
-              ? component.document.nodes.find((node) => node.id === action.overlayNodeId)
-              : pageDocument?.nodes.find((node) => node.id === action.overlayNodeId);
-            const overlayId = component && candidate.instanceId
-              ? `${candidate.instanceId}__${action.overlayNodeId}`
-              : action.overlayNodeId;
-            if (overlayNode?.overlay) setOverlayVisibility(pageScopeId, overlayId, true);
-            return;
-          }
-          if (action.type === 'closeOverlay') {
-            const overlayId = candidate.instanceScoped && candidate.instanceId && action.overlayNodeId
-              ? `${candidate.instanceId}__${action.overlayNodeId}`
-              : action.overlayNodeId;
-            closeOverlayVisibility(pageScopeId, overlayId);
-            return;
-          }
-          const resolvedAction = candidate.instanceScoped && candidate.instanceId &&
-            action.type === 'scrollToSection'
-            ? { ...action, sectionId: `${candidate.instanceId}__${action.sectionId}` }
-            : action;
-          onPrototypeAction?.(resolvedAction, candidate.scopeId);
-        },
+        componentInstanceStateByPageScopeRef,
+        setComponentInstanceOverridesByPageScope,
+        loadRuntime: loadPrototypeScopeEventRuntime,
+        runScopeTransition,
+        setOverlayVisibility,
+        closeOverlayVisibility,
+        onPrototypeAction,
       });
     }).catch(() => {
       // The optional scroll bridge stays inert if its lazy module cannot load.
@@ -940,18 +874,9 @@ export function usePrototypeCanvasWorkspaceBridge({
       detach?.();
     };
   }, [
-    activePage.prototypeScope,
-    components,
-    closeOverlayVisibility,
-    currentStateForScope,
-    onPrototypeAction,
-    pageAmbientOverrides,
-    pageDocument,
-    pageMemory,
-    pageMemory.mode,
-    pageScopeId,
-    runScopeTransition,
-    setOverlayVisibility,
+    activePage.prototypeScope, closeOverlayVisibility, components, currentStateForScope,
+    onPrototypeAction, pageAmbientOverrides, pageDocument, pageMemory, pageMemory.mode,
+    pageScopeId, runScopeTransition, setOverlayVisibility,
   ]);
 
   useEffect(() => () => {
