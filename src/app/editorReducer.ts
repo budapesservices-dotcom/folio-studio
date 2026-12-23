@@ -308,31 +308,28 @@ function applyPrototypeScopeMutation(
     const id = mutation.transitionId;
     const edge = current.transitions[id];
     if (!edge) return null;
-    const transitions = { ...current.transitions };
-    switch (mutation.type) {
-      case 'transition.update': {
-        const patch = mutation.patch;
-        if ((patch.sourceStateId && !current.states[patch.sourceStateId]) ||
-            (patch.targetStateId && !current.states[patch.targetStateId])) return null;
-        transitions[id] = { ...edge, ...patch, customLogicPatch: edge.customLogicPatch };
-        break;
-      }
-      case 'transition.delete':
-        delete transitions[id];
-        break;
-      case 'transition.custom-logic.attach':
-      case 'transition.custom-logic.update':
-        if (Boolean(edge.customLogicPatch) === (mutation.type === 'transition.custom-logic.attach')) return null;
-        transitions[id] = { ...edge, customLogicPatch: mutation.customLogicPatch };
-        break;
-      case 'transition.custom-logic.detach': {
-        if (!edge.customLogicPatch) return null;
-        const { customLogicPatch: _fragment, ...withoutFragment } = edge;
-        transitions[id] = withoutFragment;
-        break;
-      }
+    if (mutation.type === 'transition.delete') {
+      const transitions = { ...current.transitions };
+      delete transitions[id];
+      return { ...current, transitions };
     }
-    return { ...current, transitions };
+    if (mutation.type === 'transition.custom-logic.detach') {
+      if (!edge.customLogicPatch) return null;
+      const { customLogicPatch: _fragment, ...withoutFragment } = edge;
+      return { ...current, transitions: { ...current.transitions, [id]: withoutFragment } };
+    }
+    if (mutation.type === 'transition.custom-logic.attach' || mutation.type === 'transition.custom-logic.update') {
+      const attaching = mutation.type === 'transition.custom-logic.attach';
+      if (Boolean(edge.customLogicPatch) === attaching) return null;
+      return { ...current, transitions: { ...current.transitions, [id]: { ...edge, customLogicPatch: mutation.customLogicPatch } } };
+    }
+    const patch = mutation.patch;
+    if ((patch.sourceStateId && !current.states[patch.sourceStateId]) ||
+        (patch.targetStateId && !current.states[patch.targetStateId])) return null;
+    return {
+      ...current,
+      transitions: { ...current.transitions, [id]: { ...edge, ...patch, customLogicPatch: edge.customLogicPatch } },
+    };
   }
 
   const existing = current.states[mutation.stateId];

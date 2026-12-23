@@ -96,32 +96,23 @@ export function validatePrototypeScopeUpdatePayload(
   } else if (kind === 'transition.create') {
     const edge = mutation.edge;
     if (!hasOnlyKeys(mutation, ['type', 'edge']) || !isRecord(edge) ||
-        !isNonEmptyString(edge.id, 128) || !isNonEmptyString(edge.sourceStateId, 128) ||
-        (edge.targetStateId !== undefined && !isNonEmptyString(edge.targetStateId, 128))) {
+        !isNonEmptyString(edge.id, 128)) {
       return invalid('INVALID_PAYLOAD', 'Transition creation requires a valid edge address.');
     }
   } else if (kind === 'transition.update' || kind === 'transition.delete' ||
       kind === 'transition.custom-logic.detach' || kind === 'transition.custom-logic.attach' ||
       kind === 'transition.custom-logic.update') {
-    if (!isNonEmptyString(mutation.transitionId, 128)) {
-      return invalid('INVALID_PAYLOAD', 'A transition operation requires a valid edge ID.');
-    }
-    if (kind === 'transition.update') {
-      const patch = mutation.patch;
-      if (!hasOnlyKeys(mutation, ['type', 'transitionId', 'patch']) || !isRecord(patch) ||
-          Object.keys(patch).length === 0 ||
-          !hasOnlyKeys(patch, ['sourceStateId', 'sourceNodeId', 'targetStateId', 'trigger', 'action', 'motion']) ||
-          ['sourceStateId', 'sourceNodeId', 'targetStateId'].some((key) =>
-            patch[key] !== undefined && !isNonEmptyString(patch[key], 128))) {
-        return invalid('INVALID_PAYLOAD', 'Transition patch fields or values are invalid.');
-      }
-    } else if (kind === 'transition.delete' || kind === 'transition.custom-logic.detach') {
-      if (!hasOnlyKeys(mutation, ['type', 'transitionId'])) {
-        return invalid('INVALID_PAYLOAD', 'Transition deletion requires only an edge ID.');
-      }
-    } else if (!hasOnlyKeys(mutation, ['type', 'transitionId', 'customLogicPatch']) ||
-        !isRecord(mutation.customLogicPatch)) {
-      return invalid('INVALID_PAYLOAD', 'Custom Logic must be a plain object fragment.');
+    const idValid = isNonEmptyString(mutation.transitionId, 128);
+    const update = kind === 'transition.update';
+    const detach = kind === 'transition.delete' || kind === 'transition.custom-logic.detach';
+    const keys = update ? ['type', 'transitionId', 'patch']
+      : detach ? ['type', 'transitionId'] : ['type', 'transitionId', 'customLogicPatch'];
+    const payloadValid = update
+      ? isRecord(mutation.patch) &&
+        hasOnlyKeys(mutation.patch, ['sourceStateId', 'sourceNodeId', 'targetStateId', 'trigger', 'action', 'motion'])
+      : detach || isRecord(mutation.customLogicPatch);
+    if (!idValid || !hasOnlyKeys(mutation, keys) || !payloadValid) {
+      return invalid('INVALID_PAYLOAD', 'The prototype transition mutation is malformed.');
     }
   } else {
     return invalid('INVALID_PAYLOAD', 'The prototype mutation type is not supported.');

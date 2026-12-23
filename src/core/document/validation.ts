@@ -602,8 +602,7 @@ export function validateProjectIncremental(
         nextPage.id === prevPage.id &&
         nextPage.name === prevPage.name &&
         nextPage.route === prevPage.route &&
-        nextPage.applicationId === prevPage.applicationId &&
-        nextPage.prototypeScope === prevPage.prototypeScope &&
+        nextPage.applicationId === prevPage.applicationId && nextPage.prototypeScope === prevPage.prototypeScope &&
         isRecord(nextPage.document)
       ) {
         const prevDoc = prevPage.document;
