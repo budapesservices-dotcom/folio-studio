@@ -6,6 +6,7 @@ import type {
   PrototypeTransitionEdge,
 } from '../../core/document/types';
 import type { CanvasPrototypeEvent } from '../canvas/canvasTypes';
+import { getCanvasAnimationFrameScopeKey, publishCanvasAnimationFrame } from '../canvas/animationFrameBridge';
 import type { PrototypeNodeOverride } from './overrideResolution';
 import type { PrototypeScopeRuntimeMemory } from '../../app/workspace/prototypeScopeRuntimeMemory';
 
@@ -235,5 +236,164 @@ export function dispatchPrototypeScopeEvent(options: PrototypeScopeEventDispatch
       error: error instanceof Error ? error.message : String(error),
     });
     console.error('FOLIO could not load the Prototype interaction runtime:', error);
+  });
+}
+
+
+export interface PrototypeTransitionRunnerOptions {
+  currentStateByScopeRef: { current: Map<string, string> };
+  animationFrameIdsByScopeRef: { current: Map<string, number> };
+  getMemory: (scopeId: string) => PrototypeScopeRuntimeMemory;
+  resolveStateOverrides: (
+    scope: PrototypeScopeAST,
+    stateId: string,
+  ) => Readonly<Record<string, PrototypeNodeOverride>>;
+  mergeNodeOverrides: (
+    ...sources: Array<Readonly<Record<string, PrototypeNodeOverride>> | undefined>
+  ) => Record<string, PrototypeNodeOverride>;
+  cancelScopeAnimation: (
+    scopeId: string,
+    workspace: 'main' | 'component',
+    document: FolioDocument | null,
+  ) => void;
+  commitPreviewState: (scopeId: string, stateId: string) => void;
+  setScopeAnimationVisibilityOverrides: (
+    scopeId: string,
+    overrides: Readonly<Record<string, PrototypeNodeOverride>> | null,
+  ) => void;
+  recordDebug?: (entry: Readonly<Record<string, unknown>>) => void;
+}
+
+export interface PrototypeTransitionRunnerRequest {
+  scopeId: string;
+  scope: PrototypeScopeAST;
+  document: FolioDocument | null;
+  workspace: 'main' | 'component';
+  ambientOverrides: Readonly<Record<string, PrototypeNodeOverride>>;
+  fromStateId: string;
+  toStateId: string;
+  transition: PrototypeTransitionEdge;
+  runtime: PrototypeScopeEventRuntime;
+}
+
+/** Optional tween orchestration is kept in the same lazy module as interaction arbitration. */
+export function runPrototypeScopeTransition(
+  options: PrototypeTransitionRunnerOptions,
+  request: PrototypeTransitionRunnerRequest,
+): void {
+  const {
+    scopeId, scope, document, workspace, ambientOverrides, fromStateId, toStateId, transition, runtime,
+  } = request;
+  options.currentStateByScopeRef.current.set(scopeId, toStateId);
+  const memory = options.getMemory(scopeId);
+  if (!document || memory.mode === 'edit') {
+    options.recordDebug?.({
+      stage: 'transition-committed-without-animation',
+      scopeId,
+      hasDocument: Boolean(document),
+      currentMode: memory.mode,
+      fromStateId,
+      toStateId,
+    });
+    options.commitPreviewState(scopeId, toStateId);
+    return;
+  }
+  options.cancelScopeAnimation(scopeId, workspace, document);
+  const fromState = scope.states[fromStateId];
+  const toState = scope.states[toStateId];
+  if (!fromState || !toState) return;
+  const tracks = runtime.createPrototypeScopeAnimationTracks(document, fromState, toState);
+  const reducedMotion = typeof window !== 'undefined' &&
+    typeof window.matchMedia === 'function' &&
+    window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const durationMs = reducedMotion ? 0 : Math.max(0, Math.min(60000, transition.motion.durationMs));
+  if (!tracks.length || durationMs <= 0 || typeof requestAnimationFrame !== 'function') {
+    options.recordDebug?.({
+      stage: 'transition-has-no-animation-tracks',
+      scopeId,
+      fromStateId,
+      toStateId,
+      trackCount: tracks.length,
+      durationMs,
+      hasRequestAnimationFrame: typeof requestAnimationFrame === 'function',
+    });
+    options.commitPreviewState(scopeId, toStateId);
+    return;
+  }
+
+  const frameScopeKey = getCanvasAnimationFrameScopeKey(workspace, document.id);
+  const targetStateOverrides = options.resolveStateOverrides(scope, toStateId);
+  const targetVisibilityOverrides = Object.fromEntries(
+    Object.entries(targetStateOverrides)
+      .filter(([, override]) => override.visible === true)
+      .map(([nodeId]) => [nodeId, { visible: true } satisfies PrototypeNodeOverride]),
+  );
+  options.setScopeAnimationVisibilityOverrides(scopeId, targetVisibilityOverrides);
+  options.recordDebug?.({
+    stage: 'target-visibility-mounted-for-animation',
+    scopeId,
+    fromStateId,
+    toStateId,
+    targetVisibleNodeIds: Object.keys(targetVisibilityOverrides),
+  });
+  const startedAt = typeof performance !== 'undefined' ? performance.now() : Date.now();
+  const tick = (now: number) => {
+    const reduceMotionNow = typeof window !== 'undefined' &&
+      typeof window.matchMedia === 'function' &&
+      window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    if (reduceMotionNow) {
+      options.commitPreviewState(scopeId, toStateId);
+      options.setScopeAnimationVisibilityOverrides(scopeId, null);
+      options.animationFrameIdsByScopeRef.current.delete(scopeId);
+      publishCanvasAnimationFrame(frameScopeKey, 'prototype', null);
+      return;
+    }
+    const rawProgress = Math.max(0, Math.min(1, (now - startedAt) / durationMs));
+    const spring = transition.motion.spring
+      ? {
+          stiffness: transition.motion.spring.stiffness,
+          damping: transition.motion.spring.damping,
+          mass: transition.motion.spring.mass ?? 1,
+        }
+      : undefined;
+    const easedProgress = runtime.evaluateLayerTransitionProgress(
+      rawProgress, transition.motion.easing, spring, durationMs,
+    );
+    const sampledOverrides = runtime.samplePrototypeScopeAnimationTracks(tracks, easedProgress, rawProgress);
+    const frameOverrides = options.mergeNodeOverrides(ambientOverrides, targetStateOverrides);
+    for (const [nodeId, override] of Object.entries(sampledOverrides)) {
+      frameOverrides[nodeId] = { ...(frameOverrides[nodeId] ?? {}), ...override };
+    }
+    publishCanvasAnimationFrame(frameScopeKey, 'prototype', {
+      document,
+      rigs: null,
+      nodeOverrides: frameOverrides,
+    });
+    if (rawProgress >= 1) {
+      options.commitPreviewState(scopeId, toStateId);
+      options.setScopeAnimationVisibilityOverrides(scopeId, null);
+      const releaseId = requestAnimationFrame(() => {
+        options.animationFrameIdsByScopeRef.current.delete(scopeId);
+        publishCanvasAnimationFrame(frameScopeKey, 'prototype', null);
+      });
+      options.animationFrameIdsByScopeRef.current.set(scopeId, releaseId);
+      return;
+    }
+    const nextFrameId = requestAnimationFrame(tick);
+    options.animationFrameIdsByScopeRef.current.set(scopeId, nextFrameId);
+  };
+  const firstFrameId = requestAnimationFrame(tick);
+  options.animationFrameIdsByScopeRef.current.set(scopeId, firstFrameId);
+  options.recordDebug?.({
+    stage: 'transition-animation-started',
+    scopeId,
+    documentId: document.id,
+    workspace,
+    frameScopeKey,
+    fromStateId,
+    toStateId,
+    trackCount: tracks.length,
+    durationMs,
+    firstFrameId,
   });
 }
