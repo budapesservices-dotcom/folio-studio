@@ -1033,6 +1033,7 @@ export function usePrototypeCanvasWorkspaceBridge({
           : currentStateForScope(candidate.scopeId, candidate.scope, pageMemory);
 
         for (const edge of scrollEdges) {
+          if (edge.trigger.type !== 'scrollTrigger') continue;
           const wasActive = activeEdges.get(edge.id) === true;
           const isActive = detail.progress >= edge.trigger.start && detail.progress <= edge.trigger.end;
           activeEdges.set(edge.id, isActive);
