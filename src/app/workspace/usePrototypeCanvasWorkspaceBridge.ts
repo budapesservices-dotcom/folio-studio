@@ -598,38 +598,28 @@ export function usePrototypeCanvasWorkspaceBridge({
     });
   }, [cancelScopeAnimation, commitPreviewState, setScopeAnimationVisibilityOverrides]);
 
-  const setOverlayVisibility = useCallback((
-    scopeId: string,
-    nodeId: string,
-    visible: boolean,
-  ) => {
-    setOverlayVisibilityOverridesByScope((current) => {
-      const scopeOverrides = { ...(current[scopeId] ?? {}) };
-      scopeOverrides[nodeId] = { ...(scopeOverrides[nodeId] ?? {}), visible };
-      return { ...current, [scopeId]: scopeOverrides };
-    });
-  }, []);
-
-  const closeOverlayVisibility = useCallback((scopeId: string, nodeId?: string) => {
+  const setOverlayVisibility = useCallback((scopeId: string, nodeId: string, visible: boolean) =>
+    setOverlayVisibilityOverridesByScope((current) => ({
+      ...current,
+      [scopeId]: {
+        ...(current[scopeId] ?? {}),
+        [nodeId]: { ...(current[scopeId]?.[nodeId] ?? {}), visible },
+      },
+    })), []);
+  const closeOverlayVisibility = useCallback((scopeId: string, nodeId?: string) =>
     setOverlayVisibilityOverridesByScope((current) => {
       const existing = current[scopeId];
       if (!existing) return current;
-      if (!nodeId) {
-        const next = { ...current };
-        delete next[scopeId];
-        return next;
+      const next = { ...current };
+      if (!nodeId) delete next[scopeId];
+      else {
+        const scopeOverrides = { ...existing };
+        delete scopeOverrides[nodeId];
+        if (Object.keys(scopeOverrides).length) next[scopeId] = scopeOverrides;
+        else delete next[scopeId];
       }
-      if (!Object.prototype.hasOwnProperty.call(existing, nodeId)) return current;
-      const nextScope = { ...existing };
-      delete nextScope[nodeId];
-      if (Object.keys(nextScope).length === 0) {
-        const next = { ...current };
-        delete next[scopeId];
-        return next;
-      }
-      return { ...current, [scopeId]: nextScope };
-    });
-  }, []);
+      return next;
+    }), []);
 
   const handleScopeEvent = useCallback((
     scopeId: string,
