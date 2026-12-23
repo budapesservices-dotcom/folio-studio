@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import type { ComponentDefinition, FolioDocument, PrototypeScopeAST } from '../src/core/document/types';
+import type { ComponentDefinition, FolioDocument, PrototypeScopeAST, PrototypeTransitionEdge } from '../src/core/document/types';
 import { applyPrototypeScopeModeUpdate, isDisabledPrototypePath, dispatchPrototypeScopeEvent, runPrototypeScopeTransition, type PrototypeScopeEventRuntime } from '../src/engines/prototype/prototypeInteractionBridge';
 import { resolvePrototypeScopeAction, resolvePrototypeScrollTransition, resolvePrototypeScopeTransition } from '../src/engines/prototype/scopeEventEvaluator';
 
@@ -266,12 +266,13 @@ describe('Prototype live reduced-motion handling', () => {
 
     expect(requestFrame).toHaveBeenCalledTimes(1);
     expect(animationFrameIdsByScopeRef.current.get('page:home')).toBe(1);
-    expect(setScopeAnimationVisibilityOverrides).toHaveBeenLastCalledWith('page:home', {});
+    expect(setScopeAnimationVisibilityOverrides).toHaveBeenLastCalledWith('page:home', { button: { visible: true } });
 
     prefersReducedMotion = true;
     callbacks.get(1)?.(16);
 
-    expect(commitPreviewState).toHaveBeenCalledExactlyOnceWith('page:home', 'open');
+    expect(commitPreviewState).toHaveBeenCalledTimes(1);
+    expect(commitPreviewState).toHaveBeenCalledWith('page:home', 'open');
     expect(setScopeAnimationVisibilityOverrides).toHaveBeenLastCalledWith('page:home', null);
     expect(animationFrameIdsByScopeRef.current.has('page:home')).toBe(false);
     expect(requestFrame).toHaveBeenCalledTimes(1);
