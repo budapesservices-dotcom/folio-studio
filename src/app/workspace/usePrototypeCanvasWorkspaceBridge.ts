@@ -191,13 +191,7 @@ export function usePrototypeCanvasWorkspaceBridge({
   );
   // Keep target-state-only visibility changes separate from the selected preview
   // state so hidden nodes can mount before a tween without pre-applying geometry.
-  const [animationVisibilityOverridesByScope, setAnimationVisibilityOverridesByScope] = useState<
-    Record<string, Readonly<Record<string, PrototypeNodeOverride>>>
-  >({});
-  const [overlayVisibilityOverridesByScope, setOverlayVisibilityOverridesByScope] = useState<
-    Record<string, Readonly<Record<string, PrototypeNodeOverride>>>
-  >({});
-  const [componentInstanceOverridesByPageScope, setComponentInstanceOverridesByPageScope] = useState<
+  const [transientNodeOverridesByScope, setTransientNodeOverridesByScope] = useState<
     Record<string, Readonly<Record<string, PrototypeNodeOverride>>>
   >({});
   const componentInstanceStateByPageScopeRef = useRef(new Map<string, Map<string, string>>());
@@ -220,7 +214,7 @@ export function usePrototypeCanvasWorkspaceBridge({
     scopeId: string,
     overrides: Readonly<Record<string, PrototypeNodeOverride>> | null,
   ) => {
-    setAnimationVisibilityOverridesByScope((current) => {
+    setTransientNodeOverridesByScope((current) => {
       if (!overrides || Object.keys(overrides).length === 0) {
         if (!Object.prototype.hasOwnProperty.call(current, scopeId)) return current;
         const next = { ...current };
@@ -299,18 +293,18 @@ export function usePrototypeCanvasWorkspaceBridge({
     pageAutoRevealOverrides,
     // During a tween, mount target-visible nodes without applying the target pose;
     // the imperative frame continues to own interpolation.
-    animationVisibilityOverridesByScope[pageScopeId],
-    overlayVisibilityOverridesByScope[pageScopeId],
-    componentInstanceOverridesByPageScope[pageScopeId],
-  ), [pageRuntimeOverrides, pageAutoRevealOverrides, activePage.prototypeScope, pageMemory.editPreviewStateId, animationVisibilityOverridesByScope, overlayVisibilityOverridesByScope, componentInstanceOverridesByPageScope, pageScopeId]);
+    transientNodeOverridesByScope[pageScopeId],
+    transientNodeOverridesByScope[pageScopeId],
+    transientNodeOverridesByScope[pageScopeId],
+  ), [pageRuntimeOverrides, pageAutoRevealOverrides, activePage.prototypeScope, pageMemory.editPreviewStateId, transientNodeOverridesByScope, transientNodeOverridesByScope, transientNodeOverridesByScope, pageScopeId]);
 
   const componentNodeOverrides = useMemo(() => mergeNodeOverrides(
     componentRuntimeOverrides,
     resolveStateOverrides(componentOwner?.prototypeScope, componentMemory.editPreviewStateId),
     componentAutoRevealOverrides,
-    componentScopeId ? animationVisibilityOverridesByScope[componentScopeId] : undefined,
-    componentScopeId ? overlayVisibilityOverridesByScope[componentScopeId] : undefined,
-  ), [componentRuntimeOverrides, componentAutoRevealOverrides, componentOwner?.prototypeScope, componentMemory.editPreviewStateId, animationVisibilityOverridesByScope, overlayVisibilityOverridesByScope, componentScopeId]);
+    componentScopeId ? transientNodeOverridesByScope[componentScopeId] : undefined,
+    componentScopeId ? transientNodeOverridesByScope[componentScopeId] : undefined,
+  ), [componentRuntimeOverrides, componentAutoRevealOverrides, componentOwner?.prototypeScope, componentMemory.editPreviewStateId, transientNodeOverridesByScope, transientNodeOverridesByScope, componentScopeId]);
 
   const pageEditingPreviewStateId = pageMemory.editPreviewStateId
     ?? currentStateByScopeRef.current.get(pageScopeId)
