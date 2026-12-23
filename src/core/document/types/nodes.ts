@@ -69,7 +69,9 @@ export interface NodeBase {
   opacity: number;
   visible: boolean;
   locked: boolean;
-  /** Render this layer in the workspace/export top layer as an overlay (portal semantics). */
+  /** Hard interaction lock for Prototype Runtime events; distinct from editor layer locking. */
+  disabled?: boolean;
+  /** Render this layer in the workspace/export top layer as an overlay (portal semantics).
   overlay?: boolean;
   /** Optional label color used by the Layers panel, independent of canvas fill. */
   layerColor?: string;
