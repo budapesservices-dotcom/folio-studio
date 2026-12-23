@@ -241,6 +241,10 @@ describe('Prototype Canvas Phase 1 render gate and state freeze (Chromium)', () 
       await waitFor(browser, 'document.querySelectorAll("[data-state-id]").length === 2', 'second Modifier state creation');
       await waitFor(browser, 'JSON.parse(localStorage.getItem("folio.prototype-canvas.runtime-memory.v1") || "{}")[document.querySelector(".prototype-canvas-panel small").textContent]?.editPreviewStateId', 'scoped state preview memory');
 
+      for (let zoomStep = 0; zoomStep < 6; zoomStep += 1) {
+        await browser.click('[aria-label="Zoom out prototype graph"]');
+      }
+      await waitFor(browser, 'document.querySelector(".prototype-graph-tools")?.textContent?.includes("53%")', 'fit both transition connector ports inside the graph viewport');
       const wireGesture = await browser.evaluate(`(() => {
         const scopeId = document.querySelector('.prototype-canvas-panel small')?.textContent ?? '';
         const runtimeMemory = JSON.parse(localStorage.getItem('folio.prototype-canvas.runtime-memory.v1') || '{}')[scopeId];
