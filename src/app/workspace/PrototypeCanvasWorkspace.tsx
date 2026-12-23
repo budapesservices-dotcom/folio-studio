@@ -371,7 +371,15 @@ export function PrototypeCanvasWorkspace({
 
       <div class="prototype-canvas-toolbar">
         <span>{stateEntries.length} states</span>
-        <button type="button" onClick={createState}>+ State</button>
+        <div>
+          <button
+            type="button"
+            data-testid="prototype-inspector-toggle"
+            aria-expanded={uiMemory.inspectorOpen}
+            onClick={() => onUiMemoryChange({ inspectorOpen: !uiMemory.inspectorOpen })}
+          >{uiMemory.inspectorOpen ? 'Hide inspector' : 'Show inspector'}</button>
+          <button type="button" onClick={createState}>+ State</button>
+        </div>
       </div>
 
       {scope && (
