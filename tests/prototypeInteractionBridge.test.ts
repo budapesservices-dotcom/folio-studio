@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { ComponentDefinition, FolioDocument, PrototypeScopeAST } from '../src/core/document/types';
 import { isDisabledPrototypePath, dispatchPrototypeScopeEvent, type PrototypeScopeEventRuntime } from '../src/engines/prototype/prototypeInteractionBridge';
-import { resolvePrototypeScopeAction, resolvePrototypeScopeScrollTransition, resolvePrototypeScopeTransition } from '../src/engines/prototype/scopeEventEvaluator';
+import { resolvePrototypeScopeAction, resolvePrototypeScrollTransition, resolvePrototypeScopeTransition } from '../src/engines/prototype/scopeEventEvaluator';
 
 const pageDocument = {
   id: 'page-home',
