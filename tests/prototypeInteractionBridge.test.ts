@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import type { ComponentDefinition, FolioDocument } from '../src/core/document/types';
-import { isDisabledPrototypePath } from '../src/engines/prototype/prototypeInteractionBridge';
+import type { ComponentDefinition, FolioDocument, PrototypeScopeAST } from '../src/core/document/types';
+import { isDisabledPrototypePath, dispatchPrototypeScopeEvent, type PrototypeScopeEventRuntime } from '../src/engines/prototype/prototypeInteractionBridge';
+import { resolvePrototypeScopeAction, resolvePrototypeScopeScrollTransition, resolvePrototypeScopeTransition } from '../src/engines/prototype/scopeEventEvaluator';
 
 const pageDocument = {
   id: 'page-home',
@@ -39,5 +40,91 @@ describe('Prototype Disabled hard lock', () => {
       nodes: [{ id: 'instance-b', type: 'component-instance', componentId: 'component-b' }],
     } as unknown as FolioDocument;
     expect(isDisabledPrototypePath(unrelatedPage, ['instance-b', 'instance-b__button'], components)).toBe(false);
+  });
+});
+
+
+describe('Prototype reversible interaction bridge', () => {
+  it('restores Base State on rapid pointer leave and pointer up for reversible modifiers', async () => {
+    const scope: PrototypeScopeAST = {
+      schemaVersion: 1,
+      scopeId: 'page:home',
+      scopeKind: 'page',
+      initialStateId: 'base',
+      states: {
+        base: { id: 'base', name: 'Base', layer: 'base', propertyOverrides: {}, addedNodeIds: [], graphPosition: { x: 0, y: 0 } },
+        hover: { id: 'hover', name: 'Hover', layer: 'modifier', propertyOverrides: {}, addedNodeIds: [], graphPosition: { x: 220, y: 0 } },
+        pressed: { id: 'pressed', name: 'Pressed', layer: 'modifier', propertyOverrides: {}, addedNodeIds: [], graphPosition: { x: 440, y: 0 } },
+      },
+      transitions: {
+        hover: {
+          id: 'hover-edge', sourceStateId: 'base', sourceNodeId: 'button',
+          trigger: { type: 'hover', reversible: true },
+          action: { type: 'setState', targetStateId: 'hover' },
+          motion: { easing: 'linear', durationMs: 0 },
+        },
+        pressed: {
+          id: 'pressed-edge', sourceStateId: 'base', sourceNodeId: 'button',
+          trigger: { type: 'pointerDown', reversible: true },
+          action: { type: 'setState', targetStateId: 'pressed' },
+          motion: { easing: 'linear', durationMs: 0 },
+        },
+      },
+    };
+    const runtime = {
+      resolvePrototypeScopeAction,
+      resolvePrototypeScopeTransition,
+      resolvePrototypeScrollTransition,
+    } as unknown as PrototypeScopeEventRuntime;
+    let currentState = 'base';
+    const transitions: Array<[string, string]> = [];
+    const memory = { mode: 'interact' as const, editPreviewStateId: null, autoRevealNodeIds: [] };
+    const hoverOriginsByScopeRef = { current: new Map() };
+
+    const dispatch = (type: 'pointerEnter' | 'pointerLeave' | 'pointerDown' | 'pointerUp') => {
+      dispatchPrototypeScopeEvent({
+        scopeId: 'page:home',
+        scope,
+        document: { id: 'page-home', nodes: [] } as unknown as FolioDocument,
+        workspace: 'main',
+        ambientOverrides: {},
+        event: { type, nodePath: ['button'] },
+        components: [],
+        getMemory: () => memory,
+        hoverOriginsByScopeRef,
+        loadRuntime: async () => runtime,
+        currentStateForScope: () => currentState,
+        runScopeTransition: (_scopeId, _scope, _document, _workspace, _ambient, from, to) => {
+          transitions.push([from, to]);
+          currentState = to;
+        },
+        setOverlayVisibility: () => undefined,
+        closeOverlayVisibility: () => undefined,
+      });
+    };
+    const flushRuntime = async () => {
+      await Promise.resolve();
+      await Promise.resolve();
+    };
+
+    dispatch('pointerEnter');
+    await flushRuntime();
+    expect(currentState).toBe('hover');
+    dispatch('pointerLeave');
+    await flushRuntime();
+    expect(currentState).toBe('base');
+
+    dispatch('pointerDown');
+    await flushRuntime();
+    expect(currentState).toBe('pressed');
+    dispatch('pointerUp');
+    await flushRuntime();
+    expect(currentState).toBe('base');
+    expect(transitions).toEqual([
+      ['base', 'hover'],
+      ['hover', 'base'],
+      ['base', 'pressed'],
+      ['pressed', 'base'],
+    ]);
   });
 });
