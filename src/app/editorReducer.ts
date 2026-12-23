@@ -304,6 +304,7 @@ function applyPrototypeScopeMutation(
     return { ...current, transitions: { ...current.transitions, [edge.id]: edge } };
   }
 
+  if ('transitionId' in mutation) {
   const transitionId = mutation.transitionId;
   const edge = current.transitions[transitionId];
   if (!edge) return null;
@@ -329,6 +330,7 @@ function applyPrototypeScopeMutation(
     if (!edge.customLogicPatch) return null;
     const { customLogicPatch: _fragment, ...withoutFragment } = edge;
     return withEdge(withoutFragment);
+  }
   }
 
   const existing = current.states[mutation.stateId];
