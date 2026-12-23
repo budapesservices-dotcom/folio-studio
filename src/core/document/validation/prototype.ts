@@ -129,7 +129,6 @@ function isPrototypeLogicFragment(value: unknown): value is Pick<PrototypeCustom
     value.nodes.length <= MAX_PROTOTYPE_NODES_PER_STATE &&
     Array.isArray(value.connections) &&
     value.connections.length <= MAX_PROTOTYPE_NODES_PER_STATE * 4 &&
-    isAstDepthWithinLimit(value) &&
     isLogicGraph({
       id: 'prototype-edge-fragment',
       name: 'Prototype Edge Logic',
@@ -190,12 +189,17 @@ export function isPrototypeScopeAST(
   const transitionEntries = Object.entries(value.transitions);
   if (stateEntries.length === 0 || stateEntries.length > MAX_PROTOTYPE_STATES ||
       transitionEntries.length > MAX_PROTOTYPE_TRANSITIONS || !Object.prototype.hasOwnProperty.call(value.states, value.initialStateId)) return false;
-  const baseStateEntries = stateEntries.filter(([, state]) => isRecord(state) && state.layer === 'base');
-  if (baseStateEntries.length !== 1 || baseStateEntries[0][0] !== value.initialStateId) return false;
+  let baseStateId: string | undefined;
   for (const [id, state] of stateEntries) {
     if (!id || !isPrototypeStateDef(state) || state.id !== id) return false;
+    if (state.layer === 'base') {
+      if (baseStateId) return false;
+      baseStateId = id;
+    }
     if (state.addedNodeIds.some((nodeId) => !nodeIds.has(nodeId))) return false;
   }
+  if (baseStateId !== value.initialStateId) return false;
+  const statesById = value.states as Record<string, PrototypeStateDef>;
   for (const [id, edge] of transitionEntries) {
     if (!isPrototypeTransitionEdge(edge) || edge.id !== id ||
         !Object.prototype.hasOwnProperty.call(value.states, edge.sourceStateId) ||
@@ -229,14 +233,8 @@ export function isPrototypeScopeAST(
         : edge.action.type === 'toggleState'
           ? [edge.action.stateAId, edge.action.stateBId]
           : [];
-      const statesById = value.states as Record<string, unknown>;
-      const sourceState = statesById[edge.sourceStateId];
-      if (!isRecord(sourceState) || sourceState.layer !== 'base' ||
-          modifierTargetIds.length === 0 ||
-          modifierTargetIds.some((stateId) => {
-            const targetState = statesById[stateId];
-            return !isRecord(targetState) || targetState.layer !== 'modifier';
-          })) return false;
+      if (statesById[edge.sourceStateId]?.layer !== 'base' || !modifierTargetIds.length ||
+          modifierTargetIds.some((stateId) => statesById[stateId]?.layer !== 'modifier')) return false;
     }
   }
   return true;
