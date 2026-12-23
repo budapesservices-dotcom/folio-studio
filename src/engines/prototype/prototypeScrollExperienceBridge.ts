@@ -80,12 +80,18 @@ function resolveInstanceOverrides(
   ]));
 }
 
-function readProgressDetail(event: Event): PrototypeScrollProgressDetail | null {
-  const detail = (event as CustomEvent<PrototypeScrollProgressDetail>).detail;
-  if (!detail || typeof detail.sectionId !== 'string' ||
-      !Number.isFinite(detail.progress) || detail.progress === undefined ||
-      detail.progress < 0 || detail.progress > 1) return null;
-  return detail;
+function readProgressDetail(value: unknown): PrototypeScrollProgressDetail | null {
+  const candidate = value && typeof value === 'object' && 'detail' in value
+    ? (value as { detail?: unknown }).detail
+    : value;
+  if (!candidate || typeof candidate !== 'object') return null;
+  const detail = candidate as Record<string, unknown>;
+  if (typeof detail.sectionId !== 'string' ||
+      typeof detail.progress !== 'number' || !Number.isFinite(detail.progress) ||
+      detail.progress < 0 || detail.progress > 1 ||
+      (detail.componentId !== undefined && detail.componentId !== null && typeof detail.componentId !== 'string') ||
+      (detail.instanceId !== undefined && detail.instanceId !== null && typeof detail.instanceId !== 'string')) return null;
+  return detail as unknown as PrototypeScrollProgressDetail;
 }
 
 /**
@@ -99,8 +105,7 @@ export function attachPrototypeScrollExperienceBridge(
   const activeEdgesByScopeInstance = new Map<string, Map<string, boolean>>();
   let disposed = false;
 
-  const handleScrollProgress = (event: Event) => {
-    const detail = readProgressDetail(event);
+  const handleProgressDetail = (detail: PrototypeScrollProgressDetail | null) => {
     if (!detail || disposed) return;
 
     const candidates: PrototypeScrollScopeCandidate[] = [];
@@ -235,10 +240,26 @@ export function attachPrototypeScrollExperienceBridge(
     }
   };
 
+  const handleScrollProgress = (event: Event) => {
+    handleProgressDetail(readProgressDetail(event));
+  };
+  const handlePreviewMessage = (event: MessageEvent<unknown>) => {
+    if (!event.data || typeof event.data !== 'object') return;
+    const message = event.data as { type?: unknown; detail?: unknown };
+    if (message.type !== 'folio-scroll-progress') return;
+    if (event.origin !== 'null' && event.origin !== window.location.origin) return;
+    const sourceIsOwnedFrame = typeof document.querySelectorAll === 'function' &&
+      Array.from(document.querySelectorAll('iframe')).some((frame) => frame.contentWindow === event.source);
+    if (!sourceIsOwnedFrame) return;
+    handleProgressDetail(readProgressDetail(message.detail));
+  };
+
   document.addEventListener('folio-scroll-progress', handleScrollProgress as EventListener);
+  if (typeof window !== 'undefined') window.addEventListener('message', handlePreviewMessage);
   return () => {
     disposed = true;
     document.removeEventListener('folio-scroll-progress', handleScrollProgress as EventListener);
+    if (typeof window !== 'undefined') window.removeEventListener('message', handlePreviewMessage);
     activeEdgesByScopeInstance.clear();
   };
 }
