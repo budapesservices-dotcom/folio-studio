@@ -249,22 +249,16 @@ describe('Prototype Canvas Phase 1 render gate and state freeze (Chromium)', () 
           .find((candidate) => candidate.dataset.prototypeConnectSource === activeStateId);
         const target = Array.from(document.querySelectorAll('[data-prototype-connect-target]'))
           .find((candidate) => candidate.dataset.prototypeConnectTarget !== activeStateId);
-        const stage = document.querySelector('[data-testid="prototype-graph-stage"]');
-        if (!source || !target || !stage) throw new Error('Prototype graph connection handles for the active preview state are missing.');
-        const rect = target.getBoundingClientRect();
-        const x = rect.left + rect.width / 2;
-        const y = rect.top + rect.height / 2;
-        const dispatch = (element, type, clientX, clientY) => element.dispatchEvent(new PointerEvent(type, {
-          bubbles: true, pointerId: 41, pointerType: 'mouse', isPrimary: true, button: 0,
-          clientX, clientY,
-        }));
-        const sourceRect = source.getBoundingClientRect();
-        dispatch(source, 'pointerdown', sourceRect.left + sourceRect.width / 2, sourceRect.top + sourceRect.height / 2);
-        dispatch(stage, 'pointermove', x, y);
-        dispatch(stage, 'pointerup', x, y);
-        return { source: source.dataset.prototypeConnectSource, target: target.dataset.prototypeConnectTarget };
+        if (!source || !target) throw new Error('Prototype graph connection handles for the active preview state are missing.');
+        return {
+          source: source.dataset.prototypeConnectSource,
+          target: target.dataset.prototypeConnectTarget,
+          sourceSelector: '[data-prototype-connect-source="' + source.dataset.prototypeConnectSource + '"]',
+          targetSelector: '[data-prototype-connect-target="' + target.dataset.prototypeConnectTarget + '"]',
+        };
       })()`);
       expect(wireGesture.source).not.toBe(wireGesture.target);
+      await browser.drag(wireGesture.sourceSelector, wireGesture.targetSelector);
       await waitFor(browser, 'document.querySelectorAll("[data-edge-id]").length === 1', 'drag state graph connection');
       await browser.evaluate(`(() => {
         const edge = document.querySelector('[data-edge-id]');
