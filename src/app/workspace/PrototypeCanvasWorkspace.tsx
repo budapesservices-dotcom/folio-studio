@@ -259,8 +259,29 @@ export function PrototypeCanvasWorkspace({
     else if (triggerType === 'focus') trigger = { type: 'focus', reversible: true };
     else if (triggerType === 'doubleClick') trigger = { type: 'doubleClick' };
     else if (triggerType === 'pointerDown') trigger = { type: 'pointerDown', reversible: false };
-    else trigger = { type: 'click' };
+    else if (triggerType === 'scrollTrigger') {
+      const sectionId = selectedEdge.sourceNodeId ?? nodes[0]?.id;
+      if (!sectionId) return;
+      trigger = { type: 'scrollTrigger', sectionId, start: 0, end: 1 };
+    } else trigger = { type: 'click' };
     updateSelectedEdge({ trigger });
+  };
+
+  const updateScrollTrigger = (patch: Partial<Pick<Extract<PrototypeTrigger, { type: 'scrollTrigger' }>, 'sectionId' | 'start' | 'end' | 'targetInstanceId'>>) => {
+    if (selectedEdge?.trigger.type !== 'scrollTrigger') return;
+    const next = { ...selectedEdge.trigger, ...patch };
+    if (!next.sectionId || next.start < 0 || next.end > 1 || next.start > next.end) return;
+    updateSelectedEdge({ trigger: next });
+  };
+
+  const setScrollInstanceTarget = (value: string) => {
+    if (selectedEdge?.trigger.type !== 'scrollTrigger') return;
+    const { targetInstanceId: _oldTarget, ...trigger } = selectedEdge.trigger;
+    updateSelectedEdge({
+      trigger: value.trim()
+        ? { ...trigger, targetInstanceId: value.trim() }
+        : trigger,
+    });
   };
 
   const setSelectedEdgeAction = (actionType: string) => {
@@ -465,8 +486,61 @@ export function PrototypeCanvasWorkspace({
               <option value="hover">Hover (reversible)</option>
               <option value="focus">Focus (reversible)</option>
               <option value="pointerDown">Pressed</option>
+              <option value="scrollTrigger">Scroll range</option>
             </select>
           </label>
+          {selectedEdge.trigger.type === 'scrollTrigger' && (
+            <div class="prototype-scroll-trigger-fields" data-testid="prototype-scroll-trigger-fields">
+              <label class="prototype-field">
+                <span>Section / trigger node</span>
+                <select
+                  value={selectedEdge.trigger.sectionId}
+                  onChange={(event) => updateScrollTrigger({ sectionId: event.currentTarget.value })}
+                >
+                  {nodes.map((node) => <option key={node.id} value={node.id}>{node.name || node.id}</option>)}
+                </select>
+              </label>
+              <div class="prototype-scroll-range-fields">
+                <label class="prototype-field">
+                  <span>Start progress</span>
+                  <input
+                    type="number"
+                    min="0"
+                    max="1"
+                    step="0.01"
+                    value={selectedEdge.trigger.start}
+                    onChange={(event) => {
+                      const value = Number(event.currentTarget.value);
+                      if (Number.isFinite(value)) updateScrollTrigger({ start: Math.max(0, Math.min(value, selectedEdge.trigger.end)) });
+                    }}
+                  />
+                </label>
+                <label class="prototype-field">
+                  <span>End progress</span>
+                  <input
+                    type="number"
+                    min="0"
+                    max="1"
+                    step="0.01"
+                    value={selectedEdge.trigger.end}
+                    onChange={(event) => {
+                      const value = Number(event.currentTarget.value);
+                      if (Number.isFinite(value)) updateScrollTrigger({ end: Math.max(selectedEdge.trigger.start, Math.min(1, value)) });
+                    }}
+                  />
+                </label>
+              </div>
+              <label class="prototype-field">
+                <span>Target Component Instance ID (optional)</span>
+                <input
+                  value={selectedEdge.trigger.targetInstanceId ?? ''}
+                  placeholder="All matching instances"
+                  onChange={(event) => setScrollInstanceTarget(event.currentTarget.value)}
+                />
+              </label>
+              <small>Uses the existing Scroll Experience progress signal; no additional observer or timeline is created.</small>
+            </div>
+          )}
           <label class="prototype-field">
             <span>Action</span>
             <select value={selectedEdge.action.type} onChange={(event) => setSelectedEdgeAction(event.currentTarget.value)}>
