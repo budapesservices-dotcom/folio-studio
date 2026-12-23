@@ -22,7 +22,6 @@ interface PrototypeStateGraphProps {
 
 const CARD_WIDTH = 220;
 const CARD_HEIGHT = 82;
-const HANDLE_OFFSET = 8;
 
 export default function PrototypeStateGraph({
   scope,
