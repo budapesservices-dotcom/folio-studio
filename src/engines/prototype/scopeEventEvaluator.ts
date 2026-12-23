@@ -147,7 +147,7 @@ export function resolvePrototypeScrollTransition(
         (instanceId !== undefined && instanceId !== null && sectionId === `${instanceId}__${edge.trigger.sectionId}`)) &&
       (edge.trigger.targetInstanceId === undefined || edge.trigger.targetInstanceId === instanceId) &&
       (edge.action.type !== 'setState' || !edge.action.targetInstanceId ||
-        edge.action.targetInstanceId === edge.trigger.targetInstanceId) &&
+        edge.action.targetInstanceId === instanceId) &&
       progress >= edge.trigger.start &&
       progress <= edge.trigger.end)
     .sort((a, b) => a.id.localeCompare(b.id))[0];
