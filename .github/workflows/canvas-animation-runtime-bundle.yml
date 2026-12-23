@@ -33,7 +33,7 @@ jobs:
         run: npm ci --no-audit --no-fund
       - name: Create exact main baseline worktree
         env:
-          BASELINE_SHA: cdf1f2a8c156778cef0a0c36069fca789493059a
+          BASELINE_SHA: 79670edfec0ff8d9ed645eedfd3ea65cc6104a2e
         run: |
           git fetch --no-tags --depth=1 origin "$BASELINE_SHA"
           git worktree add --detach "$RUNNER_TEMP/folio-canvas-runtime-before" "$BASELINE_SHA"
