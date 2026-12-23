@@ -55,17 +55,8 @@ describe('Prototype Main Canvas action dispatcher', () => {
       anchor = { click, remove: vi.fn(() => calls.push('remove')) };
       return anchor;
     });
-    const createElement = vi.fn(() => {
-      anchor = { click, remove: vi.fn(() => calls.push('remove')) };
-      return anchor;
-    });
-    const body = {
-      appendChild: vi.fn(() => calls.push('append')),
-    };
-    vi.stubGlobal('document', {
-      body,
-      createElement,
-    });
+    const body = { appendChild: vi.fn(() => calls.push('append')) };
+    vi.stubGlobal('document', { body, createElement });
     vi.stubGlobal('window', { location: { href: 'https://folio.example/app', assign: vi.fn() } });
     const notice = vi.fn();
     const options = {
