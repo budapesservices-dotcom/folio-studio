@@ -358,6 +358,49 @@ describe('Prototype Canvas Phase 3 runtime (real Chromium)', () => {
     }
   });
 
+  browserIt('honors live prefers-reduced-motion changes for a follower-only scope', async () => {
+    const fixture = await createFixture('folio-prototype-phase3-reduced-motion-');
+    try {
+      await fixture.browser.evaluate(`(() => {
+        const listeners = new Set();
+        const media = {
+          matches: false,
+          media: '(prefers-reduced-motion: reduce)',
+          addEventListener(type, listener) { if (type === 'change') listeners.add(listener); },
+          removeEventListener(type, listener) { if (type === 'change') listeners.delete(listener); },
+          addListener(listener) { listeners.add(listener); },
+          removeListener(listener) { listeners.delete(listener); },
+        };
+        window.matchMedia = () => media;
+        window.__folioPhase3SetReducedMotion = (matches) => {
+          media.matches = matches;
+          for (const listener of [...listeners]) listener({ matches, media: media.media });
+        };
+      })()`);
+      await mountPhase3Runtime(fixture.browser, {
+        followActiveTarget: {
+          indicatorNodeId: 'nav-indicator',
+          fallbackTargetNodeId: 'home-link',
+          motion: { easing: 'linear', durationMs: 600 },
+        },
+      });
+      await fixture.browser.evaluate(
+        'window.__folioPhase3Runtime.handle.setActiveStateId("about")',
+      );
+      await delay(40);
+      await fixture.browser.evaluate('window.__folioPhase3SetReducedMotion(true)');
+      await waitFor(fixture.browser,
+        'window.__folioPhase3Runtime.frames.at(-1)?.["nav-indicator"]?.x > 218',
+        'live reduced-motion preference snaps the follower to its target');
+      const follower = await fixture.browser.evaluate(
+        'window.__folioPhase3Runtime.frames.at(-1)["nav-indicator"]',
+      );
+      expect(follower.x).toBeCloseTo(220, 0);
+    } finally {
+      await closeFixture(fixture);
+    }
+  });
+
   browserIt('stops the pointer listener and cancels the active RAF loop when the runtime render gate disposes', async () => {
     const fixture = await createFixture('folio-prototype-phase3-cleanup-');
     try {
