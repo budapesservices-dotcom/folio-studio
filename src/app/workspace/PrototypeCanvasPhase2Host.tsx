@@ -62,6 +62,10 @@ export function PrototypeCanvasPhase2Host({
     id: node.id,
     name: node.name,
     type: node.type,
+    x: node.x,
+    y: node.y,
+    width: node.width,
+    height: node.height,
     supportsFill: 'style' in node && 'fill' in node.style,
     overlay: node.overlay === true,
   })) ?? [];

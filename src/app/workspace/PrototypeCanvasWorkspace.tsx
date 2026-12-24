@@ -14,6 +14,10 @@ interface PrototypeNodeOption {
   id: string;
   name: string;
   type: string;
+  x: number;
+  y: number;
+  width: number;
+  height: number;
   supportsFill: boolean;
   overlay?: boolean;
 }
@@ -689,7 +693,7 @@ export function PrototypeCanvasWorkspace({
                   >
                     <span class="prototype-artboard-heading">
                       <strong>{state.name}</strong>
-                      <em>{scope.initialStateId === state.id ? 'Initial' : 'State'}</em>
+                      {scope.initialStateId === state.id && <em>Initial</em>}
                     </span>
                     <PrototypeArtboardPreview document={document} assets={assets} state={state} />
                     <small>{Object.keys(state.propertyOverrides).length} modified layers</small>
