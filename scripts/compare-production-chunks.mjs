@@ -35,7 +35,7 @@ const report = [
   '|---|---:|---:|---:|---:|---:|---:|',
   ...rows,
   '',
-  '**Before**: ab45d1036670785bab46a63f4a86477d018668f5 (Phase 1 baseline).',
+  '**Before**: ' + (process.env.BASELINE_SHA ?? 'pinned baseline') + ' (post-PR #46 baseline).',
   '**After**: current verified commit.',
   '',
   '**Emitted files**',

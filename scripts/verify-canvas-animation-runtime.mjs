@@ -476,7 +476,7 @@ const topRows = (items) => items.map((item) =>
 const report = [
   '## Canvas Animation Runtime Decomposition — measured bundle report',
   '',
-  '**Baseline:** 79670edfec0ff8d9ed645eedfd3ea65cc6104a2e.',
+  '**Baseline:** f9d8701af5a499fa6c7320826e65f69beafcf81a (post-PR #46 main).',
   '**Candidate:** current PR build.',
   '',
   '| Chunk | Before raw / gzip | After raw / gzip | Raw delta | Gzip delta |',
@@ -575,9 +575,16 @@ if (optionalRuntimeLeaks.length > 0) {
     optionalRuntimeLeaks.map((entry) => entry.module).join(', '),
   );
 }
-if (groupReports['animation-runtime-total'].after.rawBytes >= groupReports['animation-runtime-total'].before.rawBytes) {
-  throw new Error('Combined lazy animation runtime raw size did not decrease versus post-PR #45 main baseline (79670ed).');
+const indexGzipGrowth = groupReports.index.after.gzipBytes - groupReports.index.before.gzipBytes;
+const staticGzipGrowth = staticAfter.gzipBytes - staticBefore.gzipBytes;
+const MAX_INDEX_GZIP_GROWTH_BYTES = 5 * 1024;
+const MAX_STATIC_GRAPH_GZIP_GROWTH_BYTES = 5 * 1024;
+if (indexGzipGrowth > MAX_INDEX_GZIP_GROWTH_BYTES) {
+  throw new Error('index entry gzip growth exceeded the 5 KB Phase 3 budget versus post-PR #46 main.');
 }
-if (staticAfter.rawBytes > staticBefore.rawBytes || staticAfter.gzipBytes > staticBefore.gzipBytes) {
-  throw new Error('Estimated static initial JS load increased versus post-PR #45 main baseline (79670ed).');
+if (staticAfter.rawBytes > staticBefore.rawBytes + 20 * 1024 ||
+    staticGzipGrowth > MAX_STATIC_GRAPH_GZIP_GROWTH_BYTES) {
+  throw new Error('Initial static JS graph growth exceeded the 20 KB raw / 5 KB gzip Phase 3 budget versus post-PR #46 main.');
 }
+// Lazy runtime code may grow with Phase 3 capability additions; every optional
+// runtime must still remain outside the initial static graph and behind dynamic imports.

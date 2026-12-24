@@ -341,7 +341,7 @@ export function isPrototypeScopeAST(
   }
   const parentInheritance = value.parentInheritance as PrototypeParentScopeInheritance | undefined;
   if (parentInheritance?.stateMap !== undefined &&
-      Object.values(parentInheritance.stateMap).some((stateId) => !Object.hasOwn(value.states, stateId))) return false;
+      Object.values(parentInheritance.stateMap).some((stateId) => !Object.hasOwn(statesById, stateId))) return false;
   if (parentInheritance !== undefined && expectedScopeKind !== 'component') return false;
   if (value.followActiveTarget !== undefined) {
     const follower = value.followActiveTarget as PrototypeFollowActiveTargetConfig;
@@ -445,23 +445,24 @@ function validatePrototypeAnimationBindingReferences(
       return `Prototype binding "${binding.id}" defines Facial inputs without a target Rig in ${ownerLabel}.`;
     }
     for (const mapping of binding.mouseMappings ?? []) {
-      if (mapping.target.kind === 'state-machine-parameter' &&
-          parameters.get(mapping.target.parameterId)?.type !== 'number') {
-        return `Prototype binding "${binding.id}" maps a mouse channel to missing or non-numeric parameter "${mapping.target.parameterId}" in ${ownerLabel}.`;
+      const target = mapping.target;
+      if (target.kind === 'state-machine-parameter' &&
+          parameters.get(target.parameterId)?.type !== 'number') {
+        return `Prototype binding "${binding.id}" maps a mouse channel to missing or non-numeric parameter "${target.parameterId}" in ${ownerLabel}.`;
       }
-      if (mapping.target.kind === 'ik-target') {
+      if (target.kind === 'ik-target') {
         const constraint = [
           ...(machine.ikConstraints ?? []),
           ...(machine.aimConstraints ?? []),
           ...(machine.followConstraints ?? []),
-        ].find((candidate) => candidate.id === mapping.target.constraintId);
+        ].find((candidate) => candidate.id === target.constraintId);
         if (!constraint) {
           return `Prototype binding "${binding.id}" references missing IK / Aim / Follow constraint "${mapping.target.constraintId}" in ${ownerLabel}.`;
         }
         if (binding.rigId && binding.rigId !== constraint.rigId) {
           return `Prototype binding "${binding.id}" maps a mouse channel to a constraint on a different Rig in ${ownerLabel}.`;
         }
-        const targetParameterId = mapping.target.axis === 'x'
+        const targetParameterId = target.axis === 'x'
           ? constraint.targetXParameterId
           : constraint.targetYParameterId;
         if (parameters.get(targetParameterId)?.type !== 'number') {
