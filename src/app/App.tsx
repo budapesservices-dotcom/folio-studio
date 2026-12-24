@@ -35,11 +35,8 @@ import { usePrototypeCanvasWorkspaceBridge } from './workspace/usePrototypeCanva
 import { useWorkspaceLogicRuntimeSnapshot } from './workspace/useWorkspaceLogicRuntimeSnapshot';
 import { WorkspaceGlobalChromeHost } from './workspace/WorkspaceGlobalChromeHost';
 import { WorkspaceMainCanvasHost } from './workspace/WorkspaceMainCanvasHost';
-import { LayersPanel } from './workspace/LayersPanel';
-import { PagesRackPanel } from './workspace/PagesRackPanel';
-import { MemoComponentRackPanel } from './workspace/ComponentRackPanel';
-import { StatusBar } from './workspace/StatusBar';
-import { WorkspaceShellOverlays } from './workspace/WorkspaceShellOverlays';
+import { WorkspaceLayersPanelHost } from './workspace/WorkspaceLayersPanelHost';
+import { WorkspaceDockPanelsHost } from './workspace/WorkspaceDockPanelsHost';
 
 export function App() {
   const [activeEditorId, setActiveEditorId] = useState<EditorTarget>('main');
@@ -713,87 +710,15 @@ export function App() {
         }}
       />
 
-      <LayersPanel
-        visible={windows.layersVisible}
-        width={panelResize.panelWidths.layers}
-        isResizing={panelResize.resizingPanel === 'layers'}
-        resizeHandleRef={panelResize.layersResizeHandleRef}
-        nodeLogicSidebarActive={windows.activeSidebarTab === 'node-logic'}
-        nodeLogicSidebarPortalRef={nodeLogicLeftSidebarPortalRef}
-        activeEditorId={activeEditorId}
-        focusedPageId={focusedPage?.id ?? undefined}
-        layerContextLabel={layerContextLabel}
-        layerContextTitle={layerContextTitle}
-        layerSourceNodes={layers.layerSourceNodes}
-        layerRows={layers.layerRows}
-        layerEffectiveStates={layers.layerEffectiveStates}
-        selectedNodeIds={focusedEditor.state.selectedNodeIds}
-        collapsedLayerIds={layers.activeCollapsedLayers ?? []}
-        layerDropTarget={layers.layerDropTarget}
-        layerRename={layers.layerRename}
-        layerRenameInputRef={layers.layerRenameInputRef}
-        layerColorPickerKey={layers.layerColorPickerKey}
-        searchQuery={layers.layerSearchQuery}
-        isSearchActive={layers.isSearchActive}
-        searchMatchedIds={layers.searchMatchedIds}
-        searchMatchCount={layers.searchMatchCount}
-        onSearchQueryChange={layers.setLayerSearchQuery}
-        onStartResize={panelResize.startPanelResize}
-        onResizeDoubleClick={panelResize.handlePanelResizeDoubleClick}
-        onResizeKeyDown={panelResize.handlePanelResizeKeyDown}
-        onHoverHint={() => toolShell.updateToolbarHint(
-          'LAYERS',
-          'Each Layer is one object. Drag an object that is off Canvas to restore it; an object already on Canvas cannot be duplicated by dragging.',
-          ['CTRL/CMD + M: MASK', 'CTRL/CMD + SHIFT + M: UNMASK'],
-        )}
-        onSelectLayer={(nodeId, modifiers) => prototypeBridge.handleLayerTreeSelect(nodeId, modifiers, layers.selectLayerFromPanel)}
-        onOpenContextMenu={layers.openLayerContextMenu}
-        onStartDrag={layers.startLayerDrag}
-        onDragOver={layers.updateLayerDropTarget}
-        onDrop={layers.dropLayer}
-        onDragEnd={layers.endLayerDrag}
-        onDragLeave={layers.clearLayerDropTarget}
-        onToggleCollapsed={layers.toggleLayerCollapsed}
-        onBeginBatchRename={layers.beginBatchRenameSelected}
-        onUpdateRenameDraft={layers.updateLayerRenameDraft}
-        onFinishRename={layers.finishLayerRename}
-        onToggleColorPicker={layers.toggleLayerColorPicker}
-        onToggleLayerProperty={layers.toggleLayerPropertyFromRow}
-        components={state.project.components}
-        onUnpackComponentInstance={(nodeId) => selectionActions.unpackComponentInstance(activeEditorId, nodeId)}
-        canPaste={clipboardRef.current !== null}
-        onPasteLayers={() => selectionActions.pasteSelection(activeEditorId)}
-        onSelectAllLayers={() => focusedCommandClient.selectNodes(focusedDocument.nodes.map((node) => node.id), 'Select all layers')}
-        onQuickAddLayer={(kind) => pageActions.addNode(kind)}
-        rigPanel={{
-          available: rigEditor.rigPanelAvailable,
-          activeTab: rigEditor.leftPanelTab,
-          onChangeTab: rigEditor.setLeftPanelTab,
-          rigCount: rigEditor.activeRigs.length,
-          boneHierarchyProps: {
-            rigs: rigEditor.activeRigs,
-            activeRig: rigEditor.activeRig,
-            selectedBoneId: rigEditor.activeSelectedBoneId,
-            canvasNodes: rigEditor.activeDocument.nodes,
-            selectedNodeIds: rigEditor.activeSelectedNodeIds,
-            activePosesByRigId: rigEditor.activePosesByRigId,
-            onSelectRigAndBone: (rigId, boneId) => rigEditor.selectRigAndBone(rigId, boneId),
-            onCreateNewRig: () => rigEditor.createNewRig(),
-            onDeleteRig: (rigId) => rigEditor.deleteRig(rigId),
-            onAddChildBone: (rigId, parentBoneId) => rigEditor.addChildBone(rigId, parentBoneId),
-            onAddSiblingBone: (rigId, refBoneId) => rigEditor.addSiblingBone(rigId, refBoneId),
-            onRenameBone: (rigId, boneId, name) =>
-              rigEditor.updateBoneProps(rigId, boneId, { name }, `Rename bone to "${name}"`),
-            onReparentBone: (rigId, boneId, nextParentId) =>
-              rigEditor.reparentBone(rigId, boneId, nextParentId),
-            onDeleteBone: (rigId, boneId, strategy) =>
-              rigEditor.deleteBone(rigId, boneId, strategy),
-            onBindNode: (rigId, boneId, nodeId) => rigEditor.bindNode(rigId, boneId, nodeId),
-            onUnbindNode: (rigId, nodeId) => rigEditor.unbindNode(rigId, nodeId),
-            onResetRigPose: (rigId) => rigEditor.resetRigPose(rigId),
-          },
+      <WorkspaceLayersPanelHost
+        {...{
+          windows, panelResize, activeEditorId, focusedPage, layerContextLabel, layerContextTitle, layers,
+          focusedEditor, toolShell, prototypeBridge, state, canPaste: clipboardRef.current !== null,
+          selectionActions, focusedDocument, focusedCommandClient, pageActions, rigEditor,
+          nodeLogicLeftSidebarPortalRef,
         }}
       />
+
 
 
 
@@ -934,81 +859,18 @@ export function App() {
 
 
 
-      <PagesRackPanel
-        panelRef={toolShell.pagesRackRef} open={windows.pagesRackOpen} pages={pages} activePageId={activePageId}
-        applications={projectApplications} activeApplicationId={activeApplication.id}
-        onSelectApplication={pageActions.switchApplication} onCreateApplication={pageActions.addApplication}
-        pageNameDraft={pageActions.pageNameDraft} onFocus={() => windows.focusWindow('pages')}
-        onPageNameDraftChange={pageActions.setPageNameDraft} onAddPage={pageActions.addPage}
-        onSwitchPage={pageActions.switchPage} onClose={toolShell.closePagesRack} onNotice={setNotice}
+      <WorkspaceDockPanelsHost
+        {...{
+          state, componentState, activePage, activePageId, pages, projectApplications, activeApplication,
+          ownedComponents, activeDocument, componentDocument, activeEditorId, selectedNodes, focusedEditor,
+          focusedDocument, mergedWorkspaceAssets, mainCommandClient, getCommandClient, selectionSourceRef,
+          activeMotionPage, motionExportProject, windows, toolShell, designSystem, layers, selectionActions,
+          componentMaster, dialogs, fileLifecycle, motion, onSetActiveEditorId: setActiveEditorId,
+          deleteLayersSafely, pageActions, isHydrating, canPaste: clipboardRef.current !== null, notice,
+          onNotice: setNotice,
+        }}
       />
 
-      <MemoComponentRackPanel
-        panelRef={toolShell.componentRackRef} open={windows.componentRackOpen} components={ownedComponents}
-        activeApplicationId={activeApplication.id} activeApplicationName={activeApplication.name}
-        onSetComponentScope={componentMaster.setComponentScope}
-        designTokens={designSystem.designTokens} assets={mergedWorkspaceAssets} searchQuery={toolShell.componentRackSearch}
-        canSaveSelection={selectedNodes.length > 0} renamingComponentId={componentMaster.renamingComponentId}
-        componentNameDraft={componentMaster.componentNameDraft} onSearchChange={toolShell.setComponentRackSearch}
-        onCreateNewMaster={componentMaster.createNewMasterComponent}
-        onSaveSelection={() => componentMaster.saveNodesAsComponent(focusedEditor.selectedNodes, focusedDocument.nodes)}
-        onClose={toolShell.closeComponentRack} onInsertComponent={pageActions.insertOwnedComponent}
-        onEditMaster={componentMaster.openMasterComponent}
-        onAnimateComponent={componentMaster.openComponentAnimation}
-        onStartRename={(c) => { componentMaster.setRenamingComponentId(c.id); componentMaster.setComponentNameDraft(c.name); }}
-        onRenameDraftChange={componentMaster.setComponentNameDraft} onCommitRename={componentMaster.renameComponent}
-        onCancelRename={() => componentMaster.setRenamingComponentId(null)} onDuplicateComponent={componentMaster.duplicateComponent}
-        onDeleteComponent={(component) => { void componentMaster.deleteComponent(component); }}
-        onToggleNodeLogic={(component) => designSystem.toggleComponentNodeLogic(component)}
-      />
-
-      <StatusBar
-        layerCount={activeDocument.nodes.length}
-        documentWidth={activeDocument.width}
-        documentHeight={activeDocument.height}
-        isHydrating={isHydrating}
-        saveStatus={fileLifecycle.saveStatus}
-        componentSaveStatus={componentMaster.componentSaveStatus}
-        componentSaveError={componentMaster.componentSaveError}
-        componentCleanupPending={componentMaster.componentCleanupPending}
-        onRetryComponentSave={componentMaster.retryComponentCanvasSave}
-        onRetryComponentCleanup={() => { void componentMaster.retryComponentBufferCleanup(); }}
-      />
-
-      <WorkspaceShellOverlays
-        project={state.project}
-        activePage={activePage}
-        pages={pages}
-        activeDocument={activeDocument}
-        componentDocument={componentDocument}
-        activeEditorId={activeEditorId}
-        selectedMainNodeId={state.selectedNodeId}
-        mainSelectedNodeIds={state.selectedNodeIds}
-        componentSelectedNodeIds={componentState.selectedNodeIds}
-        historyUndoCount={state.past.length}
-        historyRedoCount={state.future.length}
-        isHydrating={isHydrating}
-        canPaste={clipboardRef.current !== null}
-        notice={notice}
-        mainCommandClient={mainCommandClient}
-        getCommandClient={getCommandClient}
-        selectionSourceRef={selectionSourceRef}
-        activeMotionPage={activeMotionPage}
-        motionExportProject={motionExportProject}
-        windows={windows}
-        toolShell={toolShell}
-        designSystem={designSystem}
-        layers={layers}
-        selectionActions={selectionActions}
-        componentMaster={componentMaster}
-        dialogs={dialogs}
-        fileLifecycle={fileLifecycle}
-        motion={motion}
-        onSetActiveEditorId={setActiveEditorId}
-        onDeleteLayersSafely={deleteLayersSafely}
-        onApplyTemplatePackage={pageActions.applyTemplatePackage}
-        onNotice={setNotice}
-      />
 
     </div>
   );
