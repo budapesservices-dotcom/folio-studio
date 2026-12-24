@@ -13,7 +13,6 @@ const AnimationWorkspaceWindow = lazy(() =>
 );
 import { ComponentCanvasWindow, NodeLogicWindow } from './CanvasWindows';
 
-const LazyPrototypeCanvasPhase2Host = lazy(() => import('./PrototypeCanvasPhase2Host').then((module) => ({ default: module.PrototypeCanvasPhase2Host })));
 import type { NodeLogicOwnerContext } from './nodeLogicGraphHelpers';
 import type { CanvasPathStudioBridge } from './useCanvasPathStudioBridge';
 import type { MotionPlaybackController } from './useMotionPlayback';
@@ -154,32 +153,21 @@ export function WorkspaceSecondaryWindowsHost({
 }: WorkspaceSecondaryWindowsHostProps) {
   return (
     <>
-      <div class="prototype-canvas-host-control">
-        <button
-          type="button"
-          data-testid="prototype-canvas-toggle"
-          aria-pressed={prototypeCanvasVisible}
-          onClick={onTogglePrototypeCanvas}
-        >
-          {prototypeCanvasVisible ? 'Hide' : 'Show'} Prototype Canvas
-        </button>
-      </div>
-      {prototypeCanvasVisible && (
-        <Suspense fallback={<div class="prototype-canvas-loading" role="status">Loading Prototype Canvas…</div>}>
-          <LazyPrototypeCanvasPhase2Host
-            project={project}
-            activePageId={activePageId}
-            activeEditorId={activeEditorId}
-            editingComponentId={componentMaster.editingComponent?.id}
-            previewStateId={prototypeCanvasPreviewStateId}
-            commandClient={mainCommandClient}
-            onClose={onTogglePrototypeCanvas}
-            onSelectStatePreview={onSelectPrototypeStatePreview}
-            onNotice={onNotice}
-          />
-        </Suspense>
-      )}
       <ComponentCanvasWindow
+        prototypeCanvasVisible={activeEditorId === 'component' && prototypeCanvasVisible}
+        prototypeCanvasToggleEnabled={activeEditorId === 'component'}
+        onTogglePrototypeCanvas={onTogglePrototypeCanvas}
+        prototypeCanvasDockProps={{
+          project,
+          activePageId,
+          activeEditorId,
+          editingComponentId: componentMaster.editingComponent?.id,
+          previewStateId: prototypeCanvasPreviewStateId,
+          commandClient: mainCommandClient,
+          onClose: onTogglePrototypeCanvas,
+          onSelectStatePreview: onSelectPrototypeStatePreview,
+          onNotice,
+        }}
         prototypeMode={componentPrototypeMode}
         editingStateLabel={componentEditingStateLabel}
         onPrototypeModeChange={onComponentPrototypeModeChange}
