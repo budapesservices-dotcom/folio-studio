@@ -33,6 +33,7 @@ import {
   type CanvasToolTransition,
 } from './tools/types';
 import { StudioContextMenu } from '../../shared/ui/StudioContextMenu';
+import { getPrototypeNodePathDelta } from './canvasTypes';
 import {
   type CanvasContextMenuActions,
   type CanvasProps,
@@ -1301,17 +1302,29 @@ export function Canvas({
   const handlePrototypePointerOver = (event: JSX.TargetedPointerEvent<SVGSVGElement>) => {
     if (prototypeMode !== 'interact') return;
     const entered = resolvePrototypeNodePath(event.target);
-    const related = new Set(resolvePrototypeNodePath(event.relatedTarget));
-    const newlyEntered = entered.filter((nodeId) => !related.has(nodeId));
-    dispatchPrototypeEvent('pointerEnter', newlyEntered, getPrototypeInstancePathForPointer(event.target));
+    const instancePath = getPrototypeInstancePathForPointer(event.target);
+    const relatedInstancePath = getPrototypeInstancePathForPointer(event.relatedTarget);
+    const newlyEntered = getPrototypeNodePathDelta(
+      entered,
+      resolvePrototypeNodePath(event.relatedTarget),
+      instancePath,
+      relatedInstancePath,
+    );
+    dispatchPrototypeEvent('pointerEnter', newlyEntered, instancePath);
   };
 
   const handlePrototypePointerOut = (event: JSX.TargetedPointerEvent<SVGSVGElement>) => {
     if (prototypeMode !== 'interact') return;
     const exited = resolvePrototypeNodePath(event.target);
-    const related = new Set(resolvePrototypeNodePath(event.relatedTarget));
-    const newlyExited = exited.filter((nodeId) => !related.has(nodeId));
-    dispatchPrototypeEvent('pointerLeave', newlyExited, getPrototypeInstancePathForPointer(event.target));
+    const instancePath = getPrototypeInstancePathForPointer(event.target);
+    const relatedInstancePath = getPrototypeInstancePathForPointer(event.relatedTarget);
+    const newlyExited = getPrototypeNodePathDelta(
+      exited,
+      resolvePrototypeNodePath(event.relatedTarget),
+      instancePath,
+      relatedInstancePath,
+    );
+    dispatchPrototypeEvent('pointerLeave', newlyExited, instancePath);
   };
 
   const handleDoubleClick = (event: JSX.TargetedMouseEvent<SVGSVGElement>) => {
