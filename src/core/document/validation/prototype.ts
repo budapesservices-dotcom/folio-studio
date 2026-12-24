@@ -56,9 +56,10 @@ function isPrototypeMotionConfig(value: unknown): value is PrototypeFollowActive
 
 export function isPrototypeFollowActiveTargetConfig(value: unknown): value is PrototypeFollowActiveTargetConfig {
   return isRecord(value) &&
-    hasOnlyKeys(value, ['indicatorNodeId', 'fallbackTargetNodeId', 'motion']) &&
+    hasOnlyKeys(value, ['indicatorNodeId', 'fallbackTargetNodeId', 'matchBorderRadius', 'motion']) &&
     (value.indicatorNodeId === undefined || isBoundedString(value.indicatorNodeId)) &&
     (value.fallbackTargetNodeId === undefined || isBoundedString(value.fallbackTargetNodeId)) &&
+    (value.matchBorderRadius === undefined || typeof value.matchBorderRadius === 'boolean') &&
     isPrototypeMotionConfig(value.motion);
 }
 

@@ -12,7 +12,8 @@ export interface PrototypeScopeRuntimeContext {
 export interface PrototypeScopeInheritanceInput {
   readonly childInstancePath: string;
   readonly childStateIds: ReadonlySet<string>;
-  readonly localActiveStateId: string;
+  readonly localActiveStateId?: string;
+  readonly defaultStateId: string;
   readonly localChannels: Readonly<Record<string, number>>;
   readonly parent: PrototypeScopeRuntimeContext | null;
   readonly inheritance?: PrototypeParentScopeInheritance;
@@ -41,7 +42,9 @@ export function resolvePrototypeParentScopeInheritance(
   input: PrototypeScopeInheritanceInput,
 ): PrototypeScopeInheritanceResult {
   const { childInstancePath, childStateIds, localActiveStateId, localChannels, parent, inheritance } = input;
-  if (!childInstancePath.trim() || !childStateIds.has(localActiveStateId)) {
+  if (!childInstancePath.trim() ||
+      (localActiveStateId !== undefined && !childStateIds.has(localActiveStateId)) ||
+      !childStateIds.has(input.defaultStateId)) {
     return { ok: false, reason: 'invalid-context' };
   }
 
@@ -51,7 +54,7 @@ export function resolvePrototypeParentScopeInheritance(
   if (!inheritance || !parent) {
     return {
       ok: true,
-      activeStateId: localActiveStateId,
+      activeStateId: localActiveStateId ?? input.defaultStateId,
       channels: local,
       ancestry: parent ? [...parent.ancestry, parent.instancePath] : [],
     };
@@ -86,7 +89,7 @@ export function resolvePrototypeParentScopeInheritance(
   return {
     ok: true,
     // Local child state always wins; inherited state is used only when child has no local state.
-    activeStateId: localActiveStateId || inheritedStateId || [...childStateIds][0] || '',
+    activeStateId: localActiveStateId ?? inheritedStateId ?? input.defaultStateId,
     channels: { ...inheritedChannels, ...local },
     ancestry: [...parent.ancestry, parentPath],
   };
@@ -97,7 +100,7 @@ export function validatePrototypeScopeInheritancePath(
   childInstancePath: string,
   parentAncestry: readonly string[],
   immediateParentPath: string,
-): PrototypeScopeInheritanceResult['ok'] extends true ? boolean : boolean {
+): boolean {
   if (!childInstancePath.trim() || !immediateParentPath.trim()) return false;
   if (parentAncestry.length + 1 > MAX_LOGIC_EXECUTION_STEPS) return false;
   if (new Set(parentAncestry).size !== parentAncestry.length) return false;

@@ -36,6 +36,8 @@ export interface PrototypeMotionConfig {
 export interface PrototypeFollowActiveTargetConfig {
   indicatorNodeId?: string;
   fallbackTargetNodeId?: string;
+  /** Copy computed corner radius from target to the indicator when enabled. */
+  matchBorderRadius?: boolean;
   motion: PrototypeMotionConfig;
 }
 

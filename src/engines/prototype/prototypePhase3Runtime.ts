@@ -220,7 +220,9 @@ export function attachPrototypePhase3Runtime(
     if (!indicatorNodeId || disposed) return;
     const indicator = findNodeElement(root, indicatorNodeId);
     if (!indicator) return;
-    const nodeIds = new Set(document.nodes.map((node) => node.id));
+    const nodeIds = new Set(Array.from(root.querySelectorAll<SVGElement>('[data-node-id]'))
+      .map((element) => element.getAttribute('data-node-id'))
+      .filter((nodeId): nodeId is string => Boolean(nodeId)));
     const targetId = resolvePrototypeActiveTargetNodeId(scope, activeStateId, nodeIds);
     const target = targetId ? findNodeElement(root, targetId) : null;
     if (!target) {
@@ -249,6 +251,9 @@ export function attachPrototypePhase3Runtime(
         y: lerp(current.y, destination.y),
         width: lerp(current.width, destination.width),
         height: lerp(current.height, destination.height),
+        ...(follower.matchBorderRadius
+          ? { style: { borderRadius: getComputedStyle(target).borderRadius } }
+          : {}),
       });
     };
     if (duration <= 0 || typeof requestAnimationFrame !== 'function') {
@@ -270,7 +275,9 @@ export function attachPrototypePhase3Runtime(
 
   const updateObservedTarget = () => {
     if (!indicatorNodeId || !resizeObserver) return;
-    const ids = new Set(document.nodes.map((node) => node.id));
+    const ids = new Set(Array.from(root.querySelectorAll<SVGElement>('[data-node-id]'))
+      .map((element) => element.getAttribute('data-node-id'))
+      .filter((nodeId): nodeId is string => Boolean(nodeId)));
     const nextTargetId = resolvePrototypeActiveTargetNodeId(scope, activeStateId, ids);
     const next = nextTargetId ? findNodeElement(root, nextTargetId) : null;
     if (observedTarget === next) return;
