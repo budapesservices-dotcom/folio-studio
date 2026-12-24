@@ -6,6 +6,14 @@ import type {
   PrototypeCustomLogicPatch,
   PrototypeTransitionEdge,
   PrototypeTrigger,
+  PrototypeFollowActiveTargetConfig,
+  PrototypeMouseTrackingConfig,
+  PrototypeParentScopeInheritance,
+  PrototypeAnimationBinding,
+  PrototypeFacialExpression,
+  PrototypeFacialChannel,
+  PrototypeMouseChannelName,
+  PrototypeMouseChannelMapping,
 } from '../types';
 import { isFiniteNumber, isRecord, isString } from './primitives';
 import { validateLogicGraphFragment } from './logic';
@@ -15,6 +23,139 @@ function hasOnlyKeys(value: Record<string, unknown>, allowed: readonly string[])
   return Object.keys(value).every((key) => allowed.includes(key));
 }
 
+
+const PROTOTYPE_MOUSE_CHANNELS = new Set([
+  'pointer.nx', 'pointer.ny', 'pointer.distance', 'pointer.angle', 'pointer.idleMs',
+]);
+const PROTOTYPE_FACIAL_EXPRESSIONS = new Set([
+  'neutral', 'happy', 'sad', 'angry', 'surprised', 'fearful',
+]);
+const PROTOTYPE_FACIAL_CHANNELS = new Set([
+  'jawOpen', 'smile', 'mouthWide', 'mouthPucker', 'browRaise',
+  'browFurrow', 'blinkLeft', 'blinkRight', 'eyeLookX', 'eyeLookY',
+]);
+
+function isBoundedString(value: unknown, max = 128): value is string {
+  return isString(value) && value.trim().length > 0 && value.length <= max;
+}
+
+function isPrototypeMotionConfig(value: unknown): value is PrototypeFollowActiveTargetConfig['motion'] {
+  if (!isRecord(value) || !hasOnlyKeys(value, ['easing', 'durationMs', 'spring']) ||
+      !isBoundedString(value.easing) || value.easing.length > 128 ||
+      !isFiniteNumber(value.durationMs) || value.durationMs < 0 || value.durationMs > 60000) return false;
+  const spring = value.spring;
+  return spring === undefined || (
+    isRecord(spring) && hasOnlyKeys(spring, ['stiffness', 'damping', 'mass']) &&
+    isFiniteNumber(spring.stiffness) && spring.stiffness > 0 && spring.stiffness <= 100000 &&
+    isFiniteNumber(spring.damping) && spring.damping >= 0 && spring.damping <= 100000 &&
+    (spring.mass === undefined || (isFiniteNumber(spring.mass) && spring.mass > 0 && spring.mass <= 10000))
+  );
+}
+
+export function isPrototypeFollowActiveTargetConfig(value: unknown): value is PrototypeFollowActiveTargetConfig {
+  return isRecord(value) &&
+    hasOnlyKeys(value, ['indicatorNodeId', 'fallbackTargetNodeId', 'motion']) &&
+    (value.indicatorNodeId === undefined || isBoundedString(value.indicatorNodeId)) &&
+    (value.fallbackTargetNodeId === undefined || isBoundedString(value.fallbackTargetNodeId)) &&
+    isPrototypeMotionConfig(value.motion);
+}
+
+export function isPrototypeMouseTrackingConfig(value: unknown): value is PrototypeMouseTrackingConfig {
+  return isRecord(value) &&
+    hasOnlyKeys(value, ['coordinateSpace', 'normalization', 'deadzone', 'hysteresis', 'idleTimeoutMs', 'idleDecayMs', 'smoothing']) &&
+    (value.coordinateSpace === 'container' || value.coordinateSpace === 'viewport') &&
+    (value.normalization === 'signed' || value.normalization === 'unit') &&
+    isFiniteNumber(value.deadzone) && value.deadzone >= 0 && value.deadzone <= 0.5 &&
+    isRecord(value.hysteresis) && hasOnlyKeys(value.hysteresis, ['enter', 'exit']) &&
+    isFiniteNumber(value.hysteresis.enter) && value.hysteresis.enter > 0 && value.hysteresis.enter <= 1 &&
+    isFiniteNumber(value.hysteresis.exit) && value.hysteresis.exit >= value.deadzone &&
+    value.hysteresis.exit < value.hysteresis.enter &&
+    isFiniteNumber(value.idleTimeoutMs) && value.idleTimeoutMs >= 0 && value.idleTimeoutMs <= 60000 &&
+    isFiniteNumber(value.idleDecayMs) && value.idleDecayMs >= 1 && value.idleDecayMs <= 60000 &&
+    isFiniteNumber(value.smoothing) && value.smoothing >= 0 && value.smoothing <= 1;
+}
+
+export function isPrototypeParentScopeInheritance(value: unknown): value is PrototypeParentScopeInheritance {
+  if (!isRecord(value) || !hasOnlyKeys(value, ['source', 'inheritActiveState', 'stateMap', 'channels', 'precedence']) ||
+      value.source !== 'immediate-parent' || typeof value.inheritActiveState !== 'boolean' ||
+      !Array.isArray(value.channels) || value.channels.length > 64 ||
+      value.precedence !== 'local-wins') return false;
+  const channels = new Set<string>();
+  for (const channel of value.channels) {
+    if (!isBoundedString(channel) || channels.has(channel) ||
+        channel === '__proto__' || channel === 'constructor' || channel === 'prototype') return false;
+    channels.add(channel);
+  }
+  if (value.stateMap !== undefined) {
+    if (!isRecord(value.stateMap) || Object.keys(value.stateMap).length > 128) return false;
+    for (const [parentStateId, childStateId] of Object.entries(value.stateMap)) {
+      if (!isBoundedString(parentStateId) || !isBoundedString(childStateId)) return false;
+    }
+  }
+  return true;
+}
+
+function isPrototypeMouseChannelMapping(value: unknown): value is PrototypeMouseChannelMapping {
+  if (!isRecord(value) || !hasOnlyKeys(value, ['sourceChannel', 'target', 'range']) ||
+      !isString(value.sourceChannel) || !PROTOTYPE_MOUSE_CHANNELS.has(value.sourceChannel) ||
+      !isRecord(value.target)) return false;
+  const target = value.target;
+  const validTarget = target.kind === 'state-machine-parameter'
+    ? hasOnlyKeys(target, ['kind', 'parameterId']) && isBoundedString(target.parameterId)
+    : target.kind === 'facial-channel'
+      ? hasOnlyKeys(target, ['kind', 'channel']) && isString(target.channel) && PROTOTYPE_FACIAL_CHANNELS.has(target.channel)
+      : target.kind === 'ik-target'
+        ? hasOnlyKeys(target, ['kind', 'constraintId', 'axis']) &&
+          isBoundedString(target.constraintId) && (target.axis === 'x' || target.axis === 'y')
+        : false;
+  if (!validTarget) return false;
+  if (value.range === undefined) return true;
+  return isRecord(value.range) && hasOnlyKeys(value.range, ['inputMin', 'inputMax', 'outputMin', 'outputMax']) &&
+    isFiniteNumber(value.range.inputMin) && isFiniteNumber(value.range.inputMax) &&
+    value.range.inputMin < value.range.inputMax &&
+    isFiniteNumber(value.range.outputMin) && isFiniteNumber(value.range.outputMax) &&
+    Math.abs(value.range.outputMin) <= 1000000 && Math.abs(value.range.outputMax) <= 1000000;
+}
+
+export function isPrototypeAnimationBinding(value: unknown): value is PrototypeAnimationBinding {
+  if (!isRecord(value) || !hasOnlyKeys(value, [
+    'id', 'stateId', 'stateMachineId', 'rigId', 'clipId', 'parameterValues',
+    'triggerIds', 'facial', 'mouseMappings',
+  ]) || !isBoundedString(value.id) || !isBoundedString(value.stateMachineId) ||
+      (value.stateId !== undefined && !isBoundedString(value.stateId)) ||
+      (value.rigId !== undefined && !isBoundedString(value.rigId)) ||
+      (value.clipId !== undefined && !isBoundedString(value.clipId))) return false;
+  if (value.parameterValues !== undefined) {
+    if (!isRecord(value.parameterValues) || Object.keys(value.parameterValues).length > 128) return false;
+    for (const [id, item] of Object.entries(value.parameterValues)) {
+      if (!isBoundedString(id) || !(typeof item === 'boolean' || (typeof item === 'number' && Number.isFinite(item)))) return false;
+    }
+  }
+  if (value.triggerIds !== undefined) {
+    if (!Array.isArray(value.triggerIds) || value.triggerIds.length > 128) return false;
+    const ids = new Set<string>();
+    for (const id of value.triggerIds) {
+      if (!isBoundedString(id) || ids.has(id)) return false;
+      ids.add(id);
+    }
+  }
+  if (value.facial !== undefined) {
+    const facial = value.facial;
+    if (!isRecord(facial) || !hasOnlyKeys(facial, ['expression', 'channels']) ||
+        (facial.expression !== undefined && (!isString(facial.expression) || !PROTOTYPE_FACIAL_EXPRESSIONS.has(facial.expression)))) return false;
+    if (facial.channels !== undefined) {
+      if (!isRecord(facial.channels) || Object.keys(facial.channels).length > 10) return false;
+      for (const [channel, number] of Object.entries(facial.channels)) {
+        if (!PROTOTYPE_FACIAL_CHANNELS.has(channel) || !isFiniteNumber(number) || number < -1 || number > 1) return false;
+      }
+    }
+  }
+  if (value.mouseMappings !== undefined) {
+    if (!Array.isArray(value.mouseMappings) || value.mouseMappings.length > 32 ||
+        !value.mouseMappings.every(isPrototypeMouseChannelMapping)) return false;
+  }
+  return true;
+}
 
 const MAX_PROTOTYPE_STATES = 128;
 const MAX_PROTOTYPE_TRANSITIONS = 512;
@@ -40,7 +181,7 @@ function isSafeJsonValue(value: unknown, depth = 0): boolean {
 }
 
 export function isPrototypeStateDef(value: unknown): value is PrototypeStateDef {
-  if (!isRecord(value) || !hasOnlyKeys(value, ['id', 'name', 'layer', 'propertyOverrides', 'addedNodeIds', 'linkedClipId', 'graphPosition']) ||
+  if (!isRecord(value) || !hasOnlyKeys(value, ['id', 'name', 'layer', 'propertyOverrides', 'addedNodeIds', 'linkedClipId', 'activeTargetNodeId', 'graphPosition']) ||
       !isString(value.id) || !value.id.trim() || value.id.length > 128 ||
       !isString(value.name) || !value.name.trim() || value.name.length > 160 ||
       (value.layer !== 'base' && value.layer !== 'modifier') ||
@@ -49,7 +190,8 @@ export function isPrototypeStateDef(value: unknown): value is PrototypeStateDef 
       !isRecord(value.graphPosition) || !hasOnlyKeys(value.graphPosition, ['x', 'y']) ||
       !isFiniteNumber(value.graphPosition.x) || Math.abs(value.graphPosition.x) > 100000 ||
       !isFiniteNumber(value.graphPosition.y) || Math.abs(value.graphPosition.y) > 100000 ||
-      (value.linkedClipId !== undefined && (!isString(value.linkedClipId) || !value.linkedClipId.trim()))) return false;
+      (value.linkedClipId !== undefined && (!isString(value.linkedClipId) || !value.linkedClipId.trim())) ||
+      (value.activeTargetNodeId !== undefined && !isBoundedString(value.activeTargetNodeId))) return false;
   const added = new Set<string>();
   for (const id of value.addedNodeIds) {
     if (!isString(id) || !id.trim() || id.length > 128 || added.has(id)) return false;
@@ -169,7 +311,7 @@ export function isPrototypeScopeAST(
   nodeIds: ReadonlySet<string>,
   pageIds?: ReadonlySet<string>,
 ): value is PrototypeScopeAST {
-  if (!isRecord(value) || !hasOnlyKeys(value, ['schemaVersion', 'scopeId', 'scopeKind', 'initialStateId', 'states', 'transitions']) ||
+  if (!isRecord(value) || !hasOnlyKeys(value, ['schemaVersion', 'scopeId', 'scopeKind', 'initialStateId', 'states', 'transitions', 'followActiveTarget', 'mouseTracking', 'parentInheritance', 'animationBindings']) ||
       value.schemaVersion !== 1 ||
       value.scopeId !== expectedScopeId || value.scopeId !== `${expectedScopeKind}:${expectedScopeId.slice(expectedScopeKind.length + 1)}` || value.scopeKind !== expectedScopeKind ||
       !isString(value.initialStateId) || !isRecord(value.states) ||
@@ -182,9 +324,27 @@ export function isPrototypeScopeAST(
   for (const [id, state] of stateEntries) {
     if (!id || !isPrototypeStateDef(state) || state.id !== id ||
         (state.layer === 'base' && id !== value.initialStateId) ||
-        state.addedNodeIds.some((nodeId) => !nodeIds.has(nodeId))) return false;
+        state.addedNodeIds.some((nodeId) => !nodeIds.has(nodeId)) ||
+        (state.activeTargetNodeId !== undefined && !nodeIds.has(state.activeTargetNodeId))) return false;
   }
   if (statesById[value.initialStateId].layer !== 'base') return false;
+  if (value.followActiveTarget !== undefined && !isPrototypeFollowActiveTargetConfig(value.followActiveTarget)) return false;
+  if (value.mouseTracking !== undefined && !isPrototypeMouseTrackingConfig(value.mouseTracking)) return false;
+  if (value.parentInheritance !== undefined && !isPrototypeParentScopeInheritance(value.parentInheritance)) return false;
+  if (value.animationBindings !== undefined) {
+    if (!isRecord(value.animationBindings) || Object.keys(value.animationBindings).length > 128) return false;
+    for (const [id, binding] of Object.entries(value.animationBindings)) {
+      if (!isPrototypeAnimationBinding(binding) || binding.id !== id ||
+          (binding.stateId !== undefined && !Object.hasOwn(value.states, binding.stateId))) return false;
+    }
+  }
+  if (value.parentInheritance?.stateMap !== undefined &&
+      Object.values(value.parentInheritance.stateMap).some((stateId) => !Object.hasOwn(value.states, stateId))) return false;
+  if (value.followActiveTarget !== undefined) {
+    const follower = value.followActiveTarget as PrototypeFollowActiveTargetConfig;
+    if ((follower.indicatorNodeId !== undefined && !nodeIds.has(follower.indicatorNodeId)) ||
+        (follower.fallbackTargetNodeId !== undefined && !nodeIds.has(follower.fallbackTargetNodeId))) return false;
+  }
   for (const [id, edge] of transitionEntries) {
     if (!isPrototypeTransitionEdge(edge) || edge.id !== id ||
         !Object.hasOwn(value.states, edge.sourceStateId) ||
