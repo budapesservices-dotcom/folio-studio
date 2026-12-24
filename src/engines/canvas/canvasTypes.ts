@@ -64,6 +64,8 @@ export interface CanvasPrototypeEvent {
   readonly type: CanvasPrototypeEventType;
   /** Deepest target first, followed by containing Canvas nodes. */
   readonly nodePath: readonly string[];
+  /** Concrete embedded Component Instance path when the event originated inside a component. */
+  readonly instancePath?: string;
 }
 
 export interface CanvasProps {
