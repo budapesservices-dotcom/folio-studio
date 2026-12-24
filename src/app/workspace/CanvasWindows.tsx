@@ -16,7 +16,7 @@ import type { ValidatedToolOperation } from '../../engines/canvas/geometryEngine
 import { FloatingWindow } from '../FloatingWindow';
 import { COMPONENT_CANVAS_WINDOW_MIN_WIDTH } from '../windowManager';
 import type { MainCanvasCommandClient } from '../mainCanvasCommandClient';
-import { PrototypeCanvasDock, type PrototypeCanvasDockProps } from './PrototypeCanvasDock';
+import { PrototypeCanvasOverlay, type PrototypeCanvasOverlayProps } from './PrototypeCanvasDock';
 import { ToolOptionsBar } from '../ToolOptionsBar';
 import { stepCanvasZoom } from './canvasViewState';
 import { useStudioPortalContainer } from '../../shared/ui/portalHost';
@@ -452,7 +452,8 @@ export interface MainCanvasWindowProps {
   prototypeCanvasVisible?: boolean;
   prototypeCanvasToggleEnabled?: boolean;
   onTogglePrototypeCanvas?: () => void;
-  prototypeCanvasDockProps?: PrototypeCanvasDockProps;
+  onPanChange?: (pan: { x: number; y: number }) => void;
+  prototypeCanvasOverlayProps?: PrototypeCanvasOverlayProps;
   prototypeMode?: 'edit' | 'interact';
   editingStateLabel?: string | null;
   onPrototypeModeChange?: (mode: 'edit' | 'interact') => void;
@@ -540,7 +541,8 @@ export function MainCanvasWindow({
   prototypeCanvasVisible = false,
   prototypeCanvasToggleEnabled = false,
   onTogglePrototypeCanvas,
-  prototypeCanvasDockProps,
+  onPanChange,
+  prototypeCanvasOverlayProps,
   prototypeMode = 'edit',
   editingStateLabel = null,
   onPrototypeModeChange,
@@ -986,7 +988,7 @@ export function MainCanvasWindow({
               onSelectTool={onSelectTool}
               studioActions={studioActions}
             />
-            <div class={`canvas-primary-stage${prototypeCanvasToggleEnabled && prototypeCanvasVisible ? ' has-prototype-dock' : ''}`}>
+            <div class="canvas-primary-stage">
             {pageRigModeActive && pageRigTimeline ? (
               <div
                 ref={pageRigSplitRef}
@@ -1008,6 +1010,10 @@ export function MainCanvasWindow({
                     toolOptions={toolOptions}
                     zoom={zoom}
                     pan={pan}
+                    onPanChange={onPanChange}
+                    workspaceOverlay={prototypeCanvasToggleEnabled && prototypeCanvasVisible && prototypeCanvasOverlayProps ? (
+                      <PrototypeCanvasOverlay {...prototypeCanvasOverlayProps} zoom={zoom} pan={pan} onPanChange={onPanChange ?? (() => {})} onZoomChange={(next) => onZoomChange(next)} />
+                    ) : undefined}
                     onToolOperation={onToolOperation}
                     onToolOperationBatch={onToolOperationBatch}
                     onLayerDrop={onLayerDrop}
@@ -1112,6 +1118,10 @@ export function MainCanvasWindow({
                 toolOptions={toolOptions}
                 zoom={zoom}
                 pan={pan}
+                onPanChange={onPanChange}
+                workspaceOverlay={prototypeCanvasToggleEnabled && prototypeCanvasVisible && prototypeCanvasOverlayProps ? (
+                  <PrototypeCanvasOverlay {...prototypeCanvasOverlayProps} zoom={zoom} pan={pan} onPanChange={onPanChange ?? (() => {})} onZoomChange={(next) => onZoomChange(next)} />
+                ) : undefined}
                 onToolOperation={onToolOperation}
                 onToolOperationBatch={onToolOperationBatch}
                 onLayerDrop={onLayerDrop}
@@ -1136,9 +1146,6 @@ export function MainCanvasWindow({
               />
             )}
             </div>
-            {prototypeCanvasToggleEnabled && prototypeCanvasVisible && prototypeCanvasDockProps && (
-              <PrototypeCanvasDock {...prototypeCanvasDockProps} />
-            )}
           </div>
         </FloatingWindow>
       )}
@@ -1179,7 +1186,8 @@ export interface ComponentCanvasWindowProps {
   prototypeCanvasVisible?: boolean;
   prototypeCanvasToggleEnabled?: boolean;
   onTogglePrototypeCanvas?: () => void;
-  prototypeCanvasDockProps?: PrototypeCanvasDockProps;
+  onPanChange?: (pan: { x: number; y: number }) => void;
+  prototypeCanvasOverlayProps?: PrototypeCanvasOverlayProps;
   prototypeMode?: 'edit' | 'interact';
   editingStateLabel?: string | null;
   onPrototypeModeChange?: (mode: 'edit' | 'interact') => void;
@@ -1271,7 +1279,8 @@ export function ComponentCanvasWindow({
   prototypeCanvasVisible = false,
   prototypeCanvasToggleEnabled = false,
   onTogglePrototypeCanvas,
-  prototypeCanvasDockProps,
+  onPanChange,
+  prototypeCanvasOverlayProps,
   prototypeMode = 'edit',
   editingStateLabel = null,
   onPrototypeModeChange,
@@ -1661,7 +1670,7 @@ export function ComponentCanvasWindow({
                 ) : undefined
               }
             />
-            <div class={`canvas-primary-stage${prototypeCanvasToggleEnabled && prototypeCanvasVisible ? ' has-prototype-dock' : ''}`}>
+            <div class="canvas-primary-stage">
             {safeDocument ? (
               <Canvas
                     prototypeMode={prototypeMode}
@@ -1676,6 +1685,10 @@ export function ComponentCanvasWindow({
                 toolOptions={toolOptions}
                 zoom={zoom}
                 pan={pan}
+                onPanChange={onPanChange}
+                workspaceOverlay={prototypeCanvasToggleEnabled && prototypeCanvasVisible && prototypeCanvasOverlayProps ? (
+                  <PrototypeCanvasOverlay {...prototypeCanvasOverlayProps} zoom={zoom} pan={pan} onPanChange={onPanChange ?? (() => {})} onZoomChange={(next) => onZoomChange(next)} />
+                ) : undefined}
                 onToolOperation={onToolOperation}
                 onToolOperationBatch={onToolOperationBatch}
                 onLayerDrop={onLayerDrop}
@@ -1697,9 +1710,6 @@ export function ComponentCanvasWindow({
               </div>
             )}
             </div>
-            {prototypeCanvasToggleEnabled && prototypeCanvasVisible && prototypeCanvasDockProps && (
-              <PrototypeCanvasDock {...prototypeCanvasDockProps} />
-            )}
           </div>
         </FloatingWindow>
       )}

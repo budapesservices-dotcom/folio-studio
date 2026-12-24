@@ -921,3 +921,6 @@
   accent-color: var(--accent, #8ea8fa);
   cursor: pointer;
 }
+
+/* Prototype UI is an overlay child of .canvas-stage; it does not reserve a pane. */
+.prototype-canvas-overlay-host{position:absolute;inset:0;pointer-events:none}

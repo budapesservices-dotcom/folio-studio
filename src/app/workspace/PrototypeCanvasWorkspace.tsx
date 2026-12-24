@@ -1,8 +1,7 @@
 import { lazy, Suspense } from 'preact/compat';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'preact/hooks';
-import type { AssetReference, DesignNode, FolioDocument, PrototypeScopeAST, PrototypeScopeKind, PrototypeStateDef, PrototypeTransitionEdge, PrototypeTrigger, PrototypeAction } from '../../core/document/types';
-import type { JSX } from 'preact';
-import { applyPrototypeOverrideToNode, type PrototypeNodeOverride } from '../../engines/prototype/overrideResolution';
+import type { PrototypeScopeAST, PrototypeScopeKind, PrototypeStateDef, PrototypeTransitionEdge, PrototypeTrigger, PrototypeAction } from '../../core/document/types';
+import type { PrototypeNodeOverride } from '../../engines/prototype/overrideResolution';
 import { createAdjacentPrototypeArtboardState, createInitialPrototypeArtboardState, type PrototypeArtboardDirection } from './prototypeArtboardLayout';
 import type { PrototypeScopeUiMemory } from './prototypeScopeUiMemory';
 import type { MainCanvasCommandClient } from '../mainCanvasCommandClient';
@@ -29,9 +28,9 @@ interface PrototypeCanvasWorkspaceProps {
   activePageId: string;
   pages: readonly { id: string; name: string }[];
   scope?: PrototypeScopeAST;
-  document?: FolioDocument;
-  assets?: readonly AssetReference[];
   previewStateId?: string | null;
+  sharedViewport: { x: number; y: number; zoom: number };
+  onSharedViewportChange: (viewport: { x: number; y: number; zoom: number }) => void;
   uiMemory: PrototypeScopeUiMemory;
   onUiMemoryChange: (patch: Partial<PrototypeScopeUiMemory>) => void;
   nodes: readonly PrototypeNodeOption[];
@@ -46,141 +45,6 @@ function createId(): string {
   return uuid ? `state-${uuid}` : `state-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
 }
 
-function resolvePreviewNodePosition(
-  node: DesignNode,
-  nodeById: ReadonlyMap<string, DesignNode>,
-): { x: number; y: number } {
-  let x = node.x;
-  let y = node.y;
-  let parentId = node.parentId ?? null;
-  const visited = new Set<string>([node.id]);
-  while (parentId && !visited.has(parentId)) {
-    visited.add(parentId);
-    const parent = nodeById.get(parentId);
-    if (!parent) break;
-    x += parent.x;
-    y += parent.y;
-    parentId = parent.parentId ?? null;
-  }
-  return { x, y };
-}
-
-function getPreviewFill(node: DesignNode): string | undefined {
-  if (!('style' in node)) return undefined;
-  const fill = (node.style as unknown as Record<string, unknown>).fill;
-  if (typeof fill === 'string') return fill;
-  if (!fill || typeof fill !== 'object') return undefined;
-  const paint = fill as Record<string, unknown>;
-  if (paint.type === 'solid' && typeof paint.color === 'string') return paint.color;
-  if (paint.type === 'linear-gradient' && Array.isArray(paint.stops)) {
-    const stops = paint.stops
-      .filter((stop): stop is Record<string, unknown> => Boolean(stop && typeof stop === 'object'))
-      .map((stop) => `${String(stop.color ?? 'transparent')} ${Math.max(0, Math.min(1, Number(stop.offset) || 0)) * 100}%`);
-    return `linear-gradient(${Number(paint.angle) || 90}deg, ${stops.join(', ')})`;
-  }
-  return undefined;
-}
-
-function getPrototypePreviewNodeStyle(
-  node: DesignNode,
-  position: { x: number; y: number },
-): JSX.CSSProperties {
-  const nodeStyle = 'style' in node
-    ? node.style as unknown as Record<string, unknown>
-    : {};
-  const fill = getPreviewFill(node);
-  const stroke = typeof nodeStyle.stroke === 'string' ? nodeStyle.stroke : undefined;
-  const strokeWidth = typeof nodeStyle.strokeWidth === 'number' ? nodeStyle.strokeWidth : 0;
-  const radius = typeof nodeStyle.radius === 'number' ? nodeStyle.radius : 0;
-  const style: JSX.CSSProperties = {
-    position: 'absolute',
-    left: position.x,
-    top: position.y,
-    width: Math.max(0, node.width),
-    height: Math.max(0, node.height),
-    opacity: node.opacity,
-    display: node.visible ? 'block' : 'none',
-    overflow: 'hidden',
-    transform: `rotate(${node.rotation}deg) scale(${node.scaleX ?? 1}, ${node.scaleY ?? 1})`,
-    transformOrigin: 'center center',
-    background: node.type === 'text' ? 'transparent' : (fill ?? 'transparent'),
-    color: node.type === 'text' ? (fill ?? '#20242b') : undefined,
-    border: stroke && strokeWidth > 0 ? `${strokeWidth}px solid ${stroke}` : undefined,
-    borderRadius: node.type === 'ellipse' ? '50%' : radius > 0 ? radius : undefined,
-    boxSizing: 'border-box',
-    fontFamily: node.type === 'text' ? node.style.fontFamily : undefined,
-    fontSize: node.type === 'text' ? node.style.fontSize : undefined,
-    fontWeight: node.type === 'text' ? node.style.fontWeight : undefined,
-    textAlign: node.type === 'text' ? node.style.textAlign : undefined,
-    lineHeight: node.type === 'text' ? node.style.lineHeight : undefined,
-    whiteSpace: node.type === 'text' ? 'pre-wrap' : undefined,
-  };
-  return style;
-}
-
-interface PrototypeArtboardPreviewProps {
-  document?: FolioDocument;
-  assets: readonly AssetReference[];
-  state: PrototypeStateDef;
-}
-
-function PrototypeArtboardPreview({ document, assets, state }: PrototypeArtboardPreviewProps) {
-  const effectiveNodes = useMemo(() => {
-    if (!document) return [];
-    return document.nodes.map((node) => applyPrototypeOverrideToNode(
-      node,
-      state.propertyOverrides[node.id] as PrototypeNodeOverride | undefined,
-    ));
-  }, [document?.nodes, state.propertyOverrides]);
-  const nodeById = useMemo(
-    () => new Map(effectiveNodes.map((node) => [node.id, node])),
-    [effectiveNodes],
-  );
-  const previewScale = document && document.width > 0 && document.height > 0
-    ? Math.min(280 / document.width, 142 / document.height)
-    : 1;
-
-  return (
-    <div class="prototype-artboard-preview-window" data-testid="prototype-artboard-preview">
-      {document ? (
-        <div
-          class="prototype-artboard-scene"
-          style={{
-            width: document.width,
-            height: document.height,
-            transform: `scale(${previewScale})`,
-            background: document.background,
-          }}
-        >
-          {effectiveNodes.map((node) => {
-            const asset = node.type === 'image'
-              ? assets.find((item) => item.id === node.assetId)
-              : undefined;
-            const position = resolvePreviewNodePosition(node, nodeById);
-            return (
-              <div
-                key={node.id}
-                class="prototype-artboard-preview-node"
-                data-preview-node-id={node.id}
-                style={getPrototypePreviewNodeStyle(node, position)}
-              >
-                {node.type === 'text' ? node.text : null}
-                {node.type === 'image' && asset?.source && (
-                  <img src={asset.source} alt={node.alt ?? ''} draggable={false} />
-                )}
-                {node.type === 'image' && !asset?.source && <span>Image</span>}
-                {node.type === 'component-instance' && <span>Component</span>}
-              </div>
-            );
-          })}
-        </div>
-      ) : (
-        <div class="prototype-artboard-preview-empty">Source canvas unavailable</div>
-      )}
-    </div>
-  );
-}
-
 /**
  * Lazy-mounted Prototype Canvas editor for a single isolated scope.
  * The component deliberately owns no animation loop, observer, or external store
@@ -193,9 +57,9 @@ export function PrototypeCanvasWorkspace({
   activePageId,
   pages,
   scope,
-  document,
-  assets = [],
   previewStateId,
+  sharedViewport,
+  onSharedViewportChange,
   uiMemory,
   onUiMemoryChange,
   nodes,
@@ -257,17 +121,6 @@ export function PrototypeCanvasWorkspace({
     ? uiMemory.selectedStateId!
     : (scope?.initialStateId ?? stateEntries[0]?.id ?? null);
   const activeState = activeStateId ? scope?.states[activeStateId] : undefined;
-  const artboardLayout = useMemo(() => {
-    const minX = Math.min(0, ...stateEntries.map((state) => state.graphPosition.x));
-    const minY = Math.min(0, ...stateEntries.map((state) => state.graphPosition.y));
-    const positions = new Map(stateEntries.map((state) => [state.id, {
-      x: state.graphPosition.x - minX + 42,
-      y: state.graphPosition.y - minY + 42,
-    }]));
-    const width = Math.max(420, ...stateEntries.map((state) => state.graphPosition.x - minX + 390));
-    const height = Math.max(280, ...stateEntries.map((state) => state.graphPosition.y - minY + 280));
-    return { positions, width, height };
-  }, [stateEntries]);
 
   useEffect(() => {
     if (skipPreviewEchoRef.current) {
@@ -588,7 +441,7 @@ export function PrototypeCanvasWorkspace({
   };
 
   return (
-    <aside class="prototype-canvas-panel" data-testid="prototype-canvas-panel" aria-label="Prototype Canvas">
+    <div class="prototype-canvas-panel prototype-canvas-overlay" data-testid="prototype-canvas-panel" aria-label="Prototype Canvas">
       <header class="prototype-canvas-header">
         <div>
           <span class="prototype-canvas-eyebrow">FOLIO / PROTOTYPE</span>
@@ -623,14 +476,12 @@ export function PrototypeCanvasWorkspace({
             scope={scope}
             selectedStateId={activeStateId}
             selectedEdgeId={uiMemory.selectedEdgeId}
-            viewport={{ x: uiMemory.graphPanX, y: uiMemory.graphPanY, zoom: uiMemory.graphZoom }}
+            viewport={sharedViewport}
+            sharedCamera
+
             onSelectState={selectState}
             onSelectEdge={(edgeId) => onUiMemoryChange({ selectedEdgeId: edgeId })}
-            onViewportChange={(viewport) => onUiMemoryChange({
-              graphPanX: viewport.x,
-              graphPanY: viewport.y,
-              graphZoom: viewport.zoom,
-            })}
+            onViewportChange={onSharedViewportChange}
             onMoveState={(stateId, position) => {
               const state = scope.states[stateId];
               if (state) saveGraphPosition(state, position);
@@ -639,70 +490,62 @@ export function PrototypeCanvasWorkspace({
           />
         </Suspense>
       ) : (
-        <div class="prototype-artboard-viewport" data-testid="prototype-artboard-viewport">
-          <div
-            class="prototype-artboard-world"
-            style={{ width: artboardLayout.width, height: artboardLayout.height }}
-          >
-            {stateEntries.map((state) => {
-              const position = artboardLayout.positions.get(state.id) ?? { x: 42, y: 42 };
-              return (
-                <article
-                  key={state.id}
-                  class={`prototype-state-card prototype-artboard-card${activeStateId === state.id ? ' is-selected' : ''}`}
-                  data-state-id={state.id}
-                  style={{ left: position.x, top: position.y }}
-                >
-                  <button
-                    type="button"
-                    class="prototype-artboard-add prototype-artboard-add-up"
-                    aria-label={`Add canvas above ${state.name}`}
-                    title="Add canvas above"
-                    data-testid={`prototype-add-state-up-${state.id}`}
-                    onClick={() => createAdjacentState(state.id, 'up')}
-                  >+</button>
-                  <button
-                    type="button"
-                    class="prototype-artboard-add prototype-artboard-add-left"
-                    aria-label={`Add canvas left of ${state.name}`}
-                    title="Add canvas left"
-                    data-testid={`prototype-add-state-left-${state.id}`}
-                    onClick={() => createAdjacentState(state.id, 'left')}
-                  >+</button>
-                  <button
-                    type="button"
-                    class="prototype-artboard-add prototype-artboard-add-right"
-                    aria-label={`Add canvas right of ${state.name}`}
-                    title="Add canvas right"
-                    data-testid={`prototype-add-state-right-${state.id}`}
-                    onClick={() => createAdjacentState(state.id, 'right')}
-                  >+</button>
-                  <button
-                    type="button"
-                    class="prototype-artboard-add prototype-artboard-add-down"
-                    aria-label={`Add canvas below ${state.name}`}
-                    title="Add canvas below"
-                    data-testid={`prototype-add-state-down-${state.id}`}
-                    onClick={() => createAdjacentState(state.id, 'down')}
-                  >+</button>
-                  <button
-                    type="button"
-                    class="prototype-artboard-select"
-                    data-testid="prototype-artboard-select"
-                    onClick={() => selectState(state.id)}
-                  >
-                    <span class="prototype-artboard-heading">
-                      <strong>{state.name}</strong>
-                      {scope.initialStateId === state.id && <em>Initial</em>}
-                    </span>
-                    <PrototypeArtboardPreview document={document} assets={assets} state={state} />
-                    <small>{Object.keys(state.propertyOverrides).length} modified layers</small>
-                  </button>
-                </article>
-              );
-            })}
+        <>
+          <div class="prototype-canvas-state-strip" data-testid="prototype-artboard-state-strip" role="tablist" aria-label="Prototype artboards">
+            {stateEntries.map((state) => (
+              <button
+                key={state.id}
+                type="button"
+                role="tab"
+                aria-selected={activeStateId === state.id}
+                class={`prototype-artboard-state-tab${activeStateId === state.id ? ' is-selected' : ''}`}
+                data-state-id={state.id}
+                data-testid={`prototype-artboard-tab-${state.id}`}
+                onClick={() => selectState(state.id)}
+              >
+                <span>{state.name}</span>
+                {scope.initialStateId === state.id && <em>Initial</em>}
+                <small>{Object.keys(state.propertyOverrides).length} edits</small>
+              </button>
+            ))}
           </div>
-        </div>
+          {activeState && (
+            <div class="prototype-canvas-edge-controls" data-testid="prototype-artboard-edge-controls">
+              <button
+                type="button"
+                class="prototype-artboard-add prototype-artboard-add-up"
+                aria-label={`Add canvas above ${activeState.name}`}
+                title="Add canvas above"
+                data-testid={`prototype-add-state-up-${activeState.id}`}
+                onClick={() => createAdjacentState(activeState.id, 'up')}
+              >+</button>
+              <button
+                type="button"
+                class="prototype-artboard-add prototype-artboard-add-left"
+                aria-label={`Add canvas left of ${activeState.name}`}
+                title="Add canvas left"
+                data-testid={`prototype-add-state-left-${activeState.id}`}
+                onClick={() => createAdjacentState(activeState.id, 'left')}
+              >+</button>
+              <button
+                type="button"
+                class="prototype-artboard-add prototype-artboard-add-right"
+                aria-label={`Add canvas right of ${activeState.name}`}
+                title="Add canvas right"
+                data-testid={`prototype-add-state-right-${activeState.id}`}
+                onClick={() => createAdjacentState(activeState.id, 'right')}
+              >+</button>
+              <button
+                type="button"
+                class="prototype-artboard-add prototype-artboard-add-down"
+                aria-label={`Add canvas below ${activeState.name}`}
+                title="Add canvas below"
+                data-testid={`prototype-add-state-down-${activeState.id}`}
+                onClick={() => createAdjacentState(activeState.id, 'down')}
+              >+</button>
+            </div>
+          )}
+        </>
       ))}
       {!scope && (
         <div class="prototype-canvas-empty" role="status">
@@ -965,12 +808,9 @@ export function PrototypeCanvasWorkspace({
       )}
 
       <footer class="prototype-canvas-footer">
-        <label>
-          <span>UI Zoom</span>
-          <input type="range" min="0.25" max="2.5" step="0.05" value={uiMemory.graphZoom} onInput={(event) => onUiMemoryChange({ graphZoom: Number(event.currentTarget.value) })} />
-        </label>
+        <span>Shares Canvas zoom & pan</span>
         <span>{scopeKind} scope</span>
       </footer>
-    </aside>
+    </div>
   );
 }

@@ -1,3 +1,4 @@
+import type { ComponentChildren } from 'preact';
 import type {
   AssetReference,
   BonePose,
@@ -135,6 +136,8 @@ export interface CanvasProps {
   onPrototypeEvent?: (event: CanvasPrototypeEvent) => void;
   instanceRigPosesByPath?: InstanceRigPoseMap;
   rigEditor?: CanvasRigEditorProps;
+  /** App-owned overlays rendered inside this Canvas stage and sharing its camera/input. */
+  workspaceOverlay?: ComponentChildren;
 }
 
 export interface PanSession {

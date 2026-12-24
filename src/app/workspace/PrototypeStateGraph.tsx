@@ -18,6 +18,7 @@ interface PrototypeStateGraphProps {
   onViewportChange: (viewport: PrototypeGraphViewport) => void;
   onMoveState: (stateId: string, position: { x: number; y: number }) => void;
   onConnect: (sourceStateId: string, targetStateId: string) => void;
+  sharedCamera?: boolean;
 }
 
 const CARD_WIDTH = 220;
@@ -33,6 +34,7 @@ export default function PrototypeStateGraph({
   onViewportChange,
   onMoveState,
   onConnect,
+  sharedCamera = false,
 }: PrototypeStateGraphProps) {
   const stageRef = useRef<HTMLDivElement | null>(null);
   const cardDragRef = useRef<{
@@ -103,6 +105,7 @@ export default function PrototypeStateGraph({
       const state = scope.states[stateId];
       if (!state || event.button !== 0) return;
       event.preventDefault();
+      event.stopPropagation();
       cardDragRef.current = {
         stateId,
         pointerId: event.pointerId,
@@ -115,7 +118,7 @@ export default function PrototypeStateGraph({
       onSelectState(stateId);
       return;
     }
-    if (event.button === 1 || target === event.currentTarget) {
+    if (!sharedCamera && (event.button === 1 || target === event.currentTarget)) {
       event.preventDefault();
       panDragRef.current = {
         pointerId: event.pointerId,
@@ -199,7 +202,7 @@ export default function PrototypeStateGraph({
     : null;
 
   return (
-    <div class="prototype-graph-shell" data-testid="prototype-state-graph">
+    <div class={`prototype-graph-shell${sharedCamera ? ' is-shared-camera' : ''}`} data-testid="prototype-state-graph">
       <div class="prototype-graph-tools">
         <span>State graph · drag a connector to another state</span>
         <div>
@@ -218,7 +221,7 @@ export default function PrototypeStateGraph({
         onPointerUp={finishPointer}
         onPointerCancel={finishPointer}
         onWheel={(event) => {
-          if (!event.ctrlKey && !event.metaKey) return;
+          if (sharedCamera || (!event.ctrlKey && !event.metaKey)) return;
           event.preventDefault();
           adjustZoom(event.deltaY < 0 ? 1.08 : 0.92, event.clientX, event.clientY);
         }}
@@ -228,7 +231,7 @@ export default function PrototypeStateGraph({
           style={{
             width,
             height,
-            transform: `translate(${viewport.x}px, ${viewport.y}px) scale(${viewport.zoom})`,
+            transform: sharedCamera ? 'none' : `translate(${viewport.x}px, ${viewport.y}px) scale(${viewport.zoom})`,
           }}
         >
           <svg class="prototype-graph-wires" width={width} height={height} viewBox={`0 0 ${width} ${height}`} aria-label="Prototype transitions">

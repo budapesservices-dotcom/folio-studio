@@ -7,7 +7,7 @@ const LazyPrototypeCanvasPhase2Host = lazy(() =>
   import('./PrototypeCanvasPhase2Host').then((module) => ({ default: module.PrototypeCanvasPhase2Host })),
 );
 
-export interface PrototypeCanvasDockProps {
+export interface PrototypeCanvasOverlayProps {
   project: FolioProject;
   activePageId: string;
   activeEditorId: EditorTarget;
@@ -19,10 +19,19 @@ export interface PrototypeCanvasDockProps {
   onNotice: (message: string) => void;
 }
 
-/** Lazy Prototype editor mounted inside the active Canvas workspace, never as a floating tab. */
-export function PrototypeCanvasDock(props: PrototypeCanvasDockProps) {
+export interface PrototypeCanvasOverlayCameraProps {
+  zoom: number;
+  pan: { x: number; y: number };
+  onPanChange: (pan: { x: number; y: number }) => void;
+  onZoomChange: (zoom: number) => void;
+}
+
+/** Lazy Prototype controls mounted inside the active Canvas stage, sharing its camera and input. */
+export function PrototypeCanvasOverlay(
+  props: PrototypeCanvasOverlayProps & PrototypeCanvasOverlayCameraProps,
+) {
   return (
-    <div class="prototype-canvas-dock-pane" data-testid="prototype-canvas-dock-pane">
+    <div class="prototype-canvas-overlay-host" data-testid="prototype-canvas-overlay-host">
       <Suspense fallback={<div class="prototype-canvas-loading" role="status">Loading Prototype Canvas…</div>}>
         <LazyPrototypeCanvasPhase2Host
           project={props.project}
@@ -34,6 +43,10 @@ export function PrototypeCanvasDock(props: PrototypeCanvasDockProps) {
           onClose={props.onClose}
           onSelectStatePreview={props.onSelectStatePreview}
           onNotice={props.onNotice}
+          zoom={props.zoom}
+          pan={props.pan}
+          onPanChange={props.onPanChange}
+          onZoomChange={props.onZoomChange}
         />
       </Suspense>
     </div>

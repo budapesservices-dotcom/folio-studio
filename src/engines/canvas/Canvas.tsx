@@ -173,6 +173,7 @@ export function Canvas({
   onPrototypeEvent,
   instanceRigPosesByPath,
   rigEditor,
+  workspaceOverlay,
 }: CanvasProps) {
   const svgRef = useRef<SVGSVGElement | null>(null);
   const prototypeClickTimerRef = useRef<number | null>(null);
@@ -1841,6 +1842,7 @@ export function Canvas({
             onCommitDocumentHeight={onCommitDocumentHeight}
           />
         )}
+        {workspaceOverlay}
       </div>
 
       {contextMenu && builtContextMenu && (

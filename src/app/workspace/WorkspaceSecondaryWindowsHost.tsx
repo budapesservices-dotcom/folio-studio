@@ -157,7 +157,7 @@ export function WorkspaceSecondaryWindowsHost({
         prototypeCanvasVisible={activeEditorId === 'component' && prototypeCanvasVisible}
         prototypeCanvasToggleEnabled={activeEditorId === 'component'}
         onTogglePrototypeCanvas={onTogglePrototypeCanvas}
-        prototypeCanvasDockProps={{
+        prototypeCanvasOverlayProps={{
           project,
           activePageId,
           activeEditorId,
@@ -241,6 +241,7 @@ export function WorkspaceSecondaryWindowsHost({
         onUndo={() => componentCommandClient.undo()}
         onRedo={() => componentCommandClient.redo()}
         onZoomChange={windows.setComponentCanvasZoom}
+        onPanChange={windows.setComponentCanvasPan}
         onResetView={() =>
           windows.centerComponentCanvasView(componentDocument?.width ?? 420, componentDocument?.height ?? 280)
         }

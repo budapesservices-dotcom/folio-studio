@@ -30,6 +30,10 @@ export interface PrototypeCanvasPhase2HostProps {
   onClose: () => void;
   onSelectStatePreview?: (scopeId: string, stateId: string) => void;
   onNotice: (message: string) => void;
+  zoom: number;
+  pan: { x: number; y: number };
+  onPanChange: (pan: { x: number; y: number }) => void;
+  onZoomChange: (zoom: number) => void;
 }
 
 /** Isolated lazy host for the Prototype Canvas and edge-owned Logic X-Ray. */
@@ -43,6 +47,10 @@ export function PrototypeCanvasPhase2Host({
   onClose,
   onSelectStatePreview,
   onNotice,
+  zoom,
+  pan,
+  onPanChange,
+  onZoomChange,
 }: PrototypeCanvasPhase2HostProps) {
   const componentOwner = activeEditorId === 'component' && editingComponentId
     ? project.components.find((item) => item.id === editingComponentId)
@@ -56,6 +64,11 @@ export function PrototypeCanvasPhase2Host({
   const graphUiMemory = graphMemoryByScope[scopeId] ?? DEFAULT_PROTOTYPE_SCOPE_UI_MEMORY;
   const updateGraphUiMemory = useCallback((patch: Partial<PrototypeScopeUiMemory>) =>
     setGraphMemoryByScope((current) => updatePrototypeScopeUiMemory(current, scopeId, patch)), [scopeId]);
+  const sharedViewport = { x: pan.x, y: pan.y, zoom };
+  const onSharedViewportChange = useCallback((next: { x: number; y: number; zoom: number }) => {
+    onPanChange({ x: next.x, y: next.y });
+    onZoomChange(next.zoom);
+  }, [onPanChange, onZoomChange]);
   const [logicEdgeId, setLogicEdgeId] = useState<string | null>(null);
   const logicEdge = logicEdgeId ? owner?.prototypeScope?.transitions[logicEdgeId] : undefined;
   const nodes = owner?.document.nodes.map((node) => ({
