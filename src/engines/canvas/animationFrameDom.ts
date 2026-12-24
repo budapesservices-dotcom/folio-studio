@@ -645,6 +645,9 @@ export async function applyCanvasAnimationFrameToSvg(
   instanceRigPosesByPath?: Readonly<Record<string, Readonly<DocumentRigPoseInput>>>,
 ): Promise<void> {
   if (!svg || frame.document.id !== baseDocument.id) return;
+  const effectiveInstanceRigPosesByPath = frame.instanceRigPosesByPath
+    ? { ...(instanceRigPosesByPath ?? {}), ...frame.instanceRigPosesByPath }
+    : instanceRigPosesByPath;
   const framePatchSequence = (framePatchSequenceBySvg.get(svg) ?? 0) + 1;
   framePatchSequenceBySvg.set(svg, framePatchSequence);
   const frameNodeOverrides = frame.nodeOverrides ?? nodeOverrides;
@@ -728,7 +731,7 @@ export async function applyCanvasAnimationFrameToSvg(
         signature.components !== components ||
         signature.tokens !== tokens ||
         signature.nodeOverrides !== frameNodeOverrides ||
-        signature.instanceRigPosesByPath !== instanceRigPosesByPath
+        signature.instanceRigPosesByPath !== effectiveInstanceRigPosesByPath
       ) {
         cache.baseComponentNodesByPath.clear();
         cache.componentNodeMapsByPath.clear();
@@ -752,7 +755,7 @@ export async function applyCanvasAnimationFrameToSvg(
           timeMs: frame.animationTimeMs,
           tokens,
           nodeOverrides: frameNodeOverrides,
-          instanceRigPosesByPath,
+          instanceRigPosesByPath: effectiveInstanceRigPosesByPath,
           baseNodesByPath: cache.baseComponentNodesByPath,
           includeOffCanvasNodes: true,
         });
