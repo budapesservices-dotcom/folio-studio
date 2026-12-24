@@ -9,6 +9,10 @@ import type {
   ReversibleHoverOrigin,
 } from '../../engines/prototype/prototypeInteractionBridge';
 import type { PrototypeCanvasMode, PrototypeScopeRuntimeMemory } from './prototypeScopeRuntimeMemory';
+import type {
+  PrototypeMouseChannelFrame,
+  PrototypePhase3RuntimeHandle,
+} from '../../engines/prototype/prototypePhase3Runtime';
 
 interface PrototypeCanvasWorkspaceBridgeOptions {
   activeEditorId: EditorTarget;
@@ -203,6 +207,8 @@ export function usePrototypeCanvasWorkspaceBridge({
   const currentStateByScopeRef = useRef(new Map<string, string>());
   const hoverOriginsByScopeRef = useRef(new Map<string, Map<string, ReversibleHoverOrigin>>());
   const animationFrameIdsByScopeRef = useRef(new Map<string, number>());
+  const phase3RuntimeByScopeRef = useRef(new Map<string, PrototypePhase3RuntimeHandle>());
+  const prototypeMouseChannelsByScopeRef = useRef(new Map<string, PrototypeMouseChannelFrame>());
 
   useEffect(() => {
     let disposed = false;
@@ -286,12 +292,19 @@ export function usePrototypeCanvasWorkspaceBridge({
     ? componentScopeId
     : pageScopeId;
   const visible = visibilityByScope[activeScopeId] ?? false;
+  const disposePhase3Runtime = useCallback((scopeId: string) => {
+    phase3RuntimeByScopeRef.current.get(scopeId)?.dispose();
+    phase3RuntimeByScopeRef.current.delete(scopeId);
+    prototypeMouseChannelsByScopeRef.current.delete(scopeId);
+  }, []);
+
   const toggleVisibility = useCallback(() => {
+    if (visible) disposePhase3Runtime(activeScopeId);
     setVisibilityByScope((current) => ({
       ...current,
       [activeScopeId]: !(current[activeScopeId] ?? false),
     }));
-  }, [activeScopeId]);
+  }, [activeScopeId, disposePhase3Runtime, visible]);
 
   const pageMemory = uiMemoryByScopeRef.current[pageScopeId] ?? DEFAULT_PROTOTYPE_SCOPE_RUNTIME_MEMORY;
   const componentMemory = componentScopeId
@@ -492,6 +505,7 @@ export function usePrototypeCanvasWorkspaceBridge({
     runtime: PrototypeScopeEventRuntime,
   ) => {
     currentStateByScopeRef.current.set(scopeId, toStateId);
+    phase3RuntimeByScopeRef.current.get(scopeId)?.setActiveStateId(toStateId);
     void import('../../engines/prototype/prototypeInteractionBridge').then(({ runPrototypeScopeTransition }) =>
       runPrototypeScopeTransition(
         {
@@ -569,6 +583,7 @@ export function usePrototypeCanvasWorkspaceBridge({
     resolveNodeOverrides?: (stateId: string) => Readonly<Record<string, PrototypeNodeOverride>>,
     pageId?: string,
   ) => {
+    if (mode !== 'interact') disposePhase3Runtime(scopeId);
     if (mode === 'interact') {
       setScopeRuntimeStateOverrides(scopeId, null);
       updateScopeMemory(scopeId, { mode });
@@ -600,7 +615,7 @@ export function usePrototypeCanvasWorkspaceBridge({
     }).catch((error: unknown) => {
       console.error('FOLIO could not restore the Prototype Edit Mode preview:', error);
     });
-  }, [settleScopeAnimation, setScopeRuntimeStateOverrides, updateScopeMemory]);
+  }, [disposePhase3Runtime, settleScopeAnimation, setScopeRuntimeStateOverrides, updateScopeMemory]);
 
   const setPageMode = useCallback((mode: PrototypeCanvasMode) => setScopeMode(
     pageScopeId, mode, activePage.prototypeScope, pageDocument, 'main',
@@ -717,6 +732,62 @@ export function usePrototypeCanvasWorkspaceBridge({
     handleScopeEvent,
   ]);
 
+  const activeRuntimeMode = activeEditorId === 'component' && componentScopeId
+    ? componentMemory.mode
+    : pageMemory.mode;
+  const activeRuntimeScope = activeEditorId === 'component' && componentOwner
+    ? componentOwner.prototypeScope
+    : activePage.prototypeScope;
+  const activeRuntimeDocument = activeEditorId === 'component'
+    ? componentCanvasDocument
+    : pageDocument;
+  const activeRuntimeWorkspace = activeEditorId === 'component' ? 'component' : 'main';
+
+  useEffect(() => {
+    const scope = activeRuntimeScope;
+    const runtimeDocument = activeRuntimeDocument;
+    const scopeId = activeScopeId;
+    if (!visible || activeRuntimeMode !== 'interact' || !scope || !runtimeDocument ||
+        (!scope.followActiveTarget && !scope.mouseTracking)) {
+      disposePhase3Runtime(scopeId);
+      return;
+    }
+    let disposed = false;
+    let detach: PrototypePhase3RuntimeHandle | null = null;
+    const root = Array.from(window.document.querySelectorAll<SVGSVGElement>('svg.artboard'))
+      .find((element) => element.getAttribute('data-workspace') === activeRuntimeWorkspace) ?? null;
+    if (!root) return;
+    void import('../../engines/prototype/prototypePhase3Runtime').then((runtime) => {
+      if (disposed) return;
+      detach = runtime.attachPrototypePhase3Runtime({
+        scopeId,
+        scope,
+        document: runtimeDocument,
+        workspace: activeRuntimeWorkspace,
+        root,
+        initialStateId: currentStateByScopeRef.current.get(scopeId) ?? scope.initialStateId,
+        onMouseChannels: scope.mouseTracking
+          ? (channels) => { prototypeMouseChannelsByScopeRef.current.set(scopeId, channels); }
+          : undefined,
+      });
+      phase3RuntimeByScopeRef.current.set(scopeId, detach);
+    }).catch((error: unknown) => {
+      console.error('FOLIO could not load the lazy Prototype Phase 3 runtime:', error);
+    });
+    return () => {
+      disposed = true;
+      detach?.dispose();
+      if (phase3RuntimeByScopeRef.current.get(scopeId) === detach) {
+        phase3RuntimeByScopeRef.current.delete(scopeId);
+      }
+      prototypeMouseChannelsByScopeRef.current.delete(scopeId);
+    };
+  }, [
+    activeEditorId, activePage.prototypeScope, activeRuntimeDocument, activeRuntimeMode,
+    activeRuntimeScope, activeRuntimeWorkspace, activeScopeId, componentCanvasDocument,
+    componentOwner?.prototypeScope, disposePhase3Runtime, visible,
+  ]);
+
   useEffect(() => {
     if (pageMemory.mode !== 'interact' || typeof document === 'undefined') return;
     let disposed = false;
@@ -755,6 +826,11 @@ export function usePrototypeCanvasWorkspaceBridge({
   ]);
 
   useEffect(() => () => {
+    for (const [scopeId, runtime] of phase3RuntimeByScopeRef.current) {
+      runtime.dispose();
+      phase3RuntimeByScopeRef.current.delete(scopeId);
+    }
+    prototypeMouseChannelsByScopeRef.current.clear();
     for (const [scopeId, frameId] of animationFrameIdsByScopeRef.current) {
       if (typeof cancelAnimationFrame === 'function') cancelAnimationFrame(frameId);
       animationFrameIdsByScopeRef.current.delete(scopeId);
