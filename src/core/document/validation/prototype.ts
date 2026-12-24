@@ -457,7 +457,7 @@ function validatePrototypeAnimationBindingReferences(
           ...(machine.followConstraints ?? []),
         ].find((candidate) => candidate.id === target.constraintId);
         if (!constraint) {
-          return `Prototype binding "${binding.id}" references missing IK / Aim / Follow constraint "${mapping.target.constraintId}" in ${ownerLabel}.`;
+          return `Prototype binding "${binding.id}" references missing IK / Aim / Follow constraint "${target.constraintId}" in ${ownerLabel}.`;
         }
         if (binding.rigId && binding.rigId !== constraint.rigId) {
           return `Prototype binding "${binding.id}" maps a mouse channel to a constraint on a different Rig in ${ownerLabel}.`;
