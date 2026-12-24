@@ -756,12 +756,18 @@ export function usePrototypeCanvasWorkspaceBridge({
     ? componentCanvasDocument
     : pageDocument;
   const activeRuntimeWorkspace = activeEditorId === 'component' ? 'component' : 'main';
-  const activeRuntimeAnimations = activeEditorId === 'component'
-    ? componentOwner?.animations ?? []
-    : animations.filter((clip) => clip.pageId === activePage.id);
-  const activeRuntimeStateMachines = activeEditorId === 'component'
-    ? componentOwner?.stateMachines ?? []
-    : stateMachines.filter((machine) => machine.pageId === activePage.id);
+  const activeRuntimeAnimations = useMemo(
+    () => activeEditorId === 'component'
+      ? componentOwner?.animations ?? []
+      : animations.filter((clip) => clip.pageId === activePage.id),
+    [activeEditorId, activePage.id, animations, componentOwner?.animations],
+  );
+  const activeRuntimeStateMachines = useMemo(
+    () => activeEditorId === 'component'
+      ? componentOwner?.stateMachines ?? []
+      : stateMachines.filter((machine) => machine.pageId === activePage.id),
+    [activeEditorId, activePage.id, stateMachines, componentOwner?.stateMachines],
+  );
 
   useEffect(() => {
     const scope = activeRuntimeScope;

@@ -418,16 +418,22 @@ function validatePrototypeAnimationBindingReferences(
   machines: readonly AnimationStateMachine[],
   validRigIds: ReadonlySet<string>,
 ): string | null {
+  const bindings = Object.values(scope.animationBindings ?? {});
+  const machineIds = new Set(bindings.map((binding) => binding.stateMachineId));
+  if (machineIds.size > 1) {
+    return `Prototype scope "${ownerLabel}" binds more than one State Machine; use one deterministic machine per scope.`;
+  }
   const machineById = new Map(machines.map((machine) => [machine.id, machine]));
   const clipIds = new Set(clips.map((clip) => clip.id));
-  for (const binding of Object.values(scope.animationBindings ?? {})) {
+  for (const binding of bindings) {
     const machine = machineById.get(binding.stateMachineId);
     if (!machine) return `Prototype binding "${binding.id}" references missing State Machine "${binding.stateMachineId}" in ${ownerLabel}.`;
     if (binding.rigId && !validRigIds.has(binding.rigId)) {
       return `Prototype binding "${binding.id}" references missing Rig "${binding.rigId}" in ${ownerLabel}.`;
     }
-    if (binding.clipId && !clipIds.has(binding.clipId)) {
-      return `Prototype binding "${binding.id}" references missing Animation Clip "${binding.clipId}" in ${ownerLabel}.`;
+    if (binding.clipId && (!clipIds.has(binding.clipId) ||
+        !machine.states.some((state) => state.clipId === binding.clipId))) {
+      return `Prototype binding "${binding.id}" references an Animation Clip that is missing or is not assigned to a State Machine state in ${ownerLabel}.`;
     }
     const parameters = new Map(machine.parameters.map((parameter) => [parameter.id, parameter]));
     for (const [parameterId, value] of Object.entries(binding.parameterValues ?? {})) {
@@ -451,6 +457,9 @@ function validatePrototypeAnimationBindingReferences(
       if (target.kind === 'state-machine-parameter' &&
           parameters.get(target.parameterId)?.type !== 'number') {
         return `Prototype binding "${binding.id}" maps a mouse channel to missing or non-numeric parameter "${target.parameterId}" in ${ownerLabel}.`;
+      }
+      if (target.kind === 'facial-channel' && !binding.rigId) {
+        return `Prototype binding "${binding.id}" maps a mouse channel to Facial input without a target Rig in ${ownerLabel}.`;
       }
       if (target.kind === 'ik-target') {
         const constraint = [

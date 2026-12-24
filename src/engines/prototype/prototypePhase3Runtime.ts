@@ -170,7 +170,7 @@ export function attachPrototypePhase3Runtime(
   options: PrototypePhase3RuntimeOptions,
 ): PrototypePhase3RuntimeHandle {
   const {
-    scope, document, workspace, root, onMouseChannels,
+    scopeId, scope, document, workspace, root, onMouseChannels,
   } = options;
   const frameScopeKey = getCanvasAnimationFrameScopeKey(workspace, document.id);
   const follower = scope.followActiveTarget;
