@@ -20,6 +20,8 @@ export interface GlobalToolbarPanelTogglesProps {
   nodeLogicMinimized: boolean;
   animationWorkspaceOpen: boolean;
   codeWorkspaceOpen: boolean;
+  prototypeCanvasVisible: boolean;
+  onTogglePrototypeCanvas: () => void;
   onTogglePagesRack: () => void;
   onToggleComponentRack: () => void;
   onToggleTokensRack: () => void;
@@ -52,6 +54,8 @@ export function GlobalToolbarPanelToggles({
   nodeLogicMinimized,
   animationWorkspaceOpen,
   codeWorkspaceOpen,
+  prototypeCanvasVisible,
+  onTogglePrototypeCanvas,
   onTogglePagesRack,
   onToggleComponentRack,
   onToggleTokensRack,
@@ -157,6 +161,18 @@ export function GlobalToolbarPanelToggles({
           onMouseEnter={() => onUpdateToolbarHint('COMPONENT CANVAS', componentCanvasClosed || componentCanvasMinimized ? 'Open the Component Canvas window.' : 'Close the Component Canvas window.')}
         >
           <StudioIcon name="componentCanvas" />
+        </button>
+        <button
+          class={`global-panel-toggle prototype-canvas-header-toggle ${prototypeCanvasVisible ? 'active' : ''}`}
+          type="button"
+          data-testid="prototype-canvas-toggle"
+          title={prototypeCanvasVisible ? 'Hide Prototype Canvas' : 'Show Prototype Canvas'}
+          aria-label={prototypeCanvasVisible ? 'Hide Prototype Canvas' : 'Show Prototype Canvas'}
+          aria-pressed={prototypeCanvasVisible}
+          onClick={onTogglePrototypeCanvas}
+          onMouseEnter={() => onUpdateToolbarHint('PROTOTYPE CANVAS', 'Show or hide the Prototype Canvas dock in the active workspace.')}
+        >
+          <StudioIcon name="canvas" />
         </button>
         <button
           class={`global-panel-toggle node-logic-header-toggle ${nodeLogicOpen ? 'active' : ''}`}
