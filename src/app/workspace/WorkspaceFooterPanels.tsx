@@ -1,4 +1,3 @@
-import { getActivePage } from '../../core/document/project';
 import { PagesRackPanel } from './PagesRackPanel';
 import { MemoComponentRackPanel } from './ComponentRackPanel';
 import { StatusBar } from './StatusBar';
