@@ -1,7 +1,7 @@
 import type { RefObject } from 'preact';
 import type { ComponentDefinition } from '../../core/document/types';
-import { getActiveDocument, getActivePage } from '../../core/document/project';
-import { getComponentOverrideTargets } from '../../core/document/components';
+import type { getActiveDocument, getActivePage } from '../../core/document/project';
+import type { getComponentOverrideTargets } from '../../core/document/components';
 import type { EditorTarget } from '../editorContext';
 import type { NodeLogicOwnerContext } from './nodeLogicGraphHelpers';
 import type { useWorkspaceStores } from '../useWorkspaceStores';
