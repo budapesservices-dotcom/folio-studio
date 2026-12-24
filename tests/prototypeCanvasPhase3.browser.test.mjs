@@ -101,6 +101,7 @@ async function mountPhase3Runtime(browser, options = {}) {
     });
     root.dataset.workspace = 'main';
     document.body.appendChild(root);
+    const supplied = ${settings};
     const addNode = (id, x, y, width, height) => {
       const group = document.createElementNS(ns, 'g');
       group.setAttribute('data-node-id', id);
@@ -114,7 +115,9 @@ async function mountPhase3Runtime(browser, options = {}) {
     };
     const home = addNode('home-link', 30, 40, 110, 34);
     const about = addNode('about-link', 220, 40, 130, 34);
-    const indicator = addNode('nav-indicator', 30, 40, 110, 34);
+    const indicator = supplied.followActiveTarget?.indicatorNodeId
+      ? addNode(supplied.followActiveTarget.indicatorNodeId, 30, 40, 110, 34)
+      : null;
     const { attachPrototypePhase3Runtime } =
       await import('/src/engines/prototype/prototypePhase3Runtime.ts');
     const { subscribeCanvasAnimationFrame } =
@@ -124,7 +127,6 @@ async function mountPhase3Runtime(browser, options = {}) {
     const unsubscribe = subscribeCanvasAnimationFrame(scopeKey, (frame) => {
       frames.push(frame?.nodeOverrides ? { ...frame.nodeOverrides } : null);
     });
-    const supplied = ${settings};
     const scope = {
       schemaVersion: 1,
       scopeId: 'page:phase3-browser',
@@ -236,7 +238,7 @@ describe('Prototype Canvas Phase 3 runtime (real Chromium)', () => {
           motion: { easing: 'ease-out', durationMs: 120 },
         },
       });
-      expect(result.childCount).toBe(3);
+      expect(result.childCount).toBe(2);
       await fixture.browser.evaluate(
         'window.__folioPhase3Runtime.handle.setActiveStateId("about")',
       );
@@ -246,7 +248,7 @@ describe('Prototype Canvas Phase 3 runtime (real Chromium)', () => {
         indicatorExists: Boolean(window.__folioPhase3Runtime.root.querySelector('[data-node-id="nav-indicator"]')),
         frameCount: window.__folioPhase3Runtime.frames.length
       })`);
-      expect(after.childCount).toBe(3);
+      expect(after.childCount).toBe(2);
       expect(after.indicatorExists).toBe(false);
       expect(after.frameCount).toBe(1);
     } finally {
