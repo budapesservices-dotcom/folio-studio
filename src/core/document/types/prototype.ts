@@ -14,7 +14,9 @@ export type PrototypeMouseChannelName =
   | 'pointer.ny'
   | 'pointer.distance'
   | 'pointer.angle'
-  | 'pointer.idleMs';
+  | 'pointer.idleMs'
+  | 'pointer.zoneX'
+  | 'pointer.zoneY';
 
 export type PrototypeFacialExpression =
   | 'neutral' | 'happy' | 'sad' | 'angry' | 'surprised' | 'fearful';

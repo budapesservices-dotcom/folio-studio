@@ -1,7 +1,7 @@
 import type { FolioDocument } from '../../core/document/types';
 import type { DocumentRigsEvaluationResult } from '../rig';
 import type { PrototypeNodeOverride } from '../prototype/overrideResolution';
-export type CanvasAnimationFrameSource = 'component' | 'motion' | 'state-machine' | 'node-logic' | 'prototype';
+export type CanvasAnimationFrameSource = 'component' | 'motion' | 'state-machine' | 'node-logic' | 'prototype' | 'prototype-follow';
 export interface CanvasAnimationFrame {
   readonly document: FolioDocument;
   readonly rigs: DocumentRigsEvaluationResult | null;
@@ -16,6 +16,7 @@ const SOURCE_PRIORITY: Readonly<Record<CanvasAnimationFrameSource, number>> = {
   motion: 1,
   'state-machine': 2,
   prototype: 3,
+  'prototype-follow': 4,
 };
 const framesByScope = new Map<string, Map<CanvasAnimationFrameSource, CanvasAnimationFrame>>();
 const listenersByScope = new Map<string, Set<FrameListener>>();
@@ -48,11 +49,13 @@ function getActiveFrame(frames: Map<CanvasAnimationFrameSource, CanvasAnimationF
     };
   }
   const prototypeFrame = frames.get('prototype');
-  if (prototypeFrame) {
-    const baseFrame = winner ?? nodeLogicFrame ?? prototypeFrame;
+  const prototypeFollowFrame = frames.get('prototype-follow');
+  if (prototypeFrame || prototypeFollowFrame) {
+    const baseFrame = winner ?? nodeLogicFrame ?? prototypeFrame ?? prototypeFollowFrame!;
     const mergedOverrides: Record<string, PrototypeNodeOverride> = {
       ...(baseFrame.nodeOverrides ?? {}),
-      ...(prototypeFrame.nodeOverrides ?? {}),
+      ...(prototypeFrame?.nodeOverrides ?? {}),
+      ...(prototypeFollowFrame?.nodeOverrides ?? {}),
     };
     winner = {
       ...baseFrame,

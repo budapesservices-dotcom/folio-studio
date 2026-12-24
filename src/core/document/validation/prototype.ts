@@ -27,6 +27,7 @@ function hasOnlyKeys(value: Record<string, unknown>, allowed: readonly string[])
 
 const PROTOTYPE_MOUSE_CHANNELS = new Set([
   'pointer.nx', 'pointer.ny', 'pointer.distance', 'pointer.angle', 'pointer.idleMs',
+  'pointer.zoneX', 'pointer.zoneY',
 ]);
 const PROTOTYPE_FACIAL_EXPRESSIONS = new Set([
   'neutral', 'happy', 'sad', 'angry', 'surprised', 'fearful',

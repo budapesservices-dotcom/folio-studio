@@ -1,0 +1,422 @@
+import type {
+  FolioDocument,
+  PrototypeMouseTrackingConfig,
+  PrototypeScopeAST,
+} from '../../core/document/types';
+import type { PrototypeNodeOverride } from './overrideResolution';
+import {
+  getCanvasAnimationFrameScopeKey,
+  publishCanvasAnimationFrame,
+} from '../canvas/animationFrameBridge';
+
+export interface PrototypeMouseChannelFrame {
+  readonly 'pointer.nx': number;
+  readonly 'pointer.ny': number;
+  readonly 'pointer.distance': number;
+  readonly 'pointer.angle': number;
+  readonly 'pointer.idleMs': number;
+  readonly 'pointer.zoneX': number;
+  readonly 'pointer.zoneY': number;
+}
+
+export interface PrototypePointerSample {
+  readonly clientX: number;
+  readonly clientY: number;
+  readonly viewportWidth: number;
+  readonly viewportHeight: number;
+  readonly container?: { readonly left: number; readonly top: number; readonly width: number; readonly height: number };
+}
+
+export interface PrototypePhase3RuntimeOptions {
+  readonly scopeId: string;
+  readonly scope: PrototypeScopeAST;
+  readonly document: FolioDocument;
+  readonly workspace: 'main' | 'component';
+  readonly root: SVGSVGElement;
+  readonly initialStateId?: string;
+  readonly onMouseChannels?: (channels: PrototypeMouseChannelFrame) => void;
+}
+
+export interface PrototypePhase3RuntimeHandle {
+  setActiveStateId(stateId: string): void;
+  dispose(): void;
+}
+
+const clamp = (value: number, min: number, max: number): number =>
+  Math.min(max, Math.max(min, value));
+
+export function updatePrototypeHysteresisZone(
+  previous: -1 | 0 | 1,
+  value: number,
+  enter: number,
+  exit: number,
+  deadzone: number,
+): -1 | 0 | 1 {
+  if (!Number.isFinite(value) || !Number.isFinite(enter) || !Number.isFinite(exit) ||
+      !Number.isFinite(deadzone) || enter <= exit || exit < deadzone || deadzone < 0) return 0;
+  const next = Math.abs(value) <= deadzone ? 0 : value;
+  if (previous === 0) {
+    if (next >= enter) return 1;
+    if (next <= -enter) return -1;
+    return 0;
+  }
+  if (previous === 1) {
+    if (next <= -enter) return -1;
+    return next <= exit ? 0 : 1;
+  }
+  if (next >= enter) return 1;
+  return next >= -exit ? 0 : -1;
+}
+
+export function normalizePrototypePointer(
+  config: Pick<PrototypeMouseTrackingConfig, 'coordinateSpace' | 'normalization' | 'deadzone'>,
+  sample: PrototypePointerSample,
+): Pick<PrototypeMouseChannelFrame, 'pointer.nx' | 'pointer.ny' | 'pointer.distance' | 'pointer.angle'> {
+  const bounds = config.coordinateSpace === 'container' && sample.container
+    ? sample.container
+    : { left: 0, top: 0, width: sample.viewportWidth, height: sample.viewportHeight };
+  if (bounds.width <= 0 || bounds.height <= 0) {
+    return { 'pointer.nx': 0, 'pointer.ny': 0, 'pointer.distance': 0, 'pointer.angle': 0 };
+  }
+  const unitX = clamp((sample.clientX - bounds.left) / bounds.width, 0, 1);
+  const unitY = clamp((sample.clientY - bounds.top) / bounds.height, 0, 1);
+  const nx = config.normalization === 'signed' ? unitX * 2 - 1 : unitX;
+  const ny = config.normalization === 'signed' ? unitY * 2 - 1 : unitY;
+  const centerX = config.normalization === 'signed' ? nx : (nx - 0.5) * 2;
+  const centerY = config.normalization === 'signed' ? ny : (ny - 0.5) * 2;
+  const magnitude = Math.hypot(centerX, centerY);
+  const inDeadzone = magnitude <= config.deadzone;
+  return {
+    'pointer.nx': inDeadzone ? 0 : nx,
+    'pointer.ny': inDeadzone ? 0 : ny,
+    'pointer.distance': inDeadzone ? 0 : clamp(magnitude / Math.SQRT2, 0, 1),
+    'pointer.angle': inDeadzone ? 0 : Math.atan2(centerY, centerX),
+  };
+}
+
+function resolveActiveTargetNodeId(
+  scope: PrototypeScopeAST,
+  activeStateId: string,
+  nodeIds: ReadonlySet<string>,
+): string | null {
+  const activeTarget = scope.states[activeStateId]?.activeTargetNodeId;
+  const fallbackTarget = scope.followActiveTarget?.fallbackTargetNodeId;
+  const initialTarget = scope.states[scope.initialStateId]?.activeTargetNodeId;
+  for (const candidate of [activeTarget, fallbackTarget, initialTarget]) {
+    if (candidate && nodeIds.has(candidate)) return candidate;
+  }
+  return null;
+}
+
+function readSvgBounds(root: SVGSVGElement, element: Element): { x: number; y: number; width: number; height: number } | null {
+  const rect = element.getBoundingClientRect();
+  if (rect.width <= 0 || rect.height <= 0) return null;
+  const screenMatrix = root.getScreenCTM();
+  if (!screenMatrix) return null;
+  const inverse = screenMatrix.inverse();
+  const points = [
+    [rect.left, rect.top],
+    [rect.right, rect.top],
+    [rect.right, rect.bottom],
+    [rect.left, rect.bottom],
+  ].map(([x, y]) => {
+    const point = root.createSVGPoint();
+    point.x = x;
+    point.y = y;
+    return point.matrixTransform(inverse);
+  });
+  const xs = points.map((point) => point.x);
+  const ys = points.map((point) => point.y);
+  const left = Math.min(...xs);
+  const top = Math.min(...ys);
+  return {
+    x: left,
+    y: top,
+    width: Math.max(0, Math.max(...xs) - left),
+    height: Math.max(0, Math.max(...ys) - top),
+  };
+}
+
+function findNodeElement(root: SVGSVGElement, nodeId: string): SVGElement | null {
+  return Array.from(root.querySelectorAll<SVGElement>('[data-node-id]'))
+    .find((element) => element.getAttribute('data-node-id') === nodeId) ?? null;
+}
+
+function easeProgress(name: string, progress: number): number {
+  const t = clamp(progress, 0, 1);
+  if (name === 'linear') return t;
+  if (name === 'ease-in') return t * t;
+  if (name === 'ease-out') return 1 - (1 - t) * (1 - t);
+  if (name === 'ease-in-out') return t < 0.5 ? 2 * t * t : 1 - Math.pow(-2 * t + 2, 2) / 2;
+  return t * t * (3 - 2 * t);
+}
+
+function springProgress(progress: number, spring: NonNullable<NonNullable<PrototypeScopeAST['followActiveTarget']>['motion']['spring']>): number {
+  const t = clamp(progress, 0, 1);
+  const dampingRatio = spring.damping / (2 * Math.sqrt(spring.stiffness * (spring.mass ?? 1)));
+  const damped = Math.exp(-Math.max(0.01, dampingRatio) * 8 * t);
+  const oscillation = Math.cos(Math.sqrt(Math.max(0.01, spring.stiffness)) * 0.02 * t * 8);
+  return t === 1 ? 1 : clamp(1 - damped * oscillation, 0, 1.08);
+}
+
+function nearlyEqual(a: number, b: number): boolean {
+  return Math.abs(a - b) < 0.0005;
+}
+
+export function attachPrototypePhase3Runtime(
+  options: PrototypePhase3RuntimeOptions,
+): PrototypePhase3RuntimeHandle {
+  const {
+    scopeId, scope, document, workspace, root, onMouseChannels,
+  } = options;
+  const frameScopeKey = getCanvasAnimationFrameScopeKey(workspace, document.id);
+  const follower = scope.followActiveTarget;
+  const mouseConfig = scope.mouseTracking;
+  let activeStateId = options.initialStateId ?? scope.initialStateId;
+  let followerFrameId: number | null = null;
+  let mouseFrameId: number | null = null;
+  let disposed = false;
+  let reducedMotion = typeof window !== 'undefined' && typeof window.matchMedia === 'function'
+    ? window.matchMedia('(prefers-reduced-motion: reduce)').matches
+    : false;
+  let currentMouse: PrototypeMouseChannelFrame = {
+    'pointer.nx': 0, 'pointer.ny': 0, 'pointer.distance': 0,
+    'pointer.angle': 0, 'pointer.idleMs': 0, 'pointer.zoneX': 0, 'pointer.zoneY': 0,
+  };
+  let mouseTarget = currentMouse;
+  let zoneX: -1 | 0 | 1 = 0;
+  let zoneY: -1 | 0 | 1 = 0;
+  let lastPointerAt = 0;
+  let pointerInside = false;
+  let pointerPosition = { clientX: 0, clientY: 0 };
+  let tweenSequence = 0;
+  let mediaQuery: MediaQueryList | null = null;
+  let resizeObserver: ResizeObserver | null = null;
+  let mutationObserver: MutationObserver | null = null;
+  let observedTarget: Element | null = null;
+  let resizeHandler: (() => void) | null = null;
+  let scrollHandler: (() => void) | null = null;
+  let pointerMoveHandler: ((event: PointerEvent) => void) | null = null;
+  let pointerLeaveHandler: (() => void) | null = null;
+  let blurHandler: (() => void) | null = null;
+  let visibilityHandler: (() => void) | null = null;
+  let mediaChangeHandler: ((event: MediaQueryListEvent) => void) | null = null;
+
+  const publishFollower = (override: PrototypeNodeOverride | null) => {
+    const indicatorId = follower?.indicatorNodeId;
+    if (!indicatorId) return;
+    publishCanvasAnimationFrame(frameScopeKey, 'prototype-follow', override ? {
+      document, rigs: null, nodeOverrides: { [indicatorId]: override },
+    } : null);
+  };
+
+  const retargetFollower = () => {
+    if (!follower?.indicatorNodeId || disposed) return;
+    const indicator = findNodeElement(root, follower.indicatorNodeId);
+    if (!indicator) return;
+    const nodeIds = new Set(document.nodes.map((node) => node.id));
+    const targetId = resolveActiveTargetNodeId(scope, activeStateId, nodeIds);
+    const target = targetId ? findNodeElement(root, targetId) : null;
+    if (!target) {
+      publishFollower({ visible: false });
+      return;
+    }
+    const destination = readSvgBounds(root, target);
+    const current = readSvgBounds(root, indicator);
+    if (!destination || !current) return;
+    tweenSequence += 1;
+    const sequence = tweenSequence;
+    if (followerFrameId !== null && typeof cancelAnimationFrame === 'function') {
+      cancelAnimationFrame(followerFrameId);
+      followerFrameId = null;
+    }
+    const duration = reducedMotion ? 0 : clamp(follower.motion.durationMs, 0, 60000);
+    const startedAt = typeof performance !== 'undefined' ? performance.now() : Date.now();
+    const apply = (progress: number) => {
+      const eased = follower.motion.spring
+        ? springProgress(progress, follower.motion.spring)
+        : easeProgress(follower.motion.easing, progress);
+      const lerp = (from: number, to: number) => from + (to - from) * eased;
+      publishFollower({
+        visible: true,
+        x: lerp(current.x, destination.x),
+        y: lerp(current.y, destination.y),
+        width: lerp(current.width, destination.width),
+        height: lerp(current.height, destination.height),
+      });
+    };
+    if (duration <= 0 || typeof requestAnimationFrame !== 'function') {
+      apply(1);
+      return;
+    }
+    const tick = (now: number) => {
+      if (disposed || sequence !== tweenSequence) return;
+      const progress = clamp((now - startedAt) / duration, 0, 1);
+      apply(progress);
+      if (progress >= 1) {
+        followerFrameId = null;
+        return;
+      }
+      followerFrameId = requestAnimationFrame(tick);
+    };
+    followerFrameId = requestAnimationFrame(tick);
+  };
+
+  const updateObservedTarget = () => {
+    if (!follower?.indicatorNodeId || !resizeObserver) return;
+    const ids = new Set(document.nodes.map((node) => node.id));
+    const nextTargetId = resolveActiveTargetNodeId(scope, activeStateId, ids);
+    const next = nextTargetId ? findNodeElement(root, nextTargetId) : null;
+    if (observedTarget === next) return;
+    if (observedTarget) resizeObserver.unobserve(observedTarget);
+    observedTarget = next;
+    if (observedTarget) resizeObserver.observe(observedTarget);
+  };
+
+  if (follower?.indicatorNodeId) {
+    if (typeof ResizeObserver !== 'undefined') {
+      resizeObserver = new ResizeObserver(() => retargetFollower());
+      resizeObserver.observe(root);
+      updateObservedTarget();
+    }
+    if (typeof MutationObserver !== 'undefined') {
+      mutationObserver = new MutationObserver((records) => {
+        const structuralChange = records.some((record) =>
+          record.type === 'childList' ||
+          (record.type === 'attributes' && record.target !== findNodeElement(root, follower.indicatorNodeId)),
+        );
+        if (structuralChange) {
+          updateObservedTarget();
+          retargetFollower();
+        }
+      });
+      mutationObserver.observe(root, {
+        subtree: true,
+        childList: true,
+        attributes: true,
+        attributeFilter: ['data-node-id', 'transform', 'x', 'y', 'width', 'height', 'style', 'visibility'],
+      });
+    }
+    resizeHandler = () => retargetFollower();
+    scrollHandler = () => retargetFollower();
+    window.addEventListener('resize', resizeHandler, { passive: true });
+    window.addEventListener('scroll', scrollHandler, { passive: true, capture: true });
+    retargetFollower();
+  }
+
+  const publishMouse = () => onMouseChannels?.({ ...currentMouse });
+  const neutralMouse = (idleMs: number): PrototypeMouseChannelFrame => ({
+    'pointer.nx': 0, 'pointer.ny': 0, 'pointer.distance': 0,
+    'pointer.angle': 0, 'pointer.idleMs': idleMs, 'pointer.zoneX': 0, 'pointer.zoneY': 0,
+  });
+  const sampleMouseTarget = (now: number): PrototypeMouseChannelFrame => {
+    const idleMs = Math.max(0, now - lastPointerAt);
+    if (!pointerInside || idleMs >= (mouseConfig?.idleTimeoutMs ?? 0)) return neutralMouse(idleMs);
+    const bounds = mouseConfig?.coordinateSpace === 'container'
+      ? root.getBoundingClientRect()
+      : { left: 0, top: 0, width: window.innerWidth, height: window.innerHeight };
+    const normalized = normalizePrototypePointer(mouseConfig!, {
+      ...pointerPosition,
+      viewportWidth: window.innerWidth,
+      viewportHeight: window.innerHeight,
+      container: { left: bounds.left, top: bounds.top, width: bounds.width, height: bounds.height },
+    });
+    zoneX = updatePrototypeHysteresisZone(zoneX, normalized['pointer.nx'], mouseConfig!.hysteresis.enter, mouseConfig!.hysteresis.exit, mouseConfig!.deadzone);
+    zoneY = updatePrototypeHysteresisZone(zoneY, normalized['pointer.ny'], mouseConfig!.hysteresis.enter, mouseConfig!.hysteresis.exit, mouseConfig!.deadzone);
+    return {
+      ...normalized,
+      'pointer.idleMs': idleMs,
+      'pointer.zoneX': zoneX,
+      'pointer.zoneY': zoneY,
+    };
+  };
+
+  const scheduleMouseFrame = () => {
+    if (!mouseConfig || disposed || mouseFrameId !== null || typeof requestAnimationFrame !== 'function') return;
+    mouseFrameId = requestAnimationFrame(tickMouse);
+  };
+  const tickMouse = (now: number) => {
+    mouseFrameId = null;
+    if (disposed || !mouseConfig) return;
+    mouseTarget = sampleMouseTarget(now);
+    const amount = reducedMotion ? 1 : clamp(mouseConfig.smoothing, 0, 1);
+    let changed = false;
+    const next = { ...currentMouse };
+    for (const key of Object.keys(next) as Array<keyof PrototypeMouseChannelFrame>) {
+      const targetValue = mouseTarget[key];
+      const value = currentMouse[key] + (targetValue - currentMouse[key]) * amount;
+      if (!nearlyEqual(value, currentMouse[key])) changed = true;
+      next[key] = value;
+    }
+    currentMouse = next;
+    publishMouse();
+    const idleMs = Math.max(0, now - lastPointerAt);
+    const isMovingTowardTarget = Object.keys(currentMouse).some((key) =>
+      Math.abs(currentMouse[key as keyof PrototypeMouseChannelFrame] - mouseTarget[key as keyof PrototypeMouseChannelFrame]) > 0.001,
+    );
+    if (isMovingTowardTarget || (pointerInside && idleMs < mouseConfig.idleTimeoutMs)) scheduleMouseFrame();
+  };
+
+  if (mouseConfig) {
+    if (typeof window !== 'undefined' && typeof window.matchMedia === 'function') {
+      mediaQuery = window.matchMedia('(prefers-reduced-motion: reduce)');
+      mediaChangeHandler = (event) => {
+        reducedMotion = event.matches;
+        if (reducedMotion) {
+          currentMouse = sampleMouseTarget(performance.now());
+          publishMouse();
+        }
+        scheduleMouseFrame();
+      };
+      if (mediaQuery.addEventListener) mediaQuery.addEventListener('change', mediaChangeHandler);
+      else mediaQuery.addListener?.(mediaChangeHandler);
+    }
+    pointerMoveHandler = (event) => {
+      const bounds = mouseConfig.coordinateSpace === 'container'
+        ? root.getBoundingClientRect()
+        : { left: 0, top: 0, width: window.innerWidth, height: window.innerHeight };
+      pointerPosition = { clientX: event.clientX, clientY: event.clientY };
+      pointerInside = event.clientX >= bounds.left && event.clientX <= bounds.left + bounds.width &&
+        event.clientY >= bounds.top && event.clientY <= bounds.top + bounds.height;
+      lastPointerAt = performance.now();
+      scheduleMouseFrame();
+    };
+    pointerLeaveHandler = () => { pointerInside = false; scheduleMouseFrame(); };
+    blurHandler = pointerLeaveHandler;
+    visibilityHandler = () => { if (document.visibilityState === 'hidden') pointerLeaveHandler?.(); };
+    window.addEventListener('pointermove', pointerMoveHandler, { passive: true });
+    window.addEventListener('blur', blurHandler);
+    root.addEventListener('pointerleave', pointerLeaveHandler, { passive: true });
+    document.addEventListener('visibilitychange', visibilityHandler);
+  }
+
+  return {
+    setActiveStateId(stateId: string) {
+      if (disposed || !scope.states[stateId]) return;
+      activeStateId = stateId;
+      updateObservedTarget();
+      retargetFollower();
+    },
+    dispose() {
+      if (disposed) return;
+      disposed = true;
+      tweenSequence += 1;
+      if (followerFrameId !== null) cancelAnimationFrame(followerFrameId);
+      if (mouseFrameId !== null) cancelAnimationFrame(mouseFrameId);
+      resizeObserver?.disconnect();
+      mutationObserver?.disconnect();
+      if (resizeHandler) window.removeEventListener('resize', resizeHandler);
+      if (scrollHandler) window.removeEventListener('scroll', scrollHandler, true);
+      if (pointerMoveHandler) window.removeEventListener('pointermove', pointerMoveHandler);
+      if (blurHandler) window.removeEventListener('blur', blurHandler);
+      if (pointerLeaveHandler) root.removeEventListener('pointerleave', pointerLeaveHandler);
+      if (visibilityHandler) document.removeEventListener('visibilitychange', visibilityHandler);
+      if (mediaQuery && mediaChangeHandler) {
+        if (mediaQuery.removeEventListener) mediaQuery.removeEventListener('change', mediaChangeHandler);
+        else mediaQuery.removeListener?.(mediaChangeHandler);
+      }
+      publishFollower(null);
+      onMouseChannels?.(neutralMouse(0));
+    },
+  };
+}
