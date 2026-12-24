@@ -3,11 +3,10 @@ import {
   FOLIO_FORMAT_VERSION,
   FOLIO_LEGACY_FORMAT_VERSION,
   type AnimationClip,
-  type AnimationStateMachine,
   type ComponentDefinition,
   type DesignNode,
   type DesignTokenCollection,
-  type FolioDocument, type FolioPage,
+  type FolioDocument,
   type FolioProject,
   type FolioProjectV1,
 } from './types';
