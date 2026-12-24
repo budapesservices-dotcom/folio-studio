@@ -1,6 +1,7 @@
 import type { RefObject } from 'preact';
 import type { ComponentDefinition } from '../../core/document/types';
-import type { getActiveDocument, getActivePage } from '../../core/document/project';
+import { getActivePage } from '../../core/document/project';
+import type { getActiveDocument } from '../../core/document/project';
 import type { getComponentOverrideTargets } from '../../core/document/components';
 import type { EditorTarget } from '../editorContext';
 import type { NodeLogicOwnerContext } from './nodeLogicGraphHelpers';
@@ -44,7 +45,6 @@ export interface WorkspaceEditorSurfaceHostsProps {
   componentState: Stores['componentState'];
   activePageId: string;
   activeEditorId: EditorTarget;
-  activePage: ReturnType<typeof getActivePage>;
   componentDocument: ReturnType<typeof getActiveDocument>;
   focusedDocument: ReturnType<typeof getActiveDocument>;
   componentCanvasDocument: MotionBridge['componentCanvasDocument'];
@@ -60,7 +60,7 @@ export interface WorkspaceEditorSurfaceHostsProps {
   nodeLogicRightSidebarPortalRef: RefObject<HTMLDivElement>;
   mainCommandClient: Stores['mainCommandClient'];
   componentCommandClient: Stores['componentCommandClient'];
-  selectionSourceRef: RefObject<'layers' | 'canvas'>;
+  selectionSourceRef: { current: 'layers' | 'canvas' };
   windows: Windows;
   toolShell: ToolShell;
   designSystem: DesignSystem;
@@ -69,6 +69,9 @@ export interface WorkspaceEditorSurfaceHostsProps {
   componentMaster: ComponentMaster;
   quickInteractions: QuickInteractions;
   motion: MotionBridge['motion'];
+  pageActions: PageActions;
+  inspectorSelectedNode: MotionBridge['inspectorSelectedNode'];
+  inspectorSelectedNodes: MotionBridge['inspectorSelectedNodes'];
   stateMachine: MotionBridge['stateMachine'];
   motionAutoKeyBridge: MotionBridge['motionAutoKeyBridge'];
   pathStudio: CanvasPathStudioBridge;
@@ -103,7 +106,6 @@ export function WorkspaceEditorSurfaceHosts({
   componentState,
   activePageId,
   activeEditorId,
-  activePage,
   componentDocument,
   focusedDocument,
   componentCanvasDocument,
@@ -128,6 +130,9 @@ export function WorkspaceEditorSurfaceHosts({
   componentMaster,
   quickInteractions,
   motion,
+  pageActions,
+  inspectorSelectedNode,
+  inspectorSelectedNodes,
   stateMachine,
   motionAutoKeyBridge,
   pathStudio,
