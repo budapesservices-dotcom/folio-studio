@@ -1,3 +1,4 @@
+import { Fragment } from 'preact';
 import { getStudioToolMetadata } from '../../engines/canvas/tools/studioRegistry';
 import { MemoGlobalToolbar, WorkspacePreferencesRecoveryBanner } from './GlobalToolbar';
 import { ToolRail } from './ToolRail';
@@ -21,7 +22,7 @@ export function renderWorkspaceGlobalChrome({ workspace }: WorkspaceGlobalChrome
   } = workspace;
 
   return (
-    <>
+    <Fragment>
       <MemoGlobalToolbar
         projectName={state.project.metadata.name}
         isHydrating={isHydrating}
@@ -215,6 +216,6 @@ export function renderWorkspaceGlobalChrome({ workspace }: WorkspaceGlobalChrome
           },
         }}
       />
-    </>
+    </Fragment>
   );
 }
