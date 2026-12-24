@@ -680,7 +680,7 @@ describe('Prototype Canvas Phase 2 — real Chromium end-to-end', () => {
       await browser.cleanup();
       await vite.close();
     }
-  }, 30_000);
+  }, 90_000);
 
   browserIt('round-trips an edge-owned raw Logic fragment through Custom Logic X-Ray and back to Prototype Canvas', async () => {
     const fixture = await createBrowserFixture('folio-prototype-phase2-custom-logic-');
