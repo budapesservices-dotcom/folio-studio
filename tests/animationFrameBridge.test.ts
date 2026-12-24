@@ -185,4 +185,68 @@ describe('Canvas animation frame bridge — Component Instance isolation', () =>
     expect(received.at(-1)).toBeNull();
     stop();
   });
+  
+  it('preserves nested child slices when a parent or the root follower updates and clears', () => {
+    const scope = getCanvasAnimationFrameScopeKey('main', 'doc-prototype-follow-nested');
+    const document = { id: 'doc-prototype-follow-nested' } as FolioDocument;
+    const received: Array<CanvasAnimationFrame | null> = [];
+    const stop = subscribeCanvasAnimationFrame(scope, (frame) => received.push(frame));
+    const parentPath = 'page:home/hero';
+    const childPath = parentPath + '__nested';
+
+    const publishInstance = (instancePath: string, x: number) => {
+      publishCanvasAnimationFrameForInstance(
+        scope,
+        instancePath,
+        {
+          document,
+          rigs: null,
+          nodeOverrides: {
+            [instancePath + '__indicator']: { visible: true, x, y: 0, width: 20, height: 10 },
+          },
+        },
+        'prototype-follow',
+      );
+    };
+
+    const rootFrame = (x: number): CanvasAnimationFrame => ({
+      document,
+      rigs: null,
+      nodeOverrides: {
+        'page-indicator': { visible: true, x, y: 0, width: 24, height: 12 },
+      },
+    });
+
+    publishCanvasAnimationFrame(scope, 'prototype-follow', rootFrame(5));
+    publishInstance(parentPath, 10);
+    publishInstance(childPath, 30);
+    expect(received.at(-1)?.nodeOverrides).toMatchObject({
+      'page-indicator': { x: 5 },
+      [parentPath + '__indicator']: { x: 10 },
+      [childPath + '__indicator']: { x: 30 },
+    });
+
+    publishInstance(parentPath, 15);
+    expect(received.at(-1)?.nodeOverrides).toMatchObject({
+      'page-indicator': { x: 5 },
+      [parentPath + '__indicator']: { x: 15 },
+      [childPath + '__indicator']: { x: 30 },
+    });
+
+    clearCanvasAnimationFrameInstanceOverrides(scope, parentPath, 'prototype-follow');
+    expect(received.at(-1)?.nodeOverrides).toMatchObject({
+      'page-indicator': { x: 5 },
+      [childPath + '__indicator']: { x: 30 },
+    });
+
+    publishCanvasAnimationFrame(scope, 'prototype-follow', null);
+    expect(received.at(-1)?.nodeOverrides).toEqual({
+      [childPath + '__indicator']: { visible: true, x: 30, y: 0, width: 20, height: 10 },
+    });
+
+    clearCanvasAnimationFrameInstanceOverrides(scope, childPath, 'prototype-follow');
+    expect(received.at(-1)).toBeNull();
+    stop();
+  });
+
 });
