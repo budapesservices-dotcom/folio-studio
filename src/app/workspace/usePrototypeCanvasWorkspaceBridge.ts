@@ -13,7 +13,12 @@ import type {
 } from '../../core/document/types';
 import type { EditorTarget } from '../editorContext';
 import type { CanvasPrototypeEvent } from '../../engines/canvas/canvasTypes';
-import { getCanvasAnimationFrameScopeKey, publishCanvasAnimationFrame } from '../../engines/canvas/animationFrameBridge';
+import {
+  clearCanvasAnimationFrameInstanceOverrides,
+  getCanvasAnimationFrameScopeKey,
+  publishCanvasAnimationFrame,
+  publishCanvasAnimationFrameForInstance,
+} from '../../engines/canvas/animationFrameBridge';
 import type { PrototypeNodeOverride } from '../../engines/prototype/overrideResolution';
 import type {
   PrototypeScopeEventRuntime,
@@ -832,48 +837,154 @@ export function usePrototypeCanvasWorkspaceBridge({
     const scope = activeRuntimeScope;
     const runtimeDocument = activeRuntimeDocument;
     const scopeId = activeScopeId;
-    if (!visible || activeRuntimeMode !== 'interact' || !scope || !runtimeDocument ||
-        (!scope.followActiveTarget && !scope.mouseTracking && Object.keys(scope.animationBindings ?? {}).length === 0)) {
+    if (!visible || activeRuntimeMode !== 'interact' || !runtimeDocument) {
       disposePhase3Runtime(scopeId);
       return;
     }
+    const embeddedEntries = collectEmbeddedPrototypeComponentInstances(runtimeDocument, components)
+      .filter((entry) => Boolean(entry.component.prototypeScope));
+    const rootHasFeatures = Boolean(scope && (
+      scope.followActiveTarget ||
+      scope.mouseTracking ||
+      Object.keys(scope.animationBindings ?? {}).length > 0
+    ));
+    if (!scope && embeddedEntries.length === 0) {
+      disposePhase3Runtime(scopeId);
+      return;
+    }
+
     let disposed = false;
-    let detach: PrototypePhase3RuntimeHandle | null = null;
+    let detachRoot: PrototypePhase3RuntimeHandle | null = null;
+    const childHandlesByPath = new Map<string, PrototypePhase3RuntimeHandle>();
+    const childrenByParentPath = new Map<string, EmbeddedPrototypeComponentInstance[]>();
+    const latestContextByPath = new Map<string, PrototypeScopeRuntimeContext>();
+    const lastPublishedStateByPath = new Map<string, string>();
+    const frameScopeKey = getCanvasAnimationFrameScopeKey(activeRuntimeWorkspace, runtimeDocument.id);
+    for (const entry of embeddedEntries) {
+      const parentKey = entry.parentInstancePath ?? '';
+      const siblings = childrenByParentPath.get(parentKey) ?? [];
+      siblings.push(entry);
+      childrenByParentPath.set(parentKey, siblings);
+    }
+
+    const publishEmbeddedState = (entry: EmbeddedPrototypeRuntimeMeta, stateId: string) => {
+      const localOverrides = resolveStateOverrides(entry.scope, stateId);
+      const prefix = `${entry.instancePath}__`;
+      const scopedOverrides = Object.fromEntries(Object.entries(localOverrides).map(([nodeId, patch]) => [
+        `${prefix}${nodeId}`,
+        patch,
+      ]));
+      publishCanvasAnimationFrameForInstance(frameScopeKey, entry.instancePath, {
+        document: runtimeDocument,
+        rigs: null,
+        nodeOverrides: scopedOverrides,
+      });
+    };
+
+    const propagateParentContext = (parentPath: string, context: PrototypeScopeRuntimeContext) => {
+      latestContextByPath.set(parentPath, context);
+      for (const child of childrenByParentPath.get(parentPath) ?? []) {
+        childHandlesByPath.get(child.instancePath)?.setParentContext(context);
+      }
+    };
+
     const root = Array.from(window.document.querySelectorAll<SVGSVGElement>('svg.artboard'))
       .find((element) => element.getAttribute('data-workspace') === activeRuntimeWorkspace) ?? null;
     if (!root) return;
+
     void import('../../engines/prototype/prototypePhase3Runtime').then((runtime) => {
       if (disposed) return;
-      detach = runtime.attachPrototypePhase3Runtime({
-        scopeId,
-        scope,
-        document: runtimeDocument,
-        workspace: activeRuntimeWorkspace,
-        root,
-        initialStateId: currentStateByScopeRef.current.get(scopeId) ?? scope.initialStateId,
-        animations: activeRuntimeAnimations,
-        stateMachines: activeRuntimeStateMachines,
-        instancePath: scopeId,
-        onMouseChannels: scope.mouseTracking
-          ? (channels) => { prototypeMouseChannelsByScopeRef.current.set(scopeId, channels); }
-          : undefined,
-      });
-      phase3RuntimeByScopeRef.current.set(scopeId, detach);
+      if (scope && (rootHasFeatures || embeddedEntries.length > 0)) {
+        const rootInitialState = currentStateByScopeRef.current.get(scopeId);
+        detachRoot = runtime.attachPrototypePhase3Runtime({
+          scopeId,
+          scope,
+          document: runtimeDocument,
+          workspace: activeRuntimeWorkspace,
+          root,
+          ...(rootInitialState ? { initialStateId: rootInitialState } : {}),
+          animations: activeRuntimeAnimations,
+          stateMachines: activeRuntimeStateMachines,
+          instancePath: scopeId,
+          onMouseChannels: scope.mouseTracking
+            ? (channels) => { prototypeMouseChannelsByScopeRef.current.set(scopeId, channels); }
+            : undefined,
+          onRuntimeContext: (context) => propagateParentContext('', context),
+        });
+        phase3RuntimeByScopeRef.current.set(scopeId, detachRoot);
+        latestContextByPath.set('', detachRoot.getRuntimeContext());
+      }
+
+      for (const entry of embeddedEntries) {
+        if (disposed) break;
+        const childScope = entry.component.prototypeScope;
+        if (!childScope) continue;
+        const runtimeKey = `${childScope.scopeId}::instance::${entry.instancePath}`;
+        const metadata: EmbeddedPrototypeRuntimeMeta = { ...entry, runtimeKey, scope: childScope };
+        embeddedPrototypeRuntimeMetaByPathRef.current.set(entry.instancePath, metadata);
+        const parentKey = entry.parentInstancePath ?? '';
+        const parentHandle = entry.parentInstancePath
+          ? childHandlesByPath.get(entry.parentInstancePath) ?? null
+          : detachRoot;
+        const parentContext = parentHandle?.getRuntimeContext() ?? latestContextByPath.get(parentKey) ?? null;
+        const localStateId = currentStateByScopeRef.current.get(runtimeKey);
+        const childHandle = runtime.attachPrototypePhase3Runtime({
+          scopeId: runtimeKey,
+          scope: childScope,
+          document: entry.component.document,
+          frameDocument: runtimeDocument,
+          componentInstancePath: entry.instancePath,
+          workspace: activeRuntimeWorkspace,
+          root,
+          instancePath: entry.instancePath,
+          ...(localStateId ? { initialStateId: localStateId } : {}),
+          ...(parentContext ? { parentContext } : {}),
+          animations: entry.component.animations ?? [],
+          stateMachines: entry.component.stateMachines ?? [],
+          onMouseChannels: childScope.mouseTracking
+            ? (channels) => { prototypeMouseChannelsByScopeRef.current.set(runtimeKey, channels); }
+            : undefined,
+          onRuntimeContext: (context) => {
+            const previousState = lastPublishedStateByPath.get(entry.instancePath);
+            if (previousState !== context.activeStateId) {
+              lastPublishedStateByPath.set(entry.instancePath, context.activeStateId);
+              publishEmbeddedState(metadata, context.activeStateId);
+            }
+            propagateParentContext(entry.instancePath, context);
+          },
+        });
+        childHandlesByPath.set(entry.instancePath, childHandle);
+        phase3RuntimeByScopeRef.current.set(runtimeKey, childHandle);
+        latestContextByPath.set(entry.instancePath, childHandle.getRuntimeContext());
+        // The parent may have published its first context before this child mounted.
+        if (parentContext) childHandle.setParentContext(parentContext);
+      }
     }).catch((error: unknown) => {
       console.error('FOLIO could not load the lazy Prototype Phase 3 runtime:', error);
     });
+
     return () => {
       disposed = true;
-      detach?.dispose();
-      if (phase3RuntimeByScopeRef.current.get(scopeId) === detach) {
+      detachRoot?.dispose();
+      if (phase3RuntimeByScopeRef.current.get(scopeId) === detachRoot) {
         phase3RuntimeByScopeRef.current.delete(scopeId);
+      }
+      for (const [instancePath, handle] of childHandlesByPath) {
+        const metadata = embeddedPrototypeRuntimeMetaByPathRef.current.get(instancePath);
+        handle.dispose();
+        if (metadata) {
+          clearCanvasAnimationFrameInstanceOverrides(frameScopeKey, instancePath);
+          phase3RuntimeByScopeRef.current.delete(metadata.runtimeKey);
+          prototypeMouseChannelsByScopeRef.current.delete(metadata.runtimeKey);
+          embeddedPrototypeRuntimeMetaByPathRef.current.delete(instancePath);
+        }
       }
       prototypeMouseChannelsByScopeRef.current.delete(scopeId);
     };
   }, [
     activeEditorId, activePage.prototypeScope, activeRuntimeDocument, activeRuntimeMode,
     activeRuntimeScope, activeRuntimeWorkspace, activeScopeId, componentCanvasDocument,
-    componentOwner?.prototypeScope, disposePhase3Runtime, visible,
+    componentOwner?.prototypeScope, components, disposePhase3Runtime, visible,
     activeRuntimeAnimations, activeRuntimeStateMachines,
   ]);
 
