@@ -86,15 +86,16 @@ export function normalizePrototypePointer(
   const centerY = config.normalization === 'signed' ? ny : (ny - 0.5) * 2;
   const magnitude = Math.hypot(centerX, centerY);
   const inDeadzone = magnitude <= config.deadzone;
+  const neutralCoordinate = config.normalization === 'unit' ? 0.5 : 0;
   return {
-    'pointer.nx': inDeadzone ? 0 : nx,
-    'pointer.ny': inDeadzone ? 0 : ny,
+    'pointer.nx': inDeadzone ? neutralCoordinate : nx,
+    'pointer.ny': inDeadzone ? neutralCoordinate : ny,
     'pointer.distance': inDeadzone ? 0 : clamp(magnitude / Math.SQRT2, 0, 1),
     'pointer.angle': inDeadzone ? 0 : Math.atan2(centerY, centerX),
   };
 }
 
-function resolveActiveTargetNodeId(
+export function resolvePrototypeActiveTargetNodeId(
   scope: PrototypeScopeAST,
   activeStateId: string,
   nodeIds: ReadonlySet<string>,
@@ -188,7 +189,15 @@ export function attachPrototypePhase3Runtime(
   let zoneY: -1 | 0 | 1 = 0;
   let lastPointerAt = 0;
   let pointerInside = false;
+  let pointerLeftAt = 0;
   let pointerPosition = { clientX: 0, clientY: 0 };
+  let lastPointerSample: Pick<PrototypeMouseChannelFrame,
+    'pointer.nx' | 'pointer.ny' | 'pointer.distance' | 'pointer.angle'> = {
+      'pointer.nx': mouseConfig?.normalization === 'unit' ? 0.5 : 0,
+      'pointer.ny': mouseConfig?.normalization === 'unit' ? 0.5 : 0,
+      'pointer.distance': 0,
+      'pointer.angle': 0,
+    };
   let tweenSequence = 0;
   let mediaQuery: MediaQueryList | null = null;
   let resizeObserver: ResizeObserver | null = null;
@@ -215,7 +224,7 @@ export function attachPrototypePhase3Runtime(
     const indicator = findNodeElement(root, follower.indicatorNodeId);
     if (!indicator) return;
     const nodeIds = new Set(document.nodes.map((node) => node.id));
-    const targetId = resolveActiveTargetNodeId(scope, activeStateId, nodeIds);
+    const targetId = resolvePrototypeActiveTargetNodeId(scope, activeStateId, nodeIds);
     const target = targetId ? findNodeElement(root, targetId) : null;
     if (!target) {
       publishFollower({ visible: false });
@@ -306,28 +315,49 @@ export function attachPrototypePhase3Runtime(
 
   const publishMouse = () => onMouseChannels?.({ ...currentMouse });
   const neutralMouse = (idleMs: number): PrototypeMouseChannelFrame => ({
-    'pointer.nx': 0, 'pointer.ny': 0, 'pointer.distance': 0,
-    'pointer.angle': 0, 'pointer.idleMs': idleMs, 'pointer.zoneX': 0, 'pointer.zoneY': 0,
+    'pointer.nx': mouseConfig?.normalization === 'unit' ? 0.5 : 0,
+    'pointer.ny': mouseConfig?.normalization === 'unit' ? 0.5 : 0,
+    'pointer.distance': 0,
+    'pointer.angle': 0,
+    'pointer.idleMs': idleMs,
+    'pointer.zoneX': 0,
+    'pointer.zoneY': 0,
   });
   const sampleMouseTarget = (now: number): PrototypeMouseChannelFrame => {
     const idleMs = Math.max(0, now - lastPointerAt);
-    if (!pointerInside || idleMs >= (mouseConfig?.idleTimeoutMs ?? 0)) return neutralMouse(idleMs);
-    const bounds = mouseConfig?.coordinateSpace === 'container'
-      ? root.getBoundingClientRect()
-      : { left: 0, top: 0, width: window.innerWidth, height: window.innerHeight };
-    const normalized = normalizePrototypePointer(mouseConfig!, {
-      ...pointerPosition,
-      viewportWidth: window.innerWidth,
-      viewportHeight: window.innerHeight,
-      container: { left: bounds.left, top: bounds.top, width: bounds.width, height: bounds.height },
-    });
+    const idleDuration = pointerInside ? idleMs : mouseConfig!.idleTimeoutMs + Math.max(0, now - pointerLeftAt);
+    if (pointerInside && idleDuration < mouseConfig!.idleTimeoutMs) {
+      const bounds = mouseConfig!.coordinateSpace === 'container'
+        ? root.getBoundingClientRect()
+        : { left: 0, top: 0, width: window.innerWidth, height: window.innerHeight };
+      lastPointerSample = normalizePrototypePointer(mouseConfig!, {
+        ...pointerPosition,
+        viewportWidth: window.innerWidth,
+        viewportHeight: window.innerHeight,
+        container: { left: bounds.left, top: bounds.top, width: bounds.width, height: bounds.height },
+      });
+    }
+    const decayProgress = !pointerInside
+      ? clamp((now - pointerLeftAt) / mouseConfig!.idleDecayMs, 0, 1)
+      : clamp((idleDuration - mouseConfig!.idleTimeoutMs) / mouseConfig!.idleDecayMs, 0, 1);
+    const remaining = 1 - decayProgress;
+    const normalized = {
+      'pointer.nx': pointerInside && idleDuration < mouseConfig!.idleTimeoutMs
+        ? lastPointerSample['pointer.nx']
+        : neutralMouse(idleMs)['pointer.nx'] + (lastPointerSample['pointer.nx'] - neutralMouse(idleMs)['pointer.nx']) * remaining,
+      'pointer.ny': pointerInside && idleDuration < mouseConfig!.idleTimeoutMs
+        ? lastPointerSample['pointer.ny']
+        : neutralMouse(idleMs)['pointer.ny'] + (lastPointerSample['pointer.ny'] - neutralMouse(idleMs)['pointer.ny']) * remaining,
+      'pointer.distance': lastPointerSample['pointer.distance'] * remaining,
+      'pointer.angle': lastPointerSample['pointer.angle'] * remaining,
+    };
     zoneX = updatePrototypeHysteresisZone(zoneX, normalized['pointer.nx'], mouseConfig!.hysteresis.enter, mouseConfig!.hysteresis.exit, mouseConfig!.deadzone);
     zoneY = updatePrototypeHysteresisZone(zoneY, normalized['pointer.ny'], mouseConfig!.hysteresis.enter, mouseConfig!.hysteresis.exit, mouseConfig!.deadzone);
     return {
       ...normalized,
       'pointer.idleMs': idleMs,
-      'pointer.zoneX': zoneX,
-      'pointer.zoneY': zoneY,
+      'pointer.zoneX': pointerInside && decayProgress < 1 ? zoneX : 0,
+      'pointer.zoneY': pointerInside && decayProgress < 1 ? zoneY : 0,
     };
   };
 
@@ -339,22 +369,26 @@ export function attachPrototypePhase3Runtime(
     mouseFrameId = null;
     if (disposed || !mouseConfig) return;
     mouseTarget = sampleMouseTarget(now);
-    const amount = reducedMotion ? 1 : clamp(mouseConfig.smoothing, 0, 1);
-    let changed = false;
+    const amount = reducedMotion || mouseConfig.smoothing <= 0
+      ? 1
+      : clamp(mouseConfig.smoothing, 0, 1);
     const next = { ...currentMouse };
     for (const key of Object.keys(next) as Array<keyof PrototypeMouseChannelFrame>) {
       const targetValue = mouseTarget[key];
-      const value = currentMouse[key] + (targetValue - currentMouse[key]) * amount;
-      if (!nearlyEqual(value, currentMouse[key])) changed = true;
+      const value = key === 'pointer.idleMs' || key === 'pointer.zoneX' || key === 'pointer.zoneY'
+        ? targetValue
+        : currentMouse[key] + (targetValue - currentMouse[key]) * amount;
       next[key] = value;
     }
     currentMouse = next;
     publishMouse();
     const idleMs = Math.max(0, now - lastPointerAt);
     const isMovingTowardTarget = Object.keys(currentMouse).some((key) =>
+      key !== 'pointer.idleMs' &&
       Math.abs(currentMouse[key as keyof PrototypeMouseChannelFrame] - mouseTarget[key as keyof PrototypeMouseChannelFrame]) > 0.001,
     );
-    if (isMovingTowardTarget || (pointerInside && idleMs < mouseConfig.idleTimeoutMs)) scheduleMouseFrame();
+    if (isMovingTowardTarget || (pointerInside && idleMs < mouseConfig.idleTimeoutMs) ||
+        (!pointerInside && now - pointerLeftAt < mouseConfig.idleDecayMs)) scheduleMouseFrame();
   };
 
   if (mouseConfig) {
@@ -379,15 +413,20 @@ export function attachPrototypePhase3Runtime(
       pointerInside = event.clientX >= bounds.left && event.clientX <= bounds.left + bounds.width &&
         event.clientY >= bounds.top && event.clientY <= bounds.top + bounds.height;
       lastPointerAt = performance.now();
+      if (!pointerInside) pointerLeftAt = lastPointerAt;
       scheduleMouseFrame();
     };
-    pointerLeaveHandler = () => { pointerInside = false; scheduleMouseFrame(); };
+    pointerLeaveHandler = () => {
+      pointerInside = false;
+      pointerLeftAt = performance.now();
+      scheduleMouseFrame();
+    };
     blurHandler = pointerLeaveHandler;
-    visibilityHandler = () => { if (document.visibilityState === 'hidden') pointerLeaveHandler?.(); };
+    visibilityHandler = () => { if (window.document.visibilityState === 'hidden') pointerLeaveHandler?.(); };
     window.addEventListener('pointermove', pointerMoveHandler, { passive: true });
     window.addEventListener('blur', blurHandler);
     root.addEventListener('pointerleave', pointerLeaveHandler, { passive: true });
-    document.addEventListener('visibilitychange', visibilityHandler);
+    window.document.addEventListener('visibilitychange', visibilityHandler);
   }
 
   return {
@@ -410,7 +449,7 @@ export function attachPrototypePhase3Runtime(
       if (pointerMoveHandler) window.removeEventListener('pointermove', pointerMoveHandler);
       if (blurHandler) window.removeEventListener('blur', blurHandler);
       if (pointerLeaveHandler) root.removeEventListener('pointerleave', pointerLeaveHandler);
-      if (visibilityHandler) document.removeEventListener('visibilitychange', visibilityHandler);
+      if (visibilityHandler) window.document.removeEventListener('visibilitychange', visibilityHandler);
       if (mediaQuery && mediaChangeHandler) {
         if (mediaQuery.removeEventListener) mediaQuery.removeEventListener('change', mediaChangeHandler);
         else mediaQuery.removeListener?.(mediaChangeHandler);

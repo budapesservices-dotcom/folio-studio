@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import type { PrototypeMouseTrackingConfig, PrototypeScopeAST } from '../src/core/document/types';
 import {
   normalizePrototypePointer,
+  resolvePrototypeActiveTargetNodeId,
   updatePrototypeHysteresisZone,
 } from '../src/engines/prototype/prototypePhase3Runtime';
 
@@ -67,12 +68,25 @@ describe('Prototype Phase 3 active target selection', () => {
       transitions: {},
       followActiveTarget: { fallbackTargetNodeId: 'fallback-link', motion: { easing: 'ease-out', durationMs: 120 } },
     };
-    const resolve = (stateId: string, ids: ReadonlySet<string>) => {
-      const active = scope.states[stateId]?.activeTargetNodeId;
-      return [active, scope.followActiveTarget?.fallbackTargetNodeId, scope.states[scope.initialStateId]?.activeTargetNodeId]
-        .find((id) => id && ids.has(id)) ?? null;
-    };
-    expect(resolve('active', new Set(['fallback-link', 'home-link']))).toBe('fallback-link');
-    expect(resolve('active', new Set(['home-link']))).toBe('home-link');
+    expect(resolvePrototypeActiveTargetNodeId(scope, 'active', new Set(['fallback-link', 'home-link'])))
+      .toBe('fallback-link');
+    expect(resolvePrototypeActiveTargetNodeId(scope, 'active', new Set(['home-link'])))
+      .toBe('home-link');
+    expect(resolvePrototypeActiveTargetNodeId(scope, 'active', new Set(['not-a-target'])))
+      .toBeNull();
+  });
+});
+
+
+describe('Prototype Phase 3 unit normalization', () => {
+  it('uses the center as neutral coordinates for unit normalization', () => {
+    const channels = normalizePrototypePointer({
+      coordinateSpace: 'viewport',
+      normalization: 'unit',
+      deadzone: 0.05,
+    }, { clientX: 500, clientY: 250, viewportWidth: 1000, viewportHeight: 500 });
+    expect(channels['pointer.nx']).toBe(0.5);
+    expect(channels['pointer.ny']).toBe(0.5);
+    expect(channels['pointer.distance']).toBe(0);
   });
 });

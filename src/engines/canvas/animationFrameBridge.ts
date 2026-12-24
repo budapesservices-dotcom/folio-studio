@@ -26,7 +26,7 @@ function getActiveFrame(frames: Map<CanvasAnimationFrameSource, CanvasAnimationF
   if (!frames) return null;
   let winner: CanvasAnimationFrame | null = null, winnerPriority = -1;
   for (const [source, frame] of frames) {
-    if (source === 'node-logic' || source === 'prototype') continue;
+    if (source === 'node-logic' || source === 'prototype' || source === 'prototype-follow') continue;
     const priority = SOURCE_PRIORITY[source];
     if (priority > winnerPriority) {
       winner = frame;
