@@ -21,6 +21,7 @@ export function WorkspaceFooterPanels({ workspace }: WorkspaceFooterPanelsProps)
   } = workspace;
 
   return (
+    <>
       <PagesRackPanel
         panelRef={toolShell.pagesRackRef} open={windows.pagesRackOpen} pages={pages} activePageId={activePageId}
         applications={projectApplications} activeApplicationId={activeApplication.id}
@@ -96,5 +97,6 @@ export function WorkspaceFooterPanels({ workspace }: WorkspaceFooterPanelsProps)
         onApplyTemplatePackage={pageActions.applyTemplatePackage}
         onNotice={setNotice}
       />
+    </>
   );
 }
