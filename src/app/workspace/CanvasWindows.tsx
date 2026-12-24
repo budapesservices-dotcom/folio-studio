@@ -779,6 +779,8 @@ export function MainCanvasWindow({
                   )}
                 </div>
               )}
+            </div>
+            <div class="canvas-window-tools">
               {prototypeCanvasToggleEnabled && onTogglePrototypeCanvas && (
                 <label class="prototype-canvas-workspace-toggle">
                   <input
@@ -790,8 +792,6 @@ export function MainCanvasWindow({
                   <span>Show Prototype Canvas</span>
                 </label>
               )}
-            </div>
-            <div class="canvas-window-tools">
               {selectedNodeIds.length > 1 && (
                 <div class="main-canvas-alignment-full">
                   <AlignmentTools
@@ -1439,18 +1439,18 @@ export function ComponentCanvasWindow({
                 Retry durable Component Canvas cleanup
               </button>
             )}
-            {prototypeCanvasToggleEnabled && onTogglePrototypeCanvas && (
-              <label class="prototype-canvas-workspace-toggle">
-                <input
-                  type="checkbox"
-                  data-testid="prototype-canvas-toggle"
-                  checked={prototypeCanvasVisible}
-                  onChange={onTogglePrototypeCanvas}
-                />
-                <span>Show Prototype Canvas</span>
-              </label>
-            )}
             <div class="canvas-window-tools component-canvas-window-tools">
+              {prototypeCanvasToggleEnabled && onTogglePrototypeCanvas && (
+                <label class="prototype-canvas-workspace-toggle">
+                  <input
+                    type="checkbox"
+                    data-testid="prototype-canvas-toggle"
+                    checked={prototypeCanvasVisible}
+                    onChange={onTogglePrototypeCanvas}
+                  />
+                  <span>Show Prototype Canvas</span>
+                </label>
+              )}
               {onOpenAnimationWorkspace && (
                 <>
                 <div
