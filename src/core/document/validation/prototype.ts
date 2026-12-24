@@ -525,3 +525,20 @@ export function validatePrototypeScopes(
   }
   return null;
 }
+
+/** Project-level adapter kept here so the main validation orchestrator stays bounded. */
+export function validatePrototypeProjectScopes(
+  pages: unknown,
+  components: readonly ComponentDefinition[],
+  animations: unknown,
+  stateMachines: unknown,
+): string | null {
+  return validatePrototypeScopes(
+    pages as FolioPage[],
+    components,
+    {
+      animations: animations as AnimationClip[] | undefined,
+      stateMachines: stateMachines as AnimationStateMachine[] | undefined,
+    },
+  );
+}
