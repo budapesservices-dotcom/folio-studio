@@ -802,7 +802,7 @@ export function usePrototypeCanvasWorkspaceBridge({
         workspace,
         resolveStateOverrides(embedded.scope, stateId),
         event,
-        fallbackDocument,
+        fallbackDocument ?? undefined,
       );
       return;
     }
@@ -813,7 +813,7 @@ export function usePrototypeCanvasWorkspaceBridge({
       workspace,
       ambientOverrides,
       event,
-      fallbackDocument,
+      fallbackDocument ?? undefined,
     );
   }, [currentStateForScope, handleScopeEvent]);
 
