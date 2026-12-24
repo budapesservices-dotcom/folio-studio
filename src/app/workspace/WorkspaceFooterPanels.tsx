@@ -8,7 +8,7 @@ interface WorkspaceFooterPanelsProps {
   workspace: WorkspaceApplicationController;
 }
 
-export function WorkspaceFooterPanels({ workspace }: WorkspaceFooterPanelsProps) {
+export function renderWorkspaceFooterPanels({ workspace }: WorkspaceFooterPanelsProps) {
   const {
     activeEditorId, setActiveEditorId, notice, setNotice, selectionSourceRef,
     clipboardRef, state, componentState, mainCommandClient, getCommandClient,
