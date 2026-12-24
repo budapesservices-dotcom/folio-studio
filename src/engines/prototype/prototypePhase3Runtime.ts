@@ -9,8 +9,10 @@ import type { PrototypeAnimationBindingRuntimeHandle } from './prototypeAnimatio
 import type { PrototypeScopeRuntimeContext } from './prototypeScopeInheritance';
 import type { PrototypeNodeOverride } from './overrideResolution';
 import {
+  clearCanvasAnimationFrameInstanceOverrides,
   getCanvasAnimationFrameScopeKey,
   publishCanvasAnimationFrame,
+  publishCanvasAnimationFrameForInstance,
 } from '../canvas/animationFrameBridge';
 
 export interface PrototypeMouseChannelFrame {
@@ -269,6 +271,27 @@ export function attachPrototypePhase3Runtime(
     const indicatorId = follower?.indicatorNodeId;
     if (!indicatorId) return;
     const overrideId = componentInstancePath ? `${componentInstancePath}__${indicatorId}` : indicatorId;
+    if (componentInstancePath) {
+      if (override) {
+        publishCanvasAnimationFrameForInstance(
+          frameScopeKey,
+          componentInstancePath,
+          {
+            document: options.frameDocument ?? document,
+            rigs: null,
+            nodeOverrides: { [overrideId]: override },
+          },
+          'prototype-follow',
+        );
+      } else {
+        clearCanvasAnimationFrameInstanceOverrides(
+          frameScopeKey,
+          componentInstancePath,
+          'prototype-follow',
+        );
+      }
+      return;
+    }
     publishCanvasAnimationFrame(frameScopeKey, 'prototype-follow', override ? {
       document: options.frameDocument ?? document,
       rigs: null,
