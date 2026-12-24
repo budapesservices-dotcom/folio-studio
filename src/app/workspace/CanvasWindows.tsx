@@ -1138,10 +1138,6 @@ export function MainCanvasWindow({
             {prototypeCanvasToggleEnabled && prototypeCanvasVisible && prototypeCanvasDockProps && (
               <PrototypeCanvasDock {...prototypeCanvasDockProps} />
             )}
-            </div>
-            {prototypeCanvasToggleEnabled && prototypeCanvasVisible && prototypeCanvasDockProps && (
-              <PrototypeCanvasDock {...prototypeCanvasDockProps} />
-            )}
           </div>
         </FloatingWindow>
       )}
@@ -1697,6 +1693,10 @@ export function ComponentCanvasWindow({
               <div class="component-canvas-empty" role="status">
                 No active component document.
               </div>
+            )}
+            </div>
+            {prototypeCanvasToggleEnabled && prototypeCanvasVisible && prototypeCanvasDockProps && (
+              <PrototypeCanvasDock {...prototypeCanvasDockProps} />
             )}
           </div>
         </FloatingWindow>
