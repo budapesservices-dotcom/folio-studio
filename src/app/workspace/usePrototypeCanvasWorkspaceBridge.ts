@@ -572,6 +572,8 @@ export function usePrototypeCanvasWorkspaceBridge({
     toStateId: string,
     transition: PrototypeTransitionEdge,
     runtime: PrototypeScopeEventRuntime,
+    instancePath?: string,
+    frameDocument?: FolioDocument,
   ) => {
     currentStateByScopeRef.current.set(scopeId, toStateId);
     phase3RuntimeByScopeRef.current.get(scopeId)?.setActiveStateId(toStateId);
@@ -589,7 +591,7 @@ export function usePrototypeCanvasWorkspaceBridge({
           setScopeRuntimeStateOverrides,
           recordDebug: recordPrototypeBridgeDebug,
         },
-        { scopeId, scope, document, workspace, ambientOverrides, fromStateId, toStateId, transition, runtime },
+        { scopeId, scope, document, frameDocument, instancePath, workspace, ambientOverrides, fromStateId, toStateId, transition, runtime },
       ),
     ).catch((error: unknown) => {
       console.error('FOLIO could not load the Prototype transition runner:', error);
@@ -604,6 +606,7 @@ export function usePrototypeCanvasWorkspaceBridge({
     workspace: 'main' | 'component',
     ambientOverrides: Readonly<Record<string, PrototypeNodeOverride>>,
     event: CanvasPrototypeEvent,
+    frameDocument?: FolioDocument,
   ) => {
     const eventMemory = uiMemoryByScopeRef.current[scopeId] ?? DEFAULT_PROTOTYPE_SCOPE_RUNTIME_MEMORY;
     if (!scope || eventMemory.mode !== 'interact') return;
@@ -613,6 +616,7 @@ export function usePrototypeCanvasWorkspaceBridge({
         scopeId,
         scope,
         document,
+        frameDocument,
         workspace,
         ambientOverrides,
         event,
