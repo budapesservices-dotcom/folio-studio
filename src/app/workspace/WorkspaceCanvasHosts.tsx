@@ -32,6 +32,7 @@ export function WorkspaceCanvasHosts({ workspace }: WorkspaceCanvasHostsProps) {
   } = workspace;
 
   return (
+    <>
       <MainCanvasWindow
         visible={mainCanvasVisible}
         minimized={windows.canvasMinimized}
@@ -251,5 +252,6 @@ export function WorkspaceCanvasHosts({ workspace }: WorkspaceCanvasHostsProps) {
         runtimeExplicitNodeOverrides={activeLogicRuntime?.explicitNodeOverrides}
         rigEditor={rigEditor}
       />
+    </>
   );
 }
