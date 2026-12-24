@@ -51,24 +51,23 @@ export function resolvePrototypeParentScopeInheritance(
   const local = Object.fromEntries(
     Object.entries(localChannels).filter(([, value]) => Number.isFinite(value)),
   );
+  const parentPath = parent?.instancePath.trim() ?? '';
+  if (parent && (!parentPath || parentPath === childInstancePath ||
+      parent.ancestry.includes(childInstancePath) ||
+      new Set(parent.ancestry).size !== parent.ancestry.length ||
+      parent.ancestry.includes(parentPath))) {
+    return { ok: false, reason: 'cycle' };
+  }
+  if (parent && parent.ancestry.length + 1 > MAX_LOGIC_EXECUTION_STEPS) {
+    return { ok: false, reason: 'step-budget' };
+  }
   if (!inheritance || !parent) {
     return {
       ok: true,
       activeStateId: localActiveStateId ?? input.defaultStateId,
       channels: local,
-      ancestry: parent ? [...parent.ancestry, parent.instancePath] : [],
+      ancestry: parent ? [...parent.ancestry, parentPath] : [],
     };
-  }
-
-  const parentPath = parent.instancePath.trim();
-  if (!parentPath || parentPath === childInstancePath ||
-      parent.ancestry.includes(childInstancePath) ||
-      new Set(parent.ancestry).size !== parent.ancestry.length ||
-      parent.ancestry.includes(parentPath)) {
-    return { ok: false, reason: 'cycle' };
-  }
-  if (parent.ancestry.length + 1 > MAX_LOGIC_EXECUTION_STEPS) {
-    return { ok: false, reason: 'step-budget' };
   }
 
   let inheritedStateId: string | undefined;
