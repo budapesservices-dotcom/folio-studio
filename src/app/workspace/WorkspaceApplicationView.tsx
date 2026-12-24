@@ -1,9 +1,9 @@
 import type { JSX } from 'preact';
 import { DEFAULT_TOOLBAR_HINT } from '../ToolbarHintBar';
 import { isNodeLogicWorkspaceActive } from './workspaceWindowVisibility';
-import { WorkspaceGlobalChrome } from './WorkspaceGlobalChrome';
-import { WorkspaceCanvasHosts } from './WorkspaceCanvasHosts';
-import { WorkspaceFooterPanels } from './WorkspaceFooterPanels';
+import { renderWorkspaceGlobalChrome } from './WorkspaceGlobalChrome';
+import { renderWorkspaceCanvasHosts } from './WorkspaceCanvasHosts';
+import { renderWorkspaceFooterPanels } from './WorkspaceFooterPanels';
 import type { WorkspaceApplicationController } from '../WorkspaceApplicationController';
 
 interface WorkspaceApplicationViewProps {
@@ -33,9 +33,9 @@ export function WorkspaceApplicationView({ workspace }: WorkspaceApplicationView
         }
       }}
     >
-      <WorkspaceGlobalChrome workspace={workspace} />
-      <WorkspaceCanvasHosts workspace={workspace} />
-      <WorkspaceFooterPanels workspace={workspace} />
+      {renderWorkspaceGlobalChrome(workspace)}
+      {renderWorkspaceCanvasHosts(workspace)}
+      {renderWorkspaceFooterPanels(workspace)}
     </div>
   );
 }
