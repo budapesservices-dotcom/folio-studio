@@ -754,6 +754,10 @@ export function App() {
             windows.focusWindow('main-canvas');
             setActiveEditorId('main');
           },
+          onFocusStudio: () => {
+            windows.focusWindow('main-canvas');
+            setActiveEditorId('main');
+          },
         }}
       />
 
