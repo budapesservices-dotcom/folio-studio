@@ -182,7 +182,7 @@ export function WorkspaceMainCanvasHost({
           commandClient: mainCommandClient,
           onClose: prototypeBridge.toggleVisibility,
           onSelectStatePreview: prototypeBridge.secondaryHostProps.onSelectPrototypeStatePreview,
-          onNotice: setNotice,
+          onNotice,
         }}
         instanceRigPosesByPath={rigEditor.instanceRigPosesByPath}
         rigEditor={rigEditor.mainCanvasRigEditorProps}
