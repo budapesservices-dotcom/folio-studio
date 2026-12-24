@@ -539,7 +539,6 @@ export interface MainCanvasWindowProps {
 export function MainCanvasWindow({
   prototypeCanvasVisible = false,
   prototypeCanvasToggleEnabled = false,
-  onTogglePrototypeCanvas,
   prototypeCanvasDockProps,
   prototypeMode = 'edit',
   editingStateLabel = null,
@@ -1258,7 +1257,6 @@ export interface ComponentCanvasWindowProps {
 export function ComponentCanvasWindow({
   prototypeCanvasVisible = false,
   prototypeCanvasToggleEnabled = false,
-  onTogglePrototypeCanvas,
   prototypeCanvasDockProps,
   prototypeMode = 'edit',
   editingStateLabel = null,
