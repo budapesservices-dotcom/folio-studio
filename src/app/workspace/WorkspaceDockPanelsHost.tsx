@@ -110,6 +110,7 @@ export function WorkspaceDockPanelsHost({
   onNotice,
 }: WorkspaceDockPanelsHostProps) {
   return (
+    <>
       <PagesRackPanel
         panelRef={toolShell.pagesRackRef} open={windows.pagesRackOpen} pages={pages} activePageId={activePageId}
         applications={projectApplications} activeApplicationId={activeApplication.id}
@@ -185,5 +186,6 @@ export function WorkspaceDockPanelsHost({
         onApplyTemplatePackage={pageActions.applyTemplatePackage}
         onNotice={setNotice}
       />
-    );
+    </>
+  );
 }
