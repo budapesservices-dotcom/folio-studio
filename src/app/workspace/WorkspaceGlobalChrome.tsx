@@ -9,11 +9,11 @@ interface WorkspaceGlobalChromeProps {
   workspace: WorkspaceApplicationController;
 }
 
-export function WorkspaceGlobalChrome({ workspace }: WorkspaceGlobalChromeProps) {
+export function renderWorkspaceGlobalChrome({ workspace }: WorkspaceGlobalChromeProps) {
   const {
     activeEditorId, setActiveEditorId, setNotice, nodeLogicLeftSidebarPortalRef,
     clipboardRef, state, windows, workspaceToolMode, effectiveToolEditorId,
-    panelResize, toolShell, activeDocument, fileLifecycle, isHydrating,
+    panelResize, toolShell, fileLifecycle, isHydrating,
     focusedEditor, focusedDocument, focusedPage, layerContextLabel, layerContextTitle,
     focusedCommandClient, layers, dialogs, mergedWorkspaceAssets, selectionActions,
     activeStudioActions, pageActions, designSystem, globalMenuActions, rigEditor,
