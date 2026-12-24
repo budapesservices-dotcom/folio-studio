@@ -21,6 +21,7 @@ export function WorkspaceGlobalChrome({ workspace }: WorkspaceGlobalChromeProps)
   } = workspace;
 
   return (
+    <>
       <MemoGlobalToolbar
         projectName={state.project.metadata.name}
         isHydrating={isHydrating}
@@ -214,5 +215,6 @@ export function WorkspaceGlobalChrome({ workspace }: WorkspaceGlobalChromeProps)
           },
         }}
       />
+    </>
   );
 }
