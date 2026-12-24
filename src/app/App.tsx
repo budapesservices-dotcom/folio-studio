@@ -35,6 +35,8 @@ import { usePrototypeCanvasWorkspaceBridge } from './workspace/usePrototypeCanva
 import { useWorkspaceLogicRuntimeSnapshot } from './workspace/useWorkspaceLogicRuntimeSnapshot';
 import { WorkspaceGlobalChromeHost } from './workspace/WorkspaceGlobalChromeHost';
 import { WorkspaceMainCanvasHost } from './workspace/WorkspaceMainCanvasHost';
+import { WorkspaceSecondaryWindowsHost } from './workspace/WorkspaceSecondaryWindowsHost';
+import { WorkspaceInspectorHost } from './workspace/WorkspaceInspectorHost';
 import { WorkspaceLayersPanelHost } from './workspace/WorkspaceLayersPanelHost';
 import { WorkspaceDockPanelsHost } from './workspace/WorkspaceDockPanelsHost';
 
