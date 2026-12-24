@@ -19,6 +19,10 @@ export interface PrototypeAnimationBindingRuntimeOptions {
   readonly scopeId: string;
   readonly scope: PrototypeScopeAST;
   readonly document: FolioDocument;
+  /** Main Canvas document for a Component Instance animation binding. */
+  readonly frameDocument?: FolioDocument;
+  /** Concrete Component Instance path; rig poses stay isolated to this instance. */
+  readonly componentInstancePath?: string;
   readonly clips: readonly AnimationClip[];
   readonly stateMachines: readonly AnimationStateMachine[];
   readonly workspace: 'main' | 'component';
@@ -86,7 +90,11 @@ export async function attachPrototypeAnimationBindingRuntime(
     import('../animation/stateMachine'),
     import('../animation/characterRuntime'),
   ]);
-  const frameScopeKey = getCanvasAnimationFrameScopeKey(options.workspace, options.document.id);
+  const frameScopeKey = getCanvasAnimationFrameScopeKey(
+    options.workspace,
+    options.frameDocument?.id ?? options.document.id,
+  );
+  const componentInstancePath = options.componentInstancePath;
   const runtime: { state: StateMachineRuntimeState; previousCharacterState: CharacterRuntimePlaybackState | null } = {
     state: stateMachineRuntime.createStateMachineRuntimeState(machine),
     previousCharacterState: null,
@@ -212,10 +220,20 @@ export async function attachPrototypeAnimationBindingRuntime(
     runtime.state = result.evaluation.nextState;
     runtime.previousCharacterState = result.nextState;
     secondaryMotionState = result.evaluation.secondaryMotionState;
-    publishCanvasAnimationFrame(frameScopeKey, 'state-machine', {
-      document: result.evaluation.document,
-      rigs: result.evaluation.rigs,
-    });
+    if (componentInstancePath && options.frameDocument) {
+      publishCanvasAnimationFrame(frameScopeKey, 'prototype-state-machine', {
+        document: options.frameDocument,
+        rigs: null,
+        instanceRigPosesByPath: {
+          [componentInstancePath]: result.evaluation.blendedBonePoses,
+        },
+      });
+    } else {
+      publishCanvasAnimationFrame(frameScopeKey, 'state-machine', {
+        document: result.evaluation.document,
+        rigs: result.evaluation.rigs,
+      });
+    }
     if (typeof requestAnimationFrame === 'function') frameId = requestAnimationFrame(tick);
   };
 
@@ -238,7 +256,13 @@ export async function attachPrototypeAnimationBindingRuntime(
       disposed = true;
       if (frameId !== null && typeof cancelAnimationFrame === 'function') cancelAnimationFrame(frameId);
       frameId = null;
-      publishCanvasAnimationFrame(frameScopeKey, 'state-machine', null);
+      if (componentInstancePath && options.frameDocument) {
+        import('../canvas/animationFrameBridge').then(({ clearCanvasAnimationFrameInstance }) => {
+          clearCanvasAnimationFrameInstance(frameScopeKey, 'prototype-state-machine', componentInstancePath);
+        });
+      } else {
+        publishCanvasAnimationFrame(frameScopeKey, 'state-machine', null);
+      }
     },
   };
 }
