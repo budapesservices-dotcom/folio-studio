@@ -49,7 +49,6 @@ import {
   isAnimationStateMachineList,
   validateStateMachineScopeReferences,
 } from './validation/stateMachine';
-
 export {
   SEMANTIC_HTML_TAGS,
   freezeImmutableGraph,
