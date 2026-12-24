@@ -149,13 +149,13 @@ export function publishCanvasAnimationFrameForInstance(
   scopeKey: string,
   instancePath: string,
   frame: CanvasAnimationFrame,
+  source: 'prototype-instance' | 'prototype-follow' = 'prototype-instance',
 ): void {
   let frames = framesByScope.get(scopeKey);
   if (!frames) {
     frames = new Map();
     framesByScope.set(scopeKey, frames);
   }
-  const source: CanvasAnimationFrameSource = 'prototype-instance';
   const previous = frames.get(source);
   const prefix = `${instancePath}__`;
   const nodeOverrides: Record<string, PrototypeNodeOverride> = {
@@ -177,9 +177,9 @@ export function publishCanvasAnimationFrameForInstance(
 export function clearCanvasAnimationFrameInstanceOverrides(
   scopeKey: string,
   instancePath: string,
+  source: 'prototype-instance' | 'prototype-follow' = 'prototype-instance',
 ): void {
   const frames = framesByScope.get(scopeKey);
-  const source: CanvasAnimationFrameSource = 'prototype-instance';
   const frame = frames?.get(source);
   if (!frames || !frame?.nodeOverrides) return;
   const prefix = `${instancePath}__`;
