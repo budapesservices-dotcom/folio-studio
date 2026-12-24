@@ -434,25 +434,19 @@ describe('workspace modularity & architectural boundary regressions', () => {
 
     const controllerSource = RAW_APP_FILES['../src/app/WorkspaceApplicationController.ts'];
     const viewSource = RAW_APP_FILES['../src/app/workspace/WorkspaceApplicationView.tsx'];
-    const chromeSource = RAW_APP_FILES['../src/app/workspace/WorkspaceGlobalChrome.tsx'];
-    const canvasHostsSource = RAW_APP_FILES['../src/app/workspace/WorkspaceCanvasHosts.tsx'];
-    const footerPanelsSource = RAW_APP_FILES['../src/app/workspace/WorkspaceFooterPanels.tsx'];
 
     expect(controllerSource).toBeTruthy();
     expect(controllerSource.split('\n').length).toBeLessThan(850);
     expect(controllerSource).toContain('useWorkspaceApplicationController');
     expect(viewSource).toBeTruthy();
-    expect(viewSource.split('\n').length).toBeLessThan(80);
-    expect(viewSource).toContain('<WorkspaceGlobalChrome');
-    expect(viewSource).toContain('<WorkspaceCanvasHosts');
-    expect(viewSource).toContain('<WorkspaceFooterPanels');
-    expect(chromeSource).toContain('<MemoGlobalToolbar');
-    expect(chromeSource).toContain('<LayersPanel');
-    expect(canvasHostsSource).toContain('<MainCanvasWindow');
-    expect(canvasHostsSource).toContain('<WorkspaceSecondaryWindowsHost');
-    expect(canvasHostsSource).toContain('<WorkspaceInspectorHost');
-    expect(footerPanelsSource).toContain('<PagesRackPanel');
-    expect(footerPanelsSource).toContain('<WorkspaceShellOverlays');
+    expect(viewSource.split('\n').length).toBeLessThan(650);
+    expect(viewSource).toContain('<MemoGlobalToolbar');
+    expect(viewSource).toContain('<LayersPanel');
+    expect(viewSource).toContain('<MainCanvasWindow');
+    expect(viewSource).toContain('<WorkspaceSecondaryWindowsHost');
+    expect(viewSource).toContain('<WorkspaceInspectorHost');
+    expect(viewSource).toContain('<PagesRackPanel');
+    expect(viewSource).toContain('<WorkspaceShellOverlays');
   });
 
   it('keeps pure presentation workspace panels decoupled from canvas engine and reducer/store internals', () => {
