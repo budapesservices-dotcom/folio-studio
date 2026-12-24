@@ -1,4 +1,3 @@
-import { DEFAULT_TOOLBAR_HINT } from '../ToolbarHintBar';
 import { getStudioToolMetadata } from '../../engines/canvas/tools/studioRegistry';
 import { MemoGlobalToolbar, WorkspacePreferencesRecoveryBanner } from './GlobalToolbar';
 import { ToolRail } from './ToolRail';
