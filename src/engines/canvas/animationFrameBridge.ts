@@ -1,7 +1,7 @@
 import type { DocumentRigPoseInput, FolioDocument } from '../../core/document/types';
 import type { DocumentRigsEvaluationResult } from '../rig';
 import type { PrototypeNodeOverride } from '../prototype/overrideResolution';
-export type CanvasAnimationFrameSource = 'component' | 'motion' | 'state-machine' | 'node-logic' | 'prototype' | 'prototype-follow' | 'prototype-state-machine';
+export type CanvasAnimationFrameSource = 'component' | 'motion' | 'state-machine' | 'node-logic' | 'prototype' | 'prototype-follow' | 'prototype-state-machine' | 'prototype-instance';
 export interface CanvasAnimationFrame {
   readonly document: FolioDocument;
   readonly rigs: DocumentRigsEvaluationResult | null;
@@ -20,6 +20,7 @@ const SOURCE_PRIORITY: Readonly<Record<CanvasAnimationFrameSource, number>> = {
   prototype: 3,
   'prototype-follow': 4,
   'prototype-state-machine': -2,
+  'prototype-instance': -3,
 };
 const framesByScope = new Map<string, Map<CanvasAnimationFrameSource, CanvasAnimationFrame>>();
 const listenersByScope = new Map<string, Set<FrameListener>>();
@@ -29,7 +30,7 @@ function getActiveFrame(frames: Map<CanvasAnimationFrameSource, CanvasAnimationF
   if (!frames) return null;
   let winner: CanvasAnimationFrame | null = null, winnerPriority = -1;
   for (const [source, frame] of frames) {
-    if (source === 'node-logic' || source === 'prototype' || source === 'prototype-follow' || source === 'prototype-state-machine') continue;
+    if (source === 'node-logic' || source === 'prototype' || source === 'prototype-follow' || source === 'prototype-state-machine' || source === 'prototype-instance') continue;
     const priority = SOURCE_PRIORITY[source];
     if (priority > winnerPriority) {
       winner = frame;
@@ -53,11 +54,13 @@ function getActiveFrame(frames: Map<CanvasAnimationFrameSource, CanvasAnimationF
   }
   const prototypeFrame = frames.get('prototype');
   const prototypeFollowFrame = frames.get('prototype-follow');
-  if (prototypeFrame || prototypeFollowFrame) {
-    const baseFrame = winner ?? nodeLogicFrame ?? prototypeFrame ?? prototypeFollowFrame!;
+  const prototypeInstanceFrame = frames.get('prototype-instance');
+  if (prototypeFrame || prototypeFollowFrame || prototypeInstanceFrame) {
+    const baseFrame = winner ?? nodeLogicFrame ?? prototypeFrame ?? prototypeFollowFrame ?? prototypeInstanceFrame!;
     const mergedOverrides: Record<string, PrototypeNodeOverride> = {
       ...(baseFrame.nodeOverrides ?? {}),
       ...(prototypeFrame?.nodeOverrides ?? {}),
+      ...(prototypeInstanceFrame?.nodeOverrides ?? {}),
       ...(prototypeFollowFrame?.nodeOverrides ?? {}),
     };
     winner = {
@@ -139,4 +142,53 @@ export function subscribeCanvasAnimationFrame(scopeKey: string, listener: FrameL
   if (!listeners) { listeners = new Set(); listenersByScope.set(scopeKey, listeners); }
   listeners.add(listener); listener(getActiveFrame(framesByScope.get(scopeKey)));
   return () => { const current = listenersByScope.get(scopeKey); if (!current) return; current.delete(listener); if (current.size === 0) { listenersByScope.delete(scopeKey); if (!framesByScope.has(scopeKey)) lastNotifiedFrameByScope.delete(scopeKey); } };
+}
+
+/** Replace only one Component Instance's override slice without touching sibling instances. */
+export function publishCanvasAnimationFrameForInstance(
+  scopeKey: string,
+  instancePath: string,
+  frame: CanvasAnimationFrame,
+): void {
+  let frames = framesByScope.get(scopeKey);
+  if (!frames) {
+    frames = new Map();
+    framesByScope.set(scopeKey, frames);
+  }
+  const source: CanvasAnimationFrameSource = 'prototype-instance';
+  const previous = frames.get(source);
+  const prefix = `${instancePath}__`;
+  const nodeOverrides: Record<string, PrototypeNodeOverride> = {
+    ...(previous?.nodeOverrides ?? {}),
+  };
+  for (const key of Object.keys(nodeOverrides)) {
+    if (key.startsWith(prefix)) delete nodeOverrides[key];
+  }
+  Object.assign(nodeOverrides, frame.nodeOverrides ?? {});
+  if (Object.keys(nodeOverrides).length === 0) {
+    frames.delete(source);
+  } else {
+    frames.set(source, { ...frame, nodeOverrides });
+  }
+  if (frames.size === 0) framesByScope.delete(scopeKey);
+  notifyScope(scopeKey);
+}
+
+export function clearCanvasAnimationFrameInstanceOverrides(
+  scopeKey: string,
+  instancePath: string,
+): void {
+  const frames = framesByScope.get(scopeKey);
+  const source: CanvasAnimationFrameSource = 'prototype-instance';
+  const frame = frames?.get(source);
+  if (!frames || !frame?.nodeOverrides) return;
+  const prefix = `${instancePath}__`;
+  const nodeOverrides = { ...frame.nodeOverrides };
+  for (const key of Object.keys(nodeOverrides)) {
+    if (key.startsWith(prefix)) delete nodeOverrides[key];
+  }
+  if (Object.keys(nodeOverrides).length === 0) frames.delete(source);
+  else frames.set(source, { ...frame, nodeOverrides });
+  if (frames.size === 0) framesByScope.delete(scopeKey);
+  notifyScope(scopeKey);
 }
