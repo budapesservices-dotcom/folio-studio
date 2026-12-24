@@ -16,6 +16,7 @@ import type { ValidatedToolOperation } from '../../engines/canvas/geometryEngine
 import { FloatingWindow } from '../FloatingWindow';
 import { COMPONENT_CANVAS_WINDOW_MIN_WIDTH } from '../windowManager';
 import type { MainCanvasCommandClient } from '../mainCanvasCommandClient';
+import { PrototypeCanvasDock, type PrototypeCanvasDockProps } from './PrototypeCanvasDock';
 import { ToolOptionsBar } from '../ToolOptionsBar';
 import { stepCanvasZoom } from './canvasViewState';
 import { useStudioPortalContainer } from '../../shared/ui/portalHost';
@@ -448,6 +449,10 @@ function AlignmentTools({ selectedCount, onAlign, onDistribute }: AlignmentTools
 }
 
 export interface MainCanvasWindowProps {
+  prototypeCanvasVisible?: boolean;
+  prototypeCanvasToggleEnabled?: boolean;
+  onTogglePrototypeCanvas?: () => void;
+  prototypeCanvasDockProps?: PrototypeCanvasDockProps;
   prototypeMode?: 'edit' | 'interact';
   editingStateLabel?: string | null;
   onPrototypeModeChange?: (mode: 'edit' | 'interact') => void;
@@ -532,6 +537,10 @@ export interface MainCanvasWindowProps {
 }
 
 export function MainCanvasWindow({
+  prototypeCanvasVisible = false,
+  prototypeCanvasToggleEnabled = false,
+  onTogglePrototypeCanvas,
+  prototypeCanvasDockProps,
   prototypeMode = 'edit',
   editingStateLabel = null,
   onPrototypeModeChange,
@@ -770,6 +779,17 @@ export function MainCanvasWindow({
                   )}
                 </div>
               )}
+              {prototypeCanvasToggleEnabled && onTogglePrototypeCanvas && (
+                <label class="prototype-canvas-workspace-toggle">
+                  <input
+                    type="checkbox"
+                    data-testid="prototype-canvas-toggle"
+                    checked={prototypeCanvasVisible}
+                    onChange={onTogglePrototypeCanvas}
+                  />
+                  <span>Show Prototype Canvas</span>
+                </label>
+              )}
             </div>
             <div class="canvas-window-tools">
               {selectedNodeIds.length > 1 && (
@@ -965,6 +985,7 @@ export function MainCanvasWindow({
               onSelectTool={onSelectTool}
               studioActions={studioActions}
             />
+            <div class="canvas-primary-stage">
             {pageRigModeActive && pageRigTimeline ? (
               <div
                 ref={pageRigSplitRef}
@@ -1113,6 +1134,14 @@ export function MainCanvasWindow({
                 rigEditor={rigEditor}
               />
             )}
+            </div>
+            {prototypeCanvasToggleEnabled && prototypeCanvasVisible && prototypeCanvasDockProps && (
+              <PrototypeCanvasDock {...prototypeCanvasDockProps} />
+            )}
+            </div>
+            {prototypeCanvasToggleEnabled && prototypeCanvasVisible && prototypeCanvasDockProps && (
+              <PrototypeCanvasDock {...prototypeCanvasDockProps} />
+            )}
           </div>
         </FloatingWindow>
       )}
@@ -1150,6 +1179,10 @@ export function normalizeCanvasDocument(document: FolioDocument | null | undefin
 }
 
 export interface ComponentCanvasWindowProps {
+  prototypeCanvasVisible?: boolean;
+  prototypeCanvasToggleEnabled?: boolean;
+  onTogglePrototypeCanvas?: () => void;
+  prototypeCanvasDockProps?: PrototypeCanvasDockProps;
   prototypeMode?: 'edit' | 'interact';
   editingStateLabel?: string | null;
   onPrototypeModeChange?: (mode: 'edit' | 'interact') => void;
@@ -1238,6 +1271,10 @@ export interface ComponentCanvasWindowProps {
 }
 
 export function ComponentCanvasWindow({
+  prototypeCanvasVisible = false,
+  prototypeCanvasToggleEnabled = false,
+  onTogglePrototypeCanvas,
+  prototypeCanvasDockProps,
   prototypeMode = 'edit',
   editingStateLabel = null,
   onPrototypeModeChange,
@@ -1405,6 +1442,17 @@ export function ComponentCanvasWindow({
               <button type="button" class="component-recovery-action" onClick={onOpenCleanupDialog}>
                 Retry durable Component Canvas cleanup
               </button>
+            )}
+            {prototypeCanvasToggleEnabled && onTogglePrototypeCanvas && (
+              <label class="prototype-canvas-workspace-toggle">
+                <input
+                  type="checkbox"
+                  data-testid="prototype-canvas-toggle"
+                  checked={prototypeCanvasVisible}
+                  onChange={onTogglePrototypeCanvas}
+                />
+                <span>Show Prototype Canvas</span>
+              </label>
             )}
             <div class="canvas-window-tools component-canvas-window-tools">
               {onOpenAnimationWorkspace && (
@@ -1615,6 +1663,7 @@ export function ComponentCanvasWindow({
                 ) : undefined
               }
             />
+            <div class="canvas-primary-stage">
             {safeDocument ? (
               <Canvas
                     prototypeMode={prototypeMode}
