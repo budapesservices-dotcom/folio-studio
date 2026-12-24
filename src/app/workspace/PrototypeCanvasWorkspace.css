@@ -41,8 +41,6 @@
 .prototype-scroll-trigger-fields>small{font-size:9px;color:var(--muted-fg,#a1a1aa);line-height:1.35}
 
 /* Prototype is a second pane in the current Canvas workspace, not a floating window. */
-.canvas-primary-stage{position:relative;display:flex;flex:1 1 0%;min-width:0;min-height:0;overflow:hidden}
-.canvas-primary-stage>.canvas-workspace,.canvas-primary-stage>.page-rig-workspace-split{flex:1 1 0%;min-width:0;min-height:0}
 .prototype-canvas-workspace-toggle{display:inline-flex;align-items:center;gap:6px;flex:0 0 auto;min-height:24px;padding:0 8px;border:1px solid var(--panel-border,rgba(255,255,255,.16));border-radius:6px;color:var(--panel-fg,#d5dae5);background:rgba(255,255,255,.045);font-size:10px;font-weight:600;white-space:nowrap;cursor:pointer}
 .prototype-canvas-workspace-toggle input{width:13px;height:13px;margin:0;accent-color:var(--accent,#8ea8fa)}
 .prototype-canvas-dock-pane{display:flex;flex:0 0 34%;min-height:190px;max-height:52%;min-width:0;overflow:hidden;border-top:1px solid var(--panel-border,rgba(255,255,255,.18));background:var(--panel-bg,#17191f)}
@@ -53,6 +51,3 @@
 .prototype-canvas-dock-pane .prototype-graph-shell{min-height:100px}
 @media(max-height:640px){.prototype-canvas-dock-pane{flex-basis:38%;min-height:150px}}
 @media(max-width:760px){.prototype-canvas-workspace-toggle span{display:none}.prototype-canvas-workspace-toggle{padding:0 6px}}
-
-/* Keep the legacy direct-flex canvas layout while the Prototype dock is hidden. */
-.canvas-primary-stage:not(.has-prototype-dock){display:contents}
