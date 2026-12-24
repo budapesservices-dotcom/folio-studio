@@ -1,11 +1,11 @@
-import type { getActiveDocument, getWindowZIndex as unusedGetWindowZIndex } from '../../core/document/project';
+import type { getActiveDocument } from '../../core/document/project';
 import type { EditorTarget, getActiveEditorContext } from '../editorContext';
 import type { useWorkspaceStores } from '../useWorkspaceStores';
 import type { useWorkspaceWindows } from './useWorkspaceWindows';
 import type { useWorkspaceToolState } from './useWorkspaceToolState';
 import type { useDesignSystemActions } from './useDesignSystemActions';
 import type { useSelectionAndVectorActions } from './useSelectionAndVectorActions';
-import type { useWorkspaceMotionBridge, buildMainPageRigDockProps as unusedBuildMainPageRigDockProps } from './useWorkspaceMotionBridge';
+import type { useWorkspaceMotionBridge } from './useWorkspaceMotionBridge';
 import type { useWorkspaceDerivedActions } from './useWorkspaceDerivedActions';
 import type { useMediaAndFontsLifecycle } from './useMediaAndFontsLifecycle';
 import type { CanvasPathStudioBridge } from './useCanvasPathStudioBridge';
