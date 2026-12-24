@@ -573,7 +573,7 @@ export function attachPrototypePhase3Runtime(
     window.document.addEventListener('visibilitychange', visibilityHandler);
   }
 
-  if (options.parentContext && scope.parentInheritance) {
+  if (options.parentContext) {
     void applyParentContext(options.parentContext);
   } else {
     publishMouse();
