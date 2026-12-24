@@ -55,9 +55,9 @@ jobs:
         run: npm run benchmark:character-rig -- --scale=all --samples=100
       - name: Build production bundle
         run: npm run build
-      - name: Build post-PR #45 main baseline and compare raw/gzip chunks
+      - name: Build post-PR #46 main baseline and compare raw/gzip chunks
         env:
-          BASELINE_SHA: 79670edfec0ff8d9ed645eedfd3ea65cc6104a2e
+          BASELINE_SHA: f9d8701af5a499fa6c7320826e65f69beafcf81a
         run: |
           git fetch --no-tags --depth=1 origin "$BASELINE_SHA"
           BASELINE_DIR="$RUNNER_TEMP/folio-phase1-baseline"

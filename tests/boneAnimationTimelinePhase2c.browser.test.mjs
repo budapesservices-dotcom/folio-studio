@@ -339,7 +339,11 @@ describe('Phase 2C — Bone Animation Timeline (Chromium E2E)', () => {
         expect(restAfterRecord.kfTitles[1]).not.toContain('rot 0.0°');
 
         // 8. Scrub to midpoint (~33%, ~400ms) -> verify bone & bound object interpolate between 0ms and 800ms
-        await clickAt(browser, rulerRect.left + rulerRect.width * 0.33, rulerRect.top + rulerRect.height / 2);
+        const midpointRulerRect = await browser.evaluate(`(() => {
+          const r = document.querySelector('.bone-timeline-ruler-track').getBoundingClientRect();
+          return { left: r.left, top: r.top, width: r.width, height: r.height };
+        })()`);
+        await clickAt(browser, midpointRulerRect.left + midpointRulerRect.width * 0.33, midpointRulerRect.top + midpointRulerRect.height / 2);
         await waitForApp(
           browser,
           `(() => { const v = Number(document.querySelector('[data-testid="bone-timeline-ruler"]').getAttribute('aria-valuenow')); return v >= 300 && v <= 520; })()`,

@@ -1,0 +1,549 @@
+import { setTimeout as delay } from 'node:timers/promises';
+import { describe, expect, it } from 'vitest';
+import { createServer as createViteServer } from 'vite';
+import { resolve } from 'node:path';
+import { findChromium, launchChromiumSession } from './helpers/chromiumHarness.mjs';
+
+const chromium = findChromium();
+const browserIt = chromium && typeof WebSocket !== 'undefined' ? it : it.skip;
+
+async function startViteApp() {
+  const server = await createViteServer({
+    configFile: resolve(process.cwd(), 'vite.config.ts'),
+    base: '/',
+    mode: 'test',
+    logLevel: 'error',
+    clearScreen: false,
+    server: { host: '127.0.0.1', port: 0, strictPort: false, open: false },
+  });
+  await server.listen();
+  const address = server.httpServer?.address();
+  if (!address || typeof address === 'string') {
+    await server.close();
+    throw new Error('Vite did not expose an HTTP server address.');
+  }
+  return { url: 'http://127.0.0.1:' + address.port + '/', close: () => server.close() };
+}
+
+async function waitFor(browser, expression, description, timeout = 30000) {
+  const deadline = Date.now() + timeout;
+  while (Date.now() < deadline) {
+    try {
+      if (await browser.evaluate('Boolean(' + expression + ')')) return;
+    } catch (error) {
+      if (!/Execution context was destroyed|Inspected target navigated or closed|Cannot find context with specified id|No frame with given id/i.test(String(error))) {
+        throw new Error('Browser wait failed (' + description + '): ' + String(error));
+      }
+    }
+    await delay(40);
+  }
+  throw new Error('Timed out waiting for ' + description);
+}
+
+async function createFixture(prefix) {
+  const vite = await startViteApp();
+  let browser;
+  try {
+    browser = await launchChromiumSession(vite.url, {
+      chromiumBin: chromium,
+      profilePrefix: prefix,
+      matchUrlPrefix: vite.url,
+      waitForComplete: true,
+      commandTimeoutMs: 30000,
+    });
+    await browser.navigateToSeedPage();
+    await browser.navigate(vite.url);
+    await waitFor(
+      browser,
+      'document.querySelector(".app-shell") && document.querySelector(".app-shell").getAttribute("aria-busy") === "false"',
+      'FOLIO App hydration',
+      45000,
+    );
+    return { vite, browser };
+  } catch (error) {
+    await browser?.cleanup?.();
+    await vite.close();
+    throw error;
+  }
+}
+
+async function closeFixture(fixture) {
+  await fixture?.browser?.cleanup?.();
+  await fixture?.vite?.close?.();
+}
+
+async function installPreactRenderCounter(browser) {
+  return browser.evaluate(`(async () => {
+    const urls = performance.getEntriesByType('resource').map((entry) => entry.name);
+    const preactUrl = urls.find((url) => /\\/node_modules\\/\\.vite\\/deps\\/preact\\.js(?:\\?|$)/.test(url));
+    if (!preactUrl) throw new Error('The Vite-prebundled Preact module was not observed in Chromium.');
+    const preact = await import(preactUrl);
+    const previous = preact.options._render;
+    window.__folioPhase3PreactRenderCount = 0;
+    preact.options._render = (vnode) => {
+      window.__folioPhase3PreactRenderCount += 1;
+      if (typeof previous === 'function') previous(vnode);
+    };
+    return { preactUrl, initialCount: window.__folioPhase3PreactRenderCount };
+  })()`);
+}
+
+async function mountPhase3Runtime(browser, options = {}) {
+  const settings = JSON.stringify(options);
+  return browser.evaluate(`(async () => {
+    const ns = 'http://www.w3.org/2000/svg';
+    const root = document.createElementNS(ns, 'svg');
+    root.setAttribute('viewBox', '0 0 640 360');
+    root.setAttribute('width', '640');
+    root.setAttribute('height', '360');
+    Object.assign(root.style, {
+      position: 'absolute', left: '20px', top: '20px',
+      width: '640px', height: '360px', overflow: 'visible',
+    });
+    root.dataset.workspace = 'main';
+    document.body.appendChild(root);
+    const supplied = ${settings};
+    const addNode = (id, x, y, width, height) => {
+      const group = document.createElementNS(ns, 'g');
+      group.setAttribute('data-node-id', id);
+      const rect = document.createElementNS(ns, 'rect');
+      for (const [key, value] of Object.entries({ x, y, width, height })) {
+        rect.setAttribute(key, String(value));
+      }
+      group.appendChild(rect);
+      root.appendChild(group);
+      return group;
+    };
+    const home = addNode('home-link', 30, 40, 110, 34);
+    const about = addNode('about-link', 220, 40, 130, 34);
+    const indicator = supplied.followActiveTarget?.indicatorNodeId
+      ? addNode(supplied.followActiveTarget.indicatorNodeId, 30, 40, 110, 34)
+      : null;
+    const { attachPrototypePhase3Runtime } =
+      await import('/src/engines/prototype/prototypePhase3Runtime.ts');
+    const { subscribeCanvasAnimationFrame } =
+      await import('/src/engines/canvas/animationFrameBridge.ts');
+    const frames = [];
+    const scopeKey = 'main:phase3-browser-document';
+    const unsubscribe = subscribeCanvasAnimationFrame(scopeKey, (frame) => {
+      frames.push(frame?.nodeOverrides ? { ...frame.nodeOverrides } : null);
+    });
+    const scope = {
+      schemaVersion: 1,
+      scopeId: 'page:phase3-browser',
+      scopeKind: 'page',
+      initialStateId: 'home',
+      states: {
+        home: {
+          id: 'home', name: 'Home', layer: 'base',
+          propertyOverrides: {}, addedNodeIds: [],
+          activeTargetNodeId: 'home-link', graphPosition: { x: 0, y: 0 },
+        },
+        about: {
+          id: 'about', name: 'About', layer: 'modifier',
+          propertyOverrides: {}, addedNodeIds: [],
+          activeTargetNodeId: 'about-link', graphPosition: { x: 100, y: 0 },
+        },
+      },
+      transitions: {},
+      ...(supplied.followActiveTarget !== undefined
+        ? { followActiveTarget: supplied.followActiveTarget }
+        : {}),
+      ...(supplied.mouseTracking !== undefined
+        ? { mouseTracking: supplied.mouseTracking }
+        : {}),
+      ...(supplied.parentInheritance !== undefined
+        ? { parentInheritance: supplied.parentInheritance }
+        : {}),
+      ...(supplied.animationBindings !== undefined
+        ? { animationBindings: supplied.animationBindings }
+        : {}),
+    };
+    window.__folioPhase3Channels = null;
+    window.__folioPhase3Contexts = [];
+    window.__folioPhase3Errors = [];
+    window.addEventListener('error', (event) => window.__folioPhase3Errors.push(String(event.message)));
+    window.addEventListener('unhandledrejection', (event) => window.__folioPhase3Errors.push(String(event.reason)));
+    const { createEmptyDocument } = await import('/src/core/document/factory.ts');
+    const runtimeDocument = {
+      ...createEmptyDocument('Prototype Phase 3 Browser'),
+      id: 'phase3-browser-document',
+      nodes: [],
+      rigs: supplied.rigs ?? [],
+    };
+    const handle = attachPrototypePhase3Runtime({
+      scopeId: scope.scopeId,
+      scope,
+      document: runtimeDocument,
+      workspace: 'main',
+      root,
+      ...(supplied.initialStateId ? { initialStateId: supplied.initialStateId } : {}),
+      animations: supplied.animations ?? [],
+      stateMachines: supplied.stateMachines ?? [],
+      instancePath: supplied.instancePath ?? scope.scopeId,
+      ...(supplied.parentContext ? { parentContext: supplied.parentContext } : {}),
+      onMouseChannels: (channels) => { window.__folioPhase3Channels = { ...channels }; },
+      onRuntimeContext: (context) => { window.__folioPhase3Contexts.push(context); },
+    });
+    window.__folioPhase3Runtime = {
+      handle, root, home, about, indicator, frames, unsubscribe,
+    };
+    return {
+      rootBounds: root.getBoundingClientRect().toJSON(),
+      childCount: root.children.length,
+      initialFollower: frames.at(-1)?.['nav-indicator'] ?? null,
+    };
+  })()`);
+}
+
+describe('Prototype Canvas Phase 3 runtime (real Chromium)', () => {
+  browserIt('follows the active stable nodeId through state changes, reorder, resize, and safe deletion fallback', async () => {
+    const fixture = await createFixture('folio-prototype-phase3-follow-');
+    try {
+      const installed = await mountPhase3Runtime(fixture.browser, {
+        followActiveTarget: {
+          indicatorNodeId: 'nav-indicator',
+          fallbackTargetNodeId: 'home-link',
+          motion: { easing: 'linear', durationMs: 0 },
+        },
+      });
+      expect(installed.initialFollower?.x).toBeCloseTo(30, 0);
+
+      await fixture.browser.evaluate(`(() => {
+        const runtime = window.__folioPhase3Runtime;
+        runtime.handle.setActiveStateId('about');
+      })()`);
+      await waitFor(fixture.browser,
+        'window.__folioPhase3Runtime.frames.at(-1)?.["nav-indicator"]?.x > 200',
+        'indicator follows the About nodeId');
+      const aboutFollower = await fixture.browser.evaluate(
+        'window.__folioPhase3Runtime.frames.at(-1)["nav-indicator"]',
+      );
+      expect(aboutFollower.x).toBeCloseTo(220, 0);
+      expect(aboutFollower.width).toBeCloseTo(130, 0);
+
+      await fixture.browser.evaluate(`(() => {
+        const runtime = window.__folioPhase3Runtime;
+        const rect = runtime.about.querySelector('rect');
+        rect.setAttribute('x', '270');
+        rect.setAttribute('width', '170');
+        runtime.root.insertBefore(runtime.about, runtime.home);
+      })()`);
+      await waitFor(fixture.browser,
+        'Math.abs(window.__folioPhase3Runtime.frames.at(-1)?.["nav-indicator"]?.x - 270) < 2',
+        'indicator follows reordered and resized target');
+      const resizedFollower = await fixture.browser.evaluate(
+        'window.__folioPhase3Runtime.frames.at(-1)["nav-indicator"]',
+      );
+      expect(resizedFollower.width).toBeCloseTo(170, 0);
+
+      await fixture.browser.evaluate(
+        'window.__folioPhase3Runtime.about.remove()',
+      );
+      await waitFor(fixture.browser,
+        'Math.abs(window.__folioPhase3Runtime.frames.at(-1)?.["nav-indicator"]?.x - 30) < 2',
+        'deleted target falls back to initial target');
+      const fallback = await fixture.browser.evaluate(
+        'window.__folioPhase3Runtime.frames.at(-1)["nav-indicator"]',
+      );
+      expect(fallback.x).toBeCloseTo(30, 0);
+    } finally {
+      await closeFixture(fixture);
+    }
+  });
+
+  browserIt('supports pill-less active-target groups without injecting wrapper or indicator nodes', async () => {
+    const fixture = await createFixture('folio-prototype-phase3-pillless-');
+    try {
+      const result = await mountPhase3Runtime(fixture.browser, {
+        followActiveTarget: {
+          fallbackTargetNodeId: 'home-link',
+          motion: { easing: 'ease-out', durationMs: 120 },
+        },
+      });
+      expect(result.childCount).toBe(2);
+      await fixture.browser.evaluate(
+        'window.__folioPhase3Runtime.handle.setActiveStateId("about")',
+      );
+      await delay(80);
+      const after = await fixture.browser.evaluate(`({
+        childCount: window.__folioPhase3Runtime.root.children.length,
+        indicatorExists: Boolean(window.__folioPhase3Runtime.root.querySelector('[data-node-id="nav-indicator"]')),
+        frameCount: window.__folioPhase3Runtime.frames.length
+      })`);
+      expect(after.childCount).toBe(2);
+      expect(after.indicatorExists).toBe(false);
+      expect(after.frameCount).toBe(1);
+    } finally {
+      await closeFixture(fixture);
+    }
+  });
+
+  browserIt('publishes numeric pointer channels with hysteresis and auto-idle without causing Preact renders', async () => {
+    const fixture = await createFixture('folio-prototype-phase3-mouse-');
+    try {
+      await installPreactRenderCounter(fixture.browser);
+      await mountPhase3Runtime(fixture.browser, {
+        mouseTracking: {
+          coordinateSpace: 'container',
+          normalization: 'signed',
+          deadzone: 0.04,
+          hysteresis: { enter: 0.2, exit: 0.1 },
+          idleTimeoutMs: 80,
+          idleDecayMs: 180,
+          smoothing: 1,
+        },
+      });
+      const before = await fixture.browser.evaluate('window.__folioPhase3PreactRenderCount');
+      const zones = await fixture.browser.evaluate(`(async () => {
+        const runtime = window.__folioPhase3Runtime;
+        const bounds = runtime.root.getBoundingClientRect();
+        const send = async (signedX) => {
+          const clientX = bounds.left + ((signedX + 1) / 2) * bounds.width;
+          const clientY = bounds.top + bounds.height / 2;
+          window.dispatchEvent(new PointerEvent('pointermove', { clientX, clientY }));
+          await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+          return window.__folioPhase3Channels;
+        };
+        const values = [];
+        values.push((await send(0.19))['pointer.zoneX']);
+        values.push((await send(0.21))['pointer.zoneX']);
+        values.push((await send(0.15))['pointer.zoneX']);
+        values.push((await send(0.09))['pointer.zoneX']);
+        return values;
+      })()`);
+      expect(zones).toEqual([0, 1, 1, 0]);
+
+      await delay(340);
+      const final = await fixture.browser.evaluate(`({
+        channels: window.__folioPhase3Channels,
+        renderCount: window.__folioPhase3PreactRenderCount
+      })`);
+      expect(Math.abs(final.channels['pointer.nx'])).toBeLessThan(0.02);
+      expect(final.channels['pointer.idleMs']).toBeGreaterThan(80);
+      expect(final.channels['pointer.zoneX']).toBe(0);
+      expect(final.renderCount).toBe(before);
+    } finally {
+      await closeFixture(fixture);
+    }
+  });
+
+  browserIt('resolves parent state and allowlisted numeric channels into isolated sibling instance snapshots', async () => {
+    const fixture = await createFixture('folio-prototype-phase3-inheritance-');
+    try {
+      const result = await fixture.browser.evaluate(`(async () => {
+        const { resolvePrototypeParentScopeInheritance } =
+          await import('/src/engines/prototype/prototypeScopeInheritance.ts');
+        const inheritance = {
+          source: 'immediate-parent',
+          inheritActiveState: true,
+          stateMap: { expanded: 'open' },
+          channels: ['pointer.nx'],
+          precedence: 'local-wins',
+        };
+        const parent = {
+          instancePath: 'page:home',
+          activeStateId: 'expanded',
+          channels: { 'pointer.nx': 0.6, secret: 99 },
+          ancestry: [],
+        };
+        const first = resolvePrototypeParentScopeInheritance({
+          childInstancePath: 'page:home/heroA',
+          childStateIds: new Set(['closed', 'open']),
+          defaultStateId: 'closed',
+          localChannels: {},
+          parent,
+          inheritance,
+        });
+        const second = resolvePrototypeParentScopeInheritance({
+          childInstancePath: 'page:home/heroB',
+          childStateIds: new Set(['closed', 'open']),
+          defaultStateId: 'closed',
+          localActiveStateId: 'closed',
+          localChannels: { 'pointer.nx': -0.4 },
+          parent,
+          inheritance,
+        });
+        return {
+          first: { activeStateId: first.activeStateId, channels: first.channels },
+          second: { activeStateId: second.activeStateId, channels: second.channels },
+          shared: first.channels === second.channels,
+        };
+      })()`);
+      expect(result.first.activeStateId).toBe('open');
+      expect(result.first.channels).toEqual({ 'pointer.nx': 0.6 });
+      expect(result.second.activeStateId).toBe('closed');
+      expect(result.second.channels).toEqual({ 'pointer.nx': -0.4 });
+      expect(result.shared).toBe(false);
+    } finally {
+      await closeFixture(fixture);
+    }
+  });
+
+
+  browserIt('subscribes to parent runtime context per instance and lets a local child state override later parent updates', async () => {
+    const fixture = await createFixture('folio-prototype-phase3-parent-runtime-');
+    try {
+      await mountPhase3Runtime(fixture.browser, {
+        instancePath: 'page:home/instance:heroA',
+        parentInheritance: {
+          source: 'immediate-parent',
+          inheritActiveState: true,
+          stateMap: { expanded: 'about', collapsed: 'home' },
+          channels: ['pointer.nx'],
+          precedence: 'local-wins',
+        },
+        parentContext: {
+          instancePath: 'page:home',
+          activeStateId: 'expanded',
+          channels: { 'pointer.nx': 0.6, privateChannel: 99 },
+          ancestry: [],
+        },
+      });
+      await waitFor(fixture.browser,
+        'window.__folioPhase3Contexts.at(-1)?.activeStateId === "about" && window.__folioPhase3Channels?.["pointer.nx"] === 0.6',
+        'parent state and allowlisted channel are inherited');
+      const first = await fixture.browser.evaluate('window.__folioPhase3Runtime.handle.getRuntimeContext()');
+      expect(first.instancePath).toBe('page:home/instance:heroA');
+      expect(first.activeStateId).toBe('about');
+      expect(first.channels['pointer.nx']).toBe(0.6);
+      expect(first.channels.privateChannel).toBeUndefined();
+
+      await fixture.browser.evaluate(`window.__folioPhase3Runtime.handle.setParentContext({
+        instancePath: 'page:home',
+        activeStateId: 'collapsed',
+        channels: { 'pointer.nx': 0.8, privateChannel: -1 },
+        ancestry: []
+      })`);
+      await waitFor(fixture.browser,
+        'window.__folioPhase3Runtime.handle.getRuntimeContext().activeStateId === "home" && window.__folioPhase3Channels["pointer.nx"] === 0.8',
+        'parent updates propagate state and allowlisted channels');
+
+      await fixture.browser.evaluate(`window.__folioPhase3Runtime.handle.setActiveStateId('about');
+        window.__folioPhase3Runtime.handle.setParentContext({
+          instancePath: 'page:home',
+          activeStateId: 'collapsed',
+          channels: { 'pointer.nx': -0.25 },
+          ancestry: []
+        })`);
+      await waitFor(fixture.browser,
+        'window.__folioPhase3Runtime.handle.getRuntimeContext().channels["pointer.nx"] === -0.25',
+        'parent numeric channel continues to propagate after local state override');
+      const final = await fixture.browser.evaluate('window.__folioPhase3Runtime.handle.getRuntimeContext()');
+      expect(final.activeStateId).toBe('about');
+      expect(final.channels['pointer.nx']).toBe(-0.25);
+    } finally {
+      await closeFixture(fixture);
+    }
+  }, 15000);
+
+  browserIt('honors live prefers-reduced-motion changes for a follower-only scope', async () => {
+    const fixture = await createFixture('folio-prototype-phase3-reduced-motion-');
+    try {
+      await fixture.browser.evaluate(`(() => {
+        const listeners = new Set();
+        const media = {
+          matches: false,
+          media: '(prefers-reduced-motion: reduce)',
+          addEventListener(type, listener) { if (type === 'change') listeners.add(listener); },
+          removeEventListener(type, listener) { if (type === 'change') listeners.delete(listener); },
+          addListener(listener) { listeners.add(listener); },
+          removeListener(listener) { listeners.delete(listener); },
+        };
+        window.matchMedia = () => media;
+        window.__folioPhase3SetReducedMotion = (matches) => {
+          media.matches = matches;
+          for (const listener of [...listeners]) listener({ matches, media: media.media });
+        };
+      })()`);
+      await mountPhase3Runtime(fixture.browser, {
+        followActiveTarget: {
+          indicatorNodeId: 'nav-indicator',
+          fallbackTargetNodeId: 'home-link',
+          motion: { easing: 'linear', durationMs: 600 },
+        },
+      });
+      await fixture.browser.evaluate(
+        'window.__folioPhase3Runtime.handle.setActiveStateId("about")',
+      );
+      await delay(40);
+      await fixture.browser.evaluate('window.__folioPhase3SetReducedMotion(true)');
+      await waitFor(fixture.browser,
+        'window.__folioPhase3Runtime.frames.at(-1)?.["nav-indicator"]?.x > 218',
+        'live reduced-motion preference snaps the follower to its target');
+      const follower = await fixture.browser.evaluate(
+        'window.__folioPhase3Runtime.frames.at(-1)["nav-indicator"]',
+      );
+      expect(follower.x).toBeCloseTo(220, 0);
+    } finally {
+      await closeFixture(fixture);
+    }
+  });
+
+  browserIt('stops the pointer listener and cancels the active RAF loop when the runtime render gate disposes', async () => {
+    const fixture = await createFixture('folio-prototype-phase3-cleanup-');
+    try {
+      await fixture.browser.evaluate(`(() => {
+        const originalAdd = window.addEventListener.bind(window);
+        const originalRemove = window.removeEventListener.bind(window);
+        const originalRaf = window.requestAnimationFrame.bind(window);
+        const originalCancel = window.cancelAnimationFrame.bind(window);
+        const activeRafs = new Set();
+        window.__folioPhase3ListenerAudit = { added: [], removed: [], activeRafs };
+        window.addEventListener = (type, listener, options) => {
+          if (type === 'pointermove' || type === 'blur') window.__folioPhase3ListenerAudit.added.push(type);
+          return originalAdd(type, listener, options);
+        };
+        window.removeEventListener = (type, listener, options) => {
+          if (type === 'pointermove' || type === 'blur') window.__folioPhase3ListenerAudit.removed.push(type);
+          return originalRemove(type, listener, options);
+        };
+        window.requestAnimationFrame = (callback) => {
+          let id = 0;
+          id = originalRaf((time) => {
+            activeRafs.delete(id);
+            callback(time);
+          });
+          activeRafs.add(id);
+          return id;
+        };
+        window.cancelAnimationFrame = (id) => {
+          activeRafs.delete(id);
+          return originalCancel(id);
+        };
+      })()`);
+      await mountPhase3Runtime(fixture.browser, {
+        mouseTracking: {
+          coordinateSpace: 'container',
+          normalization: 'signed',
+          deadzone: 0.04,
+          hysteresis: { enter: 0.2, exit: 0.1 },
+          idleTimeoutMs: 100,
+          idleDecayMs: 100,
+          smoothing: 0.5,
+        },
+      });
+      await fixture.browser.evaluate(`(() => {
+        const bounds = window.__folioPhase3Runtime.root.getBoundingClientRect();
+        window.dispatchEvent(new PointerEvent('pointermove', {
+          clientX: bounds.left + bounds.width * 0.9,
+          clientY: bounds.top + bounds.height * 0.5,
+        }));
+      })()`);
+      await waitFor(fixture.browser, 'window.__folioPhase3ListenerAudit.activeRafs.size > 0', 'pointer RAF scheduled');
+      await fixture.browser.evaluate(`(() => {
+        window.__folioPhase3Runtime.handle.dispose();
+      })()`);
+      const audit = await fixture.browser.evaluate(`({
+        added: window.__folioPhase3ListenerAudit.added,
+        removed: window.__folioPhase3ListenerAudit.removed,
+        activeRafCount: window.__folioPhase3ListenerAudit.activeRafs.size
+      })`);
+      expect(audit.added).toContain('pointermove');
+      expect(audit.removed).toContain('pointermove');
+      expect(audit.activeRafCount).toBe(0);
+    } finally {
+      await closeFixture(fixture);
+    }
+  });
+});

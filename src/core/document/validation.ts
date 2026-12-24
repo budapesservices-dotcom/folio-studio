@@ -6,7 +6,7 @@ import {
   type ComponentDefinition,
   type DesignNode,
   type DesignTokenCollection,
-  type FolioDocument, type FolioPage,
+  type FolioDocument,
   type FolioProject,
   type FolioProjectV1,
 } from './types';
@@ -24,7 +24,7 @@ import {
   validatePageAnimationTrackReferences, validateComponentAnimationTrackReferences, validatePageCrossChecks,
 } from './validation/crossChecks';
 import { isDesignTokenCollection } from './validation/layoutAndStyle';
-import { validatePrototypeScopes } from './validation/prototype';
+import { validatePrototypeProjectScopes } from './validation/prototype';
 import { isLogicFramePreset, isLogicGraph } from './validation/logic';
 import {
   isAstDepthWithinLimit, MAX_AST_DEPTH, isComponentSlotsList, isComponentVariantsList,
@@ -48,7 +48,6 @@ import {
   isAnimationStateMachineList,
   validateStateMachineScopeReferences,
 } from './validation/stateMachine';
-
 export {
   SEMANTIC_HTML_TAGS,
   freezeImmutableGraph,
@@ -356,9 +355,6 @@ export function validateProject(input: unknown): ValidationResult {
     if (compErr) return { ok: false, error: compErr };
   }
 
-  const prototypeError = validatePrototypeScopes(input.pages as FolioPage[], componentsArray);
-  if (prototypeError) return { ok: false, error: prototypeError };
-
   const dagError = validateComponentGraphAcyclic(componentsArray);
   if (dagError) return { ok: false, error: dagError };
 
@@ -490,6 +486,9 @@ export function validateProject(input: unknown): ValidationResult {
       }
     }
   }
+
+  const prototypeError = validatePrototypeProjectScopes(input.pages, componentsArray, input.animations, input.stateMachines);
+  if (prototypeError) return { ok: false, error: prototypeError };
 
   if (input.customEasings !== undefined) {
     if (!isCustomEasingPresetList(input.customEasings)) {

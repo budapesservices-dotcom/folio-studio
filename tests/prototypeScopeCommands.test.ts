@@ -315,3 +315,64 @@ describe('Prototype transition graph and edge-owned Custom Logic', () => {
   });
 
 });
+
+
+describe('Prototype Canvas Phase 3 Native Command mutations', () => {
+  it('persists active target, optional follower, and mouse tracking through Undo / Redo', () => {
+    const f = createFixture();
+    const followActiveTarget = {
+      indicatorNodeId: 'page-menu-layer',
+      fallbackTargetNodeId: 'page-menu-layer',
+      motion: { easing: 'ease-out', durationMs: 180 },
+    };
+    const mouseTracking = {
+      coordinateSpace: 'container' as const,
+      normalization: 'signed' as const,
+      deadzone: 0.04,
+      hysteresis: { enter: 0.18, exit: 0.09 },
+      idleTimeoutMs: 800,
+      idleDecayMs: 320,
+      smoothing: 0.22,
+    };
+
+    expect(f.mutate({ type: 'state.active-target.set', stateId: 'open', nodeId: 'page-menu-layer' }).status).toBe('applied');
+    expect(f.mutate({ type: 'scope.follow-active-target.set', config: followActiveTarget }).status).toBe('applied');
+    expect(f.mutate({ type: 'scope.mouse-tracking.set', config: mouseTracking }).status).toBe('applied');
+
+    let scope = f.store.getSnapshot().editorState.project.pages[0].prototypeScope!;
+    expect(scope.states.open.activeTargetNodeId).toBe('page-menu-layer');
+    expect(scope.followActiveTarget).toEqual(followActiveTarget);
+    expect(scope.mouseTracking).toEqual(mouseTracking);
+
+    expect(executeNativeCommand(f.store, f.projectCommand('history.undo', {}), f.context).status).toBe('applied');
+    scope = f.store.getSnapshot().editorState.project.pages[0].prototypeScope!;
+    expect(scope.mouseTracking).toBeUndefined();
+
+    expect(executeNativeCommand(f.store, f.projectCommand('history.undo', {}), f.context).status).toBe('applied');
+    scope = f.store.getSnapshot().editorState.project.pages[0].prototypeScope!;
+    expect(scope.followActiveTarget).toBeUndefined();
+
+    expect(executeNativeCommand(f.store, f.projectCommand('history.redo', {}), f.context).status).toBe('applied');
+    expect(executeNativeCommand(f.store, f.projectCommand('history.redo', {}), f.context).status).toBe('applied');
+    scope = f.store.getSnapshot().editorState.project.pages[0].prototypeScope!;
+    expect(scope.followActiveTarget).toEqual(followActiveTarget);
+    expect(scope.mouseTracking).toEqual(mouseTracking);
+    expect(scope.states.open.activeTargetNodeId).toBe('page-menu-layer');
+  });
+
+  it('supports clearing the follower and active target without creating any wrapper node', () => {
+    const f = createFixture();
+    f.mutate({ type: 'state.active-target.set', stateId: 'open', nodeId: 'page-menu-layer' });
+    f.mutate({
+      type: 'scope.follow-active-target.set',
+      config: { motion: { easing: 'linear', durationMs: 0 } },
+    });
+    expect(f.mutate({ type: 'scope.follow-active-target.set', config: null }).status).toBe('applied');
+    expect(f.mutate({ type: 'state.active-target.set', stateId: 'open', nodeId: null }).status).toBe('applied');
+
+    const scope = f.store.getSnapshot().editorState.project.pages[0].prototypeScope!;
+    expect(scope.followActiveTarget).toBeUndefined();
+    expect(scope.states.open.activeTargetNodeId).toBeUndefined();
+    expect(f.store.getSnapshot().editorState.project.pages[0].document.nodes).toHaveLength(1);
+  });
+});

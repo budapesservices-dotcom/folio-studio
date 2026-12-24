@@ -16,6 +16,7 @@ import type { ValidatedToolOperation } from '../../engines/canvas/geometryEngine
 import { FloatingWindow } from '../FloatingWindow';
 import { COMPONENT_CANVAS_WINDOW_MIN_WIDTH } from '../windowManager';
 import type { MainCanvasCommandClient } from '../mainCanvasCommandClient';
+import { PrototypeCanvasDock, type PrototypeCanvasDockProps } from './PrototypeCanvasDock';
 import { ToolOptionsBar } from '../ToolOptionsBar';
 import { stepCanvasZoom } from './canvasViewState';
 import { useStudioPortalContainer } from '../../shared/ui/portalHost';
@@ -448,6 +449,10 @@ function AlignmentTools({ selectedCount, onAlign, onDistribute }: AlignmentTools
 }
 
 export interface MainCanvasWindowProps {
+  prototypeCanvasVisible?: boolean;
+  prototypeCanvasToggleEnabled?: boolean;
+  onTogglePrototypeCanvas?: () => void;
+  prototypeCanvasDockProps?: PrototypeCanvasDockProps;
   prototypeMode?: 'edit' | 'interact';
   editingStateLabel?: string | null;
   onPrototypeModeChange?: (mode: 'edit' | 'interact') => void;
@@ -532,6 +537,9 @@ export interface MainCanvasWindowProps {
 }
 
 export function MainCanvasWindow({
+  prototypeCanvasVisible = false,
+  prototypeCanvasToggleEnabled = false,
+  prototypeCanvasDockProps,
   prototypeMode = 'edit',
   editingStateLabel = null,
   onPrototypeModeChange,
@@ -965,6 +973,7 @@ export function MainCanvasWindow({
               onSelectTool={onSelectTool}
               studioActions={studioActions}
             />
+            <div class={`canvas-primary-stage${prototypeCanvasToggleEnabled && prototypeCanvasVisible ? ' has-prototype-dock' : ''}`}>
             {pageRigModeActive && pageRigTimeline ? (
               <div
                 ref={pageRigSplitRef}
@@ -1113,6 +1122,10 @@ export function MainCanvasWindow({
                 rigEditor={rigEditor}
               />
             )}
+            </div>
+            {prototypeCanvasToggleEnabled && prototypeCanvasVisible && prototypeCanvasDockProps && (
+              <PrototypeCanvasDock {...prototypeCanvasDockProps} />
+            )}
           </div>
         </FloatingWindow>
       )}
@@ -1150,6 +1163,10 @@ export function normalizeCanvasDocument(document: FolioDocument | null | undefin
 }
 
 export interface ComponentCanvasWindowProps {
+  prototypeCanvasVisible?: boolean;
+  prototypeCanvasToggleEnabled?: boolean;
+  onTogglePrototypeCanvas?: () => void;
+  prototypeCanvasDockProps?: PrototypeCanvasDockProps;
   prototypeMode?: 'edit' | 'interact';
   editingStateLabel?: string | null;
   onPrototypeModeChange?: (mode: 'edit' | 'interact') => void;
@@ -1238,6 +1255,9 @@ export interface ComponentCanvasWindowProps {
 }
 
 export function ComponentCanvasWindow({
+  prototypeCanvasVisible = false,
+  prototypeCanvasToggleEnabled = false,
+  prototypeCanvasDockProps,
   prototypeMode = 'edit',
   editingStateLabel = null,
   onPrototypeModeChange,
@@ -1615,6 +1635,7 @@ export function ComponentCanvasWindow({
                 ) : undefined
               }
             />
+            <div class={`canvas-primary-stage${prototypeCanvasToggleEnabled && prototypeCanvasVisible ? ' has-prototype-dock' : ''}`}>
             {safeDocument ? (
               <Canvas
                     prototypeMode={prototypeMode}
@@ -1648,6 +1669,10 @@ export function ComponentCanvasWindow({
               <div class="component-canvas-empty" role="status">
                 No active component document.
               </div>
+            )}
+            </div>
+            {prototypeCanvasToggleEnabled && prototypeCanvasVisible && prototypeCanvasDockProps && (
+              <PrototypeCanvasDock {...prototypeCanvasDockProps} />
             )}
           </div>
         </FloatingWindow>

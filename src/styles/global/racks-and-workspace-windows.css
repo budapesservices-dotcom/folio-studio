@@ -306,6 +306,12 @@
 .workspace-divider { width: 1px; height: 17px; margin: 0 6px; background: #343b48; }
 .zoom-value { min-width: 39px; padding: 2px 4px; border: 0; border-radius: 4px; background: transparent; color: #a6aebd; text-align: center; font-size: 10px; font-variant-numeric: tabular-nums; cursor: pointer; }
 .zoom-value:hover { background: rgba(148, 163, 184, 0.14); color: #f8fafc; }
+
+/* Canvas's primary stage is part of the always-mounted workspace shell.
+   Keep this in global CSS because Prototype Canvas styles are lazy-loaded. */
+.canvas-primary-stage{position:relative;display:flex;flex:1 1 0%;min-width:0;min-height:0;overflow:hidden}
+.canvas-primary-stage>.canvas-workspace,.canvas-primary-stage>.page-rig-workspace-split{flex:1 1 0%;min-width:0;min-height:0}
+.canvas-primary-stage:not(.has-prototype-dock){display:contents}
 .canvas-workspace {
   position: relative;
   display: flex;

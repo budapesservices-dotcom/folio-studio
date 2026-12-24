@@ -64,6 +64,20 @@ export interface CanvasPrototypeEvent {
   readonly type: CanvasPrototypeEventType;
   /** Deepest target first, followed by containing Canvas nodes. */
   readonly nodePath: readonly string[];
+  /** Concrete embedded Component Instance path when the event originated inside a component. */
+  readonly instancePath?: string;
+}
+
+/** Return the nodes whose pointer boundary was crossed, treating each embedded instance as its own node namespace. */
+export function getPrototypeNodePathDelta(
+  nodePath: readonly string[],
+  relatedNodePath: readonly string[],
+  instancePath?: string,
+  relatedInstancePath?: string,
+): string[] {
+  if (instancePath !== relatedInstancePath) return [...nodePath];
+  const related = new Set(relatedNodePath);
+  return nodePath.filter((nodeId) => !related.has(nodeId));
 }
 
 export interface CanvasProps {

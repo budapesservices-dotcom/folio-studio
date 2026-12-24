@@ -6,7 +6,11 @@ import type {
   PrototypeTransitionEdge,
 } from '../../core/document/types';
 import type { CanvasPrototypeEvent } from '../canvas/canvasTypes';
-import { getCanvasAnimationFrameScopeKey, publishCanvasAnimationFrame } from '../canvas/animationFrameBridge';
+import {
+  getCanvasAnimationFrameScopeKey,
+  publishCanvasAnimationFrame,
+  publishCanvasAnimationFrameForInstance,
+} from '../canvas/animationFrameBridge';
 import type { PrototypeNodeOverride } from './overrideResolution';
 import type { PrototypeScopeRuntimeMemory } from '../../app/workspace/prototypeScopeRuntimeMemory';
 
@@ -38,6 +42,8 @@ type TransitionRunner = (
   toStateId: string,
   transition: PrototypeTransitionEdge,
   runtime: PrototypeScopeEventRuntime,
+  instancePath?: string,
+  frameDocument?: FolioDocument,
 ) => void;
 
 export type PrototypeTransientNodeOverridesByScope = Record<
@@ -133,6 +139,8 @@ export interface PrototypeScopeEventDispatchOptions {
   scopeId: string;
   scope?: PrototypeScopeAST;
   document: FolioDocument | null;
+  /** Canvas document receiving frames when document is an embedded Component Master. */
+  frameDocument?: FolioDocument;
   workspace: 'main' | 'component';
   ambientOverrides: Readonly<Record<string, PrototypeNodeOverride>>;
   event: CanvasPrototypeEvent;
@@ -183,6 +191,7 @@ export function dispatchPrototypeScopeEvent(options: PrototypeScopeEventDispatch
     scopeId,
     scope,
     document,
+    frameDocument,
     workspace,
     ambientOverrides,
     event,
@@ -243,6 +252,8 @@ export function dispatchPrototypeScopeEvent(options: PrototypeScopeEventDispatch
           origin.fromStateId,
           origin.transition,
           runtime,
+          event.instancePath,
+          frameDocument,
         );
         break;
       }
@@ -316,6 +327,8 @@ export function dispatchPrototypeScopeEvent(options: PrototypeScopeEventDispatch
       match.toStateId,
       match.transition,
       runtime,
+      event.instancePath,
+      frameDocument,
     );
   }).catch((error: unknown) => {
     recordDebug?.({
@@ -361,6 +374,10 @@ export interface PrototypeTransitionRunnerRequest {
   scopeId: string;
   scope: PrototypeScopeAST;
   document: FolioDocument | null;
+  /** Canvas document to patch for an embedded instance transition. */
+  frameDocument?: FolioDocument;
+  /** Concrete Component Instance path; overrides are projected with this prefix. */
+  instancePath?: string;
   workspace: 'main' | 'component';
   ambientOverrides: Readonly<Record<string, PrototypeNodeOverride>>;
   fromStateId: string;
@@ -375,7 +392,8 @@ export function runPrototypeScopeTransition(
   request: PrototypeTransitionRunnerRequest,
 ): void {
   const {
-    scopeId, scope, document, workspace, ambientOverrides, fromStateId, toStateId, transition, runtime,
+    scopeId, scope, document, frameDocument, instancePath, workspace,
+    ambientOverrides, fromStateId, toStateId, transition, runtime,
   } = request;
   options.currentStateByScopeRef.current.set(scopeId, toStateId);
   const memory = options.getMemory(scopeId);
@@ -391,7 +409,16 @@ export function runPrototypeScopeTransition(
     options.commitPreviewState(scopeId, toStateId);
     return;
   }
-  options.cancelScopeAnimation(scopeId, workspace, document);
+  const embeddedInstance = Boolean(instancePath && frameDocument);
+  if (embeddedInstance) {
+    const previousFrameId = options.animationFrameIdsByScopeRef.current.get(scopeId);
+    if (previousFrameId !== undefined && typeof cancelAnimationFrame === 'function') {
+      cancelAnimationFrame(previousFrameId);
+      options.animationFrameIdsByScopeRef.current.delete(scopeId);
+    }
+  } else {
+    options.cancelScopeAnimation(scopeId, workspace, document);
+  }
   const fromState = scope.states[fromStateId];
   const toState = scope.states[toStateId];
   if (!fromState || !toState) return;
@@ -400,10 +427,33 @@ export function runPrototypeScopeTransition(
     typeof window.matchMedia === 'function' &&
     window.matchMedia('(prefers-reduced-motion: reduce)').matches;
   const durationMs = reducedMotion ? 0 : Math.max(0, Math.min(60000, transition.motion.durationMs));
-  const frameScopeKey = getCanvasAnimationFrameScopeKey(workspace, document.id);
+  const frameScopeKey = getCanvasAnimationFrameScopeKey(workspace, frameDocument?.id ?? document.id);
   const targetStateOverrides = options.resolveStateOverrides(scope, toStateId);
   const finalNodeOverrides = options.mergeNodeOverrides(ambientOverrides, targetStateOverrides);
+  const projectOverrides = (overrides: Readonly<Record<string, PrototypeNodeOverride>>) => {
+    if (!embeddedInstance || !instancePath) return { ...overrides };
+    return Object.fromEntries(Object.entries(overrides).map(([nodeId, patch]) => [
+      `${instancePath}__${nodeId}`,
+      patch,
+    ]));
+  };
+  const publishOverrides = (overrides: Readonly<Record<string, PrototypeNodeOverride>>) => {
+    if (embeddedInstance && instancePath && frameDocument) {
+      publishCanvasAnimationFrameForInstance(frameScopeKey, instancePath, {
+        document: frameDocument,
+        rigs: null,
+        nodeOverrides: projectOverrides(overrides),
+      });
+      return;
+    }
+    publishCanvasAnimationFrame(frameScopeKey, 'prototype', {
+      document,
+      rigs: null,
+      nodeOverrides: { ...overrides },
+    });
+  };
   const scheduleAnimationFrameRelease = () => {
+    if (embeddedInstance) return;
     const firstReleaseId = requestAnimationFrame(() => {
       if (options.animationFrameIdsByScopeRef.current.get(scopeId) !== firstReleaseId) return;
       const secondReleaseId = requestAnimationFrame(() => {
@@ -416,13 +466,11 @@ export function runPrototypeScopeTransition(
     options.animationFrameIdsByScopeRef.current.set(scopeId, firstReleaseId);
   };
   const publishFinalRuntimeState = () => {
-    options.setScopeRuntimeStateOverrides?.(scopeId, targetStateOverrides);
-    options.setScopeAnimationVisibilityOverrides(scopeId, null);
-    publishCanvasAnimationFrame(frameScopeKey, 'prototype', {
-      document,
-      rigs: null,
-      nodeOverrides: finalNodeOverrides,
-    });
+    if (!embeddedInstance) {
+      options.setScopeRuntimeStateOverrides?.(scopeId, targetStateOverrides);
+      options.setScopeAnimationVisibilityOverrides(scopeId, null);
+    }
+    publishOverrides(finalNodeOverrides);
     scheduleAnimationFrameRelease();
   };
   if (!tracks.length || durationMs <= 0 || typeof requestAnimationFrame !== 'function') {
@@ -436,8 +484,12 @@ export function runPrototypeScopeTransition(
       hasRequestAnimationFrame: typeof requestAnimationFrame === 'function',
     });
     options.commitPreviewState(scopeId, toStateId);
-    options.setScopeRuntimeStateOverrides?.(scopeId, targetStateOverrides);
-    options.setScopeAnimationVisibilityOverrides(scopeId, null);
+    if (!embeddedInstance) {
+      options.setScopeRuntimeStateOverrides?.(scopeId, targetStateOverrides);
+      options.setScopeAnimationVisibilityOverrides(scopeId, null);
+    } else {
+      publishOverrides(finalNodeOverrides);
+    }
     options.recordDebug?.({
       stage: 'runtime-state-overrides-committed',
       scopeId,
@@ -453,7 +505,7 @@ export function runPrototypeScopeTransition(
       .filter(([, override]) => override.visible === true)
       .map(([nodeId]) => [nodeId, { visible: true } satisfies PrototypeNodeOverride]),
   );
-  options.setScopeAnimationVisibilityOverrides(scopeId, targetVisibilityOverrides);
+  if (!embeddedInstance) options.setScopeAnimationVisibilityOverrides(scopeId, targetVisibilityOverrides);
   options.recordDebug?.({
     stage: 'target-visibility-mounted-for-animation',
     scopeId,
@@ -488,15 +540,13 @@ export function runPrototypeScopeTransition(
     for (const [nodeId, override] of Object.entries(sampledOverrides)) {
       frameOverrides[nodeId] = { ...(frameOverrides[nodeId] ?? {}), ...override };
     }
-    publishCanvasAnimationFrame(frameScopeKey, 'prototype', {
-      document,
-      rigs: null,
-      nodeOverrides: frameOverrides,
-    });
+    publishOverrides(frameOverrides);
     if (rawProgress >= 1) {
       options.commitPreviewState(scopeId, toStateId);
-      options.setScopeAnimationVisibilityOverrides(scopeId, null);
-      options.setScopeRuntimeStateOverrides?.(scopeId, targetStateOverrides);
+      if (!embeddedInstance) {
+        options.setScopeAnimationVisibilityOverrides(scopeId, null);
+        options.setScopeRuntimeStateOverrides?.(scopeId, targetStateOverrides);
+      }
       options.recordDebug?.({
         stage: 'runtime-state-overrides-committed',
         scopeId,

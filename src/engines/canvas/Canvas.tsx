@@ -33,6 +33,7 @@ import {
   type CanvasToolTransition,
 } from './tools/types';
 import { StudioContextMenu } from '../../shared/ui/StudioContextMenu';
+import { getPrototypeNodePathDelta } from './canvasTypes';
 import {
   type CanvasContextMenuActions,
   type CanvasProps,
@@ -181,6 +182,7 @@ export function Canvas({
     clientX: number;
     clientY: number;
     nodePath: string[];
+    instancePath?: string;
   } | null>(null);
   const [nodeLogicFrameActive, setNodeLogicFrameActive] = useState(false);
   const [, setAnimationRuntimeRevision] = useState(0);
@@ -995,13 +997,19 @@ export function Canvas({
     }
   };
 
+  const getPrototypeInstancePathForPointer = (target: EventTarget | null): string | undefined => {
+    const element = target instanceof Element ? target : null;
+    return element?.closest('[data-folio-instance-path]')?.getAttribute('data-folio-instance-path') ?? undefined;
+  };
+
   const getPrototypeNodePathForPointer = (target: EventTarget | null): string[] => {
     const root = svgRef.current;
     const element = target instanceof Element ? target : null;
     const path: string[] = [];
     let current: Element | null = element;
     while (current && current !== root) {
-      const nodeId = current.getAttribute('data-node-id');
+      const nodeId = current.getAttribute('data-node-id')
+        ?? current.getAttribute('data-folio-instance-node-id');
       if (nodeId && !path.includes(nodeId)) path.push(nodeId);
       current = current.parentElement;
     }
@@ -1022,8 +1030,9 @@ export function Canvas({
       clientX: event.clientX,
       clientY: event.clientY,
       nodePath,
+      instancePath: getPrototypeInstancePathForPointer(event.target),
     };
-    dispatchPrototypeEvent('pointerDown', nodePath);
+    dispatchPrototypeEvent('pointerDown', nodePath, getPrototypeInstancePathForPointer(event.target));
   };
 
   const handlePrototypePointerUpCapture = (event: JSX.TargetedPointerEvent<SVGSVGElement>) => {
@@ -1031,13 +1040,15 @@ export function Canvas({
     const pointerDown = prototypePointerDownRef.current;
     prototypePointerDownRef.current = null;
     if (!pointerDown || pointerDown.pointerId !== event.pointerId || event.button !== 0 || !event.isPrimary) return;
-    dispatchPrototypeEvent('pointerUp', pointerDown.nodePath);
+    dispatchPrototypeEvent('pointerUp', pointerDown.nodePath, pointerDown.instancePath);
     const moved = Math.hypot(
       event.clientX - pointerDown.clientX,
       event.clientY - pointerDown.clientY,
     );
     const nodePath = getPrototypeNodePathForPointer(event.target);
-    const sameNode = pointerDown.nodePath[0] !== undefined && pointerDown.nodePath[0] === nodePath[0];
+    const instancePath = getPrototypeInstancePathForPointer(event.target);
+    const sameNode = pointerDown.nodePath[0] !== undefined && pointerDown.nodePath[0] === nodePath[0] &&
+      pointerDown.instancePath === instancePath;
     if (moved > 5 || !sameNode || nodePath.length === 0) return;
     if (prototypePointerClickFallbackTimerRef.current !== null) {
       window.clearTimeout(prototypePointerClickFallbackTimerRef.current);
@@ -1047,7 +1058,7 @@ export function Canvas({
     prototypePointerClickFallbackTimerRef.current = window.setTimeout(() => {
       prototypePointerClickFallbackTimerRef.current = null;
       if (prototypeMode !== 'interact') return;
-      onPrototypeEvent?.({ type: 'click', nodePath });
+      onPrototypeEvent?.({ type: 'click', nodePath, ...(instancePath ? { instancePath } : {}) });
     }, 0);
   };
 
@@ -1256,13 +1267,17 @@ export function Canvas({
   const resolvePrototypeNodePath = (target: EventTarget | null): string[] =>
     getPrototypeNodePathForPointer(target);
 
-  const dispatchPrototypeEvent = (type: CanvasPrototypeEvent['type'], nodePath: readonly string[]) => {
+  const dispatchPrototypeEvent = (
+    type: CanvasPrototypeEvent['type'],
+    nodePath: readonly string[],
+    instancePath?: string,
+  ) => {
     if (prototypeMode !== 'interact' || nodePath.length === 0) return;
     if (import.meta.env.MODE === 'test' && svgRef.current) {
       svgRef.current.setAttribute('data-prototype-last-event-type', type);
       svgRef.current.setAttribute('data-prototype-last-node-path', nodePath.join(','));
     }
-    onPrototypeEvent?.({ type, nodePath });
+    onPrototypeEvent?.({ type, nodePath, ...(instancePath ? { instancePath } : {}) });
   };
 
   const handlePrototypeClick = (event: JSX.TargetedMouseEvent<SVGSVGElement>) => {
@@ -1280,24 +1295,36 @@ export function Canvas({
     const nodePath = resolvePrototypeNodePath(event.target);
     prototypeClickTimerRef.current = window.setTimeout(() => {
       prototypeClickTimerRef.current = null;
-      dispatchPrototypeEvent('click', nodePath);
+      dispatchPrototypeEvent('click', nodePath, getPrototypeInstancePathForPointer(event.target));
     }, 220);
   };
 
   const handlePrototypePointerOver = (event: JSX.TargetedPointerEvent<SVGSVGElement>) => {
     if (prototypeMode !== 'interact') return;
     const entered = resolvePrototypeNodePath(event.target);
-    const related = new Set(resolvePrototypeNodePath(event.relatedTarget));
-    const newlyEntered = entered.filter((nodeId) => !related.has(nodeId));
-    dispatchPrototypeEvent('pointerEnter', newlyEntered);
+    const instancePath = getPrototypeInstancePathForPointer(event.target);
+    const relatedInstancePath = getPrototypeInstancePathForPointer(event.relatedTarget);
+    const newlyEntered = getPrototypeNodePathDelta(
+      entered,
+      resolvePrototypeNodePath(event.relatedTarget),
+      instancePath,
+      relatedInstancePath,
+    );
+    dispatchPrototypeEvent('pointerEnter', newlyEntered, instancePath);
   };
 
   const handlePrototypePointerOut = (event: JSX.TargetedPointerEvent<SVGSVGElement>) => {
     if (prototypeMode !== 'interact') return;
     const exited = resolvePrototypeNodePath(event.target);
-    const related = new Set(resolvePrototypeNodePath(event.relatedTarget));
-    const newlyExited = exited.filter((nodeId) => !related.has(nodeId));
-    dispatchPrototypeEvent('pointerLeave', newlyExited);
+    const instancePath = getPrototypeInstancePathForPointer(event.target);
+    const relatedInstancePath = getPrototypeInstancePathForPointer(event.relatedTarget);
+    const newlyExited = getPrototypeNodePathDelta(
+      exited,
+      resolvePrototypeNodePath(event.relatedTarget),
+      instancePath,
+      relatedInstancePath,
+    );
+    dispatchPrototypeEvent('pointerLeave', newlyExited, instancePath);
   };
 
   const handleDoubleClick = (event: JSX.TargetedMouseEvent<SVGSVGElement>) => {
@@ -1312,7 +1339,7 @@ export function Canvas({
         window.clearTimeout(prototypeClickTimerRef.current);
         prototypeClickTimerRef.current = null;
       }
-      dispatchPrototypeEvent('doubleClick', resolvePrototypeNodePath(event.target));
+      dispatchPrototypeEvent('doubleClick', resolvePrototypeNodePath(event.target), getPrototypeInstancePathForPointer(event.target));
       return;
     }
     if (handleMotionPathDoubleClick(event)) return;

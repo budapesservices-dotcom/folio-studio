@@ -428,15 +428,25 @@ describe('workspace modularity & architectural boundary regressions', () => {
   it('keeps App.tsx and Canvas.tsx lean and modularized via src/app/workspace/* and canvas sub-modules', () => {
     const appSource = RAW_APP_FILES['../src/app/App.tsx'];
     expect(appSource).toBeTruthy();
-    const lineCount = appSource.split('\n').length;
-    expect(lineCount).toBeLessThan(1200);
-    expect(appSource).toContain('./workspace/GlobalToolbar');
-    expect(appSource).toContain('./workspace/ToolRail');
-    expect(appSource).toContain('./workspace/LayersPanel');
-    expect(appSource).toContain('./workspace/CanvasWindows');
-    expect(appSource).toContain('./workspace/PagesRackPanel');
-    expect(appSource).toContain('./workspace/ComponentRackPanel');
-    expect(appSource).toContain('./workspace/StatusBar');
+    expect(appSource.split('\n').length).toBeLessThan(30);
+    expect(appSource).toContain('./WorkspaceApplicationController');
+    expect(appSource).toContain('./workspace/WorkspaceApplicationView');
+
+    const controllerSource = RAW_APP_FILES['../src/app/WorkspaceApplicationController.ts'];
+    const viewSource = RAW_APP_FILES['../src/app/workspace/WorkspaceApplicationView.tsx'];
+
+    expect(controllerSource).toBeTruthy();
+    expect(controllerSource.split('\n').length).toBeLessThan(850);
+    expect(controllerSource).toContain('useWorkspaceApplicationController');
+    expect(viewSource).toBeTruthy();
+    expect(viewSource.split('\n').length).toBeLessThan(650);
+    expect(viewSource).toContain('<MemoGlobalToolbar');
+    expect(viewSource).toContain('<LayersPanel');
+    expect(viewSource).toContain('<MainCanvasWindow');
+    expect(viewSource).toContain('<WorkspaceSecondaryWindowsHost');
+    expect(viewSource).toContain('<WorkspaceInspectorHost');
+    expect(viewSource).toContain('<PagesRackPanel');
+    expect(viewSource).toContain('<WorkspaceShellOverlays');
   });
 
   it('keeps pure presentation workspace panels decoupled from canvas engine and reducer/store internals', () => {

@@ -112,6 +112,8 @@ export interface GlobalToolbarProps {
   onToggleNodeLogic: () => void;
   onToggleAnimationWorkspace: () => void;
   onToggleCodeWorkspace: () => void;
+  prototypeCanvasVisible?: boolean;
+  onTogglePrototypeCanvas?: () => void;
   onEnterFullscreen: () => void;
   onUpdateToolbarHint: (panel: string, description: string, shortcuts?: string[]) => void;
 }
@@ -157,6 +159,8 @@ interface GlobalToolbarInnerProps {
   nodeLogicMinimized: boolean;
   animationWorkspaceOpen: boolean;
   codeWorkspaceOpen: boolean;
+  prototypeCanvasVisible: boolean;
+  onTogglePrototypeCanvas?: () => void;
   shortcutsModalOpen: boolean;
   projectLibraryOpen: boolean;
   templateStudioOpen: boolean;
@@ -197,6 +201,8 @@ function GlobalToolbarBody({
   nodeLogicMinimized,
   animationWorkspaceOpen,
   codeWorkspaceOpen,
+  prototypeCanvasVisible,
+  onTogglePrototypeCanvas,
   shortcutsModalOpen,
   projectLibraryOpen,
   templateStudioOpen,
@@ -402,6 +408,8 @@ function GlobalToolbarBody({
             nodeLogicMinimized={nodeLogicMinimized}
             animationWorkspaceOpen={animationWorkspaceOpen}
             codeWorkspaceOpen={codeWorkspaceOpen}
+            prototypeCanvasVisible={prototypeCanvasVisible}
+            onTogglePrototypeCanvas={onTogglePrototypeCanvas}
             onTogglePagesRack={onTogglePagesRack}
             onToggleComponentRack={onToggleComponentRack}
             onToggleTokensRack={onToggleTokensRack}
@@ -499,6 +507,8 @@ function buildGlobalToolbarInnerProps(
     nodeLogicMinimized: props.nodeLogicMinimized,
     animationWorkspaceOpen: props.animationWorkspaceOpen,
     codeWorkspaceOpen: props.codeWorkspaceOpen,
+    prototypeCanvasVisible: props.prototypeCanvasVisible ?? false,
+    onTogglePrototypeCanvas: props.onTogglePrototypeCanvas,
     shortcutsModalOpen: props.shortcutsModalOpen,
     projectLibraryOpen: props.projectLibraryOpen ?? false,
     templateStudioOpen: props.templateStudioOpen ?? false,
