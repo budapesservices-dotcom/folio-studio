@@ -25,7 +25,7 @@ import {
   validatePageAnimationTrackReferences, validateComponentAnimationTrackReferences, validatePageCrossChecks,
 } from './validation/crossChecks';
 import { isDesignTokenCollection } from './validation/layoutAndStyle';
-import { validatePrototypeScopes } from './validation/prototype';
+import { validatePrototypeProjectScopes } from './validation/prototype';
 import { isLogicFramePreset, isLogicGraph } from './validation/logic';
 import {
   isAstDepthWithinLimit, MAX_AST_DEPTH, isComponentSlotsList, isComponentVariantsList,
@@ -489,14 +489,7 @@ export function validateProject(input: unknown): ValidationResult {
     }
   }
 
-  const prototypeError = validatePrototypeScopes(
-    input.pages as FolioPage[],
-    componentsArray,
-    {
-      animations: input.animations as AnimationClip[] | undefined,
-      stateMachines: input.stateMachines as AnimationStateMachine[] | undefined,
-    },
-  );
+  const prototypeError = validatePrototypeProjectScopes(input.pages, componentsArray, input.animations, input.stateMachines);
   if (prototypeError) return { ok: false, error: prototypeError };
 
   if (input.customEasings !== undefined) {
