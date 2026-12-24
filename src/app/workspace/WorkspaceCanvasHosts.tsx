@@ -1,3 +1,4 @@
+import { Fragment } from 'preact';
 import { getActivePage } from '../../core/document/project';
 import { getWindowZIndex } from '../windowManager';
 import { buildMainPageRigDockProps } from './useWorkspaceMotionBridge';
@@ -32,7 +33,7 @@ export function renderWorkspaceCanvasHosts({ workspace }: WorkspaceCanvasHostsPr
   } = workspace;
 
   return (
-    <>
+    <Fragment>
       <MainCanvasWindow
         visible={mainCanvasVisible}
         minimized={windows.canvasMinimized}
@@ -252,6 +253,6 @@ export function renderWorkspaceCanvasHosts({ workspace }: WorkspaceCanvasHostsPr
         runtimeExplicitNodeOverrides={activeLogicRuntime?.explicitNodeOverrides}
         rigEditor={rigEditor}
       />
-    </>
+    </Fragment>
   );
 }
