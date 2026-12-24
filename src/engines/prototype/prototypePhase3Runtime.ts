@@ -287,7 +287,6 @@ export function attachPrototypePhase3Runtime(
   };
 
   if (indicatorNodeId) {
-    const observedIndicatorNodeId = indicatorNodeId;
     if (typeof ResizeObserver !== 'undefined') {
       resizeObserver = new ResizeObserver(() => retargetFollower());
       resizeObserver.observe(root);
