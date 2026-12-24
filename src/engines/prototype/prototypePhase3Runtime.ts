@@ -296,7 +296,7 @@ export function attachPrototypePhase3Runtime(
       mutationObserver = new MutationObserver((records) => {
         const structuralChange = records.some((record) =>
           record.type === 'childList' ||
-          (record.type === 'attributes' && record.target !== findNodeElement(root, indicatorNodeId)),
+          (record.type === 'attributes' && record.target !== findNodeElement(root, observedIndicatorNodeId)),
         );
         if (structuralChange) {
           updateObservedTarget();
