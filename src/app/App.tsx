@@ -985,6 +985,19 @@ export function App() {
         morphCorrespondenceMetaByNodeId={activeEditorId === 'main' ? pathStudio.morphCorrespondenceMetaByNodeId : undefined}
         onPickMorphStartVertex={undefined}
         {...prototypeBridge.mainCanvasProps}
+        prototypeCanvasVisible={prototypeBridge.visible}
+        prototypeCanvasToggleEnabled={activeEditorId === 'main'}
+        onTogglePrototypeCanvas={prototypeBridge.toggleVisibility}
+        prototypeCanvasDockProps={{
+          project: state.project,
+          activePageId,
+          activeEditorId: 'main',
+          previewStateId: prototypeBridge.secondaryHostProps.prototypeCanvasPreviewStateId,
+          commandClient: mainCommandClient,
+          onClose: prototypeBridge.toggleVisibility,
+          onSelectStatePreview: prototypeBridge.secondaryHostProps.onSelectPrototypeStatePreview,
+          onNotice: setNotice,
+        }}
         instanceRigPosesByPath={rigEditor.instanceRigPosesByPath}
         rigEditor={rigEditor.mainCanvasRigEditorProps}
         pageRigModeActive={pageRigModeActive}
