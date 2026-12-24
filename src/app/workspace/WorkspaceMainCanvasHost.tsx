@@ -54,6 +54,7 @@ export interface WorkspaceMainCanvasHostProps {
   stateMachine: MotionBridge['stateMachine'];
   onFocus: () => void;
   onFocusMinimized: () => void;
+  onFocusStudio: () => void;
 }
 
 export function WorkspaceMainCanvasHost({
@@ -86,6 +87,7 @@ export function WorkspaceMainCanvasHost({
   stateMachine,
   onFocus,
   onFocusMinimized,
+  onFocusStudio,
 }: WorkspaceMainCanvasHostProps) {
   return (
       <MainCanvasWindow
@@ -190,10 +192,7 @@ export function WorkspaceMainCanvasHost({
           stateMachine,
           onSelectRigAndBone: (rigId, boneId) => rigEditor.selectRigAndBone(rigId, boneId, 'main'),
           onCreateNewRig: () => rigEditor.createNewRig('main'),
-          onFocusStudio: () => {
-            windows.focusWindow('main-canvas');
-            setActiveEditorId('main');
-          },
+          onFocusStudio,
         })}
       />
 
