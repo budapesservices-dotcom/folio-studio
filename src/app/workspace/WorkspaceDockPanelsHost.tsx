@@ -1,4 +1,3 @@
-import type { RefObject } from 'preact';
 import type { getActiveApplication, getProjectApplications } from '../../core/document/applications';
 import type { getActiveDocument, getActivePage } from '../../core/document/project';
 import type { EditorTarget, getActiveEditorContext } from '../editorContext';
@@ -50,7 +49,7 @@ export interface WorkspaceDockPanelsHostProps {
   mergedWorkspaceAssets: Stores['state']['project']['assets'];
   mainCommandClient: Stores['mainCommandClient'];
   getCommandClient: Stores['getCommandClient'];
-  selectionSourceRef: RefObject<'layers' | 'canvas'>;
+  selectionSourceRef: { current: 'layers' | 'canvas' };
   activeMotionPage: MotionBridge['activeMotionPage'];
   motionExportProject: MotionBridge['motionExportProject'];
   windows: Windows;
