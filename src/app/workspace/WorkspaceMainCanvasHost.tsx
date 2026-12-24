@@ -128,6 +128,7 @@ export function WorkspaceMainCanvasHost({
         onUndo={() => focusedCommandClient.undo()}
         onRedo={() => focusedCommandClient.redo()}
         onZoomChange={windows.setZoom}
+        onPanChange={windows.setMainPan}
         onResetView={windows.resetMainView}
         onMinimize={() => windows.setCanvasMinimized(true)}
         onRestore={() => windows.setCanvasMinimized(false)}
@@ -174,7 +175,7 @@ export function WorkspaceMainCanvasHost({
         prototypeCanvasVisible={prototypeBridge.visible}
         prototypeCanvasToggleEnabled={activeEditorId === 'main'}
         onTogglePrototypeCanvas={prototypeBridge.toggleVisibility}
-        prototypeCanvasDockProps={{
+        prototypeCanvasOverlayProps={{
           project: state.project,
           activePageId,
           activeEditorId: 'main',

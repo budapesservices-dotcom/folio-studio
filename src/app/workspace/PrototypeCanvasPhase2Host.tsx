@@ -98,9 +98,9 @@ export function PrototypeCanvasPhase2Host({
           activePageId={activePageId}
           pages={project.pages.map((page) => ({ id: page.id, name: page.name }))}
           scope={owner?.prototypeScope}
-          document={owner?.document}
-          assets={project.assets}
           previewStateId={previewStateId}
+          sharedViewport={sharedViewport}
+          onSharedViewportChange={onSharedViewportChange}
           uiMemory={graphUiMemory}
           onUiMemoryChange={updateGraphUiMemory}
           nodes={nodes}
