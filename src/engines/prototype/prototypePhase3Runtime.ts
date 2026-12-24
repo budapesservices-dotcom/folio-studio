@@ -160,18 +160,15 @@ function springProgress(progress: number, spring: NonNullable<NonNullable<Protot
   return t === 1 ? 1 : clamp(1 - damped * oscillation, 0, 1.08);
 }
 
-function nearlyEqual(a: number, b: number): boolean {
-  return Math.abs(a - b) < 0.0005;
-}
-
 export function attachPrototypePhase3Runtime(
   options: PrototypePhase3RuntimeOptions,
 ): PrototypePhase3RuntimeHandle {
   const {
-    scopeId, scope, document, workspace, root, onMouseChannels,
+    scope, document, workspace, root, onMouseChannels,
   } = options;
   const frameScopeKey = getCanvasAnimationFrameScopeKey(workspace, document.id);
   const follower = scope.followActiveTarget;
+  const indicatorNodeId = follower?.indicatorNodeId;
   const mouseConfig = scope.mouseTracking;
   let activeStateId = options.initialStateId ?? scope.initialStateId;
   let followerFrameId: number | null = null;
@@ -221,7 +218,7 @@ export function attachPrototypePhase3Runtime(
 
   const retargetFollower = () => {
     if (!follower?.indicatorNodeId || disposed) return;
-    const indicator = findNodeElement(root, follower.indicatorNodeId);
+    const indicator = findNodeElement(root, indicatorNodeId);
     if (!indicator) return;
     const nodeIds = new Set(document.nodes.map((node) => node.id));
     const targetId = resolvePrototypeActiveTargetNodeId(scope, activeStateId, nodeIds);
@@ -274,7 +271,7 @@ export function attachPrototypePhase3Runtime(
   const updateObservedTarget = () => {
     if (!follower?.indicatorNodeId || !resizeObserver) return;
     const ids = new Set(document.nodes.map((node) => node.id));
-    const nextTargetId = resolveActiveTargetNodeId(scope, activeStateId, ids);
+    const nextTargetId = resolvePrototypeActiveTargetNodeId(scope, activeStateId, ids);
     const next = nextTargetId ? findNodeElement(root, nextTargetId) : null;
     if (observedTarget === next) return;
     if (observedTarget) resizeObserver.unobserve(observedTarget);
@@ -292,7 +289,7 @@ export function attachPrototypePhase3Runtime(
       mutationObserver = new MutationObserver((records) => {
         const structuralChange = records.some((record) =>
           record.type === 'childList' ||
-          (record.type === 'attributes' && record.target !== findNodeElement(root, follower.indicatorNodeId)),
+          (record.type === 'attributes' && record.target !== findNodeElement(root, indicatorNodeId)),
         );
         if (structuralChange) {
           updateObservedTarget();
