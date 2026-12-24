@@ -1,6 +1,6 @@
 import type { RefObject } from 'preact';
-import { getActiveApplication, getProjectApplications } from '../../core/document/applications';
-import { getActiveDocument, getActivePage } from '../../core/document/project';
+import type { getActiveApplication, getProjectApplications } from '../../core/document/applications';
+import type { getActiveDocument, getActivePage } from '../../core/document/project';
 import type { EditorTarget, getActiveEditorContext } from '../editorContext';
 import type { useWorkspaceStores } from '../useWorkspaceStores';
 import type { useWorkspaceWindows } from './useWorkspaceWindows';
@@ -14,7 +14,6 @@ import type { useWorkspaceDialogs } from './useWorkspaceDialogs';
 import type { useProjectFileLifecycle } from './useProjectFileLifecycle';
 import type { useWorkspaceDerivedActions } from './useWorkspaceDerivedActions';
 import type { useWorkspaceMotionBridge } from './useWorkspaceMotionBridge';
-import type { NodeLogicOwnerContext } from './nodeLogicGraphHelpers';
 import { PagesRackPanel } from './PagesRackPanel';
 import { MemoComponentRackPanel } from './ComponentRackPanel';
 import { StatusBar } from './StatusBar';
