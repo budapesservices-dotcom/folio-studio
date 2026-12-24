@@ -781,33 +781,69 @@ export function usePrototypeCanvasWorkspaceBridge({
     updateScopeMemory,
   ]);
 
-  const onPagePrototypeEvent = useCallback((event: CanvasPrototypeEvent) => {
+  const routePrototypeEvent = useCallback((
+    event: CanvasPrototypeEvent,
+    fallbackScopeId: string,
+    fallbackScope: PrototypeScopeAST | undefined,
+    fallbackDocument: FolioDocument | null,
+    workspace: 'main' | 'component',
+    ambientOverrides: Readonly<Record<string, PrototypeNodeOverride>>,
+  ) => {
+    const embedded = event.instancePath
+      ? embeddedPrototypeRuntimeMetaByPathRef.current.get(event.instancePath)
+      : undefined;
+    if (embedded) {
+      const memory = uiMemoryByScopeRef.current[embedded.runtimeKey] ?? DEFAULT_PROTOTYPE_SCOPE_RUNTIME_MEMORY;
+      const stateId = currentStateForScope(embedded.runtimeKey, embedded.scope, memory);
+      handleScopeEvent(
+        embedded.runtimeKey,
+        embedded.scope,
+        embedded.component.document,
+        workspace,
+        resolveStateOverrides(embedded.scope, stateId),
+        event,
+        fallbackDocument,
+      );
+      return;
+    }
     handleScopeEvent(
+      fallbackScopeId,
+      fallbackScope,
+      fallbackDocument,
+      workspace,
+      ambientOverrides,
+      event,
+      fallbackDocument,
+    );
+  }, [currentStateForScope, handleScopeEvent]);
+
+  const onPagePrototypeEvent = useCallback((event: CanvasPrototypeEvent) => {
+    routePrototypeEvent(
+      event,
       pageScopeId,
       activePage.prototypeScope,
       pageDocument,
       'main',
       pageAmbientOverrides,
-      event,
     );
-  }, [activePage.prototypeScope, handleScopeEvent, pageAmbientOverrides, pageDocument, pageScopeId]);
+  }, [activePage.prototypeScope, pageAmbientOverrides, pageDocument, pageScopeId, routePrototypeEvent]);
 
   const onComponentPrototypeEvent = useCallback((event: CanvasPrototypeEvent) => {
     if (!componentScopeId || !componentOwner?.prototypeScope) return;
-    handleScopeEvent(
+    routePrototypeEvent(
+      event,
       componentScopeId,
       componentOwner.prototypeScope,
       componentCanvasDocument,
       'component',
       componentAmbientOverrides,
-      event,
     );
   }, [
     componentAmbientOverrides,
     componentCanvasDocument,
     componentOwner?.prototypeScope,
     componentScopeId,
-    handleScopeEvent,
+    routePrototypeEvent,
   ]);
 
   const activeRuntimeMode = activeEditorId === 'component' && componentScopeId
