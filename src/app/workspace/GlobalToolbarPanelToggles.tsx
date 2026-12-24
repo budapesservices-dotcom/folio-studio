@@ -20,8 +20,8 @@ export interface GlobalToolbarPanelTogglesProps {
   nodeLogicMinimized: boolean;
   animationWorkspaceOpen: boolean;
   codeWorkspaceOpen: boolean;
-  prototypeCanvasVisible: boolean;
-  onTogglePrototypeCanvas: () => void;
+  prototypeCanvasVisible?: boolean;
+  onTogglePrototypeCanvas?: () => void;
   onTogglePagesRack: () => void;
   onToggleComponentRack: () => void;
   onToggleTokensRack: () => void;
@@ -54,7 +54,7 @@ export function GlobalToolbarPanelToggles({
   nodeLogicMinimized,
   animationWorkspaceOpen,
   codeWorkspaceOpen,
-  prototypeCanvasVisible,
+  prototypeCanvasVisible = false,
   onTogglePrototypeCanvas,
   onTogglePagesRack,
   onToggleComponentRack,
@@ -162,6 +162,7 @@ export function GlobalToolbarPanelToggles({
         >
           <StudioIcon name="componentCanvas" />
         </button>
+        {onTogglePrototypeCanvas && (
         <button
           class={`global-panel-toggle prototype-canvas-header-toggle ${prototypeCanvasVisible ? 'active' : ''}`}
           type="button"
@@ -174,6 +175,7 @@ export function GlobalToolbarPanelToggles({
         >
           <StudioIcon name="canvas" />
         </button>
+        )}
         <button
           class={`global-panel-toggle node-logic-header-toggle ${nodeLogicOpen ? 'active' : ''}`}
           type="button"
