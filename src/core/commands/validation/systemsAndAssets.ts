@@ -27,7 +27,13 @@ import type {
   PrototypeScopeUpdatePayload,
   PrototypeScopeMutation,
 } from '../types';
-import { isPrototypeStateDef } from '../../document/validation/prototype';
+import {
+  isPrototypeStateDef,
+  isPrototypeFollowActiveTargetConfig,
+  isPrototypeMouseTrackingConfig,
+  isPrototypeParentScopeInheritance,
+  isPrototypeAnimationBinding,
+} from '../../document/validation/prototype';
 import {
   type ValidationOutcome,
   cloneRuntimeData,
@@ -58,6 +64,35 @@ export function validatePrototypeScopeUpdatePayload(
   if (kind === 'state.create') {
     if (!hasOnlyKeys(mutation, ['type', 'state']) || !isPrototypeStateDef(mutation.state)) {
       return invalid('INVALID_PAYLOAD', 'Creating a prototype state requires a complete valid state definition.');
+    }
+  } else if (kind === 'state.active-target.set') {
+    if (!hasOnlyKeys(mutation, ['type', 'stateId', 'nodeId']) ||
+        !isNonEmptyString(mutation.stateId, 128) ||
+        !(mutation.nodeId === null || isNonEmptyString(mutation.nodeId, 128))) {
+      return invalid('INVALID_PAYLOAD', 'Setting an active target requires a state ID and a stable node ID or null.');
+    }
+  } else if (kind === 'scope.follow-active-target.set') {
+    if (!hasOnlyKeys(mutation, ['type', 'config']) ||
+        !(mutation.config === null || isPrototypeFollowActiveTargetConfig(mutation.config))) {
+      return invalid('INVALID_PAYLOAD', 'The Follow Active Target configuration is malformed.');
+    }
+  } else if (kind === 'scope.mouse-tracking.set') {
+    if (!hasOnlyKeys(mutation, ['type', 'config']) ||
+        !(mutation.config === null || isPrototypeMouseTrackingConfig(mutation.config))) {
+      return invalid('INVALID_PAYLOAD', 'The Global Mouse Tracking configuration is malformed.');
+    }
+  } else if (kind === 'scope.parent-inheritance.set') {
+    if (!hasOnlyKeys(mutation, ['type', 'config']) ||
+        !(mutation.config === null || isPrototypeParentScopeInheritance(mutation.config))) {
+      return invalid('INVALID_PAYLOAD', 'The Parent Scope Inheritance configuration is malformed.');
+    }
+  } else if (kind === 'scope.animation-binding.upsert') {
+    if (!hasOnlyKeys(mutation, ['type', 'binding']) || !isPrototypeAnimationBinding(mutation.binding)) {
+      return invalid('INVALID_PAYLOAD', 'A Prototype animation binding requires a complete typed definition.');
+    }
+  } else if (kind === 'scope.animation-binding.delete') {
+    if (!hasOnlyKeys(mutation, ['type', 'bindingId']) || !isNonEmptyString(mutation.bindingId, 128)) {
+      return invalid('INVALID_PAYLOAD', 'Deleting a Prototype animation binding requires a stable binding ID.');
     }
   } else if (kind === 'state.rename') {
     if (!hasOnlyKeys(mutation, ['type', 'stateId', 'name']) ||

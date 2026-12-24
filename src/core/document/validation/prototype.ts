@@ -412,7 +412,6 @@ export function prototypeScopeValidationError(
 function validatePrototypeAnimationBindingReferences(
   scope: PrototypeScopeAST,
   ownerLabel: string,
-  nodes: readonly { id: string }[],
   clips: readonly AnimationClip[],
   machines: readonly AnimationStateMachine[],
   validRigIds: ReadonlySet<string>,
@@ -493,7 +492,7 @@ export function validatePrototypeScopes(
     if (!isPrototypeScopeAST(scope, `page:${page.id}`, 'page', new Set(page.document.nodes.map((node) => node.id)), pageIds)) continue;
     const machines = (resources.stateMachines ?? []).filter((machine) => machine.pageId === page.id);
     const bindingError = validatePrototypeAnimationBindingReferences(
-      scope, `page "${page.name}"`, page.document.nodes,
+      scope, `page "${page.name}"`,
       resources.animations ?? [], machines,
       new Set((page.document.rigs ?? []).map((rig) => rig.id)),
     );
@@ -506,7 +505,7 @@ export function validatePrototypeScopes(
     if (error) return error;
     if (!isPrototypeScopeAST(scope, `component:${component.id}`, 'component', new Set(component.document.nodes.map((node) => node.id)), pageIds)) continue;
     const bindingError = validatePrototypeAnimationBindingReferences(
-      scope, `component "${component.name}"`, component.document.nodes,
+      scope, `component "${component.name}"`,
       component.animations ?? [], component.stateMachines ?? [],
       new Set((component.document.rigs ?? []).map((rig) => rig.id)),
     );

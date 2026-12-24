@@ -291,6 +291,38 @@ function applyPrototypeScopeMutation(
       states: { [mutation.state.id]: mutation.state }, transitions: {} };
   }
   if (current.scopeId !== scopeId || current.scopeKind !== scopeKind) return null;
+  if (mutation.type === 'scope.follow-active-target.set') {
+    const next = { ...current };
+    if (mutation.config) next.followActiveTarget = mutation.config;
+    else delete next.followActiveTarget;
+    return next;
+  }
+  if (mutation.type === 'scope.mouse-tracking.set') {
+    const next = { ...current };
+    if (mutation.config) next.mouseTracking = mutation.config;
+    else delete next.mouseTracking;
+    return next;
+  }
+  if (mutation.type === 'scope.parent-inheritance.set') {
+    if (mutation.config && Object.values(mutation.config.stateMap ?? {}).some((stateId) => !current.states[stateId])) return null;
+    const next = { ...current };
+    if (mutation.config) next.parentInheritance = mutation.config;
+    else delete next.parentInheritance;
+    return next;
+  }
+  if (mutation.type === 'scope.animation-binding.upsert') {
+    if (mutation.binding.stateId && !current.states[mutation.binding.stateId]) return null;
+    return {
+      ...current,
+      animationBindings: { ...(current.animationBindings ?? {}), [mutation.binding.id]: mutation.binding },
+    };
+  }
+  if (mutation.type === 'scope.animation-binding.delete') {
+    if (!current.animationBindings?.[mutation.bindingId]) return current;
+    const animationBindings = { ...current.animationBindings };
+    delete animationBindings[mutation.bindingId];
+    return { ...current, animationBindings };
+  }
   if (mutation.type === 'state.create') {
     if (current.states[mutation.state.id] || Object.keys(current.states).length >= 128 ||
         mutation.state.layer === 'base') return null;
@@ -340,6 +372,16 @@ function applyPrototypeScopeMutation(
   switch (mutation.type) {
     case 'state.rename':
       return { ...current, states: { ...current.states, [mutation.stateId]: { ...existing, name: mutation.name } } };
+    case 'state.active-target.set': {
+      const states = { ...current.states };
+      if (mutation.nodeId === null) {
+        const { activeTargetNodeId: _activeTargetNodeId, ...withoutTarget } = existing;
+        states[mutation.stateId] = withoutTarget;
+      } else {
+        states[mutation.stateId] = { ...existing, activeTargetNodeId: mutation.nodeId };
+      }
+      return { ...current, states };
+    }
     case 'state.delete': {
       if (Object.keys(current.states).length <= 1 || existing.layer === 'base') return null;
       const states = { ...current.states };
@@ -349,7 +391,16 @@ function applyPrototypeScopeMutation(
         !(edge.action.type === 'setState' && edge.action.targetStateId === mutation.stateId) &&
         !(edge.action.type === 'toggleState' && (edge.action.stateAId === mutation.stateId || edge.action.stateBId === mutation.stateId)),
       ));
-      return { ...current, states, transitions,
+      const animationBindings = Object.fromEntries(
+        Object.entries(current.animationBindings ?? {}).filter(([, binding]) => binding.stateId !== mutation.stateId),
+      );
+      let parentInheritance = current.parentInheritance;
+      if (parentInheritance?.stateMap) {
+        const stateMap = Object.fromEntries(Object.entries(parentInheritance.stateMap)
+          .filter(([, childStateId]) => childStateId !== mutation.stateId));
+        parentInheritance = { ...parentInheritance, stateMap };
+      }
+      return { ...current, states, transitions, animationBindings, parentInheritance,
         initialStateId: current.initialStateId === mutation.stateId ? Object.keys(states)[0] : current.initialStateId };
     }
     case 'initial.set':
