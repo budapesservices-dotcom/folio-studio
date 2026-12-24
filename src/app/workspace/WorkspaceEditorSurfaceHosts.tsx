@@ -164,29 +164,8 @@ export function WorkspaceEditorSurfaceHosts({
         activeEditorId={activeEditorId}
         componentAssets={mergedWorkspaceAssets}
         nodeLogicOwnerContext={nodeLogicOwnerContext}
-        onNodeLogicOwnerContextChange={setNodeLogicOwnerContext}
-        onOpenNodeLogicOwner={(owner) => {
-          if (owner.scope === 'component') {
-            const comp = state.project.components.find((c) => c.id === owner.componentId);
-            if (comp) {
-              componentMaster.openMasterComponent(comp);
-              setNotice(`Opened Component Master “${comp.name}”.`);
-            } else {
-              setNotice('Owning component was not found.');
-            }
-            return;
-          }
-          if (owner.scope === 'page') {
-            const targetPage = state.project.pages.find((p) => p.id === owner.pageId);
-            if (targetPage && targetPage.id !== activePageId) {
-              pageActions.switchPage(targetPage);
-            }
-            windows.openMainCanvas();
-            if (targetPage) setNotice(`Opened Page “${targetPage.name}”.`);
-            return;
-          }
-          windows.openMainCanvas();
-        }}
+        onNodeLogicOwnerContextChange={onNodeLogicOwnerContextChange}
+        onOpenNodeLogicOwner={onOpenNodeLogicOwner}
         componentProject={componentState.project}
         componentPage={getActivePage(componentState.project)}
         componentDocument={componentDocument}
@@ -215,18 +194,15 @@ export function WorkspaceEditorSurfaceHosts({
         motionAutoKeyBridge={motionAutoKeyBridge}
         pathStudio={pathStudio}
         componentCanvasContextMenuExtras={componentCanvasContextMenuExtras}
-        onSetActiveEditorId={setActiveEditorId}
-        onInsertImageFiles={handleInsertImageFiles}
-        onOpenAnimationWorkspace={openComponentAnimationSurface}
-        onSwitchToComponentDesign={switchAnimationToComponentDesign}
-        onOpenComponentRack={() => {
-          windows.setComponentRackOpen(true);
-          windows.focusWindow('component-rack');
-        }}
-        onOpenMotionExport={() => toolShell.setMotionExportOpen(true)}
-        onNotice={setNotice}
+        onSetActiveEditorId={onSetActiveEditorId}
+        onInsertImageFiles={onInsertImageFiles}
+        onOpenAnimationWorkspace={onOpenAnimationWorkspace}
+        onSwitchToComponentDesign={onSwitchToComponentDesign}
+        onOpenComponentRack={onOpenComponentRack}
+        onOpenMotionExport={onOpenMotionExport}
+        onNotice={onNotice}
         {...prototypeBridge.secondaryHostProps}
-        onRuntimeSnapshotChange={handleLogicRuntimeSnapshotChange}
+        onRuntimeSnapshotChange={onRuntimeSnapshotChange}
         rigEditor={rigEditor}
       />
 
@@ -240,7 +216,7 @@ export function WorkspaceEditorSurfaceHosts({
         inspectorSelectedNodes={inspectorSelectedNodes}
         selectedInstanceComponent={selectedInstanceComponent}
         instanceOverrideTargets={instanceOverrideTargets}
-        canRemoveFromCanvas={selectionSourceRef.current !== 'layers'}
+        canRemoveFromCanvas={canRemoveFromCanvas}
         toolOptions={toolShell.toolOptions}
         mainCommandClient={mainCommandClient}
         componentCommandClient={componentCommandClient}
@@ -257,13 +233,13 @@ export function WorkspaceEditorSurfaceHosts({
         motionAutoKeyBridge={motionAutoKeyBridge}
         pathStudio={pathStudio}
         activeStudioActions={activeStudioActions}
-        onChooseTool={toolShell.chooseCanvasTool}
-        onUpdateToolOptions={toolShell.updateToolOptions}
-        onUpdateToolbarHint={toolShell.updateToolbarHint}
-        onInsertImageFiles={handleInsertImageFiles}
-        onReplaceImageFile={handleReplaceImageFile}
-        onUploadMediaAsset={handleUploadMediaAsset}
-        onImportFontFiles={handleImportFontFiles}
+        onChooseTool={onChooseTool}
+        onUpdateToolOptions={onUpdateToolOptions}
+        onUpdateToolbarHint={onUpdateToolbarHint}
+        onInsertImageFiles={onInsertImageFiles}
+        onReplaceImageFile={onReplaceImageFile}
+        onUploadMediaAsset={onUploadMediaAsset}
+        onImportFontFiles={onImportFontFiles}
         runtimeNodeOverrides={activeLogicRuntime?.nodeOverrides}
         runtimeExplicitNodeOverrides={activeLogicRuntime?.explicitNodeOverrides}
         rigEditor={rigEditor}
