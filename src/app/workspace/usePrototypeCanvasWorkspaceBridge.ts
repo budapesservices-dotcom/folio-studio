@@ -1,5 +1,15 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'preact/hooks';
-import type { ComponentDefinition, DesignNode, FolioDocument, FolioPage, PrototypeAction, PrototypeScopeAST, PrototypeTransitionEdge } from '../../core/document/types';
+import type {
+  AnimationClip,
+  AnimationStateMachine,
+  ComponentDefinition,
+  DesignNode,
+  FolioDocument,
+  FolioPage,
+  PrototypeAction,
+  PrototypeScopeAST,
+  PrototypeTransitionEdge,
+} from '../../core/document/types';
 import type { EditorTarget } from '../editorContext';
 import type { CanvasPrototypeEvent } from '../../engines/canvas/canvasTypes';
 import { getCanvasAnimationFrameScopeKey, publishCanvasAnimationFrame } from '../../engines/canvas/animationFrameBridge';
@@ -18,6 +28,8 @@ interface PrototypeCanvasWorkspaceBridgeOptions {
   activeEditorId: EditorTarget;
   activePage: FolioPage;
   components: readonly ComponentDefinition[];
+  animations: readonly AnimationClip[];
+  stateMachines: readonly AnimationStateMachine[];
   editingComponentId: string | null;
   componentDocument?: FolioDocument | null;
   focusedNodes: readonly DesignNode[];
@@ -177,6 +189,8 @@ export function usePrototypeCanvasWorkspaceBridge({
   activeEditorId,
   activePage,
   components,
+  animations,
+  stateMachines,
   editingComponentId,
   componentDocument,
   focusedNodes,
@@ -742,13 +756,19 @@ export function usePrototypeCanvasWorkspaceBridge({
     ? componentCanvasDocument
     : pageDocument;
   const activeRuntimeWorkspace = activeEditorId === 'component' ? 'component' : 'main';
+  const activeRuntimeAnimations = activeEditorId === 'component'
+    ? componentOwner?.animations ?? []
+    : animations.filter((clip) => clip.pageId === activePage.id);
+  const activeRuntimeStateMachines = activeEditorId === 'component'
+    ? componentOwner?.stateMachines ?? []
+    : stateMachines.filter((machine) => machine.pageId === activePage.id);
 
   useEffect(() => {
     const scope = activeRuntimeScope;
     const runtimeDocument = activeRuntimeDocument;
     const scopeId = activeScopeId;
     if (!visible || activeRuntimeMode !== 'interact' || !scope || !runtimeDocument ||
-        (!scope.followActiveTarget && !scope.mouseTracking)) {
+        (!scope.followActiveTarget && !scope.mouseTracking && Object.keys(scope.animationBindings ?? {}).length === 0)) {
       disposePhase3Runtime(scopeId);
       return;
     }
@@ -766,6 +786,9 @@ export function usePrototypeCanvasWorkspaceBridge({
         workspace: activeRuntimeWorkspace,
         root,
         initialStateId: currentStateByScopeRef.current.get(scopeId) ?? scope.initialStateId,
+        animations: activeRuntimeAnimations,
+        stateMachines: activeRuntimeStateMachines,
+        instancePath: scopeId,
         onMouseChannels: scope.mouseTracking
           ? (channels) => { prototypeMouseChannelsByScopeRef.current.set(scopeId, channels); }
           : undefined,
@@ -786,6 +809,7 @@ export function usePrototypeCanvasWorkspaceBridge({
     activeEditorId, activePage.prototypeScope, activeRuntimeDocument, activeRuntimeMode,
     activeRuntimeScope, activeRuntimeWorkspace, activeScopeId, componentCanvasDocument,
     componentOwner?.prototypeScope, disposePhase3Runtime, visible,
+    activeRuntimeAnimations, activeRuntimeStateMachines,
   ]);
 
   useEffect(() => {

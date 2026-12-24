@@ -3,7 +3,7 @@ import type {
   AnimationStateMachine,
   FolioDocument,
   PrototypeAnimationBinding,
-  PrototypeMouseChannelName,
+  PrototypeMouseChannelMapping,
   PrototypeScopeAST,
 } from '../../core/document/types';
 import type { FacialAnimationInput, FacialChannels } from '../animation/facialAnimation';
@@ -42,7 +42,7 @@ function clamp(value: number, min: number, max: number): number {
   return Math.min(max, Math.max(min, Number.isFinite(value) ? value : 0));
 }
 
-function mapChannelValue(binding: PrototypeAnimationBinding['mouseMappings'][number], value: number): number {
+function mapChannelValue(binding: PrototypeMouseChannelMapping, value: number): number {
   const range = binding.range;
   if (!range) return value;
   const progress = clamp((value - range.inputMin) / (range.inputMax - range.inputMin), 0, 1);
@@ -61,12 +61,6 @@ function resolveIkTargetParameter(
   ].find((candidate) => candidate.id === constraintId);
   if (!constraint) return null;
   return axis === 'x' ? constraint.targetXParameterId : constraint.targetYParameterId;
-}
-
-function isMouseChannelName(value: string): value is PrototypeMouseChannelName {
-  return value === 'pointer.nx' || value === 'pointer.ny' ||
-    value === 'pointer.distance' || value === 'pointer.angle' ||
-    value === 'pointer.idleMs' || value === 'pointer.zoneX' || value === 'pointer.zoneY';
 }
 
 /**

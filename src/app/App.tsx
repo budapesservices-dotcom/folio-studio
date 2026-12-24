@@ -687,6 +687,8 @@ export function App() {
     prototypeInteractModeRef,
     activePage,
     components: state.project.components,
+    animations: state.project.animations ?? [],
+    stateMachines: state.project.stateMachines ?? [],
     editingComponentId: componentMaster.editingComponent?.id ?? null,
     componentDocument: componentCanvasDocument,
     focusedNodes: focusedDocument.nodes,

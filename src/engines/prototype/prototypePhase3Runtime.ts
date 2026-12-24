@@ -1,8 +1,11 @@
 import type {
+  AnimationClip,
+  AnimationStateMachine,
   FolioDocument,
   PrototypeMouseTrackingConfig,
   PrototypeScopeAST,
 } from '../../core/document/types';
+import type { PrototypeAnimationBindingRuntimeHandle } from './prototypeAnimationBindingRuntime';
 import type { PrototypeNodeOverride } from './overrideResolution';
 import {
   getCanvasAnimationFrameScopeKey,
@@ -35,6 +38,9 @@ export interface PrototypePhase3RuntimeOptions {
   readonly root: SVGSVGElement;
   readonly initialStateId?: string;
   readonly onMouseChannels?: (channels: PrototypeMouseChannelFrame) => void;
+  readonly animations?: readonly AnimationClip[];
+  readonly stateMachines?: readonly AnimationStateMachine[];
+  readonly instancePath?: string;
 }
 
 export interface PrototypePhase3RuntimeHandle {
@@ -168,6 +174,8 @@ export function attachPrototypePhase3Runtime(
   } = options;
   const frameScopeKey = getCanvasAnimationFrameScopeKey(workspace, document.id);
   const follower = scope.followActiveTarget;
+  let animationBindingHandle: PrototypeAnimationBindingRuntimeHandle | null = null;
+  let animationBindingLoadDisposed = false;
   const indicatorNodeId = follower?.indicatorNodeId;
   const mouseConfig = scope.mouseTracking;
   let activeStateId = options.initialStateId ?? scope.initialStateId;
@@ -318,7 +326,11 @@ export function attachPrototypePhase3Runtime(
     retargetFollower();
   }
 
-  const publishMouse = () => onMouseChannels?.({ ...currentMouse });
+  const publishMouse = () => {
+    const snapshot = { ...currentMouse };
+    onMouseChannels?.(snapshot);
+    animationBindingHandle?.setMouseChannels(snapshot);
+  };
   const neutralMouse = (idleMs: number): PrototypeMouseChannelFrame => ({
     'pointer.nx': mouseConfig?.normalization === 'unit' ? 0.5 : 0,
     'pointer.ny': mouseConfig?.normalization === 'unit' ? 0.5 : 0,
@@ -441,16 +453,46 @@ export function attachPrototypePhase3Runtime(
     window.document.addEventListener('visibilitychange', visibilityHandler);
   }
 
+  if (Object.keys(scope.animationBindings ?? {}).length > 0) {
+    void import('./prototypeAnimationBindingRuntime')
+      .then((adapter) => adapter.attachPrototypeAnimationBindingRuntime({
+        scopeId,
+        scope,
+        document,
+        clips: options.animations ?? [],
+        stateMachines: options.stateMachines ?? [],
+        workspace,
+        instancePath: options.instancePath ?? scopeId,
+        initialStateId: activeStateId,
+      }))
+      .then((handle) => {
+        if (disposed || animationBindingLoadDisposed) {
+          handle.dispose();
+          return;
+        }
+        animationBindingHandle = handle;
+        handle.setActiveStateId(activeStateId);
+        handle.setMouseChannels({ ...currentMouse });
+      })
+      .catch((error: unknown) => {
+        console.error('FOLIO could not load the lazy Prototype animation binding bridge:', error);
+      });
+  }
+
   return {
     setActiveStateId(stateId: string) {
       if (disposed || !scope.states[stateId]) return;
       activeStateId = stateId;
+      animationBindingHandle?.setActiveStateId(stateId);
       updateObservedTarget();
       retargetFollower();
     },
     dispose() {
       if (disposed) return;
       disposed = true;
+      animationBindingLoadDisposed = true;
+      animationBindingHandle?.dispose();
+      animationBindingHandle = null;
       tweenSequence += 1;
       if (followerFrameId !== null) cancelAnimationFrame(followerFrameId);
       if (mouseFrameId !== null) cancelAnimationFrame(mouseFrameId);
