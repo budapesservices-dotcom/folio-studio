@@ -10,10 +10,11 @@ import type {
   PrototypeMouseTrackingConfig,
   PrototypeParentScopeInheritance,
   PrototypeAnimationBinding,
-  PrototypeFacialExpression,
-  PrototypeFacialChannel,
-  PrototypeMouseChannelName,
   PrototypeMouseChannelMapping,
+  AnimationClip,
+  AnimationStateMachine,
+  ComponentDefinition,
+  FolioPage,
 } from '../types';
 import { isFiniteNumber, isRecord, isString } from './primitives';
 import { validateLogicGraphFragment } from './logic';
@@ -338,8 +339,10 @@ export function isPrototypeScopeAST(
           (binding.stateId !== undefined && !Object.hasOwn(value.states, binding.stateId))) return false;
     }
   }
-  if (value.parentInheritance?.stateMap !== undefined &&
-      Object.values(value.parentInheritance.stateMap).some((stateId) => !Object.hasOwn(value.states, stateId))) return false;
+  const parentInheritance = value.parentInheritance as PrototypeParentScopeInheritance | undefined;
+  if (parentInheritance?.stateMap !== undefined &&
+      Object.values(parentInheritance.stateMap).some((stateId) => !Object.hasOwn(value.states, stateId))) return false;
+  if (parentInheritance !== undefined && expectedScopeKind !== 'component') return false;
   if (value.followActiveTarget !== undefined) {
     const follower = value.followActiveTarget as PrototypeFollowActiveTargetConfig;
     if ((follower.indicatorNodeId !== undefined && !nodeIds.has(follower.indicatorNodeId)) ||
@@ -406,20 +409,108 @@ export function prototypeScopeValidationError(
   }
   return null;
 }
+function validatePrototypeAnimationBindingReferences(
+  scope: PrototypeScopeAST,
+  ownerLabel: string,
+  nodes: readonly { id: string }[],
+  clips: readonly AnimationClip[],
+  machines: readonly AnimationStateMachine[],
+  validRigIds: ReadonlySet<string>,
+): string | null {
+  const machineById = new Map(machines.map((machine) => [machine.id, machine]));
+  const clipIds = new Set(clips.map((clip) => clip.id));
+  for (const binding of Object.values(scope.animationBindings ?? {})) {
+    const machine = machineById.get(binding.stateMachineId);
+    if (!machine) return `Prototype binding "${binding.id}" references missing State Machine "${binding.stateMachineId}" in ${ownerLabel}.`;
+    if (binding.rigId && !validRigIds.has(binding.rigId)) {
+      return `Prototype binding "${binding.id}" references missing Rig "${binding.rigId}" in ${ownerLabel}.`;
+    }
+    if (binding.clipId && !clipIds.has(binding.clipId)) {
+      return `Prototype binding "${binding.id}" references missing Animation Clip "${binding.clipId}" in ${ownerLabel}.`;
+    }
+    const parameters = new Map(machine.parameters.map((parameter) => [parameter.id, parameter]));
+    for (const [parameterId, value] of Object.entries(binding.parameterValues ?? {})) {
+      const parameter = parameters.get(parameterId);
+      if (!parameter || parameter.type === 'trigger' ||
+          (parameter.type === 'boolean' && typeof value !== 'boolean') ||
+          (parameter.type === 'number' && typeof value !== 'number')) {
+        return `Prototype binding "${binding.id}" has an invalid value for State Machine parameter "${parameterId}" in ${ownerLabel}.`;
+      }
+    }
+    for (const triggerId of binding.triggerIds ?? []) {
+      if (parameters.get(triggerId)?.type !== 'trigger') {
+        return `Prototype binding "${binding.id}" references missing or non-trigger parameter "${triggerId}" in ${ownerLabel}.`;
+      }
+    }
+    if (binding.facial && !binding.rigId) {
+      return `Prototype binding "${binding.id}" defines Facial inputs without a target Rig in ${ownerLabel}.`;
+    }
+    for (const mapping of binding.mouseMappings ?? []) {
+      if (mapping.target.kind === 'state-machine-parameter' &&
+          parameters.get(mapping.target.parameterId)?.type !== 'number') {
+        return `Prototype binding "${binding.id}" maps a mouse channel to missing or non-numeric parameter "${mapping.target.parameterId}" in ${ownerLabel}.`;
+      }
+      if (mapping.target.kind === 'ik-target') {
+        const constraint = [
+          ...(machine.ikConstraints ?? []),
+          ...(machine.aimConstraints ?? []),
+          ...(machine.followConstraints ?? []),
+        ].find((candidate) => candidate.id === mapping.target.constraintId);
+        if (!constraint) {
+          return `Prototype binding "${binding.id}" references missing IK / Aim / Follow constraint "${mapping.target.constraintId}" in ${ownerLabel}.`;
+        }
+        if (binding.rigId && binding.rigId !== constraint.rigId) {
+          return `Prototype binding "${binding.id}" maps a mouse channel to a constraint on a different Rig in ${ownerLabel}.`;
+        }
+        const targetParameterId = mapping.target.axis === 'x'
+          ? constraint.targetXParameterId
+          : constraint.targetYParameterId;
+        if (parameters.get(targetParameterId)?.type !== 'number') {
+          return `Prototype binding "${binding.id}" maps a mouse channel to a constraint with a missing numeric target parameter in ${ownerLabel}.`;
+        }
+      }
+    }
+  }
+  return null;
+}
+
+export interface PrototypeScopeValidationResources {
+  animations?: readonly AnimationClip[];
+  stateMachines?: readonly AnimationStateMachine[];
+}
+
 export function validatePrototypeScopes(
-  pages: readonly { id: string; document: { nodes: readonly { id: string }[] }; prototypeScope?: unknown }[],
-  components: readonly { id: string; document: { nodes: readonly { id: string }[] }; prototypeScope?: unknown }[],
+  pages: readonly FolioPage[],
+  components: readonly ComponentDefinition[],
+  resources: PrototypeScopeValidationResources = {},
 ): string | null {
   const pageIds = new Set(pages.map((page) => page.id));
   for (const page of pages) {
-    if (page.prototypeScope === undefined) continue;
-    const error = prototypeScopeValidationError(page.prototypeScope, `page:${page.id}`, 'page', page.document.nodes, pageIds);
+    const scope = page.prototypeScope;
+    if (scope === undefined) continue;
+    const error = prototypeScopeValidationError(scope, `page:${page.id}`, 'page', page.document.nodes, pageIds);
     if (error) return error;
+    if (!isPrototypeScopeAST(scope, `page:${page.id}`, 'page', new Set(page.document.nodes.map((node) => node.id)), pageIds)) continue;
+    const machines = (resources.stateMachines ?? []).filter((machine) => machine.pageId === page.id);
+    const bindingError = validatePrototypeAnimationBindingReferences(
+      scope, `page "${page.name}"`, page.document.nodes,
+      resources.animations ?? [], machines,
+      new Set((page.document.rigs ?? []).map((rig) => rig.id)),
+    );
+    if (bindingError) return bindingError;
   }
   for (const component of components) {
-    if (component.prototypeScope === undefined) continue;
-    const error = prototypeScopeValidationError(component.prototypeScope, `component:${component.id}`, 'component', component.document.nodes, pageIds);
+    const scope = component.prototypeScope;
+    if (scope === undefined) continue;
+    const error = prototypeScopeValidationError(scope, `component:${component.id}`, 'component', component.document.nodes, pageIds);
     if (error) return error;
+    if (!isPrototypeScopeAST(scope, `component:${component.id}`, 'component', new Set(component.document.nodes.map((node) => node.id)), pageIds)) continue;
+    const bindingError = validatePrototypeAnimationBindingReferences(
+      scope, `component "${component.name}"`, component.document.nodes,
+      component.animations ?? [], component.stateMachines ?? [],
+      new Set((component.document.rigs ?? []).map((rig) => rig.id)),
+    );
+    if (bindingError) return bindingError;
   }
   return null;
 }

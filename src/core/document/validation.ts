@@ -3,6 +3,7 @@ import {
   FOLIO_FORMAT_VERSION,
   FOLIO_LEGACY_FORMAT_VERSION,
   type AnimationClip,
+  type AnimationStateMachine,
   type ComponentDefinition,
   type DesignNode,
   type DesignTokenCollection,
@@ -356,9 +357,6 @@ export function validateProject(input: unknown): ValidationResult {
     if (compErr) return { ok: false, error: compErr };
   }
 
-  const prototypeError = validatePrototypeScopes(input.pages as FolioPage[], componentsArray);
-  if (prototypeError) return { ok: false, error: prototypeError };
-
   const dagError = validateComponentGraphAcyclic(componentsArray);
   if (dagError) return { ok: false, error: dagError };
 
@@ -490,6 +488,16 @@ export function validateProject(input: unknown): ValidationResult {
       }
     }
   }
+
+  const prototypeError = validatePrototypeScopes(
+    input.pages as FolioPage[],
+    componentsArray,
+    {
+      animations: input.animations as AnimationClip[] | undefined,
+      stateMachines: input.stateMachines as AnimationStateMachine[] | undefined,
+    },
+  );
+  if (prototypeError) return { ok: false, error: prototypeError };
 
   if (input.customEasings !== undefined) {
     if (!isCustomEasingPresetList(input.customEasings)) {
