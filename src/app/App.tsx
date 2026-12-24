@@ -31,8 +31,6 @@ import { useQuickInteractionActions } from './workspace/useQuickInteractionActio
 import { PagesRackPanel } from './workspace/PagesRackPanel';
 import { MemoComponentRackPanel } from './workspace/ComponentRackPanel';
 import { StatusBar } from './workspace/StatusBar';
-import { WorkspaceInspectorHost } from './workspace/WorkspaceInspectorHost';
-import { WorkspaceSecondaryWindowsHost } from './workspace/WorkspaceSecondaryWindowsHost';
 import { WorkspaceShellOverlays } from './workspace/WorkspaceShellOverlays';
 import { isNodeLogicWorkspaceActive } from './workspace/workspaceWindowVisibility';
 import { useAnimationWorkspaceAfterRigPreload, useRigEditorController } from './workspace/useRigEditorController';
@@ -43,6 +41,7 @@ import { useWorkspaceLogicRuntimeSnapshot } from './workspace/useWorkspaceLogicR
 import { WorkspaceGlobalChromeHost } from './workspace/WorkspaceGlobalChromeHost';
 import { WorkspaceLayersPanelHost } from './workspace/WorkspaceLayersPanelHost';
 import { WorkspaceMainCanvasHost } from './workspace/WorkspaceMainCanvasHost';
+import { WorkspaceEditorSurfaceHosts } from './workspace/WorkspaceEditorSurfaceHosts';
 
 export function App() {
   const [activeEditorId, setActiveEditorId] = useState<EditorTarget>('main');
@@ -761,115 +760,53 @@ export function App() {
         }}
       />
 
-      <WorkspaceSecondaryWindowsHost
-        project={state.project}
-        activePageId={activePageId}
-        activeEditorId={activeEditorId}
-        componentAssets={mergedWorkspaceAssets}
-        nodeLogicOwnerContext={nodeLogicOwnerContext}
-        onNodeLogicOwnerContextChange={setNodeLogicOwnerContext}
-        onOpenNodeLogicOwner={(owner) => {
-          if (owner.scope === 'component') {
-            const comp = state.project.components.find((c) => c.id === owner.componentId);
-            if (comp) {
-              componentMaster.openMasterComponent(comp);
-              setNotice(`Opened Component Master “${comp.name}”.`);
-            } else {
-              setNotice('Owning component was not found.');
+      <WorkspaceEditorSurfaceHosts
+        {...{
+          state, componentState, activePageId, activeEditorId, activePage, componentDocument, focusedDocument,
+          componentCanvasDocument, mergedWorkspaceAssets, nodeLogicOwnerContext,
+          onNodeLogicOwnerContextChange: setNodeLogicOwnerContext,
+          onOpenNodeLogicOwner: (owner: NodeLogicOwnerContext) => {
+            if (owner.scope === 'component') {
+              const comp = state.project.components.find((candidate) => candidate.id === owner.componentId);
+              if (comp) {
+                componentMaster.openMasterComponent(comp);
+                setNotice(`Opened Component Master “${comp.name}”.`);
+              } else {
+                setNotice('Owning component was not found.');
+              }
+              return;
             }
-            return;
-          }
-          if (owner.scope === 'page') {
-            const targetPage = state.project.pages.find((p) => p.id === owner.pageId);
-            if (targetPage && targetPage.id !== activePageId) {
-              pageActions.switchPage(targetPage);
+            if (owner.scope === 'page') {
+              const targetPage = state.project.pages.find((page) => page.id === owner.pageId);
+              if (targetPage && targetPage.id !== activePageId) pageActions.switchPage(targetPage);
+              windows.openMainCanvas();
+              if (targetPage) setNotice(`Opened Page “${targetPage.name}”.`);
+              return;
             }
             windows.openMainCanvas();
-            if (targetPage) setNotice(`Opened Page “${targetPage.name}”.`);
-            return;
-          }
-          windows.openMainCanvas();
+          },
+          componentCanvasVisible, nodeLogicVisible, animationWorkspaceVisible, pendingOpenComponentName,
+          nodeLogicLeftSidebarPortalRef, nodeLogicRightSidebarPortalRef, mainCommandClient, componentCommandClient,
+          selectionSourceRef, windows, toolShell, designSystem, layers, selectionActions, componentMaster,
+          quickInteractions, motion, stateMachine, motionAutoKeyBridge, pathStudio,
+          componentCanvasContextMenuExtras, onSetActiveEditorId: setActiveEditorId,
+          onInsertImageFiles: handleInsertImageFiles, onOpenAnimationWorkspace: openComponentAnimationSurface,
+          onSwitchToComponentDesign: switchAnimationToComponentDesign,
+          onOpenComponentRack: () => {
+            windows.setComponentRackOpen(true);
+            windows.focusWindow('component-rack');
+          },
+          onOpenMotionExport: () => toolShell.setMotionExportOpen(true),
+          onNotice: setNotice, prototypeBridge, onRuntimeSnapshotChange: handleLogicRuntimeSnapshotChange, rigEditor,
+          selectedInstanceComponent, instanceOverrideTargets,
+          canRemoveFromCanvas: selectionSourceRef.current !== 'layers',
+          focusedCommandClient, panelResize, activeStudioActions,
+          onChooseTool: toolShell.chooseCanvasTool,
+          onUpdateToolOptions: toolShell.updateToolOptions,
+          onUpdateToolbarHint: toolShell.updateToolbarHint,
+          onReplaceImageFile: handleReplaceImageFile, onUploadMediaAsset: handleUploadMediaAsset,
+          onImportFontFiles: handleImportFontFiles, activeLogicRuntime,
         }}
-        componentProject={componentState.project}
-        componentPage={getActivePage(componentState.project)}
-        componentDocument={componentDocument}
-        componentCanvasDocument={componentCanvasDocument}
-        componentSelectedNodeIds={componentState.selectedNodeIds}
-        componentCanUndo={componentState.past.length > 0}
-        componentCanRedo={componentState.future.length > 0}
-        componentCanvasVisible={componentCanvasVisible}
-        nodeLogicVisible={nodeLogicVisible}
-        nodeLogicLeftSidebarPortalRef={nodeLogicLeftSidebarPortalRef}
-        nodeLogicRightSidebarPortalRef={nodeLogicRightSidebarPortalRef}
-        animationWorkspaceVisible={animationWorkspaceVisible}
-        pendingOpenComponentName={pendingOpenComponentName}
-        mainCommandClient={mainCommandClient}
-        componentCommandClient={componentCommandClient}
-        selectionSourceRef={selectionSourceRef}
-        windows={windows}
-        toolShell={toolShell}
-        designSystem={designSystem}
-        layers={layers}
-        selectionActions={selectionActions}
-        componentMaster={componentMaster}
-        quickInteractions={quickInteractions}
-        motion={motion}
-        stateMachine={stateMachine}
-        motionAutoKeyBridge={motionAutoKeyBridge}
-        pathStudio={pathStudio}
-        componentCanvasContextMenuExtras={componentCanvasContextMenuExtras}
-        onSetActiveEditorId={setActiveEditorId}
-        onInsertImageFiles={handleInsertImageFiles}
-        onOpenAnimationWorkspace={openComponentAnimationSurface}
-        onSwitchToComponentDesign={switchAnimationToComponentDesign}
-        onOpenComponentRack={() => {
-          windows.setComponentRackOpen(true);
-          windows.focusWindow('component-rack');
-        }}
-        onOpenMotionExport={() => toolShell.setMotionExportOpen(true)}
-        onNotice={setNotice}
-        {...prototypeBridge.secondaryHostProps}
-        onRuntimeSnapshotChange={handleLogicRuntimeSnapshotChange}
-        rigEditor={rigEditor}
-      />
-
-      <WorkspaceInspectorHost
-        project={state.project}
-        assets={activeEditorId === 'component' ? mergedWorkspaceAssets : state.project.assets}
-        activePageId={activePageId}
-        focusedDocument={focusedDocument}
-        activeEditorId={activeEditorId}
-        inspectorSelectedNode={inspectorSelectedNode}
-        inspectorSelectedNodes={inspectorSelectedNodes}
-        selectedInstanceComponent={selectedInstanceComponent}
-        instanceOverrideTargets={instanceOverrideTargets}
-        canRemoveFromCanvas={selectionSourceRef.current !== 'layers'}
-        toolOptions={toolShell.toolOptions}
-        mainCommandClient={mainCommandClient}
-        componentCommandClient={componentCommandClient}
-        focusedCommandClient={focusedCommandClient}
-        windows={windows}
-        panelResize={panelResize}
-        nodeLogicSidebarPortalRef={nodeLogicRightSidebarPortalRef}
-        designSystem={designSystem}
-        selectionActions={selectionActions}
-        pageActions={pageActions}
-        componentMaster={componentMaster}
-        quickInteractions={quickInteractions}
-        motion={motion}
-        motionAutoKeyBridge={motionAutoKeyBridge}
-        pathStudio={pathStudio}
-        activeStudioActions={activeStudioActions}
-        onChooseTool={toolShell.chooseCanvasTool}
-        onUpdateToolOptions={toolShell.updateToolOptions}
-        onUpdateToolbarHint={toolShell.updateToolbarHint}
-        onInsertImageFiles={handleInsertImageFiles}
-        onReplaceImageFile={handleReplaceImageFile}
-        onUploadMediaAsset={handleUploadMediaAsset}
-        onImportFontFiles={handleImportFontFiles}
-        runtimeNodeOverrides={activeLogicRuntime?.nodeOverrides}
-        runtimeExplicitNodeOverrides={activeLogicRuntime?.explicitNodeOverrides}
-        rigEditor={rigEditor}
       />
 
       <PagesRackPanel
