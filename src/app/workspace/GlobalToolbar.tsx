@@ -112,8 +112,8 @@ export interface GlobalToolbarProps {
   onToggleNodeLogic: () => void;
   onToggleAnimationWorkspace: () => void;
   onToggleCodeWorkspace: () => void;
-  prototypeCanvasVisible: boolean;
-  onTogglePrototypeCanvas: () => void;
+  prototypeCanvasVisible?: boolean;
+  onTogglePrototypeCanvas?: () => void;
   onEnterFullscreen: () => void;
   onUpdateToolbarHint: (panel: string, description: string, shortcuts?: string[]) => void;
 }
@@ -253,7 +253,6 @@ function GlobalToolbarBody({
   const onToggleNodeLogic = () => propsRef.current.onToggleNodeLogic();
   const onToggleAnimationWorkspace = () => propsRef.current.onToggleAnimationWorkspace();
   const onToggleCodeWorkspace = () => propsRef.current.onToggleCodeWorkspace();
-  const onTogglePrototypeCanvas = () => propsRef.current.onTogglePrototypeCanvas();
   const onEnterFullscreen = () => propsRef.current.onEnterFullscreen();
   const onUpdateToolbarHint = (panel: string, description: string, shortcuts?: string[]) =>
     propsRef.current.onUpdateToolbarHint(panel, description, shortcuts);
@@ -405,8 +404,8 @@ function GlobalToolbarBody({
             nodeLogicMinimized={nodeLogicMinimized}
             animationWorkspaceOpen={animationWorkspaceOpen}
             codeWorkspaceOpen={codeWorkspaceOpen}
-            prototypeCanvasVisible={propsRef.current.prototypeCanvasVisible}
-            onTogglePrototypeCanvas={onTogglePrototypeCanvas}
+            prototypeCanvasVisible={propsRef.current.prototypeCanvasVisible ?? false}
+            onTogglePrototypeCanvas={propsRef.current.onTogglePrototypeCanvas}
             onTogglePagesRack={onTogglePagesRack}
             onToggleComponentRack={onToggleComponentRack}
             onToggleTokensRack={onToggleTokensRack}
