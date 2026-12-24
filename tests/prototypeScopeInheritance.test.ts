@@ -71,6 +71,22 @@ describe('Prototype Parent Scope Inheritance runtime', () => {
     }
   });
 
+  it('rejects cyclic concrete ancestry even when the child does not inherit parent values', () => {
+    const result = resolvePrototypeParentScopeInheritance({
+      childInstancePath: 'page:home/heroA',
+      childStateIds: new Set(['closed', 'open']),
+      defaultStateId: 'closed',
+      localChannels: {},
+      parent: {
+        instancePath: 'page:home/heroA/nested',
+        activeStateId: 'open',
+        channels: {},
+        ancestry: ['page:home', 'page:home/heroA'],
+      },
+    });
+    expect(result).toEqual({ ok: false, reason: 'cycle' });
+  });
+
   it('rejects an instance path that re-enters an ancestor and enforces the shared logic step budget', () => {
     const cycle = resolvePrototypeParentScopeInheritance({
       childInstancePath: 'page:home/hero',
