@@ -3,6 +3,7 @@ import type {
   AnimationClip,
   AnimationStateMachine,
   ComponentDefinition,
+  ComponentInstanceNode,
   DesignNode,
   FolioDocument,
   FolioPage,
@@ -23,6 +24,7 @@ import type {
   PrototypeMouseChannelFrame,
   PrototypePhase3RuntimeHandle,
 } from '../../engines/prototype/prototypePhase3Runtime';
+import type { PrototypeScopeRuntimeContext } from '../../engines/prototype/prototypeScopeInheritance';
 
 interface PrototypeCanvasWorkspaceBridgeOptions {
   activeEditorId: EditorTarget;
@@ -65,6 +67,51 @@ function loadPrototypeScopeEventRuntime(): Promise<PrototypeScopeEventRuntime> {
   return prototypeScopeEventRuntimePromise;
 }
 
+
+interface EmbeddedPrototypeComponentInstance {
+  readonly instancePath: string;
+  readonly parentInstancePath?: string;
+  readonly component: ComponentDefinition;
+}
+
+interface EmbeddedPrototypeRuntimeMeta extends EmbeddedPrototypeComponentInstance {
+  readonly runtimeKey: string;
+  readonly scope: PrototypeScopeAST;
+}
+
+function collectEmbeddedPrototypeComponentInstances(
+  document: FolioDocument,
+  components: readonly ComponentDefinition[],
+): EmbeddedPrototypeComponentInstance[] {
+  const componentById = new Map(components.map((component) => [component.id, component]));
+  const entries: EmbeddedPrototypeComponentInstance[] = [];
+  const visit = (
+    instance: ComponentInstanceNode,
+    instancePath: string,
+    parentInstancePath: string | undefined,
+    visitedComponentIds: ReadonlySet<string>,
+    depth: number,
+  ) => {
+    if (depth >= 16 || visitedComponentIds.has(instance.componentId)) return;
+    const component = componentById.get(instance.componentId);
+    if (!component) return;
+    entries.push({
+      instancePath,
+      ...(parentInstancePath ? { parentInstancePath } : {}),
+      component,
+    });
+    const nextVisited = new Set(visitedComponentIds);
+    nextVisited.add(component.id);
+    for (const child of component.document.nodes) {
+      if (child.type !== 'component-instance') continue;
+      visit(child, `${instancePath}__${child.id}`, instancePath, nextVisited, depth + 1);
+    }
+  };
+  for (const node of document.nodes) {
+    if (node.type === 'component-instance') visit(node, node.id, undefined, new Set(), 0);
+  }
+  return entries;
+}
 
 function readVisibilityByScope(): Record<string, boolean> {
   try {
@@ -222,6 +269,7 @@ export function usePrototypeCanvasWorkspaceBridge({
   const hoverOriginsByScopeRef = useRef(new Map<string, Map<string, ReversibleHoverOrigin>>());
   const animationFrameIdsByScopeRef = useRef(new Map<string, number>());
   const phase3RuntimeByScopeRef = useRef(new Map<string, PrototypePhase3RuntimeHandle>());
+  const embeddedPrototypeRuntimeMetaByPathRef = useRef(new Map<string, EmbeddedPrototypeRuntimeMeta>());
   const prototypeMouseChannelsByScopeRef = useRef(new Map<string, PrototypeMouseChannelFrame>());
 
   useEffect(() => {
@@ -310,6 +358,13 @@ export function usePrototypeCanvasWorkspaceBridge({
     phase3RuntimeByScopeRef.current.get(scopeId)?.dispose();
     phase3RuntimeByScopeRef.current.delete(scopeId);
     prototypeMouseChannelsByScopeRef.current.delete(scopeId);
+    for (const [instancePath, metadata] of embeddedPrototypeRuntimeMetaByPathRef.current) {
+      if (metadata.runtimeKey !== scopeId && !metadata.runtimeKey.startsWith(`${scopeId}::instance::`)) continue;
+      phase3RuntimeByScopeRef.current.get(metadata.runtimeKey)?.dispose();
+      phase3RuntimeByScopeRef.current.delete(metadata.runtimeKey);
+      prototypeMouseChannelsByScopeRef.current.delete(metadata.runtimeKey);
+      embeddedPrototypeRuntimeMetaByPathRef.current.delete(instancePath);
+    }
   }, []);
 
   const toggleVisibility = useCallback(() => {
