@@ -157,7 +157,7 @@ describe('Canvas animation frame bridge — Component Instance isolation', () =>
           document,
           rigs: null,
           nodeOverrides: {
-            [\`\${instancePath}__indicator\`]: { visible: true, x, y: 0, width: 20, height: 10 },
+            [instancePath + '__indicator']: { visible: true, x, y: 0, width: 20, height: 10 },
           },
         },
         'prototype-follow',
