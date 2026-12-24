@@ -110,7 +110,7 @@ export function WorkspaceLayersPanelHost({
         onToggleLayerProperty={layers.toggleLayerPropertyFromRow}
         components={state.project.components}
         onUnpackComponentInstance={(nodeId) => selectionActions.unpackComponentInstance(activeEditorId, nodeId)}
-        canPaste={clipboardRef.current !== null}
+        canPaste={canPaste}
         onPasteLayers={() => selectionActions.pasteSelection(activeEditorId)}
         onSelectAllLayers={() => focusedCommandClient.selectNodes(focusedDocument.nodes.map((node) => node.id), 'Select all layers')}
         onQuickAddLayer={(kind) => pageActions.addNode(kind)}
