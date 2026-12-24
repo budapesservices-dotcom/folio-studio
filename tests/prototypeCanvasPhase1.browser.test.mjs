@@ -235,10 +235,12 @@ describe('Prototype Canvas Phase 1 render gate and state freeze (Chromium)', () 
       );
       expect(chunksAfter.length).toBeGreaterThan(0);
 
-      await browser.click('[data-testid="prototype-create-default-state"]');
-      await waitFor(browser, 'document.querySelectorAll("[data-state-id]").length === 1', 'first Base state creation');
-      await browser.click('[data-testid="prototype-create-state"]');
-      await waitFor(browser, 'document.querySelectorAll("[data-state-id]").length === 2', 'second Modifier state creation');
+      await waitFor(browser, 'document.querySelectorAll("[data-state-id]").length === 1', 'automatic first visual artboard');
+      const firstArtboardId = await browser.evaluate('document.querySelector("[data-state-id]")?.getAttribute("data-state-id")');
+      await browser.click('[data-testid="prototype-add-state-right-' + firstArtboardId + '"]');
+      await waitFor(browser, 'document.querySelectorAll("[data-state-id]").length === 2', 'second artboard created to the right');
+      await browser.click('[data-testid="prototype-flow-toggle"]');
+      await waitFor(browser, '!!document.querySelector("[data-testid=prototype-state-graph]")', 'switch to transition flow graph');
       await waitFor(browser, 'JSON.parse(localStorage.getItem("folio.prototype-canvas.runtime-memory.v1") || "{}")[document.querySelector(".prototype-canvas-panel small").textContent]?.editPreviewStateId', 'scoped state preview memory');
 
       for (let zoomStep = 0; zoomStep < 6; zoomStep += 1) {
@@ -395,9 +397,9 @@ describe('Prototype Canvas Phase 1 render gate and state freeze (Chromium)', () 
       await waitFor(browser, '!document.querySelector("[data-testid=prototype-canvas-panel]")', 'Prototype Canvas unmount on hide');
       const hiddenState = await browser.evaluate(
         '({panel:!!document.querySelector("[data-testid=prototype-canvas-panel]"),cards:document.querySelectorAll("[data-state-id]").length,' +
-        'toggle:document.querySelector("[data-testid=prototype-canvas-toggle]")?.getAttribute("aria-pressed")})',
+        'toggle:document.querySelector("[data-testid=prototype-canvas-toggle]")?.checked})',
       );
-      expect(hiddenState).toEqual({ panel: false, cards: 0, toggle: 'false' });
+      expect(hiddenState).toEqual({ panel: false, cards: 0, toggle: false });
 
       await browser.click('[data-testid="prototype-canvas-toggle"]');
       await waitFor(browser, 'document.querySelectorAll("[data-state-id]").length === 2', 'scoped card memory restore');

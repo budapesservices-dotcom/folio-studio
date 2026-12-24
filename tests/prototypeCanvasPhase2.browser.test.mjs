@@ -436,6 +436,7 @@ describe('Prototype Canvas Phase 2 — real Chromium end-to-end', () => {
       await seedMainCanvasActions(browser);
       await openSeededApp(browser, vite);
       await browser.click('[data-testid="prototype-canvas-toggle"]');
+      await browser.click('[data-testid="prototype-flow-toggle"]');
       await waitFor(browser, '!!document.querySelector("[data-testid=prototype-state-graph]")', 'lazy Prototype SVG state graph');
       // Zoom out to bring both ports inside the narrow real panel viewport.
       // The harness also verifies elementFromPoint hits the actual target port.
@@ -709,6 +710,7 @@ describe('Prototype Canvas Phase 2 — real Chromium end-to-end', () => {
       const seed = await seedCustomLogicProject(browser);
       await openSeededApp(browser, vite);
       await browser.click('[data-testid="prototype-canvas-toggle"]');
+      await browser.click('[data-testid="prototype-flow-toggle"]');
       await waitFor(browser, '!!document.querySelector("[data-edge-id=logic-edge]")', 'seeded Prototype transition edge');
       const edgeHitSelector = '[data-testid="prototype-graph-edge-hit-target"][data-edge-id="logic-edge"]';
       await browser.evaluate('document.querySelector(' + JSON.stringify(edgeHitSelector) + ')?.scrollIntoView({ block: "center", inline: "center", behavior: "instant" })');

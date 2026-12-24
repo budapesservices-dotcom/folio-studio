@@ -190,8 +190,6 @@ export function WorkspaceApplicationView({ workspace }: WorkspaceApplicationView
         onToggleComponentCanvas={chromeActions.toggleComponentCanvas}
         onToggleNodeLogic={chromeActions.toggleNodeLogic}
         onToggleCodeWorkspace={() => toolShell.setCodeWorkspaceOpen((open) => { if (!open) setActiveEditorId('main'); return !open; })}
-        prototypeCanvasVisible={prototypeBridge.visible}
-        onTogglePrototypeCanvas={prototypeBridge.toggleVisibility}
         onToggleAnimationWorkspace={chromeActions.toggleAnimationWorkspace}
         onEnterFullscreen={chromeActions.enterFullscreen}
         onUpdateToolbarHint={toolShell.updateToolbarHint}

@@ -890,3 +890,34 @@
     grid-template-columns: 0px minmax(0, 1fr);
   }
 }
+
+
+/* Prototype Canvas visibility belongs to the active Canvas workspace header. */
+.prototype-canvas-workspace-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  flex: 0 0 auto;
+  min-height: 25px;
+  padding: 0 9px;
+  border: 1px solid #46536b;
+  border-radius: 6px;
+  background: rgba(255,255,255,.055);
+  color: #e2e8f4;
+  font-size: 10px;
+  font-weight: 650;
+  line-height: 1;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.prototype-canvas-workspace-toggle:hover {
+  border-color: #8196c0;
+  background: rgba(124,156,255,.12);
+}
+.prototype-canvas-workspace-toggle input {
+  width: 13px;
+  height: 13px;
+  margin: 0;
+  accent-color: var(--accent, #8ea8fa);
+  cursor: pointer;
+}

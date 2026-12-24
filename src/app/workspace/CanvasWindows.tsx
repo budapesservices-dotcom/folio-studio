@@ -539,6 +539,7 @@ export interface MainCanvasWindowProps {
 export function MainCanvasWindow({
   prototypeCanvasVisible = false,
   prototypeCanvasToggleEnabled = false,
+  onTogglePrototypeCanvas,
   prototypeCanvasDockProps,
   prototypeMode = 'edit',
   editingStateLabel = null,
@@ -766,6 +767,18 @@ export function MainCanvasWindow({
                 gpuMetrics={gpuMetrics}
                 onChangeMode={setRendererMode}
               />
+              {prototypeCanvasToggleEnabled && onTogglePrototypeCanvas && (
+                <label class="prototype-canvas-workspace-toggle" data-testid="prototype-canvas-workspace-checkbox">
+                  <input
+                    type="checkbox"
+                    data-testid="prototype-canvas-toggle"
+                    aria-label="Prototype Canvas"
+                    checked={prototypeCanvasVisible}
+                    onChange={() => onTogglePrototypeCanvas()}
+                  />
+                  <span>Prototype Canvas</span>
+                </label>
+              )}
               {onPrototypeModeChange && (
                 <div class="prototype-mode-controls" role="group" aria-label="Prototype canvas mode">
                   <button type="button" class={prototypeMode === 'edit' ? 'is-active' : ''} aria-pressed={prototypeMode === 'edit'} data-testid="main-prototype-edit-mode" onClick={() => onPrototypeModeChange('edit')}>Edit Mode</button>
@@ -1257,6 +1270,7 @@ export interface ComponentCanvasWindowProps {
 export function ComponentCanvasWindow({
   prototypeCanvasVisible = false,
   prototypeCanvasToggleEnabled = false,
+  onTogglePrototypeCanvas,
   prototypeCanvasDockProps,
   prototypeMode = 'edit',
   editingStateLabel = null,
@@ -1427,6 +1441,18 @@ export function ComponentCanvasWindow({
               </button>
             )}
             <div class="canvas-window-tools component-canvas-window-tools">
+              {prototypeCanvasToggleEnabled && onTogglePrototypeCanvas && (
+                <label class="prototype-canvas-workspace-toggle" data-testid="prototype-canvas-workspace-checkbox">
+                  <input
+                    type="checkbox"
+                    data-testid="prototype-canvas-toggle"
+                    aria-label="Prototype Canvas"
+                    checked={prototypeCanvasVisible}
+                    onChange={() => onTogglePrototypeCanvas()}
+                  />
+                  <span>Prototype Canvas</span>
+                </label>
+              )}
               {onOpenAnimationWorkspace && (
                 <>
                 <div
