@@ -217,7 +217,7 @@ export function attachPrototypePhase3Runtime(
   };
 
   const retargetFollower = () => {
-    if (!follower?.indicatorNodeId || disposed) return;
+    if (!indicatorNodeId || disposed) return;
     const indicator = findNodeElement(root, indicatorNodeId);
     if (!indicator) return;
     const nodeIds = new Set(document.nodes.map((node) => node.id));
@@ -269,7 +269,7 @@ export function attachPrototypePhase3Runtime(
   };
 
   const updateObservedTarget = () => {
-    if (!follower?.indicatorNodeId || !resizeObserver) return;
+    if (!indicatorNodeId || !resizeObserver) return;
     const ids = new Set(document.nodes.map((node) => node.id));
     const nextTargetId = resolvePrototypeActiveTargetNodeId(scope, activeStateId, ids);
     const next = nextTargetId ? findNodeElement(root, nextTargetId) : null;
@@ -279,7 +279,8 @@ export function attachPrototypePhase3Runtime(
     if (observedTarget) resizeObserver.observe(observedTarget);
   };
 
-  if (follower?.indicatorNodeId) {
+  if (indicatorNodeId) {
+    const observedIndicatorNodeId = indicatorNodeId;
     if (typeof ResizeObserver !== 'undefined') {
       resizeObserver = new ResizeObserver(() => retargetFollower());
       resizeObserver.observe(root);
