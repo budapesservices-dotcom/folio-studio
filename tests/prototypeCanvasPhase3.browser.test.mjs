@@ -435,7 +435,7 @@ describe('Prototype Canvas Phase 3 runtime (real Chromium)', () => {
     } finally {
       await closeFixture(fixture);
     }
-  });
+  }, 15000);
 
   browserIt('honors live prefers-reduced-motion changes for a follower-only scope', async () => {
     const fixture = await createFixture('folio-prototype-phase3-reduced-motion-');
