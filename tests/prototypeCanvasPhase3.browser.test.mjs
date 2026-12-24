@@ -152,16 +152,38 @@ async function mountPhase3Runtime(browser, options = {}) {
       ...(supplied.mouseTracking !== undefined
         ? { mouseTracking: supplied.mouseTracking }
         : {}),
+      ...(supplied.parentInheritance !== undefined
+        ? { parentInheritance: supplied.parentInheritance }
+        : {}),
+      ...(supplied.animationBindings !== undefined
+        ? { animationBindings: supplied.animationBindings }
+        : {}),
     };
     window.__folioPhase3Channels = null;
+    window.__folioPhase3Contexts = [];
+    window.__folioPhase3Errors = [];
+    window.addEventListener('error', (event) => window.__folioPhase3Errors.push(String(event.message)));
+    window.addEventListener('unhandledrejection', (event) => window.__folioPhase3Errors.push(String(event.reason)));
+    const { createEmptyDocument } = await import('/src/core/document/factory.ts');
+    const runtimeDocument = {
+      ...createEmptyDocument('Prototype Phase 3 Browser'),
+      id: 'phase3-browser-document',
+      nodes: [],
+      rigs: supplied.rigs ?? [],
+    };
     const handle = attachPrototypePhase3Runtime({
       scopeId: scope.scopeId,
       scope,
-      document: { id: 'phase3-browser-document' },
+      document: runtimeDocument,
       workspace: 'main',
       root,
-      initialStateId: 'home',
+      ...(supplied.initialStateId ? { initialStateId: supplied.initialStateId } : {}),
+      animations: supplied.animations ?? [],
+      stateMachines: supplied.stateMachines ?? [],
+      instancePath: supplied.instancePath ?? scope.scopeId,
+      ...(supplied.parentContext ? { parentContext: supplied.parentContext } : {}),
       onMouseChannels: (channels) => { window.__folioPhase3Channels = { ...channels }; },
+      onRuntimeContext: (context) => { window.__folioPhase3Contexts.push(context); },
     });
     window.__folioPhase3Runtime = {
       handle, root, home, about, indicator, frames, unsubscribe,
@@ -353,6 +375,63 @@ describe('Prototype Canvas Phase 3 runtime (real Chromium)', () => {
       expect(result.second.activeStateId).toBe('closed');
       expect(result.second.channels).toEqual({ 'pointer.nx': -0.4 });
       expect(result.shared).toBe(false);
+    } finally {
+      await closeFixture(fixture);
+    }
+  });
+
+
+  browserIt('subscribes to parent runtime context per instance and lets a local child state override later parent updates', async () => {
+    const fixture = await createFixture('folio-prototype-phase3-parent-runtime-');
+    try {
+      await mountPhase3Runtime(fixture.browser, {
+        instancePath: 'page:home/instance:heroA',
+        parentInheritance: {
+          source: 'immediate-parent',
+          inheritActiveState: true,
+          stateMap: { expanded: 'about', collapsed: 'home' },
+          channels: ['pointer.nx'],
+          precedence: 'local-wins',
+        },
+        parentContext: {
+          instancePath: 'page:home',
+          activeStateId: 'expanded',
+          channels: { 'pointer.nx': 0.6, privateChannel: 99 },
+          ancestry: [],
+        },
+      });
+      await waitFor(fixture.browser,
+        'window.__folioPhase3Contexts.at(-1)?.activeStateId === "about" && window.__folioPhase3Channels?.["pointer.nx"] === 0.6',
+        'parent state and allowlisted channel are inherited');
+      const first = await fixture.browser.evaluate('window.__folioPhase3Runtime.handle.getRuntimeContext()');
+      expect(first.instancePath).toBe('page:home/instance:heroA');
+      expect(first.activeStateId).toBe('about');
+      expect(first.channels['pointer.nx']).toBe(0.6);
+      expect(first.channels.privateChannel).toBeUndefined();
+
+      await fixture.browser.evaluate(`window.__folioPhase3Runtime.handle.setParentContext({
+        instancePath: 'page:home',
+        activeStateId: 'collapsed',
+        channels: { 'pointer.nx': 0.8, privateChannel: -1 },
+        ancestry: []
+      })`);
+      await waitFor(fixture.browser,
+        'window.__folioPhase3Runtime.handle.getRuntimeContext().activeStateId === "home" && window.__folioPhase3Channels["pointer.nx"] === 0.8',
+        'parent updates propagate state and allowlisted channels');
+
+      await fixture.browser.evaluate(`window.__folioPhase3Runtime.handle.setActiveStateId('about');
+        window.__folioPhase3Runtime.handle.setParentContext({
+          instancePath: 'page:home',
+          activeStateId: 'collapsed',
+          channels: { 'pointer.nx': -0.25 },
+          ancestry: []
+        })`);
+      await waitFor(fixture.browser,
+        'window.__folioPhase3Runtime.handle.getRuntimeContext().channels["pointer.nx"] === -0.25',
+        'parent numeric channel continues to propagate after local state override');
+      const final = await fixture.browser.evaluate('window.__folioPhase3Runtime.handle.getRuntimeContext()');
+      expect(final.activeStateId).toBe('about');
+      expect(final.channels['pointer.nx']).toBe(-0.25);
     } finally {
       await closeFixture(fixture);
     }

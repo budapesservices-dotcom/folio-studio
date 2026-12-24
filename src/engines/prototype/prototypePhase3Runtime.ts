@@ -6,6 +6,7 @@ import type {
   PrototypeScopeAST,
 } from '../../core/document/types';
 import type { PrototypeAnimationBindingRuntimeHandle } from './prototypeAnimationBindingRuntime';
+import type { PrototypeScopeRuntimeContext } from './prototypeScopeInheritance';
 import type { PrototypeNodeOverride } from './overrideResolution';
 import {
   getCanvasAnimationFrameScopeKey,
@@ -13,6 +14,7 @@ import {
 } from '../canvas/animationFrameBridge';
 
 export interface PrototypeMouseChannelFrame {
+  readonly [channel: string]: number;
   readonly 'pointer.nx': number;
   readonly 'pointer.ny': number;
   readonly 'pointer.distance': number;
@@ -41,10 +43,16 @@ export interface PrototypePhase3RuntimeOptions {
   readonly animations?: readonly AnimationClip[];
   readonly stateMachines?: readonly AnimationStateMachine[];
   readonly instancePath?: string;
+  /** Immediate runtime parent context, isolated by the concrete child instance path. */
+  readonly parentContext?: PrototypeScopeRuntimeContext;
+  /** Emit immutable snapshots so nested child scopes can subscribe imperatively. */
+  readonly onRuntimeContext?: (context: PrototypeScopeRuntimeContext) => void;
 }
 
 export interface PrototypePhase3RuntimeHandle {
   setActiveStateId(stateId: string): void;
+  setParentContext(context: PrototypeScopeRuntimeContext | null): void;
+  getRuntimeContext(): PrototypeScopeRuntimeContext;
   dispose(): void;
 }
 
@@ -178,7 +186,12 @@ export function attachPrototypePhase3Runtime(
   let animationBindingLoadDisposed = false;
   const indicatorNodeId = follower?.indicatorNodeId;
   const mouseConfig = scope.mouseTracking;
+  const instancePath = options.instancePath ?? scopeId;
   let activeStateId = options.initialStateId ?? scope.initialStateId;
+  let localStateOverride = options.initialStateId !== undefined;
+  let inheritedChannels: Readonly<Record<string, number>> = {};
+  let resolvedAncestry: readonly string[] = [];
+  let parentContextRevision = 0;
   let followerFrameId: number | null = null;
   let mouseFrameId: number | null = null;
   let disposed = false;
@@ -186,8 +199,13 @@ export function attachPrototypePhase3Runtime(
     ? window.matchMedia('(prefers-reduced-motion: reduce)').matches
     : false;
   let currentMouse: PrototypeMouseChannelFrame = {
-    'pointer.nx': 0, 'pointer.ny': 0, 'pointer.distance': 0,
-    'pointer.angle': 0, 'pointer.idleMs': 0, 'pointer.zoneX': 0, 'pointer.zoneY': 0,
+    'pointer.nx': mouseConfig?.normalization === 'unit' ? 0.5 : 0,
+    'pointer.ny': mouseConfig?.normalization === 'unit' ? 0.5 : 0,
+    'pointer.distance': 0,
+    'pointer.angle': 0,
+    'pointer.idleMs': 0,
+    'pointer.zoneX': 0,
+    'pointer.zoneY': 0,
   };
   let mouseTarget = currentMouse;
   let zoneX: -1 | 0 | 1 = 0;
@@ -238,8 +256,8 @@ export function attachPrototypePhase3Runtime(
       return;
     }
     const destination = readSvgBounds(root, target);
-    const current = readSvgBounds(root, indicator);
-    if (!destination || !current) return;
+    if (!destination) return;
+    const current = readSvgBounds(root, indicator) ?? destination;
     tweenSequence += 1;
     const sequence = tweenSequence;
     if (followerFrameId !== null && typeof cancelAnimationFrame === 'function') {
@@ -293,6 +311,59 @@ export function attachPrototypePhase3Runtime(
     observedTarget = next;
     if (observedTarget) resizeObserver.observe(observedTarget);
   };
+  const applyParentContext = async (parent: PrototypeScopeRuntimeContext | null) => {
+    const revision = ++parentContextRevision;
+    if (!parent || !scope.parentInheritance) {
+      inheritedChannels = {};
+      resolvedAncestry = parent ? [...parent.ancestry, parent.instancePath] : [];
+      if (!localStateOverride) {
+        activeStateId = scope.initialStateId;
+        animationBindingHandle?.setActiveStateId(activeStateId);
+        updateObservedTarget();
+        retargetFollower();
+      }
+      publishMouse();
+      return;
+    }
+    const inheritanceModule = await import('./prototypeScopeInheritance');
+    if (disposed || revision !== parentContextRevision) return;
+    const result = inheritanceModule.resolvePrototypeParentScopeInheritance({
+      childInstancePath: instancePath,
+      childStateIds: new Set(Object.keys(scope.states)),
+      ...(localStateOverride ? { localActiveStateId: activeStateId } : {}),
+      defaultStateId: scope.initialStateId,
+      localChannels: mouseConfig ? { ...currentMouse } : {},
+      parent,
+      inheritance: scope.parentInheritance,
+    });
+    if (!result.ok) {
+      inheritedChannels = {};
+      resolvedAncestry = [];
+      if (!localStateOverride) {
+        activeStateId = scope.initialStateId;
+        animationBindingHandle?.setActiveStateId(activeStateId);
+        updateObservedTarget();
+        retargetFollower();
+      }
+      console.warn('FOLIO rejected a cyclic or over-budget Prototype parent scope context:', result.reason);
+      publishMouse();
+      return;
+    }
+    const allowed: Record<string, number> = {};
+    for (const channel of scope.parentInheritance.channels) {
+      const value = result.channels[channel];
+      if (typeof value === 'number' && Number.isFinite(value)) allowed[channel] = value;
+    }
+    inheritedChannels = allowed;
+    resolvedAncestry = result.ancestry;
+    if (!localStateOverride && activeStateId !== result.activeStateId) {
+      activeStateId = result.activeStateId;
+      animationBindingHandle?.setActiveStateId(activeStateId);
+      updateObservedTarget();
+      retargetFollower();
+    }
+    publishMouse();
+  };
 
   if (indicatorNodeId) {
     const observedIndicatorNodeId = indicatorNodeId;
@@ -326,11 +397,6 @@ export function attachPrototypePhase3Runtime(
     retargetFollower();
   }
 
-  const publishMouse = () => {
-    const snapshot = { ...currentMouse };
-    onMouseChannels?.(snapshot);
-    animationBindingHandle?.setMouseChannels(snapshot);
-  };
   const neutralMouse = (idleMs: number): PrototypeMouseChannelFrame => ({
     'pointer.nx': mouseConfig?.normalization === 'unit' ? 0.5 : 0,
     'pointer.ny': mouseConfig?.normalization === 'unit' ? 0.5 : 0,
@@ -340,6 +406,24 @@ export function attachPrototypePhase3Runtime(
     'pointer.zoneX': 0,
     'pointer.zoneY': 0,
   });
+  const runtimeContextSnapshot = (): PrototypeScopeRuntimeContext => ({
+    instancePath,
+    activeStateId,
+    channels: {
+      ...(mouseConfig ? inheritedChannels : inheritedChannels),
+      ...(mouseConfig ? currentMouse : neutralMouse(0)),
+    },
+    ancestry: [...resolvedAncestry],
+  });
+  const publishMouse = () => {
+    const snapshot = {
+      ...inheritedChannels,
+      ...(mouseConfig ? currentMouse : neutralMouse(0)),
+    } as PrototypeMouseChannelFrame;
+    onMouseChannels?.(snapshot);
+    animationBindingHandle?.setMouseChannels(snapshot);
+    options.onRuntimeContext?.(runtimeContextSnapshot());
+  };
   const sampleMouseTarget = (now: number): PrototypeMouseChannelFrame => {
     const idleMs = Math.max(0, now - lastPointerAt);
     const idleDuration = pointerInside ? idleMs : mouseConfig!.idleTimeoutMs + Math.max(0, now - pointerLeftAt);
@@ -453,6 +537,12 @@ export function attachPrototypePhase3Runtime(
     window.document.addEventListener('visibilitychange', visibilityHandler);
   }
 
+  if (options.parentContext && scope.parentInheritance) {
+    void applyParentContext(options.parentContext);
+  } else {
+    publishMouse();
+  }
+
   if (Object.keys(scope.animationBindings ?? {}).length > 0) {
     void import('./prototypeAnimationBindingRuntime')
       .then((adapter) => adapter.attachPrototypeAnimationBindingRuntime({
@@ -482,14 +572,25 @@ export function attachPrototypePhase3Runtime(
   return {
     setActiveStateId(stateId: string) {
       if (disposed || !scope.states[stateId]) return;
+      localStateOverride = true;
       activeStateId = stateId;
       animationBindingHandle?.setActiveStateId(stateId);
       updateObservedTarget();
       retargetFollower();
+      publishMouse();
+    },
+    setParentContext(context) {
+      if (disposed) return;
+      void applyParentContext(context);
+    },
+    getRuntimeContext() {
+      return runtimeContextSnapshot();
     },
     dispose() {
       if (disposed) return;
       disposed = true;
+      parentContextRevision += 1;
+      inheritedChannels = {};
       animationBindingLoadDisposed = true;
       animationBindingHandle?.dispose();
       animationBindingHandle = null;
@@ -510,6 +611,12 @@ export function attachPrototypePhase3Runtime(
       }
       publishFollower(null);
       onMouseChannels?.(neutralMouse(0));
+      options.onRuntimeContext?.({
+        instancePath,
+        activeStateId,
+        channels: neutralMouse(0),
+        ancestry: [...resolvedAncestry],
+      });
     },
   };
 }

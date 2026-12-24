@@ -93,8 +93,8 @@ export async function attachPrototypeAnimationBindingRuntime(
   };
   let activeStateId = options.initialStateId;
   let mouseChannels: PrototypeMouseChannelFrame = {
-    'pointer.nx': 0,
-    'pointer.ny': 0,
+    'pointer.nx': options.scope.mouseTracking?.normalization === 'unit' ? 0.5 : 0,
+    'pointer.ny': options.scope.mouseTracking?.normalization === 'unit' ? 0.5 : 0,
     'pointer.distance': 0,
     'pointer.angle': 0,
     'pointer.idleMs': 0,
