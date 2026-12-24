@@ -493,7 +493,7 @@ export function validatePrototypeScopes(
     const machines = (resources.stateMachines ?? []).filter((machine) => machine.pageId === page.id);
     const bindingError = validatePrototypeAnimationBindingReferences(
       scope, `page "${page.name}"`,
-      resources.animations ?? [], machines,
+      (resources.animations ?? []).filter((clip) => clip.pageId === page.id), machines,
       new Set((page.document.rigs ?? []).map((rig) => rig.id)),
     );
     if (bindingError) return bindingError;
