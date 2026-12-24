@@ -10,14 +10,14 @@ interface WorkspaceCanvasHostsProps {
   workspace: WorkspaceApplicationController;
 }
 
-export function WorkspaceCanvasHosts({ workspace }: WorkspaceCanvasHostsProps) {
+export function renderWorkspaceCanvasHosts({ workspace }: WorkspaceCanvasHostsProps) {
   const {
     activeEditorId, setActiveEditorId, setNotice, handleLogicRuntimeSnapshotChange,
     nodeLogicLeftSidebarPortalRef, nodeLogicRightSidebarPortalRef, selectionSourceRef,
     state, componentState, mainCommandClient, componentCommandClient, pageRigModeActive,
     mainRigPosesByRigId, windows, panelResize, toolShell, activeDocument,
-    componentDocument, componentMaster, pages, activePageId, focusedEditor,
-    focusedDocument, selectedNodes, selectedInstanceComponent, instanceOverrideTargets,
+    componentDocument, componentMaster, activePageId, focusedEditor,
+    focusedDocument, selectedInstanceComponent, instanceOverrideTargets,
     focusedCommandClient, layers, nodeLogicOwnerContext, setNodeLogicOwnerContext,
     mergedWorkspaceAssets, quickInteractions, selectionActions, activeStudioActions,
     pageActions, handleInsertImageFiles, handleReplaceImageFile, handleUploadMediaAsset,
