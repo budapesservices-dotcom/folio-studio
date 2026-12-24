@@ -7,6 +7,7 @@ import type { useDesignSystemActions } from './useDesignSystemActions';
 import type { useSelectionAndVectorActions } from './useSelectionAndVectorActions';
 import type { useWorkspaceMotionBridge } from './useWorkspaceMotionBridge';
 import type { useWorkspaceDerivedActions } from './useWorkspaceDerivedActions';
+import type { useLayerPanelController } from './useLayerPanelController';
 import type { useMediaAndFontsLifecycle } from './useMediaAndFontsLifecycle';
 import type { CanvasPathStudioBridge } from './useCanvasPathStudioBridge';
 import type { PrototypeCanvasWorkspaceBridge } from './usePrototypeCanvasWorkspaceBridge';
@@ -23,10 +24,13 @@ type DesignSystem = ReturnType<typeof useDesignSystemActions>;
 type SelectionActions = ReturnType<typeof useSelectionAndVectorActions>;
 type MotionBridge = ReturnType<typeof useWorkspaceMotionBridge>;
 type DerivedActions = ReturnType<typeof useWorkspaceDerivedActions>;
+type Layers = ReturnType<typeof useLayerPanelController>;
 
 export interface WorkspaceMainCanvasHostProps {
   mainCanvasVisible: boolean;
   windows: Windows;
+  layers: Layers;
+  onNotice: (message: string) => void;
   state: Stores['state'];
   designSystem: DesignSystem;
   activeDocument: ReturnType<typeof getActiveDocument>;
@@ -60,6 +64,8 @@ export interface WorkspaceMainCanvasHostProps {
 export function WorkspaceMainCanvasHost({
   mainCanvasVisible,
   windows,
+  layers,
+  onNotice,
   state,
   designSystem,
   activeDocument,
