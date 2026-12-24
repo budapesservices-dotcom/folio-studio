@@ -68,6 +68,18 @@ export interface CanvasPrototypeEvent {
   readonly instancePath?: string;
 }
 
+/** Return the nodes whose pointer boundary was crossed, treating each embedded instance as its own node namespace. */
+export function getPrototypeNodePathDelta(
+  nodePath: readonly string[],
+  relatedNodePath: readonly string[],
+  instancePath?: string,
+  relatedInstancePath?: string,
+): string[] {
+  if (instancePath !== relatedInstancePath) return [...nodePath];
+  const related = new Set(relatedNodePath);
+  return nodePath.filter((nodeId) => !related.has(nodeId));
+}
+
 export interface CanvasProps {
   document: FolioDocument;
   components?: ComponentDefinition[];
