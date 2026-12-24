@@ -1,0 +1,731 @@
+import { useCallback, useEffect, useMemo, useRef, useState } from 'preact/hooks';
+import { getActiveApplication, getProjectApplications } from '../core/document/applications';
+import { getComponentOverrideTargets } from '../core/document/components';
+import { getActiveDocument, getActivePage } from '../core/document/project';
+import type { StudioClipboardPayload } from './nodeClipboard';
+import { getActiveEditorContext, type EditorTarget } from './editorContext';
+import { getWindowZIndex } from './windowManager';
+import { mergeProjectAssets } from './renderSelectionToSvg';
+import type { NodeLogicOwnerContext } from './workspace/nodeLogicGraphHelpers';
+import { useWorkspaceStores } from './useWorkspaceStores';
+import { useWorkspaceWindows } from './workspace/useWorkspaceWindows';
+import { useWorkspaceToolState } from './workspace/useWorkspaceToolState';
+import { useWorkspaceChromeEffects } from './workspace/useWorkspaceChromeEffects';
+import { useWorkspaceChromeActions } from './workspace/useWorkspaceChromeActions';
+import { useWorkspaceDialogs } from './workspace/useWorkspaceDialogs';
+import { useWorkspaceMotionBridge } from './workspace/useWorkspaceMotionBridge';
+import { usePanelResizeController } from './workspace/usePanelResizeController';
+import { useComponentMasterLifecycle } from './workspace/useComponentMasterLifecycle';
+import { useWorkspaceShortcuts } from './workspace/useWorkspaceShortcuts';
+import { useLayerPanelController } from './workspace/useLayerPanelController';
+import { useSelectionAndVectorActions } from './workspace/useSelectionAndVectorActions';
+import { useProjectFileLifecycle } from './workspace/useProjectFileLifecycle';
+import { usePageAndTemplateActions } from './workspace/usePageAndTemplateActions';
+import { useDesignSystemActions } from './workspace/useDesignSystemActions';
+import { useMediaAndFontsLifecycle } from './workspace/useMediaAndFontsLifecycle';
+import { useWorkspaceDerivedActions } from './workspace/useWorkspaceDerivedActions';
+import { useCanvasPathStudioBridge } from './workspace/useCanvasPathStudioBridge';
+import { useQuickInteractionActions } from './workspace/useQuickInteractionActions';
+import { useAnimationWorkspaceAfterRigPreload, useRigEditorController } from './workspace/useRigEditorController';
+import type { DocumentRigPoseInput, PrototypeAction } from '../core/document/types';
+import type { WorkspaceToolMode } from '../engines/canvas/tools/types';
+import { usePrototypeCanvasWorkspaceBridge } from './workspace/usePrototypeCanvasWorkspaceBridge';
+import { useWorkspaceLogicRuntimeSnapshot } from './workspace/useWorkspaceLogicRuntimeSnapshot';
+
+export function useWorkspaceApplicationController() {
+  const [activeEditorId, setActiveEditorId] = useState<EditorTarget>('main');
+  const [notice, setNotice] = useState('');
+  const { logicRuntimeState, handleLogicRuntimeSnapshotChange } = useWorkspaceLogicRuntimeSnapshot();
+  const appShellRef = useRef<HTMLDivElement | null>(null);
+  const nodeLogicLeftSidebarPortalRef = useRef<HTMLDivElement>(null);
+  const nodeLogicRightSidebarPortalRef = useRef<HTMLDivElement>(null);
+  const selectionSourceRef = useRef<'layers' | 'canvas'>('canvas');
+  const prototypeInteractModeRef = useRef(false);
+  const clipboardRef = useRef<StudioClipboardPayload | null>(null);
+  const setProjectNameEditingRef = useRef<(editing: boolean) => void>(() => {});
+  const chromeActionsRef = useRef<ReturnType<typeof useWorkspaceChromeActions> | null>(null);
+  const editingComponentIdRef = useRef<string | null>(null);
+  const resetEditingComponentRef = useRef<() => void>(() => {});
+  const activeBreakpointRef = useRef<'desktop' | 'tablet' | 'mobile'>('desktop');
+
+  // Canonical & component editor stores + Native Command Engine clients
+  const {
+    canonicalStore,
+    componentStore,
+    state,
+    componentState,
+    componentInitialProject,
+    mainCommandClient,
+    componentCommandClient,
+    getCommandClient,
+    getCanonicalRevision,
+    getCanonicalProject,
+    subscribeCanonicalStore,
+  } = useWorkspaceStores({ onRejectedNotice: setNotice });
+
+  // Workspace windows, panel resize & shell tool/menu/rack state
+  const [pageRigModeActive, setPageRigModeActive] = useState(false);
+  const [mainRigPosesByRigId, setMainRigPosesByRigId] = useState<DocumentRigPoseInput>({});
+  const [componentRigPosesByRigId, setComponentRigPosesByRigId] = useState<DocumentRigPoseInput>({});
+  const deleteSelectedBoneRef = useRef<(() => void) | null>(null);
+  const hasSelectedBoneRef = useRef(false);
+
+  const windows = useWorkspaceWindows({ setActiveEditorId, setNotice });
+  const openAnimationWorkspaceAfterRigPreload = useAnimationWorkspaceAfterRigPreload(
+    windows.openAnimationWorkspace,
+    setNotice,
+  );
+  const workspaceToolMode: WorkspaceToolMode =
+    windows.animationWorkspaceOpen || (activeEditorId === 'main' && pageRigModeActive)
+      ? 'animation'
+      : 'design';
+  const effectiveToolEditorId: EditorTarget = windows.animationWorkspaceOpen ? 'component' : activeEditorId;
+  const panelResize = usePanelResizeController({
+    appShellRef,
+    layersVisible: windows.layersVisible,
+    inspectorVisible: windows.inspectorVisible,
+  });
+  const toolShell = useWorkspaceToolState({
+    activeEditorId: effectiveToolEditorId, workspaceToolMode,
+    resizingPanelRef: panelResize.resizingPanelRef,
+    setActiveEditorId,
+    setPagesRackOpen: windows.setPagesRackOpen,
+    setComponentRackOpen: windows.setComponentRackOpen,
+    onToolLoadError: setNotice,
+  });
+
+  const activeDocument = getActiveDocument(state.project);
+  const componentDocument = getActiveDocument(componentState.project);
+  const getEditingComponentId = useCallback(() => editingComponentIdRef.current, []);
+  const resetEditingComponent = useCallback(() => resetEditingComponentRef.current(), []);
+  const getActiveBreakpoint = useCallback(() => activeBreakpointRef.current, []);
+
+  // Project hydration, revision-fenced autosave & .flop / SVG / PNG export
+  const fileLifecycle = useProjectFileLifecycle({
+    project: state.project,
+    componentProject: componentState.project,
+    componentDocument,
+    activeEditorId,
+    getActiveBreakpoint,
+    getEditingComponentId,
+    onResetEditingComponent: resetEditingComponent,
+    mainCommandClient,
+    getCanonicalRevision,
+    getCanonicalProject,
+    subscribeCanonicalStore,
+    setActiveEditorId,
+    setComponentCanvasClosed: windows.setComponentCanvasClosed,
+    setComponentCanvasMinimized: windows.setComponentCanvasMinimized,
+    setFileMenuOpen: (open) => toolShell.setOpenMenu(open ? 'file' : null),
+    setNotice,
+  });
+
+  // Component Canvas master sync, buffer protection & durable deletion lifecycle
+  const componentMaster = useComponentMasterLifecycle({
+    canonicalStore,
+    mainCommandClient,
+    componentCommandClient,
+    state,
+    componentState,
+    componentInitialProject,
+    isProjectLoaded: fileLifecycle.isProjectLoaded,
+    appShellRef,
+    focusWindow: windows.focusWindow,
+    setActiveEditorId,
+    setComponentCanvasClosed: windows.setComponentCanvasClosed,
+    setComponentCanvasMinimized: windows.setComponentCanvasMinimized,
+    setInspectorVisible: windows.setInspectorVisible,
+    setComponentRackOpen: windows.setComponentRackOpen,
+    closePagesRack: toolShell.closePagesRack,
+    closeComponentRack: toolShell.closeComponentRack,
+    onCenterComponentCanvas: windows.centerComponentCanvasView,
+    onOpenAnimationWorkspace: openAnimationWorkspaceAfterRigPreload,
+    onCloseAnimationWorkspace: windows.closeAnimationWorkspace,
+    setNotice,
+  });
+  editingComponentIdRef.current = componentMaster.editingComponentId;
+  resetEditingComponentRef.current = () => componentMaster.setEditingComponentId(null);
+
+  // Derived active workspace context
+  const isHydrating = !fileLifecycle.isProjectLoaded || !componentMaster.componentReady;
+  const pages = state.project.pages;
+  const activePageId = state.project.activePageId;
+  const activePage = getActivePage(state.project);
+  const projectApplications = getProjectApplications(state.project);
+  const activeApplication = getActiveApplication(state.project);
+  const ownedComponents = state.project.components;
+  const focusedEditor = getActiveEditorContext(activeEditorId, state, componentState);
+  const focusedDocument = focusedEditor.document;
+  const focusedPage = activeEditorId === 'main' ? activePage : null;
+  const layerContextName = focusedPage?.name ?? componentMaster.editingComponent?.name ?? componentDocument.name;
+  const layerContextLabel = focusedPage ? `EDITING: ${focusedPage.name}` : `COMPONENT: ${layerContextName}`;
+  const layerContextTitle = focusedPage
+    ? `Editing page ${focusedPage.name} (${focusedPage.route})`
+    : `Editing component ${layerContextName}`;
+  const selectedNode = focusedEditor.selectedNode;
+  const selectedNodes = focusedEditor.selectedNodes;
+  const selectedInstance = selectedNode?.type === 'component-instance' ? selectedNode : null;
+  const selectedInstanceComponent = selectedInstance
+    ? state.project.components.find((component) => component.id === selectedInstance.componentId) ?? null
+    : null;
+  const instanceOverrideTargets = selectedInstanceComponent
+    ? getComponentOverrideTargets(selectedInstanceComponent)
+    : null;
+  const focusedCommandClient = getCommandClient(activeEditorId);
+
+  // Layers panel controller
+  const layers = useLayerPanelController({
+    activeEditorId,
+    state,
+    componentState,
+    activeDocument,
+    componentDocument,
+    focusedDocument,
+    focusedSelectedNodeIds: focusedEditor.state.selectedNodeIds,
+    focusedCommandClient,
+    getCommandClient,
+    selectionSourceRef,
+    setActiveEditorId,
+    setInspectorVisible: windows.setInspectorVisible,
+    setNotice,
+  });
+
+  // Dialogs & global chrome side effects
+  const dismissPopoversForDialog = useCallback(() => {
+    toolShell.setOpenMenu(null);
+    toolShell.setToolRackOpen(null);
+    layers.setLayerContextMenu(null);
+  }, [toolShell.setOpenMenu, toolShell.setToolRackOpen, layers.setLayerContextMenu]);
+
+  const handleAfterNewProjectReset = useCallback(() => {
+    toolShell.setCodeWorkspaceOpen(false);
+    toolShell.setMotionExportOpen(false);
+    setPageRigModeActive(false);
+    setMainRigPosesByRigId({});
+    setComponentRigPosesByRigId({});
+    setProjectNameEditingRef.current(false);
+    windows.closeAnimationWorkspace();
+    windows.openMainCanvas();
+  }, [toolShell.setCodeWorkspaceOpen, toolShell.setMotionExportOpen, windows]);
+
+  const dialogs = useWorkspaceDialogs({
+    isHydrating,
+    onDismissPopovers: dismissPopoversForDialog,
+    onCreateNewProject: fileLifecycle.createNewProject,
+    onAfterNewProjectReset: handleAfterNewProjectReset,
+  });
+
+  useWorkspaceChromeEffects({
+    notice,
+    setNotice,
+    openMenu: toolShell.openMenu,
+    setOpenMenu: toolShell.setOpenMenu,
+    menuBarRef: toolShell.menuBarRef,
+    toolRackOpen: toolShell.toolRackOpen,
+    setToolRackOpen: toolShell.setToolRackOpen,
+    toolRailRef: toolShell.toolRailRef,
+    recoverWindow: windows.recoverWindow,
+    clampCurrentPanelWidths: panelResize.clampCurrentPanelWidths,
+    shortcutsModalOpen: dialogs.shortcutsModalOpen,
+    shortcutsMountTick: dialogs.shortcutsMountTick,
+    componentDeletionDialogOpen: componentMaster.componentDeletionDialogOpen,
+    appShellRef,
+    shortcutsModalHostRef: dialogs.shortcutsModalHostRef,
+    shortcutsDialogRef: dialogs.shortcutsDialogRef,
+    shortcutsFocusReturnRef: dialogs.shortcutsFocusReturnRef,
+    closeShortcutsModal: dialogs.closeShortcutsModal,
+    newProjectDialogOpen: dialogs.newProjectDialogOpen,
+    newProjectBusy: dialogs.newProjectBusyMode !== null,
+    newProjectModalHostRef: dialogs.newProjectModalHostRef,
+    newProjectDialogRef: dialogs.newProjectDialogRef,
+    newProjectFocusReturnRef: dialogs.newProjectFocusReturnRef,
+    closeNewProjectDialog: dialogs.closeNewProjectDialog,
+  });
+
+  const [nodeLogicOwnerContext, setNodeLogicOwnerContext] = useState<NodeLogicOwnerContext>(() => ({
+    scope: 'page',
+    pageId: activePageId,
+  }));
+
+  // Keep Node Logic owner context valid when switching pages, opening another master, or deleting components
+  useEffect(() => {
+    if (nodeLogicOwnerContext.scope === 'component') {
+      const stillExists = state.project.components.some(
+        (comp) => comp.id === nodeLogicOwnerContext.componentId,
+      );
+      if (!stillExists) {
+        setNodeLogicOwnerContext({ scope: 'page', pageId: activePageId });
+      }
+      return;
+    }
+    if (nodeLogicOwnerContext.scope === 'page' && nodeLogicOwnerContext.pageId !== activePageId) {
+      setNodeLogicOwnerContext({ scope: 'page', pageId: activePageId });
+    }
+  }, [nodeLogicOwnerContext, state.project.components, activePageId]);
+
+  // When switching to another Component Master while editing component logic, keep owner context synced
+  useEffect(() => {
+    if (
+      activeEditorId === 'component'
+      && componentMaster.editingComponentId
+      && nodeLogicOwnerContext.scope === 'component'
+      && nodeLogicOwnerContext.componentId !== componentMaster.editingComponentId
+    ) {
+      setNodeLogicOwnerContext({
+        scope: 'component',
+        componentId: componentMaster.editingComponentId,
+      });
+    }
+  }, [activeEditorId, componentMaster.editingComponentId, nodeLogicOwnerContext]);
+
+  const openNodeLogicForContext = useCallback(
+    (explicitOwner?: NodeLogicOwnerContext) => {
+      const resolvedOwner: NodeLogicOwnerContext =
+        explicitOwner
+        ?? (activeEditorId === 'component' && componentMaster.editingComponent
+          ? { scope: 'component', componentId: componentMaster.editingComponent.id }
+          : { scope: 'page', pageId: activePageId });
+      toolShell.setToolRackOpen(null);
+      setNodeLogicOwnerContext(resolvedOwner);
+      windows.openNodeLogic({ preserveEditor: resolvedOwner.scope === 'component' });
+    },
+    [activeEditorId, componentMaster.editingComponent, activePageId, windows, toolShell.setToolRackOpen],
+  );
+
+  const mergedWorkspaceAssets = useMemo(
+    () => mergeProjectAssets(state.project.assets, componentState.project.assets),
+    [state.project.assets, componentState.project.assets],
+  );
+
+  // Studio feature controllers
+  const quickInteractions = useQuickInteractionActions({
+    project: state.project,
+    mainCommandClient,
+    openNodeLogic: openNodeLogicForContext,
+    setNotice,
+  });
+
+  const selectionActions = useSelectionAndVectorActions({
+    activeEditorId, isHydrating, state, componentState, selectedNode, selectedNodes,
+    editingComponentId: componentMaster.editingComponentId, toolOptions: toolShell.toolOptions,
+    onUpdateToolOptions: toolShell.updateToolOptions, focusedCommandClient, getCommandClient,
+    selectionSourceRef, clipboardRef, setWorkspaceToolId: toolShell.setWorkspaceToolId,
+    setInspectorVisible: windows.setInspectorVisible, setNotice, openNodeLogic: openNodeLogicForContext,
+  });
+  const activeStudioActions = selectionActions.createStudioActionsForTarget(activeEditorId);
+
+  const pageActions = usePageAndTemplateActions({
+    project: state.project,
+    activePageId,
+    activeEditorId,
+    editingComponentId: componentMaster.editingComponentId,
+    mainSelectedNodeIds: state.selectedNodeIds,
+    activeDocument,
+    focusedDocument,
+    isHydrating,
+    mainCommandClient,
+    focusedCommandClient,
+    setActiveEditorId,
+    setWorkspaceTools: toolShell.setWorkspaceTools,
+    setToolRackOpen: toolShell.setToolRackOpen,
+    setInspectorVisible: windows.setInspectorVisible,
+    setComponentRackOpen: windows.setComponentRackOpen,
+    openMainCanvas: windows.openMainCanvas,
+    closePagesRack: toolShell.closePagesRack,
+    setNotice,
+  });
+
+  const {
+    handleInsertImageFiles,
+    handleReplaceImageFile,
+    handleUploadMediaAsset,
+    handleImportFontFiles,
+  } = useMediaAndFontsLifecycle({
+    project: state.project,
+    activeEditorId,
+    isHydrating,
+    canonicalStore,
+    componentStore,
+    mainCommandClient,
+    componentCommandClient,
+    selectionSourceRef,
+    setInspectorVisible: windows.setInspectorVisible,
+    setNotice,
+  });
+
+  useWorkspaceShortcuts({
+    activeEditorId: effectiveToolEditorId,
+    prototypeInteractModeRef,
+    workspaceToolMode,
+    hasSelectedBoneRef,
+    editingComponentId: componentMaster.editingComponentId, state, componentState, isHydrating,
+    componentDeletionDialogOpen: componentMaster.componentDeletionDialogOpen,
+    shortcutsModalOpen: dialogs.shortcutsModalOpen, newProjectDialogOpen: dialogs.newProjectDialogOpen,
+    diagnosticsModalOpen: dialogs.diagnosticsModalOpen, projectLibraryOpen: dialogs.projectLibraryOpen,
+    templateStudioOpen: dialogs.templateStudioOpen,
+    motionExportOpen: toolShell.motionExportOpen, selectionSourceRef, clipboardRef, getCommandClient,
+    openShortcutsModal: dialogs.openShortcutsModal,
+    copySelection: selectionActions.copySelection, cutSelection: selectionActions.cutSelection,
+    pasteSelection: selectionActions.pasteSelection, duplicateSelection: selectionActions.duplicateSelection,
+    chooseCanvasTool: (toolId, target) => {
+      if (toolId === 'bone-ik' && !canUseIkToolRef.current) {
+        setNotice('Select a bone in a valid rig to enable IK.');
+        return;
+      }
+      toolShell.chooseCanvasTool(toolId, target);
+    },
+    setNotice,
+    onZoomStep: (target, action) => chromeActionsRef.current?.stepWorkspaceZoom(target, action),
+    onArrangeOrder: (target, action) => selectionActions.handleArrangeOrder(target, action),
+    onToggleSelectedProperty: (target, property) => {
+      const primaryId = (target === 'main' ? state : componentState).selectedNodeIds[0];
+      if (primaryId) layers.toggleLayerPropertyFromRow(primaryId, property);
+    },
+    onBeginLayerRename: (nodeId) => { if (!windows.layersVisible) windows.setLayersVisible(true); layers.beginLayerRename(nodeId); },
+    onDeleteSelectedBone: () => deleteSelectedBoneRef.current?.(),
+    onToggleFocusCanvas: () => chromeActionsRef.current?.toggleFocusCanvas(),
+    onToggleStudioPanel: (panel) => chromeActionsRef.current?.toggleStudioPanel(panel),
+  });
+
+  const designSystem = useDesignSystemActions({
+    project: state.project,
+    focusedDocument,
+    selectedNode,
+    mainCommandClient,
+    focusedCommandClient,
+    componentCommandClient,
+    setNotice,
+    onMasterMetadataUpdated: componentMaster.acknowledgeMasterMetadataUpdate,
+  });
+  activeBreakpointRef.current = designSystem.activeBreakpoint;
+
+  // Derived tool executors, safe layer deletion & menu/context action builders
+  const {
+    mainToolOperationExecutor,
+    componentToolOperationExecutor,
+    deleteLayersSafely,
+    globalMenuActions,
+    mainCanvasContextMenuExtras,
+    componentCanvasContextMenuExtras,
+  } = useWorkspaceDerivedActions({
+    project: state.project,
+    activePage,
+    activeDocument,
+    componentDocument,
+    focusedDocument,
+    activeEditorId,
+    activeCanvasToolId: toolShell.activeCanvasToolId,
+    mainSelectedNodeIds: state.selectedNodeIds,
+    componentSelectedNodeIds: componentState.selectedNodeIds,
+    focusedSelectedNodeIds: focusedEditor.state.selectedNodeIds,
+    focusedSelectedNodes: focusedEditor.selectedNodes,
+    canUndo: focusedEditor.state.past.length > 0,
+    canRedo: focusedEditor.state.future.length > 0,
+    hasClipboard: clipboardRef.current !== null,
+    isHydrating,
+    designTokens: designSystem.designTokens,
+    mainCommandClient,
+    componentCommandClient,
+    focusedCommandClient,
+    getCommandClient,
+    selectionSourceRef,
+    windows,
+    layers,
+    selectionActions,
+    pageActions,
+    componentMaster,
+    chooseCanvasTool: toolShell.chooseCanvasTool,
+    applySampledColorOption: toolShell.applySampledColorOption,
+    onUpdateDesignTokens: designSystem.updateDesignTokens,
+    setNotice,
+  });
+
+  const clearTransientRigPoses = useCallback(
+    (scope: EditorTarget, filter?: { rigId?: string; boneId?: string }) => {
+      const setter = scope === 'component' ? setComponentRigPosesByRigId : setMainRigPosesByRigId;
+      setter((prev) => {
+        if (!filter || (!filter.rigId && !filter.boneId)) {
+          return Object.keys(prev).length === 0 ? prev : {};
+        }
+        const { rigId, boneId } = filter;
+        if (rigId && !boneId) {
+          if (!(rigId in prev)) return prev;
+          const next = { ...prev };
+          delete next[rigId];
+          return next;
+        }
+        if (rigId && boneId) {
+          const rigPoses = prev[rigId];
+          if (!rigPoses || !(boneId in rigPoses)) return prev;
+          const nextRigPoses = { ...rigPoses };
+          delete nextRigPoses[boneId];
+          const next = { ...prev };
+          if (Object.keys(nextRigPoses).length === 0) {
+            delete next[rigId];
+          } else {
+            next[rigId] = nextRigPoses;
+          }
+          return next;
+        }
+        return prev;
+      });
+    },
+    [],
+  );
+
+  // Motion Timeline, Auto-Key bridge & Path Studio canvas bridge
+  const {
+    activeMotionPage,
+    motionExportProject,
+    motion,
+    stateMachine,
+    inspectorSelectedNode,
+    inspectorSelectedNodes,
+    motionAutoKeyBridge,
+    hasAnimatedComponentsOnMain,
+    componentAnimPlaying,
+    toggleComponentAnimPlaying,
+    effectiveMainAnimationTimeMs,
+    mainCanvasDocument,
+    componentCanvasDocument,
+    evaluatedMainRigs,
+    evaluatedComponentRigs,
+  } = useWorkspaceMotionBridge({
+    activeEditorId,
+    animationWorkspaceOpen: windows.animationWorkspaceOpen,
+    pageRigModeActive,
+    editingComponentId: componentMaster.editingComponentId,
+    mainProject: state.project,
+    componentProject: componentState.project,
+    activeDocument,
+    componentDocument,
+    editingComponentName: componentMaster.editingComponent?.name,
+    selectedNode,
+    selectedNodes: focusedEditor.selectedNodes,
+    selectedNodeIds: focusedEditor.state.selectedNodeIds,
+    componentSelectedNodeIds: componentState.selectedNodeIds,
+    focusedCommandClient,
+    componentCommandClient,
+    mainToolOperationExecutor,
+    componentToolOperationExecutor,
+    onUpdateSelectedFallback: selectionActions.updateSelected,
+    onUpdateSelectedStyleFallback: selectionActions.updateSelectedStyle,
+    onSampledColorOption: toolShell.applySampledColorOption,
+    onCanvasInteraction: () => { selectionSourceRef.current = 'canvas'; },
+    onNotice: setNotice,
+    mainRigPosesByRigId,
+    componentRigPosesByRigId,
+    onClearTransientRigPoses: clearTransientRigPoses,
+  });
+
+  const rigEditor = useRigEditorController({
+    activeEditorId,
+    animationWorkspaceOpen: windows.animationWorkspaceOpen,
+    editingComponentId: componentMaster.editingComponentId,
+    activeCanvasToolId: toolShell.activeCanvasToolId,
+    mainDocument: activeDocument,
+    componentDocument,
+    mainSelectedNodeIds: state.selectedNodeIds,
+    componentSelectedNodeIds: componentState.selectedNodeIds,
+    mainCommandClient,
+    componentCommandClient,
+    evaluatedMainRigs: evaluatedMainRigs ?? null,
+    evaluatedComponentRigs: evaluatedComponentRigs ?? null,
+    pageRigModeActive,
+    setPageRigModeActive,
+    mainRigPosesByRigId,
+    setMainRigPosesByRigId,
+    componentRigPosesByRigId,
+    setComponentRigPosesByRigId,
+    onNotice: setNotice,
+  });
+
+  const canUseIkToolRef = useRef(false);
+  canUseIkToolRef.current = rigEditor.canUseIkTool;
+  hasSelectedBoneRef.current = Boolean(rigEditor.activeRig && rigEditor.activeBone);
+  deleteSelectedBoneRef.current =
+    rigEditor.activeRig && rigEditor.activeBone
+      ? () => rigEditor.deleteBone(rigEditor.activeRig!.id, rigEditor.activeBone!.id)
+      : null;
+
+  useEffect(() => {
+    if (workspaceToolMode === 'animation' && toolShell.activeCanvasToolId === 'bone-ik' && !rigEditor.canUseIkTool) {
+      toolShell.chooseCanvasTool('bone-select', effectiveToolEditorId);
+    }
+  }, [workspaceToolMode, toolShell.activeCanvasToolId, rigEditor.canUseIkTool, effectiveToolEditorId, toolShell.chooseCanvasTool]);
+
+  const pathStudio = useCanvasPathStudioBridge({ motion, inspectorSelectedNode, setNotice });
+
+  const openComponentAnimationSurface = useCallback(() => {
+    if (motion.motionOpen) {
+      motion.closeMotion();
+    }
+    openAnimationWorkspaceAfterRigPreload({
+      activateComponentEditor: Boolean(componentMaster.editingComponent),
+    });
+    if (componentMaster.editingComponent) {
+      windows.centerComponentCanvasView(
+        componentMaster.editingComponent.document.width,
+        componentMaster.editingComponent.document.height,
+      );
+    }
+  }, [motion, windows, componentMaster.editingComponent]);
+
+  const closeComponentAnimationSurface = useCallback(() => {
+    motion.pause();
+    motion.exitPreview();
+    stateMachine.stopLivePlay();
+    windows.closeAnimationWorkspace();
+  }, [motion, stateMachine, windows]);
+
+  const switchAnimationToComponentDesign = useCallback(() => {
+    motion.pause();
+    motion.exitPreview();
+    stateMachine.stopLivePlay();
+    windows.closeAnimationWorkspace({ preserveEditor: true });
+    if (componentMaster.editingComponent) {
+      componentMaster.openMasterComponent(componentMaster.editingComponent);
+    } else {
+      windows.openComponentCanvas();
+    }
+  }, [motion, stateMachine, windows, componentMaster]);
+
+  const chromeActions = useWorkspaceChromeActions({
+    projectName: state.project.metadata.name,
+    windows,
+    tokensRackOpen: designSystem.tokensRackOpen,
+    setTokensRackOpen: designSystem.setTokensRackOpen,
+    closeTokensRack: designSystem.closeTokensRack,
+    closePagesRack: toolShell.closePagesRack,
+    closeComponentRack: toolShell.closeComponentRack,
+    resetAllPanelWidths: panelResize.resetAllPanelWidths,
+    setOpenMenu: toolShell.setOpenMenu,
+    setToolRackOpen: toolShell.setToolRackOpen,
+    setActiveEditorId,
+    setCodeWorkspaceOpen: toolShell.setCodeWorkspaceOpen,
+    onResetComponentView: () => windows.centerComponentCanvasView(componentDocument?.width ?? 420, componentDocument?.height ?? 280),
+    onOpenNodeLogic: () => openNodeLogicForContext(),
+    onOpenAnimationWorkspace: openComponentAnimationSurface,
+    onCloseAnimationWorkspace: closeComponentAnimationSurface,
+    onCommitProjectName: pageActions.commitProjectName,
+    setNotice,
+  });
+  chromeActionsRef.current = chromeActions;
+  setProjectNameEditingRef.current = chromeActions.setProjectNameEditing;
+
+  // Window visibility computation
+  const animationWorkspaceCoversDocked = windows.animationWorkspaceOpen && !windows.animationWorkspaceFloating;
+  const mainZ = getWindowZIndex(windows.windowOrder, 'main-canvas');
+  const componentZ = getWindowZIndex(windows.windowOrder, 'component-canvas');
+  const nodeLogicZ = getWindowZIndex(windows.windowOrder, 'node-logic');
+  const componentCoversDockedMain = windows.componentCanvasOpen && !windows.componentCanvasFloating
+    && !windows.canvasFloating && componentZ > mainZ;
+  const nodeLogicCoversDockedMain = windows.nodeLogicOpen && !windows.nodeLogicFloating
+    && !windows.canvasFloating && nodeLogicZ > mainZ;
+  const mainCanvasVisible = !windows.canvasClosed && !windows.canvasMinimized
+    && !componentCoversDockedMain
+    && !nodeLogicCoversDockedMain
+    && !(animationWorkspaceCoversDocked && !windows.canvasFloating);
+  const mainCoversDockedComponent = !windows.canvasClosed && !windows.canvasMinimized
+    && !windows.canvasFloating && !windows.componentCanvasFloating && mainZ > componentZ;
+  const nodeLogicCoversDockedComponent = windows.nodeLogicOpen && !windows.nodeLogicFloating
+    && !windows.componentCanvasFloating
+    && nodeLogicZ > componentZ;
+  const componentCanvasVisible = !windows.componentCanvasClosed
+    && !windows.componentCanvasMinimized
+    && !mainCoversDockedComponent
+    && !nodeLogicCoversDockedComponent
+    && !(animationWorkspaceCoversDocked && !windows.componentCanvasFloating);
+  const mainCoversDockedNodeLogic = !windows.canvasClosed && !windows.canvasMinimized
+    && !windows.canvasFloating && !windows.nodeLogicFloating && mainZ > nodeLogicZ;
+  const componentCoversDockedNodeLogic = windows.componentCanvasOpen && !windows.componentCanvasFloating
+    && !windows.nodeLogicFloating && componentZ > nodeLogicZ;
+  const nodeLogicVisible = !windows.nodeLogicClosed
+    && !windows.nodeLogicMinimized
+    && !mainCoversDockedNodeLogic
+    && !componentCoversDockedNodeLogic
+    && !(animationWorkspaceCoversDocked && !windows.nodeLogicFloating);
+  const animationWorkspaceVisible = windows.animationWorkspaceOpen;
+  const pendingOpenComponentName = componentMaster.pendingComponentOpenId
+    ? (state.project.components.find((item) => item.id === componentMaster.pendingComponentOpenId)?.name ?? 'another master')
+    : null;
+
+  const pageLogicRuntime =
+    logicRuntimeState &&
+    (logicRuntimeState.scope === 'project' ||
+      (logicRuntimeState.scope === 'page' &&
+        (!logicRuntimeState.targetId || logicRuntimeState.targetId === activePageId)))
+      ? logicRuntimeState
+      : null;
+  const componentLogicRuntime =
+    logicRuntimeState &&
+    logicRuntimeState.scope === 'component' &&
+    componentMaster.editingComponent &&
+    componentMaster.editingComponent.id === logicRuntimeState.targetId
+      ? logicRuntimeState
+      : null;
+  const activeLogicRuntime = activeEditorId === 'component' ? componentLogicRuntime : pageLogicRuntime;
+
+  const handlePrototypeAction = useCallback((action: PrototypeAction) => { void import('./workspace/prototypeActionDispatcher').then(({ dispatchPrototypeAction }) => dispatchPrototypeAction(action, { pages: state.project.pages, openMainCanvas: windows.openMainCanvas, setActiveEditorId, switchPage: pageActions.switchPage, setNotice })); }, [pageActions.switchPage, setNotice, state.project.pages, windows.openMainCanvas]);
+  const prototypeBridge = usePrototypeCanvasWorkspaceBridge({
+    activeEditorId,
+    onPrototypeAction: handlePrototypeAction,
+    prototypeInteractModeRef,
+    activePage,
+    components: state.project.components,
+    animations: state.project.animations ?? [],
+    stateMachines: state.project.stateMachines ?? [],
+    editingComponentId: componentMaster.editingComponent?.id ?? null,
+    componentDocument: componentCanvasDocument,
+    focusedNodes: focusedDocument.nodes,
+    pageRuntimeOverrides: pageLogicRuntime?.nodeOverrides,
+    componentRuntimeOverrides: componentLogicRuntime?.nodeOverrides,
+  });
+
+  return {
+    activeEditorId, setActiveEditorId, notice, setNotice,
+    logicRuntimeState, handleLogicRuntimeSnapshotChange,
+    appShellRef, nodeLogicLeftSidebarPortalRef, nodeLogicRightSidebarPortalRef,
+    selectionSourceRef, prototypeInteractModeRef, clipboardRef,
+    setProjectNameEditingRef, chromeActionsRef, editingComponentIdRef,
+    resetEditingComponentRef, activeBreakpointRef,
+    canonicalStore, componentStore, state, componentState, componentInitialProject,
+    mainCommandClient, componentCommandClient, getCommandClient,
+    getCanonicalRevision, getCanonicalProject, subscribeCanonicalStore,
+    pageRigModeActive, setPageRigModeActive, mainRigPosesByRigId,
+    setMainRigPosesByRigId, componentRigPosesByRigId,
+    setComponentRigPosesByRigId, deleteSelectedBoneRef, hasSelectedBoneRef,
+    windows, openAnimationWorkspaceAfterRigPreload, workspaceToolMode,
+    effectiveToolEditorId, panelResize, toolShell, activeDocument,
+    componentDocument, getEditingComponentId, resetEditingComponent,
+    getActiveBreakpoint, fileLifecycle, componentMaster, isHydrating,
+    pages, activePageId, activePage, projectApplications, activeApplication,
+    ownedComponents, focusedEditor, focusedDocument, focusedPage,
+    layerContextName, layerContextLabel, layerContextTitle,
+    selectedNode, selectedNodes, selectedInstance, selectedInstanceComponent,
+    instanceOverrideTargets, focusedCommandClient, layers,
+    dismissPopoversForDialog, handleAfterNewProjectReset, dialogs,
+    nodeLogicOwnerContext, setNodeLogicOwnerContext, openNodeLogicForContext,
+    mergedWorkspaceAssets, quickInteractions, selectionActions, activeStudioActions,
+    pageActions, handleInsertImageFiles, handleReplaceImageFile,
+    handleUploadMediaAsset, handleImportFontFiles, designSystem,
+    mainToolOperationExecutor, componentToolOperationExecutor, deleteLayersSafely,
+    globalMenuActions, mainCanvasContextMenuExtras, componentCanvasContextMenuExtras,
+    clearTransientRigPoses, activeMotionPage, motionExportProject, motion,
+    stateMachine, inspectorSelectedNode, inspectorSelectedNodes, motionAutoKeyBridge,
+    hasAnimatedComponentsOnMain, componentAnimPlaying, toggleComponentAnimPlaying,
+    effectiveMainAnimationTimeMs, mainCanvasDocument, componentCanvasDocument,
+    evaluatedMainRigs, evaluatedComponentRigs, rigEditor, canUseIkToolRef,
+    pathStudio, openComponentAnimationSurface, closeComponentAnimationSurface,
+    switchAnimationToComponentDesign, chromeActions,
+    animationWorkspaceCoversDocked, mainZ, componentZ, nodeLogicZ,
+    componentCoversDockedMain, nodeLogicCoversDockedMain, mainCanvasVisible,
+    mainCoversDockedComponent, nodeLogicCoversDockedComponent, componentCanvasVisible,
+    mainCoversDockedNodeLogic, componentCoversDockedNodeLogic, nodeLogicVisible,
+    animationWorkspaceVisible, pendingOpenComponentName,
+    pageLogicRuntime, componentLogicRuntime, activeLogicRuntime,
+    handlePrototypeAction, prototypeBridge,
+  };
+}
+
+export type WorkspaceApplicationController = ReturnType<typeof useWorkspaceApplicationController>;
