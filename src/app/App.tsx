@@ -5,7 +5,6 @@ import { getComponentOverrideTargets } from '../core/document/components';
 import { getActiveDocument, getActivePage } from '../core/document/project';
 import type { StudioClipboardPayload } from './nodeClipboard';
 import { getActiveEditorContext, type EditorTarget } from './editorContext';
-import { getWindowZIndex } from './windowManager';
 import { DEFAULT_TOOLBAR_HINT } from './ToolbarHintBar';
 import { mergeProjectAssets } from './renderSelectionToSvg';
 import type { NodeLogicOwnerContext } from './workspace/nodeLogicGraphHelpers';
@@ -28,7 +27,7 @@ import { useMediaAndFontsLifecycle } from './workspace/useMediaAndFontsLifecycle
 import { useWorkspaceDerivedActions } from './workspace/useWorkspaceDerivedActions';
 import { useCanvasPathStudioBridge } from './workspace/useCanvasPathStudioBridge';
 import { useQuickInteractionActions } from './workspace/useQuickInteractionActions';
-import { isNodeLogicWorkspaceActive } from './workspace/workspaceWindowVisibility';
+import { computeWorkspaceWindowVisibility, isNodeLogicWorkspaceActive } from './workspace/workspaceWindowVisibility';
 import { useAnimationWorkspaceAfterRigPreload, useRigEditorController } from './workspace/useRigEditorController';
 import type { DocumentRigPoseInput, PrototypeAction } from '../core/document/types';
 import type { WorkspaceToolMode } from '../engines/canvas/tools/types';
@@ -623,39 +622,28 @@ export function App() {
   chromeActionsRef.current = chromeActions;
   setProjectNameEditingRef.current = chromeActions.setProjectNameEditing;
 
-  // Window visibility computation
-  const animationWorkspaceCoversDocked = windows.animationWorkspaceOpen && !windows.animationWorkspaceFloating;
-  const mainZ = getWindowZIndex(windows.windowOrder, 'main-canvas');
-  const componentZ = getWindowZIndex(windows.windowOrder, 'component-canvas');
-  const nodeLogicZ = getWindowZIndex(windows.windowOrder, 'node-logic');
-  const componentCoversDockedMain = windows.componentCanvasOpen && !windows.componentCanvasFloating
-    && !windows.canvasFloating && componentZ > mainZ;
-  const nodeLogicCoversDockedMain = windows.nodeLogicOpen && !windows.nodeLogicFloating
-    && !windows.canvasFloating && nodeLogicZ > mainZ;
-  const mainCanvasVisible = !windows.canvasClosed && !windows.canvasMinimized
-    && !componentCoversDockedMain
-    && !nodeLogicCoversDockedMain
-    && !(animationWorkspaceCoversDocked && !windows.canvasFloating);
-  const mainCoversDockedComponent = !windows.canvasClosed && !windows.canvasMinimized
-    && !windows.canvasFloating && !windows.componentCanvasFloating && mainZ > componentZ;
-  const nodeLogicCoversDockedComponent = windows.nodeLogicOpen && !windows.nodeLogicFloating
-    && !windows.componentCanvasFloating
-    && nodeLogicZ > componentZ;
-  const componentCanvasVisible = !windows.componentCanvasClosed
-    && !windows.componentCanvasMinimized
-    && !mainCoversDockedComponent
-    && !nodeLogicCoversDockedComponent
-    && !(animationWorkspaceCoversDocked && !windows.componentCanvasFloating);
-  const mainCoversDockedNodeLogic = !windows.canvasClosed && !windows.canvasMinimized
-    && !windows.canvasFloating && !windows.nodeLogicFloating && mainZ > nodeLogicZ;
-  const componentCoversDockedNodeLogic = windows.componentCanvasOpen && !windows.componentCanvasFloating
-    && !windows.nodeLogicFloating && componentZ > nodeLogicZ;
-  const nodeLogicVisible = !windows.nodeLogicClosed
-    && !windows.nodeLogicMinimized
-    && !mainCoversDockedNodeLogic
-    && !componentCoversDockedNodeLogic
-    && !(animationWorkspaceCoversDocked && !windows.nodeLogicFloating);
-  const animationWorkspaceVisible = windows.animationWorkspaceOpen;
+  // Docked/floating visibility is kept in a pure, independently tested workspace model.
+  const {
+    mainCanvasVisible,
+    componentCanvasVisible,
+    nodeLogicVisible,
+    animationWorkspaceVisible,
+  } = computeWorkspaceWindowVisibility({
+    windowOrder: windows.windowOrder,
+    canvasClosed: windows.canvasClosed,
+    canvasMinimized: windows.canvasMinimized,
+    canvasFloating: windows.canvasFloating,
+    componentCanvasOpen: windows.componentCanvasOpen,
+    componentCanvasClosed: windows.componentCanvasClosed,
+    componentCanvasMinimized: windows.componentCanvasMinimized,
+    componentCanvasFloating: windows.componentCanvasFloating,
+    nodeLogicOpen: windows.nodeLogicOpen,
+    nodeLogicClosed: windows.nodeLogicClosed,
+    nodeLogicMinimized: windows.nodeLogicMinimized,
+    nodeLogicFloating: windows.nodeLogicFloating,
+    animationWorkspaceOpen: windows.animationWorkspaceOpen,
+    animationWorkspaceFloating: windows.animationWorkspaceFloating,
+  });
   const pendingOpenComponentName = componentMaster.pendingComponentOpenId
     ? (state.project.components.find((item) => item.id === componentMaster.pendingComponentOpenId)?.name ?? 'another master')
     : null;
