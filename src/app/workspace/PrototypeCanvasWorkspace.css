@@ -53,3 +53,6 @@
 .prototype-canvas-dock-pane .prototype-graph-shell{min-height:100px}
 @media(max-height:640px){.prototype-canvas-dock-pane{flex-basis:38%;min-height:150px}}
 @media(max-width:760px){.prototype-canvas-workspace-toggle span{display:none}.prototype-canvas-workspace-toggle{padding:0 6px}}
+
+/* Keep the legacy direct-flex canvas layout while the Prototype dock is hidden. */
+.canvas-primary-stage:not(.has-prototype-dock){display:contents}
