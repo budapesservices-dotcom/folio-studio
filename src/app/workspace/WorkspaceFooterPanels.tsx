@@ -1,3 +1,4 @@
+import { Fragment } from 'preact';
 import { PagesRackPanel } from './PagesRackPanel';
 import { MemoComponentRackPanel } from './ComponentRackPanel';
 import { StatusBar } from './StatusBar';
@@ -21,7 +22,7 @@ export function renderWorkspaceFooterPanels({ workspace }: WorkspaceFooterPanels
   } = workspace;
 
   return (
-    <>
+    <Fragment>
       <PagesRackPanel
         panelRef={toolShell.pagesRackRef} open={windows.pagesRackOpen} pages={pages} activePageId={activePageId}
         applications={projectApplications} activeApplicationId={activeApplication.id}
@@ -97,6 +98,6 @@ export function renderWorkspaceFooterPanels({ workspace }: WorkspaceFooterPanels
         onApplyTemplatePackage={pageActions.applyTemplatePackage}
         onNotice={setNotice}
       />
-    </>
+    </Fragment>
   );
 }
