@@ -697,6 +697,7 @@ export function useWorkspaceApplicationController() {
     componentState,
     mainCommandClient,
     componentCommandClient,
+    getCommandClient,
     pageRigModeActive,
     mainRigPosesByRigId,
     windows,
@@ -759,13 +760,14 @@ export function useWorkspaceApplicationController() {
     pathStudio,
     openComponentAnimationSurface,
     switchAnimationToComponentDesign,
+    chromeActions,
     mainCanvasVisible,
     componentCanvasVisible,
     nodeLogicVisible,
     animationWorkspaceVisible,
     pendingOpenComponentName,
     activeLogicRuntime,
-    prototypeBridge
+    prototypeBridge,
   };
 }
 
