@@ -19,6 +19,7 @@ describe('Prototype Parent Scope Inheritance runtime', () => {
     const result = resolvePrototypeParentScopeInheritance({
       childInstancePath: 'page:home/instance:hero',
       childStateIds: new Set(['closed', 'open']),
+      defaultStateId: 'open',
       localActiveStateId: 'closed',
       localChannels: { 'pointer.nx': -0.25, localOnly: 1 },
       parent: {
@@ -47,6 +48,7 @@ describe('Prototype Parent Scope Inheritance runtime', () => {
     const first = resolvePrototypeParentScopeInheritance({
       childInstancePath: 'page:home/heroA',
       childStateIds: new Set(['open']),
+      defaultStateId: 'open',
       localActiveStateId: 'open',
       localChannels: {},
       parent,
@@ -55,6 +57,7 @@ describe('Prototype Parent Scope Inheritance runtime', () => {
     const second = resolvePrototypeParentScopeInheritance({
       childInstancePath: 'page:home/heroB',
       childStateIds: new Set(['open']),
+      defaultStateId: 'open',
       localActiveStateId: 'open',
       localChannels: { 'pointer.nx': -0.4 },
       parent,
@@ -72,6 +75,7 @@ describe('Prototype Parent Scope Inheritance runtime', () => {
     const cycle = resolvePrototypeParentScopeInheritance({
       childInstancePath: 'page:home/hero',
       childStateIds: new Set(['open']),
+      defaultStateId: 'open',
       localActiveStateId: 'open',
       localChannels: {},
       parent: {
