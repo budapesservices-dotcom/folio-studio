@@ -287,6 +287,7 @@ export function attachPrototypePhase3Runtime(
   };
 
   if (indicatorNodeId) {
+    const observedIndicatorNodeId = indicatorNodeId;
     if (typeof ResizeObserver !== 'undefined') {
       resizeObserver = new ResizeObserver(() => retargetFollower());
       resizeObserver.observe(root);
@@ -355,8 +356,10 @@ export function attachPrototypePhase3Runtime(
       'pointer.distance': lastPointerSample['pointer.distance'] * remaining,
       'pointer.angle': lastPointerSample['pointer.angle'] * remaining,
     };
-    zoneX = updatePrototypeHysteresisZone(zoneX, normalized['pointer.nx'], mouseConfig!.hysteresis.enter, mouseConfig!.hysteresis.exit, mouseConfig!.deadzone);
-    zoneY = updatePrototypeHysteresisZone(zoneY, normalized['pointer.ny'], mouseConfig!.hysteresis.enter, mouseConfig!.hysteresis.exit, mouseConfig!.deadzone);
+    const signedX = mouseConfig!.normalization === 'unit' ? (normalized['pointer.nx'] - 0.5) * 2 : normalized['pointer.nx'];
+    const signedY = mouseConfig!.normalization === 'unit' ? (normalized['pointer.ny'] - 0.5) * 2 : normalized['pointer.ny'];
+    zoneX = updatePrototypeHysteresisZone(zoneX, signedX, mouseConfig!.hysteresis.enter, mouseConfig!.hysteresis.exit, mouseConfig!.deadzone);
+    zoneY = updatePrototypeHysteresisZone(zoneY, signedY, mouseConfig!.hysteresis.enter, mouseConfig!.hysteresis.exit, mouseConfig!.deadzone);
     return {
       ...normalized,
       'pointer.idleMs': idleMs,
@@ -395,29 +398,34 @@ export function attachPrototypePhase3Runtime(
         (!pointerInside && now - pointerLeftAt < mouseConfig.idleDecayMs)) scheduleMouseFrame();
   };
 
-  if (mouseConfig) {
-    if (typeof window !== 'undefined' && typeof window.matchMedia === 'function') {
-      mediaQuery = window.matchMedia('(prefers-reduced-motion: reduce)');
-      mediaChangeHandler = (event) => {
-        reducedMotion = event.matches;
-        if (reducedMotion) {
+  if ((follower || mouseConfig) && typeof window !== 'undefined' && typeof window.matchMedia === 'function') {
+    mediaQuery = window.matchMedia('(prefers-reduced-motion: reduce)');
+    mediaChangeHandler = (event) => {
+      reducedMotion = event.matches;
+      if (reducedMotion) {
+        if (mouseConfig) {
           currentMouse = sampleMouseTarget(performance.now());
           publishMouse();
         }
-        scheduleMouseFrame();
-      };
-      if (mediaQuery.addEventListener) mediaQuery.addEventListener('change', mediaChangeHandler);
-      else mediaQuery.addListener?.(mediaChangeHandler);
-    }
+        retargetFollower();
+      }
+      scheduleMouseFrame();
+    };
+    if (mediaQuery.addEventListener) mediaQuery.addEventListener('change', mediaChangeHandler);
+    else mediaQuery.addListener?.(mediaChangeHandler);
+  }
+
+  if (mouseConfig) {
     pointerMoveHandler = (event) => {
       const bounds = mouseConfig.coordinateSpace === 'container'
         ? root.getBoundingClientRect()
         : { left: 0, top: 0, width: window.innerWidth, height: window.innerHeight };
       pointerPosition = { clientX: event.clientX, clientY: event.clientY };
+      const wasInside = pointerInside;
       pointerInside = event.clientX >= bounds.left && event.clientX <= bounds.left + bounds.width &&
         event.clientY >= bounds.top && event.clientY <= bounds.top + bounds.height;
       lastPointerAt = performance.now();
-      if (!pointerInside) pointerLeftAt = lastPointerAt;
+      if (wasInside && !pointerInside) pointerLeftAt = lastPointerAt;
       scheduleMouseFrame();
     };
     pointerLeaveHandler = () => {
