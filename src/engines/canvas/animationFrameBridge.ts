@@ -1,13 +1,15 @@
-import type { FolioDocument } from '../../core/document/types';
+import type { DocumentRigPoseInput, FolioDocument } from '../../core/document/types';
 import type { DocumentRigsEvaluationResult } from '../rig';
 import type { PrototypeNodeOverride } from '../prototype/overrideResolution';
-export type CanvasAnimationFrameSource = 'component' | 'motion' | 'state-machine' | 'node-logic' | 'prototype' | 'prototype-follow';
+export type CanvasAnimationFrameSource = 'component' | 'motion' | 'state-machine' | 'node-logic' | 'prototype' | 'prototype-follow' | 'prototype-state-machine';
 export interface CanvasAnimationFrame {
   readonly document: FolioDocument;
   readonly rigs: DocumentRigsEvaluationResult | null;
   readonly animationTimeMs?: number;
   readonly nodeOverrides?: Readonly<Record<string, PrototypeNodeOverride>>;
   readonly nodeLogicActive?: boolean;
+  /** Per-Component-Instance rig poses produced by lazy Prototype animation bindings. */
+  readonly instanceRigPosesByPath?: Readonly<Record<string, Readonly<DocumentRigPoseInput>>>;
 }
 type FrameListener = (frame: CanvasAnimationFrame | null) => void;
 const SOURCE_PRIORITY: Readonly<Record<CanvasAnimationFrameSource, number>> = {
@@ -17,6 +19,7 @@ const SOURCE_PRIORITY: Readonly<Record<CanvasAnimationFrameSource, number>> = {
   'state-machine': 2,
   prototype: 3,
   'prototype-follow': 4,
+  'prototype-state-machine': -2,
 };
 const framesByScope = new Map<string, Map<CanvasAnimationFrameSource, CanvasAnimationFrame>>();
 const listenersByScope = new Map<string, Set<FrameListener>>();
@@ -26,7 +29,7 @@ function getActiveFrame(frames: Map<CanvasAnimationFrameSource, CanvasAnimationF
   if (!frames) return null;
   let winner: CanvasAnimationFrame | null = null, winnerPriority = -1;
   for (const [source, frame] of frames) {
-    if (source === 'node-logic' || source === 'prototype' || source === 'prototype-follow') continue;
+    if (source === 'node-logic' || source === 'prototype' || source === 'prototype-follow' || source === 'prototype-state-machine') continue;
     const priority = SOURCE_PRIORITY[source];
     if (priority > winnerPriority) {
       winner = frame;
@@ -65,6 +68,17 @@ function getActiveFrame(frames: Map<CanvasAnimationFrameSource, CanvasAnimationF
         : {}),
     };
   }
+  const prototypeStateMachineFrame = frames.get('prototype-state-machine');
+  if (prototypeStateMachineFrame?.instanceRigPosesByPath) {
+    const baseFrame = winner ?? nodeLogicFrame ?? prototypeFrame ?? prototypeStateMachineFrame;
+    winner = {
+      ...baseFrame,
+      instanceRigPosesByPath: {
+        ...(baseFrame.instanceRigPosesByPath ?? {}),
+        ...prototypeStateMachineFrame.instanceRigPosesByPath,
+      },
+    };
+  }
   if (winner && winner.animationTimeMs === undefined && componentTimeMs !== undefined) {
     return { ...winner, animationTimeMs: componentTimeMs };
   }
@@ -87,7 +101,36 @@ function notifyScope(scopeKey: string): void {
 export function publishCanvasAnimationFrame(scopeKey: string, source: CanvasAnimationFrameSource, frame: CanvasAnimationFrame | null): void {
   let frames = framesByScope.get(scopeKey);
   if (!frames) { frames = new Map(); framesByScope.set(scopeKey, frames); }
-  if (frame) frames.set(source, frame); else frames.delete(source);
+  if (frame && source === 'prototype-state-machine' && frame.instanceRigPosesByPath) {
+    const previous = frames.get(source);
+    frames.set(source, {
+      ...frame,
+      instanceRigPosesByPath: {
+        ...(previous?.instanceRigPosesByPath ?? {}),
+        ...frame.instanceRigPosesByPath,
+      },
+    });
+  } else if (frame) {
+    frames.set(source, frame);
+  } else {
+    frames.delete(source);
+  }
+  if (frames.size === 0) framesByScope.delete(scopeKey);
+  notifyScope(scopeKey);
+}
+
+export function clearCanvasAnimationFrameInstance(
+  scopeKey: string,
+  source: CanvasAnimationFrameSource,
+  instancePath: string,
+): void {
+  const frames = framesByScope.get(scopeKey);
+  const frame = frames?.get(source);
+  if (!frames || !frame?.instanceRigPosesByPath?.[instancePath]) return;
+  const next = { ...frame.instanceRigPosesByPath };
+  delete next[instancePath];
+  if (Object.keys(next).length === 0) frames.delete(source);
+  else frames.set(source, { ...frame, instanceRigPosesByPath: next });
   if (frames.size === 0) framesByScope.delete(scopeKey);
   notifyScope(scopeKey);
 }
