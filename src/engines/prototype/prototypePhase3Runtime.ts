@@ -43,6 +43,10 @@ export interface PrototypePhase3RuntimeOptions {
   readonly animations?: readonly AnimationClip[];
   readonly stateMachines?: readonly AnimationStateMachine[];
   readonly instancePath?: string;
+  /** Main canvas document used as the frame scope for a Component Instance runtime. */
+  readonly frameDocument?: FolioDocument;
+  /** Concrete Component Instance path for resolving its local SVG node IDs. */
+  readonly componentInstancePath?: string;
   /** Immediate runtime parent context, isolated by the concrete child instance path. */
   readonly parentContext?: PrototypeScopeRuntimeContext;
   /** Emit immutable snapshots so nested child scopes can subscribe imperatively. */
@@ -152,9 +156,35 @@ function readSvgBounds(root: SVGSVGElement, element: Element): { x: number; y: n
   };
 }
 
-function findNodeElement(root: SVGSVGElement, nodeId: string): SVGElement | null {
+function findNodeElement(
+  root: SVGSVGElement,
+  nodeId: string,
+  componentInstancePath?: string,
+): SVGElement | null {
+  if (componentInstancePath) {
+    return Array.from(root.querySelectorAll<SVGElement>(
+      '[data-folio-instance-path][data-folio-instance-node-id]',
+    )).find((element) =>
+      element.getAttribute('data-folio-instance-path') === componentInstancePath &&
+      element.getAttribute('data-folio-instance-node-id') === nodeId,
+    ) ?? null;
+  }
   return Array.from(root.querySelectorAll<SVGElement>('[data-node-id]'))
     .find((element) => element.getAttribute('data-node-id') === nodeId) ?? null;
+}
+
+function collectScopeNodeIds(root: SVGSVGElement, componentInstancePath?: string): Set<string> {
+  if (componentInstancePath) {
+    return new Set(Array.from(root.querySelectorAll<SVGElement>(
+      '[data-folio-instance-path][data-folio-instance-node-id]',
+    )).filter((element) =>
+      element.getAttribute('data-folio-instance-path') === componentInstancePath,
+    ).map((element) => element.getAttribute('data-folio-instance-node-id'))
+      .filter((nodeId): nodeId is string => Boolean(nodeId)));
+  }
+  return new Set(Array.from(root.querySelectorAll<SVGElement>('[data-node-id]'))
+    .map((element) => element.getAttribute('data-node-id'))
+    .filter((nodeId): nodeId is string => Boolean(nodeId)));
 }
 
 function easeProgress(name: string, progress: number): number {
@@ -180,7 +210,8 @@ export function attachPrototypePhase3Runtime(
   const {
     scopeId, scope, document, workspace, root, onMouseChannels,
   } = options;
-  const frameScopeKey = getCanvasAnimationFrameScopeKey(workspace, document.id);
+  const frameScopeKey = getCanvasAnimationFrameScopeKey(workspace, options.frameDocument?.id ?? document.id);
+  const componentInstancePath = options.componentInstancePath;
   const follower = scope.followActiveTarget;
   let animationBindingHandle: PrototypeAnimationBindingRuntimeHandle | null = null;
   let animationBindingLoadDisposed = false;
@@ -237,20 +268,21 @@ export function attachPrototypePhase3Runtime(
   const publishFollower = (override: PrototypeNodeOverride | null) => {
     const indicatorId = follower?.indicatorNodeId;
     if (!indicatorId) return;
+    const overrideId = componentInstancePath ? `${componentInstancePath}__${indicatorId}` : indicatorId;
     publishCanvasAnimationFrame(frameScopeKey, 'prototype-follow', override ? {
-      document, rigs: null, nodeOverrides: { [indicatorId]: override },
+      document: options.frameDocument ?? document,
+      rigs: null,
+      nodeOverrides: { [overrideId]: override },
     } : null);
   };
 
   const retargetFollower = () => {
     if (!indicatorNodeId || disposed) return;
-    const indicator = findNodeElement(root, indicatorNodeId);
+    const indicator = findNodeElement(root, indicatorNodeId, componentInstancePath);
     if (!indicator) return;
-    const nodeIds = new Set(Array.from(root.querySelectorAll<SVGElement>('[data-node-id]'))
-      .map((element) => element.getAttribute('data-node-id'))
-      .filter((nodeId): nodeId is string => Boolean(nodeId)));
+    const nodeIds = collectScopeNodeIds(root, componentInstancePath);
     const targetId = resolvePrototypeActiveTargetNodeId(scope, activeStateId, nodeIds);
-    const target = targetId ? findNodeElement(root, targetId) : null;
+    const target = targetId ? findNodeElement(root, targetId, componentInstancePath) : null;
     if (!target) {
       publishFollower({ visible: false });
       return;
@@ -301,11 +333,9 @@ export function attachPrototypePhase3Runtime(
 
   const updateObservedTarget = () => {
     if (!indicatorNodeId || !resizeObserver) return;
-    const ids = new Set(Array.from(root.querySelectorAll<SVGElement>('[data-node-id]'))
-      .map((element) => element.getAttribute('data-node-id'))
-      .filter((nodeId): nodeId is string => Boolean(nodeId)));
+    const ids = collectScopeNodeIds(root, componentInstancePath);
     const nextTargetId = resolvePrototypeActiveTargetNodeId(scope, activeStateId, ids);
-    const next = nextTargetId ? findNodeElement(root, nextTargetId) : null;
+    const next = nextTargetId ? findNodeElement(root, nextTargetId, componentInstancePath) : null;
     if (observedTarget === next) return;
     if (observedTarget) resizeObserver.unobserve(observedTarget);
     observedTarget = next;
@@ -376,7 +406,7 @@ export function attachPrototypePhase3Runtime(
       mutationObserver = new MutationObserver((records) => {
         const structuralChange = records.some((record) =>
           record.type === 'childList' ||
-          (record.type === 'attributes' && record.target !== findNodeElement(root, observedIndicatorNodeId)),
+          (record.type === 'attributes' && record.target !== findNodeElement(root, observedIndicatorNodeId, componentInstancePath)),
         );
         if (structuralChange) {
           updateObservedTarget();
@@ -410,15 +440,17 @@ export function attachPrototypePhase3Runtime(
     instancePath,
     activeStateId,
     channels: {
-      ...(mouseConfig ? inheritedChannels : inheritedChannels),
-      ...(mouseConfig ? currentMouse : neutralMouse(0)),
+      ...neutralMouse(0),
+      ...inheritedChannels,
+      ...(mouseConfig ? currentMouse : {}),
     },
     ancestry: [...resolvedAncestry],
   });
   const publishMouse = () => {
     const snapshot = {
+      ...neutralMouse(0),
       ...inheritedChannels,
-      ...(mouseConfig ? currentMouse : neutralMouse(0)),
+      ...(mouseConfig ? currentMouse : {}),
     } as PrototypeMouseChannelFrame;
     onMouseChannels?.(snapshot);
     animationBindingHandle?.setMouseChannels(snapshot);
@@ -490,8 +522,12 @@ export function attachPrototypePhase3Runtime(
       key !== 'pointer.idleMs' &&
       Math.abs(currentMouse[key as keyof PrototypeMouseChannelFrame] - mouseTarget[key as keyof PrototypeMouseChannelFrame]) > 0.001,
     );
-    if (isMovingTowardTarget || (pointerInside && idleMs < mouseConfig.idleTimeoutMs) ||
-        (!pointerInside && now - pointerLeftAt < mouseConfig.idleDecayMs)) scheduleMouseFrame();
+    const idleDecayActive = pointerInside
+      ? idleMs >= mouseConfig.idleTimeoutMs && idleMs < mouseConfig.idleTimeoutMs + mouseConfig.idleDecayMs
+      : now - pointerLeftAt < mouseConfig.idleDecayMs;
+    if (isMovingTowardTarget || (pointerInside && idleMs < mouseConfig.idleTimeoutMs) || idleDecayActive) {
+      scheduleMouseFrame();
+    }
   };
 
   if ((follower || mouseConfig) && typeof window !== 'undefined' && typeof window.matchMedia === 'function') {
@@ -553,6 +589,8 @@ export function attachPrototypePhase3Runtime(
         stateMachines: options.stateMachines ?? [],
         workspace,
         instancePath: options.instancePath ?? scopeId,
+        frameDocument: options.frameDocument,
+        componentInstancePath,
         initialStateId: activeStateId,
       }))
       .then((handle) => {
