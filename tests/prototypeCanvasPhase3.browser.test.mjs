@@ -51,6 +51,7 @@ async function createFixture(prefix) {
       waitForComplete: true,
       commandTimeoutMs: 30000,
     });
+    await browser.navigateToSeedPage();
     await browser.navigate(vite.url);
     await waitFor(
       browser,
