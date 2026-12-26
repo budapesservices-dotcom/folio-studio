@@ -277,6 +277,7 @@ describe('Prototype Canvas Phase 1 render gate and state freeze (Chromium)', () 
         const projectionRect = projection?.getBoundingClientRect();
         const dock = panel?.querySelector('[data-testid="prototype-floating-dock"]');
         const dockRect = dock?.getBoundingClientRect();
+        const viewportRect = panel?.closest('.canvas-scroll-area')?.getBoundingClientRect();
         const frame = panel?.querySelector('.prototype-dock-preview-frame');
         const frameRect = frame?.getBoundingClientRect();
         return {
@@ -288,7 +289,7 @@ describe('Prototype Canvas Phase 1 render gate and state freeze (Chromium)', () 
           })(),
           dockState: dock?.getAttribute('data-dock-state') ?? null,
           dockHeight: dockRect?.height ?? null,
-          dockBottomGap: dockRect ? window.innerHeight - dockRect.bottom : null,
+          dockBottomGap: dockRect && viewportRect ? viewportRect.bottom - dockRect.bottom : null,
           dockWidth: dockRect?.width ?? null,
           viewportWidth: window.innerWidth,
           frame: frameRect ? { width: frameRect.width, height: frameRect.height } : null,
