@@ -269,7 +269,7 @@ describe('Prototype Canvas Phase 1 render gate and state freeze (Chromium)', () 
 
       await waitFor(browser, 'document.querySelectorAll(".prototype-canvas-artboard[data-state-id]").length === 1', 'automatic first visual artboard');
       await waitFor(browser, '!!document.querySelector(".prototype-dock-state-card img[src^=\"data:image/svg+xml\"]")', 'lazy static state snapshot');
-      const dockEvidence = await browser.evaluate(() => {
+      const dockEvidence = await browser.evaluate(`(() => {
         const panel = document.querySelector('[data-testid="prototype-canvas-panel"]');
         const source = panel?.closest('.canvas-scroll-area')?.querySelector('.canvas-stage svg.artboard[data-workspace="main"]');
         const projection = panel?.querySelector('svg.prototype-canvas-artboard-svg');
@@ -294,7 +294,7 @@ describe('Prototype Canvas Phase 1 render gate and state freeze (Chromium)', () 
           frame: frameRect ? { width: frameRect.width, height: frameRect.height } : null,
           noSpatialPlusControls: !panel?.querySelector('.prototype-artboard-edge-controls'),
         };
-      });
+      })()`);
       expect(dockEvidence.source).toEqual(dockEvidence.projection);
       expect(dockEvidence.parentDimensions).toEqual([
         String(await browser.evaluate('Number(document.querySelector(".canvas-stage svg.artboard[data-workspace=main]")?.getAttribute("viewBox")?.split(" ")[2] ?? 0)')),
@@ -315,7 +315,7 @@ describe('Prototype Canvas Phase 1 render gate and state freeze (Chromium)', () 
       await waitFor(browser, '!!document.querySelector(".prototype-dock-add-menu")', 'dock quick-add menu');
       await browser.click('.prototype-dock-add-menu button:first-child');
       await waitFor(browser, 'document.querySelectorAll(".prototype-dock-state-card").length === 2', 'hover modifier created from dock');
-      const branchEvidence = await browser.evaluate(() => {
+      const branchEvidence = await browser.evaluate(`(() => {
         const panel = document.querySelector('[data-testid="prototype-canvas-panel"]');
         const cards = Array.from(panel?.querySelectorAll('.prototype-dock-state-card') ?? []);
         const active = panel?.querySelector('.prototype-dock-active-artboard');
@@ -332,7 +332,7 @@ describe('Prototype Canvas Phase 1 render gate and state freeze (Chromium)', () 
           // The branch has a Hover transition in the canonical scope; graph view exposes it below.
           stateIds: cards.map((card) => card.getAttribute('data-state-id')),
         };
-      });
+      })()`);
       expect(branchEvidence.cards).toBe(2);
       expect(branchEvidence.activeLayer).toBe('modifier');
       expect(branchEvidence.activeStateId).toBe(branchEvidence.selectedStateId);
@@ -341,11 +341,11 @@ describe('Prototype Canvas Phase 1 render gate and state freeze (Chromium)', () 
 
       await browser.click('[data-testid="prototype-dock-collapse"]');
       await waitFor(browser, 'document.querySelector("[data-testid=prototype-floating-dock]")?.getAttribute("data-dock-state") === "resting"', 'Resting Pill');
-      const foldedEvidence = await browser.evaluate(() => ({
+      const foldedEvidence = await browser.evaluate(`(() => ({
         pillHeight: document.querySelector('[data-testid="prototype-floating-dock"]')?.getBoundingClientRect().height ?? null,
         stateCardsUnmounted: !document.querySelector('.prototype-dock-state-card'),
         addMenuUnmounted: !document.querySelector('.prototype-dock-add-menu'),
-      }));
+      }))()`);
       expect(foldedEvidence).toEqual({ pillHeight: 32, stateCardsUnmounted: true, addMenuUnmounted: true });
       await browser.click('[data-testid="prototype-dock-expand"]');
       await waitFor(browser, 'document.querySelectorAll(".prototype-dock-state-card").length === 2', 'Expanded Dock after Resting Pill');
