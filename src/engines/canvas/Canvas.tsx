@@ -1371,7 +1371,7 @@ export function Canvas({
     updatePrototypeHoverPath(null);
   };
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (prototypeMode !== 'interact') {
       prototypeHoverPathRef.current = null;
       return;
