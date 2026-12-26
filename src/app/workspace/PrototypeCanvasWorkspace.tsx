@@ -168,8 +168,8 @@ export function PrototypeCanvasWorkspace({
     // the 14px protruding right control and the 16px safety inset on each side.
     // A FloatingWindow can be wider than the browser, so clientWidth alone is not
     // proof that the board controls are actually visible to elementFromPoint().
-    const requiredWidth = sourceBoard.width * 2 + 48 + 14;
-    const availableWidth = Math.max(200, sourceBoard.viewportWidth - 32);
+    const requiredWidth = sourceBoard.left + sourceBoard.width + 30;
+    const availableWidth = Math.max(200, sourceBoard.viewportWidth);
     const fitRatio = Math.min(1, availableWidth / Math.max(1, requiredWidth));
     const nextZoom = Math.max(MIN_CANVAS_ZOOM, sharedViewport.zoom * fitRatio);
     const ratio = nextZoom / sharedViewport.zoom;
