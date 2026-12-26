@@ -230,23 +230,25 @@ describe('Prototype Canvas Phase 1 render gate and state freeze (Chromium)', () 
 
       await browser.click('[data-testid="prototype-canvas-toggle"]');
       await waitFor(browser, '!!document.querySelector("[data-testid=prototype-canvas-panel]")', 'Prototype Canvas mount');
-      const prototypeHostEvidence = await browser.evaluate(`() => {
+      const prototypeHostEvidence = await browser.evaluate(`(() => {
         const panel = document.querySelector('[data-testid="prototype-canvas-panel"]');
         const host = document.querySelector('[data-testid="prototype-canvas-overlay-host"]');
         return {
-          mountedInsideCanvasStage: Boolean(panel && host && panel.closest('.canvas-stage') === host.parentElement),
+          mountedInSharedViewport: Boolean(panel && host && host.parentElement === panel.closest('.canvas-scroll-area')),
+          outsideTransformedStage: Boolean(panel && !panel.closest('.canvas-stage')),
           sharedScrollViewport: Boolean(panel?.closest('.canvas-scroll-area')),
           separateDock: Boolean(document.querySelector('.prototype-canvas-dock-pane')),
           separateArtboardViewport: Boolean(document.querySelector('.prototype-artboard-viewport')),
         };
-      }`);
+      })()`);
       expect(prototypeHostEvidence).toEqual({
-        mountedInsideCanvasStage: true,
+        mountedInSharedViewport: true,
+        outsideTransformedStage: true,
         sharedScrollViewport: true,
         separateDock: false,
         separateArtboardViewport: false,
       });
-      const canvasVisibility = await browser.evaluate(`() => {
+      const canvasVisibility = await browser.evaluate(`(() => {
         const artboard = document.querySelector('svg.artboard[data-workspace="main"]');
         const bounds = artboard?.getBoundingClientRect();
         return {
@@ -254,7 +256,7 @@ describe('Prototype Canvas Phase 1 render gate and state freeze (Chromium)', () 
           stateInspectorInitiallyHidden: !document.querySelector('[data-testid="prototype-state-inspector"]'),
           edgeInspectorInitiallyHidden: !document.querySelector('[data-testid="prototype-edge-inspector"]'),
         };
-      }`);
+      })()`);
       expect(canvasVisibility).toEqual({
         visibleCanvas: true,
         stateInspectorInitiallyHidden: true,

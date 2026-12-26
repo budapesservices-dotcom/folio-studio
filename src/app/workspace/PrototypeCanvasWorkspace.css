@@ -79,7 +79,8 @@
 .prototype-canvas-panel:has(.prototype-artboard-viewport) .prototype-state-inspector { max-height: 38%; }
 
 
-/* Prototype is an overlay inside the native Canvas stage, never a second viewport. */
+/* Prototype stays in the native Canvas scroll viewport; chrome is independent of the panned artboard. */
+.canvas-scroll-area.has-workspace-overlay{position:relative;padding-top:78px}
 .prototype-canvas-overlay-host{position:absolute;inset:0;z-index:28;pointer-events:none}
 .prototype-canvas-overlay-host>.prototype-canvas-loading{position:absolute;top:8px;left:12px;z-index:32;padding:7px 10px;border:1px solid var(--panel-border,rgba(255,255,255,.16));border-radius:7px;background:var(--panel-bg,#17191f);color:var(--panel-fg,#f3f4f6);pointer-events:auto}
 .prototype-canvas-header{position:absolute;top:8px;left:10px;z-index:32;display:flex;align-items:center;gap:9px;justify-content:flex-start;width:auto;max-width:42%;min-height:28px;padding:5px 9px;border:1px solid var(--panel-border,rgba(255,255,255,.18));border-radius:8px;background:rgba(23,25,31,.94);box-shadow:0 4px 14px rgba(0,0,0,.28);pointer-events:auto;backdrop-filter:blur(8px)}
@@ -97,7 +98,7 @@
 .prototype-artboard-state-tab span{font-size:10px;font-weight:650}
 .prototype-artboard-state-tab em{font-size:8px;color:#a8c7ff;font-style:normal}
 .prototype-artboard-state-tab small{font-size:8px;color:var(--muted-fg,#a1a1aa)}
-.prototype-canvas-edge-controls{position:absolute;inset:32px 0 0;z-index:30;pointer-events:none}
+.prototype-canvas-edge-controls{position:absolute;inset:78px 32px 44px;z-index:30;pointer-events:none}
 .prototype-canvas-edge-controls .prototype-artboard-add{pointer-events:auto;position:absolute;z-index:31;width:28px;height:28px;min-height:28px;display:grid!important;place-items:center;padding:0!important;border:1px solid #9ab2ff!important;border-radius:50%!important;background:rgba(41,58,96,.96)!important;color:#fff!important;font-size:20px!important;line-height:1;box-shadow:0 3px 10px rgba(0,0,0,.35);backdrop-filter:blur(6px)}
 .prototype-artboard-add-up{top:-14px;left:calc(50% - 14px)}
 .prototype-artboard-add-down{bottom:-14px;left:calc(50% - 14px)}
@@ -105,11 +106,10 @@
 .prototype-artboard-add-right{right:-14px;top:calc(50% - 14px)}
 .prototype-canvas-panel .prototype-state-inspector{position:absolute;top:48px;right:10px;z-index:33;width:min(280px,calc(100% - 20px));max-height:calc(100% - 58px);min-height:0;overflow:auto;padding:10px;border:1px solid var(--panel-border,rgba(255,255,255,.2));border-radius:10px;background:rgba(23,25,31,.96);box-shadow:0 12px 32px rgba(0,0,0,.34);pointer-events:auto;backdrop-filter:blur(10px)}
 .prototype-canvas-panel .prototype-canvas-footer{position:absolute;right:10px;bottom:8px;z-index:32;display:flex;gap:10px;width:auto;padding:5px 8px;border:1px solid var(--panel-border,rgba(255,255,255,.16));border-radius:7px;background:rgba(23,25,31,.9);font-size:9px;pointer-events:auto}
-.prototype-canvas-panel .prototype-canvas-empty{position:absolute;inset:40px 0 0;display:grid;place-content:center;pointer-events:auto}
-.prototype-canvas-overlay .prototype-graph-shell.is-shared-camera{position:absolute;inset:38px 0 0;display:block;min-height:0;overflow:visible}
+.prototype-canvas-panel .prototype-canvas-empty{position:absolute;inset:78px 0 0;display:grid;place-content:center;pointer-events:auto}
+.prototype-canvas-overlay .prototype-graph-shell.is-shared-camera{position:absolute;inset:78px 0 0;display:block;min-height:0;overflow:visible}
 .prototype-canvas-overlay .prototype-graph-shell.is-shared-camera .prototype-graph-tools{position:absolute;top:0;left:10px;z-index:32;padding:5px 8px;border:1px solid var(--panel-border,rgba(255,255,255,.16));border-radius:7px;background:rgba(23,25,31,.94);pointer-events:auto}
 .prototype-canvas-overlay .prototype-graph-shell.is-shared-camera .prototype-graph-stage{position:absolute;inset:28px 0 0;min-height:0;overflow:visible;border:0;border-radius:0;background:transparent;cursor:default;touch-action:auto}
-.prototype-canvas-overlay .prototype-graph-shell.is-shared-camera .prototype-graph-world{transform:none!important}
 .prototype-canvas-overlay .prototype-graph-shell.is-shared-camera .prototype-graph-wires{pointer-events:none}
 .prototype-canvas-overlay .prototype-graph-shell.is-shared-camera .prototype-graph-state{pointer-events:auto}
 @media(max-width:700px){.prototype-canvas-header{max-width:45%}.prototype-canvas-header small{display:none}.prototype-canvas-state-strip{max-width:calc(100% - 20px)}.prototype-canvas-panel .prototype-state-inspector{width:min(240px,calc(100% - 20px))}}

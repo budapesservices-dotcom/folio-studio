@@ -232,7 +232,7 @@ export default function PrototypeStateGraph({
           style={{
             width,
             height,
-            transform: sharedCamera ? 'none' : `translate(${viewport.x}px, ${viewport.y}px) scale(${viewport.zoom})`,
+            transform: `translate(${viewport.x}px, ${viewport.y}px) scale(${viewport.zoom})`,
           }}
         >
           <svg class="prototype-graph-wires" width={width} height={height} viewBox={`0 0 ${width} ${height}`} aria-label="Prototype transitions">

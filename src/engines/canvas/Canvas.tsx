@@ -1506,7 +1506,8 @@ export function Canvas({
         (spaceHeld ? ' canvas-pan-ready' : '') +
         (isPanning ? ' canvas-panning' : '') +
         (isImageFileDragOver ? ' is-file-drop-active' : '') +
-        (!toolReady ? ' canvas-tool-loading' : '')
+        (!toolReady ? ' canvas-tool-loading' : '') +
+        (workspaceOverlay ? ' has-workspace-overlay' : '')
       }
       onWheel={handleWheel}
       onDragOver={handleLayerDragOver}
@@ -1842,8 +1843,8 @@ export function Canvas({
             onCommitDocumentHeight={onCommitDocumentHeight}
           />
         )}
-        {workspaceOverlay}
       </div>
+      {workspaceOverlay}
 
       {contextMenu && builtContextMenu && (
         <StudioContextMenu
