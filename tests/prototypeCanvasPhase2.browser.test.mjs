@@ -573,6 +573,17 @@ describe('Prototype Canvas Phase 2 — real Chromium end-to-end', () => {
         );
       });
 
+      // Opening Prototype Canvas can trigger the shared camera's CSS transform.
+      // Wait for that fit/pan transition to finish before measuring a real pointer target;
+      // otherwise CDP may dispatch to the element's previous screen position.
+      await waitFor(
+        browser,
+        '(() => { const stage = document.querySelector(".canvas-stage"); return Boolean(stage) && !stage.getAnimations().some((animation) => animation.playState === "running"); })()',
+        'shared Canvas camera transition to settle before Hover hit testing',
+        5_000,
+      );
+      await browser.evaluate('new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)))');
+
       const hoverPoint = await browser.evaluate(`(() => {
         const artboard = document.querySelector('svg.artboard[data-prototype-mode="interact"]');
         const element = artboard?.querySelector('[data-node-id="hover-trigger"]');
