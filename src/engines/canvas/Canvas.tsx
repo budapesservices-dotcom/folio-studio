@@ -1615,7 +1615,7 @@ export function Canvas({
             {workspace === 'main' && pageHeightMetrics.mode === 'auto' ? ' · Auto' : ''}
           </span>
         </div>
-        <div class="artboard-stack">
+        <div class={`artboard-stack${prototypeMode === 'interact' ? ' is-prototype-interacting' : ''}`}>
           {gpuHybridActive && (
             <Suspense fallback={null}>
               <LazyGpuViewportLayer

@@ -196,3 +196,17 @@
   margin-left: 0;
   margin-right: auto;
 }
+
+/* Keep Prototype chrome above the selected board's stacking context. */
+.prototype-canvas-chrome { z-index: 52; }
+
+/* Interact Mode belongs to the source Main/Component Canvas. Prototype preview
+   boards and graph cards must pass pointer input through to that live canvas. */
+.artboard-stack.is-prototype-interacting .prototype-canvas-artboard,
+.artboard-stack.is-prototype-interacting .prototype-canvas-artboard *,
+.artboard-stack.is-prototype-interacting .prototype-graph-shell,
+.artboard-stack.is-prototype-interacting .prototype-graph-shell *,
+.artboard-stack.is-prototype-interacting .prototype-state-inspector,
+.artboard-stack.is-prototype-interacting .prototype-canvas-footer {
+  pointer-events: none !important;
+}
