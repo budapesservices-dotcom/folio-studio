@@ -605,7 +605,7 @@ describe('Prototype Canvas Phase 2 — real Chromium end-to-end', () => {
           5_000,
         ));
       } catch (error) {
-        const evidence = await browser.evaluate(\`(() => {
+        const evidence = await browser.evaluate(`(() => {
           const artboard = document.querySelector('svg.artboard[data-prototype-mode="interact"]');
           const target = document.querySelector('.artboard [data-node-id="hover-target"]');
           return {
@@ -623,7 +623,7 @@ describe('Prototype Canvas Phase 2 — real Chromium end-to-end', () => {
               },
             } : null,
           };
-        })()\`);
+        })()`);
         throw new Error('Hover runtime evidence: ' + JSON.stringify(evidence) + '; original=' + String(error));
       }
 

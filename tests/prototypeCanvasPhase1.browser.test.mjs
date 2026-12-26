@@ -396,8 +396,8 @@ describe('Prototype Canvas Phase 1 render gate and state freeze (Chromium)', () 
         };
       })()`);
       expect(wireGesture.source).not.toBe(wireGesture.target);
-      const graphSourceHit = await browser.evaluate(\`(() => {
-        const source = document.querySelector(\${JSON.stringify(wireGesture.sourceSelector)});
+      const graphSourceHit = await browser.evaluate(`(() => {
+        const source = document.querySelector(${JSON.stringify(wireGesture.sourceSelector)});
         const rect = source?.getBoundingClientRect();
         const hit = rect ? document.elementFromPoint(rect.left + rect.width / 2, rect.top + rect.height / 2) : null;
         return {
@@ -407,7 +407,7 @@ describe('Prototype Canvas Phase 1 render gate and state freeze (Chromium)', () 
           hitClass: hit?.className?.baseVal ?? hit?.className ?? null,
           bounds: rect?.toJSON() ?? null,
         };
-      })()\`);
+      })()`);
       expect(graphSourceHit.sourceHit, JSON.stringify(graphSourceHit)).toBe(true);
       await browser.evaluate(`(() => {
         window.__folioGraphPointerTrace = [];
