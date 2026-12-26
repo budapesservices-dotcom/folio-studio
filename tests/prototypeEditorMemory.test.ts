@@ -34,6 +34,8 @@ describe('Prototype Canvas graph UI memory', () => {
       selectedNodeId: 'logic-guard',
       selectedEdgeId: 'edge-open',
       inspectorOpen: false,
+      dockExpanded: true,
+      dockPathStateIds: [],
     });
     expect(memory['component:menu-b']).toEqual({
       ...DEFAULT_PROTOTYPE_SCOPE_UI_MEMORY,
@@ -82,5 +84,30 @@ describe('Prototype Canvas graph UI memory', () => {
       selectedNodeId: 'nav',
     });
     expect(parsePrototypeScopeUiMemory('{broken')).toEqual({});
+  });
+});
+
+
+describe('Prototype State Dock local memory', () => {
+  it('persists expansion and drill-down breadcrumbs without adding fields to the AST', () => {
+    const memory = updatePrototypeScopeUiMemory({}, 'page:home', {
+      dockExpanded: false,
+      dockPathStateIds: ['default', 'active'],
+    });
+    expect(memory['page:home'].dockExpanded).toBe(false);
+    expect(memory['page:home'].dockPathStateIds).toEqual(['default', 'active']);
+    const parsed = parsePrototypeScopeUiMemory(JSON.stringify(memory));
+    expect(parsed['page:home'].dockExpanded).toBe(false);
+    expect(parsed['page:home'].dockPathStateIds).toEqual(['default', 'active']);
+  });
+
+  it('bounds invalid drill-down entries and defaults old sessions to Expanded Dock', () => {
+    const parsed = parsePrototypeScopeUiMemory(JSON.stringify({
+      'page:home': { dockExpanded: 'false', dockPathStateIds: ['ok', 1, '', 'also-ok', 'ok'] },
+      'page:old': {},
+    }));
+    expect(parsed['page:home'].dockExpanded).toBe(true);
+    expect(parsed['page:home'].dockPathStateIds).toEqual(['ok', 'also-ok']);
+    expect(parsed['page:old'].dockPathStateIds).toEqual([]);
   });
 });

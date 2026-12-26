@@ -1,0 +1,107 @@
+import type { FolioDocument, PrototypeStateDef } from '../../core/document/types';
+
+export const PROTOTYPE_DOCK_FRAME = Object.freeze({ width: 88, height: 56, padding: 4 });
+export type PrototypeDockSnapshotMode = 'normal' | 'tall-page' | 'wide-thin-strip';
+
+export interface PrototypeDockSnapshotGeometry {
+  mode: PrototypeDockSnapshotMode;
+  viewBox: { x: number; y: number; width: number; height: number };
+  fadeBottom: boolean;
+  letterboxGrid: boolean;
+}
+
+export interface PrototypeDockSnapshotInput {
+  width: number;
+  height: number;
+  viewportHeight: number;
+  focusBounds?: { x: number; y: number; width: number; height: number } | null;
+}
+
+const finitePositive = (value: number, fallback: number): number =>
+  Number.isFinite(value) && value > 0 ? value : fallback;
+
+export function classifyPrototypeDockSnapshot(
+  width: number,
+  height: number,
+  viewportHeight: number,
+): PrototypeDockSnapshotMode {
+  const safeWidth = finitePositive(width, 1);
+  const safeHeight = finitePositive(height, 1);
+  const safeViewportHeight = finitePositive(viewportHeight, 720);
+  const ratio = safeWidth / safeHeight;
+
+  if (ratio < 0.5 || safeHeight > safeViewportHeight * 2) return 'tall-page';
+  if (ratio > 3.2) return 'wide-thin-strip';
+  return 'normal';
+}
+
+/** Produces a crop window; the SVG renderer uses preserveAspectRatio="xMidYMid meet". */
+export function getPrototypeDockSnapshotGeometry(
+  input: PrototypeDockSnapshotInput,
+): PrototypeDockSnapshotGeometry {
+  const width = finitePositive(input.width, 1);
+  const height = finitePositive(input.height, 1);
+  const viewportHeight = finitePositive(input.viewportHeight, 720);
+  const mode = classifyPrototypeDockSnapshot(width, height, viewportHeight);
+
+  if (mode === 'tall-page') {
+    const cropHeight = Math.min(height, viewportHeight);
+    const focus = input.focusBounds;
+    let y = 0;
+    if (focus && [focus.x, focus.y, focus.width, focus.height].every(Number.isFinite)) {
+      const focusCenter = focus.y + Math.max(0, focus.height) / 2;
+      y = Math.max(0, Math.min(height - cropHeight, focusCenter - cropHeight / 2));
+    }
+    return {
+      mode,
+      viewBox: { x: 0, y, width, height: cropHeight },
+      fadeBottom: true,
+      letterboxGrid: false,
+    };
+  }
+
+  return {
+    mode,
+    viewBox: { x: 0, y: 0, width, height },
+    fadeBottom: false,
+    letterboxGrid: mode === 'wide-thin-strip',
+  };
+}
+
+/** Stable, bounded cache key. A new AST/document revision invalidates only affected snapshots. */
+export function createPrototypeDockSnapshotCacheKey(
+  scopeId: string,
+  stateId: string,
+  revision: unknown,
+  viewportHeight: number,
+): string {
+  let serialized = '';
+  try {
+    serialized = JSON.stringify([scopeId, stateId, revision, Math.round(finitePositive(viewportHeight, 720))]);
+  } catch {
+    serialized = scopeId + ':' + stateId + ':' + String(viewportHeight);
+  }
+  let hash = 2166136261;
+  for (let index = 0; index < serialized.length; index += 1) {
+    hash ^= serialized.charCodeAt(index);
+    hash = Math.imul(hash, 16777619);
+  }
+  return scopeId + ':' + stateId + ':' + (hash >>> 0).toString(36);
+}
+
+export function getPrototypeDockStateFocusBounds(
+  document: FolioDocument,
+  state: PrototypeStateDef,
+): { x: number; y: number; width: number; height: number } | null {
+  const nodesById = new Map(document.nodes.map((node) => [node.id, node]));
+  const changed = Object.keys(state.propertyOverrides)
+    .map((nodeId) => nodesById.get(nodeId))
+    .filter((node): node is NonNullable<typeof node> => Boolean(node));
+  if (changed.length === 0) return null;
+
+  const minX = Math.min(...changed.map((node) => node.x));
+  const minY = Math.min(...changed.map((node) => node.y));
+  const maxX = Math.max(...changed.map((node) => node.x + Math.max(1, node.width)));
+  const maxY = Math.max(...changed.map((node) => node.y + Math.max(1, node.height)));
+  return { x: minX, y: minY, width: Math.max(1, maxX - minX), height: Math.max(1, maxY - minY) };
+}
