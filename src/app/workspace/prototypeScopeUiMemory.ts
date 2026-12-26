@@ -1,4 +1,4 @@
-/** Editor-only graph memory; never serialized into the .flop AST. */
+/** Editor-only graph and dock memory; never serialized into the .flop AST. */
 export interface PrototypeScopeUiMemory {
   graphPanX: number;
   graphPanY: number;
@@ -7,6 +7,8 @@ export interface PrototypeScopeUiMemory {
   selectedNodeId: string | null;
   selectedEdgeId: string | null;
   inspectorOpen: boolean;
+  dockExpanded: boolean;
+  dockPathStateIds: string[];
 }
 
 export type PrototypeScopeUiMemoryMap = Readonly<Record<string, PrototypeScopeUiMemory>>;
@@ -19,6 +21,8 @@ export const DEFAULT_PROTOTYPE_SCOPE_UI_MEMORY: PrototypeScopeUiMemory = Object.
   selectedNodeId: null,
   selectedEdgeId: null,
   inspectorOpen: false,
+  dockExpanded: true,
+  dockPathStateIds: [],
 });
 
 const isRecord = (value: unknown): value is Record<string, unknown> =>
@@ -27,6 +31,11 @@ const bounded = (value: unknown, fallback: number, min: number, max: number): nu
   typeof value === 'number' && Number.isFinite(value) ? Math.max(min, Math.min(max, value)) : fallback;
 const optionalId = (value: unknown): string | null =>
   typeof value === 'string' && value.length > 0 && value.length <= 128 ? value : null;
+const optionalIds = (value: unknown): string[] => Array.isArray(value)
+  ? [...new Set(value.filter((entry): entry is string =>
+      typeof entry === 'string' && entry.length > 0 && entry.length <= 128,
+    ))].slice(0, 24)
+  : [];
 
 function normalizeMemory(value: unknown): PrototypeScopeUiMemory {
   const record = isRecord(value) ? value : {};
@@ -38,6 +47,8 @@ function normalizeMemory(value: unknown): PrototypeScopeUiMemory {
     selectedNodeId: optionalId(record.selectedNodeId),
     selectedEdgeId: optionalId(record.selectedEdgeId),
     inspectorOpen: record.inspectorOpen === true,
+    dockExpanded: record.dockExpanded !== false,
+    dockPathStateIds: optionalIds(record.dockPathStateIds),
   };
 }
 
@@ -62,8 +73,7 @@ export function readPrototypeScopeUiMemory(): Record<string, PrototypeScopeUiMem
     const stored = current
       ? parsePrototypeScopeUiMemory(current)
       : parsePrototypeScopeUiMemory(localStorage.getItem('folio.prototype-canvas.editor-memory.v1'));
-    // Inspector visibility is transient: reopening the workspace must never cover
-    // the design canvas merely because an older session left the inspector open.
+    // Inspector visibility is transient. Dock expansion/navigation is local editor memory.
     const memory = Object.fromEntries(
       Object.entries(stored).map(([scopeId, value]) => [scopeId, { ...value, inspectorOpen: false }]),
     );
@@ -80,7 +90,7 @@ export function writePrototypeScopeUiMemory(memory: PrototypeScopeUiMemoryMap): 
   try {
     localStorage.setItem('folio.prototype-canvas.graph-ui-memory.v1', JSON.stringify(memory));
   } catch {
-    // Graph UI memory is best-effort and never blocks project editing.
+    // Graph/dock UI memory is best-effort and never blocks project editing.
   }
 }
 

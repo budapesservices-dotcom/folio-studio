@@ -1,0 +1,297 @@
+import { useEffect, useMemo, useState } from 'preact/hooks';
+import type { PrototypeScopeAST, PrototypeStateDef } from '../../core/document/types';
+import type { PrototypeDockSnapshotMode } from './prototypeDockSnapshot';
+
+export type PrototypeDockCreateTrigger = 'hover' | 'click' | 'focus' | 'scrollTrigger' | 'empty';
+
+export interface PrototypeDockSnapshot {
+  cacheKey: string;
+  dataUrl: string | null;
+  mode: PrototypeDockSnapshotMode;
+}
+
+interface PrototypeFloatingStateDockProps {
+  scope: PrototypeScopeAST;
+  states: readonly PrototypeStateDef[];
+  selectedStateId: string | null;
+  snapshots: Readonly<Record<string, PrototypeDockSnapshot>>;
+  expanded: boolean;
+  pathStateIds: readonly string[];
+  parentWidth: number;
+  parentHeight: number;
+  onExpandedChange: (expanded: boolean) => void;
+  onPathChange: (path: string[]) => void;
+  onSelectState: (stateId: string) => void;
+  onCreateBranch: (sourceStateId: string, trigger: PrototypeDockCreateTrigger) => void;
+  onDuplicateState: (stateId: string) => void;
+  onSetInitialState: (stateId: string) => void;
+  onDeleteState: (stateId: string) => void;
+  onOpenSettings: (stateId: string) => void;
+  onOpenCustomLogic: (stateId: string) => void;
+  onOpenGraph: () => void;
+  flowGraphOpen: boolean;
+}
+
+const triggerName = (type: string | undefined): string => {
+  if (type === 'hover') return 'Hover';
+  if (type === 'focus') return 'Focus';
+  if (type === 'scrollTrigger') return 'Scroll';
+  if (type === 'pointerDown') return 'Pressed';
+  if (type === 'doubleClick') return 'Double';
+  if (type === 'click') return 'Click';
+  return '●';
+};
+
+export function PrototypeFloatingStateDock({
+  scope,
+  states,
+  selectedStateId,
+  snapshots,
+  expanded,
+  pathStateIds,
+  parentWidth,
+  parentHeight,
+  onExpandedChange,
+  onPathChange,
+  onSelectState,
+  onCreateBranch,
+  onDuplicateState,
+  onSetInitialState,
+  onDeleteState,
+  onOpenSettings,
+  onOpenCustomLogic,
+  onOpenGraph,
+  flowGraphOpen,
+}: PrototypeFloatingStateDockProps) {
+  const [quickAddOpen, setQuickAddOpen] = useState(false);
+  const [contextStateId, setContextStateId] = useState<string | null>(null);
+  const [contextMenuPosition, setContextMenuPosition] = useState({ left: 0, top: 0 });
+  const stateById = useMemo(() => new Map(states.map((state) => [state.id, state])), [states]);
+  const transitions = useMemo(() => Object.values(scope.transitions), [scope.transitions]);
+  const childrenByState = useMemo(() => {
+    const result = new Map<string, string[]>();
+    for (const edge of transitions) {
+      if (edge.action.type !== 'setState') continue;
+      const targetId = edge.action.targetStateId;
+      if (!scope.states[targetId] || targetId === edge.sourceStateId) continue;
+      const children = result.get(edge.sourceStateId) ?? [];
+      if (!children.includes(targetId)) children.push(targetId);
+      result.set(edge.sourceStateId, children);
+    }
+    return result;
+  }, [scope.states, transitions]);
+  const safePath = pathStateIds.filter((stateId) => stateById.has(stateId));
+  const parentStateId = safePath[safePath.length - 1] ?? null;
+  const parentState = parentStateId ? stateById.get(parentStateId) : undefined;
+  const visibleStates = useMemo(() => {
+    if (!parentStateId) return states;
+    return (childrenByState.get(parentStateId) ?? [])
+      .map((stateId) => stateById.get(stateId))
+      .filter((state): state is PrototypeStateDef => Boolean(state));
+  }, [childrenByState, parentStateId, stateById, states]);
+  const activeState = selectedStateId ? stateById.get(selectedStateId) : undefined;
+
+  useEffect(() => {
+    if (!expanded || safePath.length === 0) return;
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key !== 'Escape') return;
+      event.preventDefault();
+      event.stopPropagation();
+      setContextStateId(null);
+      setQuickAddOpen(false);
+      onPathChange(safePath.slice(0, -1));
+    };
+    window.addEventListener('keydown', handleKeyDown, true);
+    return () => window.removeEventListener('keydown', handleKeyDown, true);
+  }, [expanded, onPathChange, safePath]);
+
+  const incomingEdges = (stateId: string) => transitions.filter((edge) =>
+    edge.action.type === 'setState' && edge.action.targetStateId === stateId,
+  );
+  const logicEdges = (stateId: string) => incomingEdges(stateId).filter((edge) => Boolean(edge.customLogicPatch));
+  const branchCount = (stateId: string) => childrenByState.get(stateId)?.length ?? 0;
+
+  const openContextMenu = (stateId: string, clientX: number, clientY: number) => {
+    setQuickAddOpen(false);
+    setContextStateId(stateId);
+    setContextMenuPosition({
+      left: Math.max(8, Math.min(clientX, window.innerWidth - 190)),
+      top: Math.max(8, Math.min(clientY, window.innerHeight - 190)),
+    });
+  };
+
+  const renderCard = (state: PrototypeStateDef, parentAnchor = false) => {
+    const snapshot = snapshots[state.id];
+    const incoming = incomingEdges(state.id)[0];
+    const customLogic = logicEdges(state.id)[0];
+    const selected = selectedStateId === state.id;
+    const count = branchCount(state.id);
+    const dimensions = parentWidth + ' × ' + parentHeight + ' px';
+    return (
+      <div
+        class={'prototype-dock-card-wrap' + (parentAnchor ? ' is-parent-anchor' : '')}
+        key={state.id}
+        role="listitem"
+        data-state-id={state.id}
+      >
+        <button
+          type="button"
+          class={'prototype-dock-state-card' + (selected ? ' is-selected' : '') + (parentAnchor ? ' is-muted-anchor' : '')}
+          data-testid={'prototype-dock-state-' + state.id}
+          data-state-id={state.id}
+          aria-label={'Select ' + state.name + ', parent canvas ' + dimensions}
+          title={dimensions}
+          aria-pressed={selected}
+          onClick={() => parentAnchor ? onPathChange(safePath.slice(0, -1)) : onSelectState(state.id)}
+          onContextMenu={(event) => {
+            event.preventDefault();
+            openContextMenu(state.id, event.clientX, event.clientY);
+          }}
+          onKeyDown={(event) => {
+            if (event.shiftKey && event.key === 'F10') {
+              event.preventDefault();
+              const rect = event.currentTarget.getBoundingClientRect();
+              openContextMenu(state.id, rect.left + rect.width / 2, rect.top + rect.height / 2);
+              return;
+            }
+            if (event.key === 'ArrowLeft' || event.key === 'ArrowRight') {
+              const cards = Array.from(event.currentTarget.parentElement?.querySelectorAll<HTMLButtonElement>('.prototype-dock-state-card') ?? []);
+              const currentIndex = cards.indexOf(event.currentTarget);
+              const next = cards[currentIndex + (event.key === 'ArrowRight' ? 1 : -1)];
+              if (next) {
+                event.preventDefault();
+                next.focus();
+              }
+            }
+          }}
+        >
+          <span class={'prototype-dock-preview-frame is-' + (snapshot?.mode ?? 'normal')} data-testid={'prototype-dock-preview-' + state.id}>
+            {snapshot?.dataUrl
+              ? <img src={snapshot.dataUrl} alt="" draggable={false} />
+              : <span class="prototype-dock-preview-placeholder" aria-hidden="true"><i /><i /><i /></span>}
+            {snapshot?.mode === 'tall-page' && <span class="prototype-dock-preview-fade" aria-hidden="true" />}
+            <span class="prototype-dock-trigger-badge">{parentAnchor ? '←' : triggerName(incoming?.trigger.type)}</span>
+          </span>
+          <span class="prototype-dock-state-name" data-testid={'prototype-artboard-title-' + state.id}>{state.name}</span>
+        </button>
+        {!parentAnchor && count > 0 && (
+          <button
+            type="button"
+            class="prototype-dock-branch-badge"
+            data-testid={'prototype-dock-branch-' + state.id}
+            aria-label={'Open ' + count + ' child states of ' + state.name}
+            title={'Open ' + count + ' child states'}
+            onClick={() => onPathChange([...safePath, state.id])}
+          >⑂ {count}</button>
+        )}
+        {!parentAnchor && customLogic && (
+          <button
+            type="button"
+            class="prototype-dock-logic-badge"
+            data-testid={'prototype-dock-logic-' + state.id}
+            aria-label={'Open custom logic for ' + state.name}
+            title="Open Custom Logic X-Ray"
+            onClick={() => onOpenCustomLogic(state.id)}
+          >⚡</button>
+        )}
+        <button
+          type="button"
+          class="prototype-dock-card-settings"
+          data-testid={'prototype-artboard-inspector-toggle-' + state.id}
+          aria-label={'State settings for ' + state.name}
+          title={'State settings for ' + state.name}
+          onClick={() => onOpenSettings(state.id)}
+        >▾</button>
+        {contextStateId === state.id && (
+          <div
+            class="prototype-dock-context-menu"
+            role="menu"
+            aria-label={'Actions for ' + state.name}
+            style={{ left: contextMenuPosition.left + 'px', top: contextMenuPosition.top + 'px' }}
+          >
+            <button type="button" role="menuitem" onClick={() => { setContextStateId(null); onCreateBranch(state.id, 'click'); }}>Cabangkan</button>
+            <button type="button" role="menuitem" onClick={() => { setContextStateId(null); onDuplicateState(state.id); }}>Duplikat</button>
+            <button type="button" role="menuitem" disabled={scope.initialStateId === state.id} onClick={() => { setContextStateId(null); onSetInitialState(state.id); }}>Jadikan Initial State</button>
+            {customLogic && <button type="button" role="menuitem" onClick={() => { setContextStateId(null); onOpenCustomLogic(state.id); }}>Buka X-Ray Logic</button>}
+            <button type="button" role="menuitem" disabled={states.length <= 1} onClick={() => { setContextStateId(null); onDeleteState(state.id); }}>Hapus</button>
+          </div>
+        )}
+      </div>
+    );
+  };
+
+  if (!expanded) {
+    return (
+      <div class="prototype-floating-dock is-resting-pill" data-testid="prototype-floating-dock" data-dock-state="resting">
+        <button
+          type="button"
+          class="prototype-dock-resting-pill"
+          data-testid="prototype-dock-expand"
+          aria-expanded={false}
+          aria-label={'Expand Prototype State Dock. Active state ' + (activeState?.name ?? 'None') + ', ' + states.length + ' states'}
+          onClick={() => onExpandedChange(true)}
+        >
+          <span class="prototype-dock-active-dot" aria-hidden="true" />
+          <strong>{activeState?.name ?? 'Prototype'}</strong>
+          <span>· {states.length} states</span>
+          <span class="prototype-dock-expand-mark" aria-hidden="true">⌃</span>
+        </button>
+      </div>
+    );
+  }
+
+  return (
+    <section class="prototype-floating-dock is-expanded" data-testid="prototype-floating-dock" data-dock-state="expanded" aria-label="Prototype State Dock">
+      {safePath.length > 0 && (
+        <nav class="prototype-dock-breadcrumb" aria-label="Prototype state path">
+          <button type="button" onClick={() => onPathChange([])}>All states</button>
+          {safePath.map((stateId, index) => (
+            <span key={stateId}>
+              <i aria-hidden="true">›</i>
+              <button type="button" aria-current={index === safePath.length - 1 ? 'page' : undefined}
+                onClick={() => onPathChange(safePath.slice(0, index + 1))}>
+                {stateById.get(stateId)?.name ?? stateId}
+              </button>
+            </span>
+          ))}
+        </nav>
+      )}
+      <div class="prototype-dock-content">
+        <div class="prototype-dock-cards" role="list" aria-label="Prototype states">
+          {parentState && renderCard(parentState, true)}
+          {visibleStates.filter((state) => state.layer === 'base').map((state) => renderCard(state))}
+          {visibleStates.some((state) => state.layer === 'base') && visibleStates.some((state) => state.layer === 'modifier') && (
+            <span class="prototype-dock-state-group-divider" role="separator" aria-label="Reversible modifiers" />
+          )}
+          {visibleStates.filter((state) => state.layer === 'modifier').map((state) => renderCard(state))}
+          {visibleStates.length === 0 && <span class="prototype-dock-empty">No child states yet</span>}
+        </div>
+        <div class="prototype-dock-actions">
+          <div class="prototype-dock-add-wrap">
+            <button
+              type="button"
+              class="prototype-dock-action-button prototype-dock-add-button"
+              data-testid={selectedStateId ? 'prototype-artboard-add-right-' + selectedStateId : 'prototype-dock-add'}
+              aria-label="Add prototype state or branch"
+              aria-expanded={quickAddOpen}
+              onClick={() => { setContextStateId(null); setQuickAddOpen(!quickAddOpen); }}
+            >+</button>
+            {quickAddOpen && (
+              <div class="prototype-dock-add-menu" role="menu" aria-label="Create state">
+                <button type="button" role="menuitem" onClick={() => { setQuickAddOpen(false); onCreateBranch(selectedStateId ?? scope.initialStateId, 'hover'); }}>Saat Hover · Reversibel</button>
+                <button type="button" role="menuitem" onClick={() => { setQuickAddOpen(false); onCreateBranch(selectedStateId ?? scope.initialStateId, 'click'); }}>Saat Klik · Base State</button>
+                <button type="button" role="menuitem" onClick={() => { setQuickAddOpen(false); onCreateBranch(selectedStateId ?? scope.initialStateId, 'focus'); }}>Saat Fokus</button>
+                <button type="button" role="menuitem" onClick={() => { setQuickAddOpen(false); onCreateBranch(selectedStateId ?? scope.initialStateId, 'scrollTrigger'); }}>Saat Scroll</button>
+                <button type="button" role="menuitem" onClick={() => { setQuickAddOpen(false); onCreateBranch(selectedStateId ?? scope.initialStateId, 'empty'); }}>State Kosong</button>
+              </div>
+            )}
+          </div>
+          <button type="button" class="prototype-dock-action-button" data-testid="prototype-flow-toggle"
+            aria-pressed={flowGraphOpen} onClick={onOpenGraph}>Flow / Graph</button>
+          <button type="button" class="prototype-dock-collapse" data-testid="prototype-dock-collapse"
+            aria-label="Fold Prototype State Dock" onClick={() => { setQuickAddOpen(false); setContextStateId(null); onExpandedChange(false); }}>⌄</button>
+        </div>
+      </div>
+    </section>
+  );
+}

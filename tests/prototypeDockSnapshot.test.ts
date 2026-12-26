@@ -1,0 +1,55 @@
+import { describe, expect, it } from 'vitest';
+import {
+  classifyPrototypeDockSnapshot,
+  createPrototypeDockSnapshotCacheKey,
+  getPrototypeDockSnapshotGeometry,
+} from '../src/app/workspace/prototypeDockSnapshot';
+
+describe('Prototype Dock fixed-frame snapshot geometry', () => {
+  it('classifies normal, tall-page, and wide-thin-strip canvases', () => {
+    expect(classifyPrototypeDockSnapshot(160, 44, 900)).toBe('normal');
+    expect(classifyPrototypeDockSnapshot(1440, 4000, 900)).toBe('tall-page');
+    expect(classifyPrototypeDockSnapshot(1440, 64, 900)).toBe('wide-thin-strip');
+  });
+
+  it('does not stretch a normal snapshot and preserves its source viewBox', () => {
+    const geometry = getPrototypeDockSnapshotGeometry({ width: 320, height: 400, viewportHeight: 900 });
+    expect(geometry).toEqual({
+      mode: 'normal',
+      viewBox: { x: 0, y: 0, width: 320, height: 400 },
+      fadeBottom: false,
+      letterboxGrid: false,
+    });
+  });
+
+  it('crops tall pages to one viewport and marks the continuation edge', () => {
+    const geometry = getPrototypeDockSnapshotGeometry({ width: 1440, height: 4000, viewportHeight: 800 });
+    expect(geometry.mode).toBe('tall-page');
+    expect(geometry.viewBox).toEqual({ x: 0, y: 0, width: 1440, height: 800 });
+    expect(geometry.fadeBottom).toBe(true);
+  });
+
+  it('moves a tall-page snapshot toward the changed node bounds when supplied', () => {
+    const geometry = getPrototypeDockSnapshotGeometry({
+      width: 390,
+      height: 3200,
+      viewportHeight: 800,
+      focusBounds: { x: 12, y: 1700, width: 300, height: 180 },
+    });
+    expect(geometry.viewBox.y).toBe(1390);
+    expect(geometry.viewBox.height).toBe(800);
+  });
+
+  it('uses full-width composition for thin strips and exposes a subtle grid cue', () => {
+    const geometry = getPrototypeDockSnapshotGeometry({ width: 1200, height: 48, viewportHeight: 800 });
+    expect(geometry.mode).toBe('wide-thin-strip');
+    expect(geometry.viewBox).toEqual({ x: 0, y: 0, width: 1200, height: 48 });
+    expect(geometry.letterboxGrid).toBe(true);
+  });
+
+  it('changes snapshot cache identity when AST revision or viewport changes', () => {
+    const first = createPrototypeDockSnapshotCacheKey('page:home', 'hover', { revision: 1 }, 800);
+    expect(createPrototypeDockSnapshotCacheKey('page:home', 'hover', { revision: 2 }, 800)).not.toBe(first);
+    expect(createPrototypeDockSnapshotCacheKey('page:home', 'hover', { revision: 1 }, 900)).not.toBe(first);
+  });
+});
