@@ -267,7 +267,7 @@ describe('Prototype Canvas Phase 1 render gate and state freeze (Chromium)', () 
       );
       expect(chunksAfter.length).toBeGreaterThan(0);
 
-      await waitFor(browser, 'document.querySelectorAll("[data-state-id]").length === 1', 'automatic first visual artboard');
+      await waitFor(browser, 'document.querySelectorAll(".prototype-canvas-artboard[data-state-id]").length === 1', 'automatic first visual artboard');
       const artboardSurfaceEvidence = await browser.evaluate(`(() => {
         const panel = document.querySelector('[data-testid="prototype-canvas-panel"]');
         const source = panel?.closest('.canvas-scroll-area')?.querySelector('.canvas-stage svg.artboard[data-workspace="main"]');
@@ -309,12 +309,14 @@ describe('Prototype Canvas Phase 1 render gate and state freeze (Chromium)', () 
         legacyInspectorMenu: false,
         stateTabs: false,
       });
-      const firstArtboardId = await browser.evaluate('document.querySelector("[data-state-id]")?.getAttribute("data-state-id")');
       const addControlEvidence = await browser.evaluate(`(() => {
-        const button = document.querySelector(${JSON.stringify('[data-testid="prototype-add-state-right-' + firstArtboardId + ']')});
+        const board = document.querySelector('.prototype-canvas-artboard[data-state-id]');
+        const button = board?.querySelector('[data-testid^="prototype-add-state-right-"]');
         const rect = button?.getBoundingClientRect();
         const hit = rect ? document.elementFromPoint(rect.left + rect.width / 2, rect.top + rect.height / 2) : null;
         return {
+          boardId: board?.getAttribute('data-state-id') ?? null,
+          buttonTestId: button?.getAttribute('data-testid') ?? null,
           present: Boolean(button),
           disabled: button?.disabled ?? null,
           bounds: rect ? { left: rect.left, top: rect.top, width: rect.width, height: rect.height } : null,
@@ -338,10 +340,10 @@ describe('Prototype Canvas Phase 1 render gate and state freeze (Chromium)', () 
           });
         }, true);
       })()`);
-      await browser.click('[data-testid="prototype-add-state-right-' + firstArtboardId + '"]');
+      await browser.click('[data-testid="' + addControlEvidence.buttonTestId + '"]');
       const addClickTrace = await browser.evaluate('window.__prototypeArtboardClickTrace || []');
-      expect(addClickTrace.at(-1)?.testId).toBe('prototype-add-state-right-' + firstArtboardId);
-      await waitFor(browser, 'document.querySelectorAll("[data-state-id]").length === 2', 'second artboard created to the right');
+      expect(addClickTrace.at(-1)?.testId).toBe(addControlEvidence.buttonTestId);
+      await waitFor(browser, 'document.querySelectorAll(".prototype-canvas-artboard[data-state-id]").length === 2', 'second artboard created to the right');
       await browser.click('[data-testid="prototype-flow-toggle"]');
       await waitFor(browser, '!!document.querySelector("[data-testid=prototype-state-graph]")', 'switch to transition flow graph');
       await waitFor(browser, 'JSON.parse(localStorage.getItem("folio.prototype-canvas.graph-ui-memory.v1") || "{}")[document.querySelector(".prototype-canvas-panel small").textContent]?.selectedStateId', 'scoped local artboard selection memory');

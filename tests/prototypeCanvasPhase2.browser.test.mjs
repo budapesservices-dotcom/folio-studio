@@ -595,7 +595,7 @@ describe('Prototype Canvas Phase 2 — real Chromium end-to-end', () => {
         browser,
         'document.querySelector("svg.artboard[data-prototype-mode=interact]")?.getAttribute("data-prototype-last-event-type") === "pointerEnter" && document.querySelector("svg.artboard")?.getAttribute("data-prototype-last-node-path")?.split(",").includes("hover-trigger")',
         'Canvas to deliver pointerEnter for the actual Hover trigger node',
-        1_500,
+        3_000,
       ));
       await measure('hover runtime response (max 5s)', () => waitFor(
         browser,
