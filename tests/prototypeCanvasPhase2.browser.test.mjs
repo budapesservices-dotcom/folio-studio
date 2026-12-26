@@ -498,7 +498,7 @@ describe('Prototype Canvas Phase 2 — real Chromium end-to-end', () => {
         + 'const rect = button.getBoundingClientRect();'
         + 'const x = rect.left + rect.width / 2, y = rect.top + rect.height / 2;'
         + 'return { x, y, width: rect.width, height: rect.height, pointerEvents: getComputedStyle(button).pointerEvents, '
-        + 'isHitTarget: document.elementFromPoint(x, y)?.closest('button') === button, tagName: button.tagName, '
+        + 'isHitTarget: document.elementFromPoint(x, y)?.closest("button") === button, tagName: button.tagName, '
         + 'isKeyboardAccessible: button.tabIndex === 0 && Boolean(button.getAttribute("aria-label")) };'
         + '})()');
       expect(midpointButton.width).toBeGreaterThan(0);
@@ -693,7 +693,7 @@ describe('Prototype Canvas Phase 2 — real Chromium end-to-end', () => {
         + 'if (!button) throw new Error("Transition midpoint triangle is missing.");'
         + 'const rect = button.getBoundingClientRect();'
         + 'const x = rect.left + rect.width / 2, y = rect.top + rect.height / 2;'
-        + 'return { x, y, receivesMouse: document.elementFromPoint(x, y)?.closest('button') === button, '
+        + 'return { x, y, receivesMouse: document.elementFromPoint(x, y)?.closest("button") === button, '
         + 'pointerEvents: getComputedStyle(button).pointerEvents, tagName: button.tagName, '
         + 'tabIndex: button.tabIndex, ariaLabel: button.getAttribute("aria-label") };'
         + '})()');

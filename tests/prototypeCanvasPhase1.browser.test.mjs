@@ -310,6 +310,34 @@ describe('Prototype Canvas Phase 1 render gate and state freeze (Chromium)', () 
         stateTabs: false,
       });
       const firstArtboardId = await browser.evaluate('document.querySelector("[data-state-id]")?.getAttribute("data-state-id")');
+      const addControlEvidence = await browser.evaluate(`() => {
+        const button = document.querySelector('[data-testid="prototype-add-state-right-' + ${firstArtboardId} + '"]');
+        const rect = button?.getBoundingClientRect();
+        const hit = rect ? document.elementFromPoint(rect.left + rect.width / 2, rect.top + rect.height / 2) : null;
+        return {
+          present: Boolean(button),
+          disabled: button?.disabled ?? null,
+          bounds: rect ? { left: rect.left, top: rect.top, width: rect.width, height: rect.height } : null,
+          pointerEvents: button ? getComputedStyle(button).pointerEvents : null,
+          hitTag: hit?.tagName ?? null,
+          hitTestId: hit?.closest('button')?.getAttribute('data-testid') ?? null,
+          preactListenerKeys: button ? Object.keys(button).filter((key) => key.toLowerCase().includes('listener')) : [],
+          preactClickHandler: typeof button?._listeners?.click === 'function',
+        };
+      })()`);
+      expect(addControlEvidence.present).toBe(true);
+      expect(addControlEvidence.disabled).toBe(false);
+      window.__prototypeArtboardClickTrace = [];
+      await browser.evaluate(`() => {
+        document.addEventListener('click', (event) => {
+          const element = event.target instanceof Element ? event.target.closest('[data-testid^="prototype-add-state-"], [data-testid^="prototype-artboard-title-"]') : null;
+          if (element) window.__prototypeArtboardClickTrace.push({
+            testId: element.getAttribute('data-testid'),
+            target: event.target instanceof Element ? event.target.tagName : null,
+            defaultPrevented: event.defaultPrevented,
+          });
+        }, true);
+      }`);
       await browser.click('[data-testid="prototype-add-state-right-' + firstArtboardId + '"]');
       await waitFor(browser, 'document.querySelectorAll("[data-state-id]").length === 2', 'second artboard created to the right');
       await browser.click('[data-testid="prototype-flow-toggle"]');
@@ -623,6 +651,32 @@ describe('Prototype Canvas Phase 1 render gate and state freeze (Chromium)', () 
           visibleOverrides: source?.getAttribute('data-test-visible-override-ids') ?? null,
         };
       })()`);
+      const openTitleEvidence = await browser.evaluate(`() => {
+        const button = document.querySelector('[data-testid="prototype-artboard-title-open"]');
+        const rect = button?.getBoundingClientRect();
+        const hit = rect ? document.elementFromPoint(rect.left + rect.width / 2, rect.top + rect.height / 2) : null;
+        return {
+          present: Boolean(button),
+          disabled: button?.disabled ?? null,
+          ariaPressed: button?.getAttribute('aria-pressed') ?? null,
+          pointerEvents: button ? getComputedStyle(button).pointerEvents : null,
+          hitTag: hit?.tagName ?? null,
+          hitTestId: hit?.closest('button')?.getAttribute('data-testid') ?? null,
+          preactClickHandler: typeof button?._listeners?.click === 'function',
+        };
+      })()`);
+      expect(openTitleEvidence.present).toBe(true);
+      window.__prototypeArtboardClickTrace = [];
+      await browser.evaluate(`() => {
+        document.addEventListener('click', (event) => {
+          const element = event.target instanceof Element ? event.target.closest('[data-testid^="prototype-artboard-title-"]') : null;
+          if (element) window.__prototypeArtboardClickTrace.push({
+            testId: element.getAttribute('data-testid'),
+            target: event.target instanceof Element ? event.target.tagName : null,
+            defaultPrevented: event.defaultPrevented,
+          });
+        }, true);
+      }`);
       await browser.click('[data-testid="prototype-artboard-title-open"]');
       await waitFor(
         browser,
