@@ -78,6 +78,8 @@ describe('Prototype Canvas graph UI memory', () => {
       selectedNodeId: 'node-a',
       selectedEdgeId: 'edge-a',
       inspectorOpen: false,
+      dockExpanded: true,
+      dockPathStateIds: [],
     });
     expect(parsed['component:menu']).toEqual({
       ...DEFAULT_PROTOTYPE_SCOPE_UI_MEMORY,

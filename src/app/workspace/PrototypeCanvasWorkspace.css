@@ -240,6 +240,9 @@
 }
 .prototype-floating-dock {
   position: absolute;
+  left: 50%;
+  top: calc(100% - 120px);
+  transform: translateX(-50%);
   z-index: 76;
   box-sizing: border-box;
   width: min(72vw, 980px);
@@ -264,6 +267,7 @@
   background: linear-gradient(135deg,rgba(255,255,255,.07),transparent 55%);
 }
 .prototype-floating-dock.is-resting-pill {
+  top: calc(100% - 48px);
   width: max-content;
   min-width: 190px;
   max-width: calc(100vw - 24px);
@@ -396,11 +400,18 @@
   background: rgba(255,255,255,.09);
 }
 .prototype-dock-preview-frame img {
+  position: absolute;
+  inset: 4px;
   display: block;
-  width: 100%;
-  height: 100%;
+  width: calc(100% - 8px);
+  height: calc(100% - 8px);
   object-fit: contain;
   object-position: center;
+}
+.prototype-dock-preview-frame.is-wide-thin-strip img {
+  inset: 4px;
+  width: calc(100% - 8px);
+  height: calc(100% - 8px);
 }
 .prototype-dock-preview-frame.is-tall-page .prototype-dock-preview-fade {
   position: absolute;
@@ -467,6 +478,8 @@
   cursor: pointer;
 }
 .prototype-dock-branch-badge { top: 3px; right: 3px; }
+.prototype-dock-branch-badge:hover,
+.prototype-dock-logic-badge:hover { filter: brightness(1.25); }
 .prototype-dock-logic-badge {
   right: 3px;
   bottom: 3px;
@@ -502,7 +515,12 @@
 }
 .prototype-dock-card-wrap:hover .prototype-dock-card-settings,
 .prototype-dock-card-settings:focus-visible { display: grid; }
-.prototype-dock-context-menu,
+.prototype-dock-context-menu {
+  position: fixed;
+  z-index: 100;
+  bottom: auto;
+  left: auto;
+}
 .prototype-dock-add-menu {
   position: absolute;
   z-index: 5;
@@ -582,9 +600,39 @@
   .prototype-dock-content { gap: 6px; }
   .prototype-dock-actions { gap: 3px; padding-left: 5px; }
   .prototype-dock-action-button { padding: 5px 6px !important; font-size: 8px !important; }
-  .prototype-dock-card-wrap { flex-basis: 82px; width: 82px; }
-  .prototype-dock-state-card,.prototype-dock-preview-frame,.prototype-dock-state-name { width: 82px; }
 }
 @media (prefers-reduced-motion: reduce) {
   .prototype-floating-dock, .prototype-dock-state-card, .prototype-dock-resting-pill { transition: none !important; animation: none !important; }
+}
+
+
+/* Active-state color is a thin signal, not a warning banner. */
+.prototype-dock-active-artboard.is-base-state::after,
+.prototype-dock-active-artboard.is-reversible-state::after {
+  content: "";
+  position: absolute;
+  inset: -1px;
+  z-index: 2;
+  border: 1.5px solid transparent;
+  border-radius: 2px;
+  pointer-events: none;
+}
+.prototype-dock-active-artboard.is-base-state::after {
+  border-color: rgba(112,165,255,.62);
+  box-shadow: 0 0 8px rgba(94,145,242,.18);
+}
+.prototype-dock-active-artboard.is-reversible-state::after {
+  border-color: rgba(177,132,255,.72);
+  box-shadow: 0 0 8px rgba(166,116,255,.2);
+}
+.prototype-dock-active-artboard.has-custom-logic::after {
+  box-shadow: inset 0 0 0 1px rgba(245,213,140,.4), 0 0 9px rgba(245,213,140,.2);
+}
+.prototype-floating-dock button:focus-visible {
+  outline: 2px solid rgba(162,190,255,.9);
+  outline-offset: 2px;
+}
+.prototype-dock-card-settings {
+  display: grid;
+  place-items: center;
 }

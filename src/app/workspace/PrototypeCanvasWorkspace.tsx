@@ -7,7 +7,6 @@ import type { MainCanvasCommandClient } from '../mainCanvasCommandClient';
 import { createPrototypeDockSnapshotCacheKey } from './prototypeDockSnapshot';
 import type { PrototypeDockCreateTrigger, PrototypeDockSnapshot } from './PrototypeFloatingStateDock';
 import { PrototypeCanvasArtboard } from './PrototypeCanvasArtboard';
-import { MIN_CANVAS_ZOOM } from './canvasViewState';
 import './PrototypeCanvasWorkspace.css';
 
 const LazyPrototypeStateGraph = lazy(() => import('./PrototypeStateGraph'));
@@ -84,7 +83,6 @@ export function PrototypeCanvasWorkspace({
   onUiMemoryChange,
   nodes,
   commandClient,
-  onClose,
   onOpenCustomLogic,
 }: PrototypeCanvasWorkspaceProps) {
   const previewSyncIdentityRef = useRef<{
@@ -205,6 +203,11 @@ export function PrototypeCanvasWorkspace({
     ? uiMemory.selectedStateId!
     : (scope?.initialStateId ?? stateEntries[0]?.id ?? null);
   const activeState = activeStateId ? scope?.states[activeStateId] : undefined;
+  const activeStateHasCustomLogic = Boolean(activeState && Object.values(scope?.transitions ?? {}).some((edge) =>
+    edge.action.type === 'setState'
+    && edge.action.targetStateId === activeState.id
+    && Boolean(edge.customLogicPatch),
+  ));
 
   const snapshotViewportHeight = Math.max(1, sourceBoard?.viewportHeight ?? 720);
   const snapshotCacheKeys = useMemo(() => new Map(stateEntries.map((state) => [
@@ -212,14 +215,14 @@ export function PrototypeCanvasWorkspace({
     createPrototypeDockSnapshotCacheKey(
       scopeId,
       state.id,
-      { document, state, components, assets, designTokens },
+      [document, state, components, assets, designTokens],
       snapshotViewportHeight,
     ),
   ] as const)), [scopeId, stateEntries, document, components, assets, designTokens, snapshotViewportHeight]);
 
   const validSnapshotRecords = useMemo(() => {
     const records: Record<string, PrototypeDockSnapshot> = {};
-    for ( (const state of stateEntries) ) {
+    for (const state of stateEntries) {
       const record = snapshotRecords[state.id];
       if (record && record.cacheKey === snapshotCacheKeys.get(state.id)) records[state.id] = record;
     }
@@ -381,7 +384,11 @@ export function PrototypeCanvasWorkspace({
       action: { type: 'setState', targetStateId: nextState.id },
       motion: { easing: 'ease-out', durationMs: 180 },
     };
-    update({ type: 'transition.create', edge }, 'Connect prototype dock branch');
+    const transitionResult = update({ type: 'transition.create', edge }, 'Connect prototype dock branch');
+    if (transitionResult.status !== 'applied') {
+      update({ type: 'state.delete', stateId: nextState.id }, 'Roll back incomplete prototype dock branch');
+      return;
+    }
     onUiMemoryChange({
       selectedStateId: nextState.id,
       selectedEdgeId: null,
@@ -721,9 +728,10 @@ export function PrototypeCanvasWorkspace({
         <>
           {sourceBoard && activeState && (
             <article
-              class="prototype-canvas-artboard prototype-dock-active-artboard is-selected"
+              class={'prototype-canvas-artboard prototype-dock-active-artboard is-selected ' + (activeState.layer === 'modifier' ? 'is-reversible-state' : 'is-base-state') + (activeStateHasCustomLogic ? ' has-custom-logic' : '')}
               data-testid={'prototype-artboard-board-' + activeState.id}
               data-state-id={activeState.id}
+              data-state-layer={activeState.layer}
               data-parent-width={document.width}
               data-parent-height={document.height}
               style={{
@@ -788,6 +796,8 @@ export function PrototypeCanvasWorkspace({
             states={stateEntries}
             selectedStateId={activeStateId}
             snapshots={validSnapshotRecords}
+            parentWidth={document.width}
+            parentHeight={document.height}
             expanded={uiMemory.dockExpanded}
             pathStateIds={uiMemory.dockPathStateIds}
             onExpandedChange={(dockExpanded) => onUiMemoryChange({ dockExpanded })}

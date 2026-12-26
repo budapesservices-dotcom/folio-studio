@@ -88,7 +88,6 @@ export function PrototypeDockSnapshotCapture({
       ref={hostRef}
       data-testid="prototype-dock-snapshot-capture"
       aria-hidden="true"
-      inert
       style={{
         position: 'fixed',
         left: '-20000px',

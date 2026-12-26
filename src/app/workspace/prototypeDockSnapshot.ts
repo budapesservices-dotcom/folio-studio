@@ -68,25 +68,33 @@ export function getPrototypeDockSnapshotGeometry(
   };
 }
 
-/** Stable, bounded cache key. A new AST/document revision invalidates only affected snapshots. */
+const referenceRevisionIds = new WeakMap<object, number>();
+let nextReferenceRevisionId = 1;
+
+function getReferenceRevision(value: unknown): string {
+  if ((typeof value === 'object' && value !== null) || typeof value === 'function') {
+    const reference = value as object;
+    let id = referenceRevisionIds.get(reference);
+    if (!id) {
+      id = nextReferenceRevisionId++;
+      referenceRevisionIds.set(reference, id);
+    }
+    return 'r' + id;
+  }
+  return typeof value + ':' + String(value);
+}
+
+/** Reference-based cache identity avoids serializing a full project on each editor render. */
 export function createPrototypeDockSnapshotCacheKey(
   scopeId: string,
   stateId: string,
   revision: unknown,
   viewportHeight: number,
 ): string {
-  let serialized = '';
-  try {
-    serialized = JSON.stringify([scopeId, stateId, revision, Math.round(finitePositive(viewportHeight, 720))]);
-  } catch {
-    serialized = scopeId + ':' + stateId + ':' + String(viewportHeight);
-  }
-  let hash = 2166136261;
-  for (let index = 0; index < serialized.length; index += 1) {
-    hash ^= serialized.charCodeAt(index);
-    hash = Math.imul(hash, 16777619);
-  }
-  return scopeId + ':' + stateId + ':' + (hash >>> 0).toString(36);
+  const revisionKey = Array.isArray(revision)
+    ? revision.map(getReferenceRevision).join('.')
+    : getReferenceRevision(revision);
+  return scopeId + ':' + stateId + ':' + revisionKey + ':' + Math.round(finitePositive(viewportHeight, 720));
 }
 
 export function getPrototypeDockStateFocusBounds(
