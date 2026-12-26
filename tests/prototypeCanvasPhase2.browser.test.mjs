@@ -713,16 +713,16 @@ describe('Prototype Canvas Phase 2 — real Chromium end-to-end', () => {
       await waitFor(browser, '!!document.querySelector("[data-testid=prototype-custom-logic-badge]")', 'Custom Logic badge on the selected edge');
       await browser.evaluate('document.querySelector("[data-testid=prototype-custom-logic-badge]")?.scrollIntoView({ block: "center", behavior: "instant" })');
       await browser.click('[data-testid="prototype-custom-logic-badge"]');
-      await waitFor(browser, '!!document.querySelector("[data-testid=node-logic-palette]")', 'Node Logic X-Ray projection');
+      await waitFor(browser, '!!document.querySelector(".prototype-edge-logic-overlay [data-testid=node-logic-palette]")', 'Node Logic X-Ray projection');
 
       await waitFor(
         browser,
-        'document.querySelector("[data-logic-node-id=' + seed.guardNodeId + '].is-selected") && document.querySelector("[data-logic-node-id=' + seed.sideEffectNodeId + '].is-selected")',
+        'document.querySelector(".prototype-edge-logic-overlay [data-logic-node-id=' + seed.guardNodeId + '].is-selected") && document.querySelector(".prototype-edge-logic-overlay [data-logic-node-id=' + seed.sideEffectNodeId + '].is-selected")',
         'X-Ray to focus the guard and side-effect Logic nodes',
       );
 
-      await browser.evaluate('document.querySelector("[data-testid=node-logic-palette] .nl-palette-item")?.scrollIntoView({ block: "center", behavior: "instant" })');
-      await browser.click('[data-testid="node-logic-palette"] .nl-palette-item');
+      await browser.evaluate('document.querySelector(".prototype-edge-logic-overlay [data-testid=node-logic-palette] .nl-palette-item")?.scrollIntoView({ block: "center", behavior: "instant" })');
+      await browser.click('.prototype-edge-logic-overlay [data-testid="node-logic-palette"] .nl-palette-item');
       const deadline = Date.now() + 45000;
       let persisted = null;
       while (Date.now() < deadline) {
