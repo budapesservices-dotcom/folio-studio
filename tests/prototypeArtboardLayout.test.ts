@@ -3,6 +3,7 @@ import type { PrototypeStateDef } from '../src/core/document/types';
 import {
   createAdjacentPrototypeArtboardState,
   createInitialPrototypeArtboardState,
+  getAvailablePrototypeArtboardDirections,
 } from '../src/app/workspace/prototypeArtboardLayout';
 
 function state(id: string, x = 0, y = 0): PrototypeStateDef {
@@ -81,6 +82,31 @@ describe('Prototype artboard layout', () => {
     const next = createAdjacentPrototypeArtboardState(states, 'source', 'right', 'next');
 
     expect(next?.graphPosition).toEqual({ x: 880, y: 0 });
+  });
+
+  it('shows three controls on each side of a vertical prototype pair', () => {
+    const states = {
+      upper: state('upper', 440, 0),
+      lower: state('lower', 440, 300),
+    };
+
+    expect(getAvailablePrototypeArtboardDirections(states, 'upper')).toEqual(['up', 'right', 'left']);
+    expect(getAvailablePrototypeArtboardDirections(states, 'lower')).toEqual(['right', 'down', 'left']);
+  });
+
+  it('shows three controls on each side of a horizontal prototype pair', () => {
+    const states = {
+      left: state('left', 440, 0),
+      right: state('right', 880, 0),
+    };
+
+    expect(getAvailablePrototypeArtboardDirections(states, 'left')).toEqual(['up', 'down', 'left']);
+    expect(getAvailablePrototypeArtboardDirections(states, 'right')).toEqual(['up', 'right', 'down']);
+  });
+
+  it('hides the control that faces the canonical Main/Component source canvas', () => {
+    const states = { initial: state('initial', 0, 0) };
+    expect(getAvailablePrototypeArtboardDirections(states, 'initial')).toEqual(['up', 'right', 'down']);
   });
 
   it('does not create an artboard when the source does not exist', () => {

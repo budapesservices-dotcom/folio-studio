@@ -6,6 +6,59 @@ const ARTBOARD_STEP_X = 440;
 const ARTBOARD_STEP_Y = 300;
 const MAX_POSITION = 100000;
 
+const DIRECTIONS: readonly PrototypeArtboardDirection[] = ['up', 'right', 'down', 'left'];
+
+export interface PrototypeArtboardGridPosition {
+  x: number;
+  y: number;
+}
+
+/** Matches the visual grid; column -1 is reserved for the source Main/Component artboard. */
+export function getPrototypeArtboardGridPosition(
+  state: Pick<PrototypeStateDef, 'graphPosition'>,
+): PrototypeArtboardGridPosition {
+  const graphXSlot = state.graphPosition.x / ARTBOARD_STEP_X;
+  return {
+    x: graphXSlot < 0 ? graphXSlot - 1 : graphXSlot,
+    y: state.graphPosition.y / ARTBOARD_STEP_Y,
+  };
+}
+
+/** Returns only directions whose immediately adjacent grid cell is empty. */
+export function getAvailablePrototypeArtboardDirections(
+  states: Readonly<Record<string, PrototypeStateDef>>,
+  sourceStateId: string,
+): PrototypeArtboardDirection[] {
+  const source = states[sourceStateId];
+  if (!source) return [];
+
+  const origin = getPrototypeArtboardGridPosition(source);
+  const occupied = Object.entries(states)
+    .filter(([stateId]) => stateId !== sourceStateId)
+    .map(([, state]) => getPrototypeArtboardGridPosition(state));
+
+  // The canonical Main/Component source artboard is immediately left of State 1.
+  occupied.push({ x: -1, y: 0 });
+
+  const offsets: Record<PrototypeArtboardDirection, PrototypeArtboardGridPosition> = {
+    up: { x: 0, y: -1 },
+    right: { x: 1, y: 0 },
+    down: { x: 0, y: 1 },
+    left: { x: -1, y: 0 },
+  };
+
+  return DIRECTIONS.filter((direction) => {
+    const target = {
+      x: origin.x + offsets[direction].x,
+      y: origin.y + offsets[direction].y,
+    };
+    return !occupied.some((position) =>
+      Math.abs(position.x - target.x) < 0.01
+      && Math.abs(position.y - target.y) < 0.01,
+    );
+  });
+}
+
 export function createInitialPrototypeArtboardState(id: string): PrototypeStateDef {
   return {
     id,

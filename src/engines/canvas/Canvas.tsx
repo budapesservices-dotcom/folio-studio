@@ -1910,6 +1910,7 @@ export function Canvas({
             );
           })()}
         </svg>
+        {workspaceOverlay}
         </div>
         {workspace === 'main' && onUpdateDocumentHeight && (
           <CanvasBottomHeightBar
@@ -1923,7 +1924,6 @@ export function Canvas({
           />
         )}
       </div>
-      {workspaceOverlay}
 
       {contextMenu && builtContextMenu && (
         <StudioContextMenu

@@ -124,3 +124,67 @@
 .prototype-canvas-overlay .prototype-graph-shell.is-shared-camera .prototype-graph-wires{pointer-events:none}
 .prototype-canvas-overlay .prototype-graph-shell.is-shared-camera .prototype-graph-state{pointer-events:auto}
 @media(max-width:700px){.prototype-canvas-header{max-width:45%}.prototype-canvas-header small{display:none}.prototype-canvas-state-strip{max-width:calc(100% - 20px)}.prototype-canvas-panel .prototype-state-inspector{width:min(240px,calc(100% - 20px))}}
+
+/* The Prototype editor is mounted inside .artboard-stack and shares its transform. */
+.canvas-scroll-area.has-workspace-overlay { position: relative; padding-top: 38px; }
+.prototype-canvas-overlay-host { position: absolute; inset: 0; z-index: 28; pointer-events: none; overflow: visible; }
+.prototype-canvas-panel { overflow: visible; }
+.prototype-canvas-chrome {
+  position: absolute;
+  z-index: 40;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: max-content;
+  max-width: min(760px, calc(100vw - 40px));
+  pointer-events: none;
+}
+.prototype-canvas-chrome > .prototype-canvas-header,
+.prototype-canvas-chrome > .prototype-canvas-toolbar {
+  position: static;
+  top: auto;
+  right: auto;
+  left: auto;
+  max-width: 100%;
+  pointer-events: auto;
+}
+.prototype-canvas-chrome > .prototype-canvas-header { flex: 0 1 auto; }
+.prototype-canvas-chrome > .prototype-canvas-toolbar { flex: 0 0 auto; }
+.prototype-canvas-artboard.is-selected { z-index: 41; }
+.prototype-artboard-inspector-toggle {
+  display: grid !important;
+  place-items: center;
+  flex: 0 0 22px;
+  width: 22px;
+  height: 22px;
+  min-height: 22px;
+  padding: 0 !important;
+  border-radius: 6px !important;
+  font-size: 14px !important;
+  line-height: 1;
+}
+.prototype-artboard-inspector-toggle[aria-expanded="true"] {
+  border-color: var(--accent, #8ea8fa) !important;
+  background: rgba(82,111,174,.42) !important;
+}
+.prototype-canvas-panel .prototype-canvas-artboard > .prototype-state-inspector {
+  position: absolute;
+  top: 30px;
+  right: 0;
+  left: auto;
+  z-index: 44;
+  width: min(280px, calc(100vw - 32px));
+  max-height: min(520px, calc(100vh - 112px));
+  min-height: 0;
+  overflow: auto;
+  padding: 10px;
+  border: 1px solid var(--panel-border, rgba(255,255,255,.2));
+  border-top: 1px solid var(--panel-border, rgba(255,255,255,.2));
+  border-radius: 10px;
+  background: rgba(23,25,31,.97);
+  box-shadow: 0 12px 32px rgba(0,0,0,.42);
+  pointer-events: auto;
+  backdrop-filter: blur(10px);
+}
+.prototype-canvas-panel .prototype-canvas-empty { inset: 16px 0 0; }
+.prototype-canvas-overlay .prototype-graph-shell.is-shared-camera { inset: 0; }

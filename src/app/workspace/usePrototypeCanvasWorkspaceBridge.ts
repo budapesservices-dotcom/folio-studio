@@ -223,9 +223,9 @@ export interface PrototypeCanvasWorkspaceBridge {
     onPrototypeEvent: (event: CanvasPrototypeEvent) => void;
   };
   secondaryHostProps: {
-    prototypeCanvasVisible: boolean;
-    prototypeCanvasPreviewStateId: string | null;
-    onTogglePrototypeCanvas: () => void;
+    componentPrototypeCanvasVisible: boolean;
+    componentPrototypeCanvasPreviewStateId: string | null;
+    onToggleComponentPrototypeCanvas: () => void;
     componentNodeOverrides: Readonly<Record<string, PrototypeNodeOverride>>;
     componentPrototypeMode: PrototypeCanvasMode;
     componentEditingStateLabel: string | null;
@@ -358,6 +358,9 @@ export function usePrototypeCanvasWorkspaceBridge({
     ? (componentScopeId ?? 'component:unresolved')
     : pageScopeId;
   const visible = visibilityByScope[activeScopeId] ?? false;
+  const componentPrototypeCanvasVisible = componentScopeId
+    ? (visibilityByScope[componentScopeId] ?? false)
+    : false;
   const disposePhase3Runtime = useCallback((scopeId: string) => {
     phase3RuntimeByScopeRef.current.get(scopeId)?.dispose();
     phase3RuntimeByScopeRef.current.delete(scopeId);
@@ -379,6 +382,15 @@ export function usePrototypeCanvasWorkspaceBridge({
       [activeScopeId]: !(current[activeScopeId] ?? false),
     }));
   }, [activeEditorId, activeScopeId, componentScopeId, disposePhase3Runtime, visible]);
+
+  const toggleComponentPrototypeCanvas = useCallback(() => {
+    if (!componentScopeId) return;
+    if (componentPrototypeCanvasVisible) disposePhase3Runtime(componentScopeId);
+    setVisibilityByScope((current) => ({
+      ...current,
+      [componentScopeId]: !(current[componentScopeId] ?? false),
+    }));
+  }, [componentScopeId, componentPrototypeCanvasVisible, disposePhase3Runtime]);
 
   const pageMemory = uiMemoryByScopeRef.current[pageScopeId] ?? DEFAULT_PROTOTYPE_SCOPE_RUNTIME_MEMORY;
   const componentMemory = componentScopeId
@@ -1080,11 +1092,9 @@ export function usePrototypeCanvasWorkspaceBridge({
       onPrototypeEvent: onPagePrototypeEvent,
     },
     secondaryHostProps: {
-      prototypeCanvasVisible: visible,
-      prototypeCanvasPreviewStateId: activeEditorId === 'component' && componentScopeId
-        ? componentEditingPreviewStateId
-        : pageEditingPreviewStateId,
-      onTogglePrototypeCanvas: toggleVisibility,
+      componentPrototypeCanvasVisible,
+      componentPrototypeCanvasPreviewStateId: componentEditingPreviewStateId,
+      onToggleComponentPrototypeCanvas: toggleComponentPrototypeCanvas,
       componentNodeOverrides,
       componentPrototypeMode: componentMemory.mode,
       componentEditingStateLabel,

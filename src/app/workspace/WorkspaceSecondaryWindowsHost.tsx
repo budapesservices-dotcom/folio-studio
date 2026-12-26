@@ -44,9 +44,9 @@ export interface WorkspaceSecondaryWindowsHostProps {
   componentCanUndo: boolean;
   componentCanRedo: boolean;
   componentCanvasVisible: boolean;
-  prototypeCanvasVisible: boolean;
-  prototypeCanvasPreviewStateId?: string | null;
-  onTogglePrototypeCanvas: () => void;
+  componentPrototypeCanvasVisible: boolean;
+  componentPrototypeCanvasPreviewStateId: string | null;
+  onToggleComponentPrototypeCanvas: () => void;
   componentPrototypeMode?: 'edit' | 'interact';
   componentEditingStateLabel?: string | null;
   onComponentPrototypeModeChange?: (mode: 'edit' | 'interact') => void;
@@ -109,9 +109,9 @@ export function WorkspaceSecondaryWindowsHost({
   componentCanUndo,
   componentCanRedo,
   componentCanvasVisible,
-  prototypeCanvasVisible,
-  prototypeCanvasPreviewStateId,
-  onTogglePrototypeCanvas,
+  componentPrototypeCanvasVisible,
+  componentPrototypeCanvasPreviewStateId,
+  onToggleComponentPrototypeCanvas,
   componentPrototypeMode = 'edit',
   componentEditingStateLabel = null,
   onComponentPrototypeModeChange,
@@ -152,18 +152,18 @@ export function WorkspaceSecondaryWindowsHost({
   return (
     <>
       <ComponentCanvasWindow
-        prototypeCanvasVisible={activeEditorId === 'component' && Boolean(componentMaster.editingComponent) && prototypeCanvasVisible}
-        prototypeCanvasToggleEnabled={activeEditorId === 'component' && Boolean(componentMaster.editingComponent)}
-        onTogglePrototypeCanvas={onTogglePrototypeCanvas}
+        prototypeCanvasVisible={Boolean(componentMaster.editingComponent) && componentPrototypeCanvasVisible}
+        prototypeCanvasToggleEnabled={Boolean(componentMaster.editingComponent)}
+        onTogglePrototypeCanvas={onToggleComponentPrototypeCanvas}
         prototypeCanvasOverlayProps={{
           project,
           activePageId,
-          activeEditorId,
+          activeEditorId: 'component',
           editingComponentId: componentMaster.editingComponent?.id,
           sourceDocument: componentCanvasDocument,
-          previewStateId: prototypeCanvasPreviewStateId,
+          previewStateId: componentPrototypeCanvasPreviewStateId,
           commandClient: mainCommandClient,
-          onClose: onTogglePrototypeCanvas,
+          onClose: onToggleComponentPrototypeCanvas,
           onNotice,
         }}
         prototypeMode={componentPrototypeMode}

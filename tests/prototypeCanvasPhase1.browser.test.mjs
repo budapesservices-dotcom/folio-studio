@@ -234,16 +234,16 @@ describe('Prototype Canvas Phase 1 render gate and state freeze (Chromium)', () 
         const panel = document.querySelector('[data-testid="prototype-canvas-panel"]');
         const host = document.querySelector('[data-testid="prototype-canvas-overlay-host"]');
         return {
-          mountedInSharedViewport: Boolean(panel && host && host.parentElement === panel.closest('.canvas-scroll-area')),
-          outsideTransformedStage: Boolean(panel && !panel.closest('.canvas-stage')),
+          mountedInsideArtboardStack: Boolean(panel && host && host.parentElement === panel.closest('.artboard-stack')),
+          insideTransformedStage: Boolean(panel && panel.closest('.canvas-stage')),
           sharedScrollViewport: Boolean(panel?.closest('.canvas-scroll-area')),
           separateDock: Boolean(document.querySelector('.prototype-canvas-dock-pane')),
           separateArtboardViewport: Boolean(document.querySelector('.prototype-artboard-viewport')),
         };
       })()`);
       expect(prototypeHostEvidence).toEqual({
-        mountedInSharedViewport: true,
-        outsideTransformedStage: true,
+        mountedInsideArtboardStack: true,
+        insideTransformedStage: true,
         sharedScrollViewport: true,
         separateDock: false,
         separateArtboardViewport: false,
@@ -291,6 +291,7 @@ describe('Prototype Canvas Phase 1 render gate and state freeze (Chromium)', () 
           separateSurface: Boolean(source && prototype && source !== prototype && bounds && bounds.width > 0 && bounds.height > 0),
           scope: panel?.querySelector('header small')?.textContent ?? null,
           allFourControls: Object.values(controls).every(Boolean),
+          sourceSideControlSuppressed: !controls.left,
           rightAttached: Boolean(right && bounds && Math.abs((right.left + right.width / 2) - bounds.right) < 20),
           leftAttached: Boolean(left && bounds && Math.abs((left.left + left.width / 2) - bounds.left) < 20),
           topAttached: Boolean(up && bounds && Math.abs((up.top + up.height / 2) - bounds.top) < 20),
@@ -301,9 +302,10 @@ describe('Prototype Canvas Phase 1 render gate and state freeze (Chromium)', () 
       })()`);
       expect(artboardSurfaceEvidence).toMatchObject({
         separateSurface: true,
-        allFourControls: true,
+        allFourControls: false,
+        sourceSideControlSuppressed: true,
         rightAttached: true,
-        leftAttached: true,
+        leftAttached: false,
         topAttached: true,
         bottomAttached: true,
         legacyInspectorMenu: false,
@@ -340,6 +342,14 @@ describe('Prototype Canvas Phase 1 render gate and state freeze (Chromium)', () 
       expect(addControlEvidence.hitTestId, JSON.stringify(addControlEvidence)).toBe(addControlEvidence.buttonTestId);
       await browser.click('[data-testid="' + addControlEvidence.buttonTestId + '"]');
       await waitFor(browser, 'document.querySelectorAll(".prototype-canvas-artboard[data-state-id]").length === 2', 'second artboard created to the right');
+      const sharedSideControls = await browser.evaluate(
+        '(() => { const boards = Array.from(document.querySelectorAll(".prototype-canvas-artboard[data-state-id]"));' +
+        'const first = boards.find((board) => board.getAttribute("data-state-id") === ' + JSON.stringify(addControlEvidence.boardId) + ');' +
+        'const second = boards.find((board) => board !== first);' +
+        'const has = (board, direction) => Boolean(board?.querySelector("[data-testid^=prototype-add-state-" + direction + "-]"));' +
+        'return { firstRightRemoved: !has(first, "right"), secondLeftRemoved: !has(second, "left"), secondHasRemainingThree: ["up", "right", "down"].every((direction) => has(second, direction)) }; })()'
+      );
+      expect(sharedSideControls).toEqual({ firstRightRemoved: true, secondLeftRemoved: true, secondHasRemainingThree: true });
       await browser.click('[data-testid="prototype-flow-toggle"]');
       await waitFor(browser, '!!document.querySelector("[data-testid=prototype-state-graph]")', 'switch to transition flow graph');
       await waitFor(browser, 'JSON.parse(localStorage.getItem("folio.prototype-canvas.graph-ui-memory.v1") || "{}")[document.querySelector(".prototype-canvas-panel small").textContent]?.selectedStateId', 'scoped local artboard selection memory');
@@ -687,7 +697,7 @@ describe('Prototype Canvas Phase 1 render gate and state freeze (Chromium)', () 
         };
       })()`);
       expect(sourceAfterBoardSelection).toEqual(sourceBeforeBoardSelection);
-      await browser.click('[data-testid="prototype-artboard-inspector-toggle"]');
+      await browser.click('[data-testid="prototype-artboard-board-open"] [data-testid="prototype-artboard-inspector-toggle"]');
       await waitFor(browser, '!!document.querySelector("[data-testid=prototype-state-inspector]")', 'explicitly open the state override inspector');
 
       const hamburgerLayerSelector = await searchLayer(browser, 'Hamburger Button');
@@ -1065,8 +1075,7 @@ describe('Prototype Canvas Phase 1 render gate and state freeze (Chromium)', () 
       expect(componentPrototypeSurface.distinctFromComponentSource).toBe(true);
       expect(componentPrototypeSurface.prototypeBounds?.width).toBeGreaterThan(0);
       expect(componentPrototypeSurface.prototypeBounds?.height).toBeGreaterThan(0);
-      // The floating state editor sits above the Component Canvas toolbar;
-      // close it before exercising the canvas interaction surface.
+      // The Prototype Canvas popover is anchored to its artboard; close the workspace before testing input.
       await browser.click('[aria-label="Hide Prototype Canvas"]');
       await waitFor(
         browser,
