@@ -154,14 +154,15 @@ export function WorkspaceSecondaryWindowsHost({
   return (
     <>
       <ComponentCanvasWindow
-        prototypeCanvasVisible={activeEditorId === 'component' && prototypeCanvasVisible}
-        prototypeCanvasToggleEnabled={activeEditorId === 'component'}
+        prototypeCanvasVisible={activeEditorId === 'component' && Boolean(componentMaster.editingComponent) && prototypeCanvasVisible}
+        prototypeCanvasToggleEnabled={activeEditorId === 'component' && Boolean(componentMaster.editingComponent)}
         onTogglePrototypeCanvas={onTogglePrototypeCanvas}
         prototypeCanvasOverlayProps={{
           project,
           activePageId,
           activeEditorId,
           editingComponentId: componentMaster.editingComponent?.id,
+          sourceDocument: componentCanvasDocument,
           previewStateId: prototypeCanvasPreviewStateId,
           commandClient: mainCommandClient,
           onClose: onTogglePrototypeCanvas,

@@ -1,6 +1,6 @@
 import { lazy, Suspense } from 'preact/compat';
 import type { EditorTarget } from '../editorContext';
-import type { FolioProject } from '../../core/document/types';
+import type { FolioDocument, FolioProject } from '../../core/document/types';
 import type { MainCanvasCommandClient } from '../mainCanvasCommandClient';
 
 const LazyPrototypeCanvasPhase2Host = lazy(() =>
@@ -12,6 +12,8 @@ export interface PrototypeCanvasOverlayProps {
   activePageId: string;
   activeEditorId: EditorTarget;
   editingComponentId?: string | null;
+  /** Current Main / Component Canvas document used as the visual source for Prototype artboards. */
+  sourceDocument?: FolioDocument | null;
   previewStateId?: string | null;
   commandClient: MainCanvasCommandClient;
   onClose: () => void;
@@ -38,6 +40,7 @@ export function PrototypeCanvasOverlay(
           activePageId={props.activePageId}
           activeEditorId={props.activeEditorId}
           editingComponentId={props.editingComponentId}
+          sourceDocument={props.sourceDocument}
           previewStateId={props.previewStateId}
           commandClient={props.commandClient}
           onClose={props.onClose}

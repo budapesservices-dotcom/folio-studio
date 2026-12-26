@@ -355,8 +355,8 @@ export function usePrototypeCanvasWorkspaceBridge({
 
   const pageScopeId = `page:${activePage.id}`;
   const componentScopeId = componentOwner ? `component:${componentOwner.id}` : null;
-  const activeScopeId = activeEditorId === 'component' && componentScopeId
-    ? componentScopeId
+  const activeScopeId = activeEditorId === 'component'
+    ? (componentScopeId ?? 'component:unresolved')
     : pageScopeId;
   const visible = visibilityByScope[activeScopeId] ?? false;
   const disposePhase3Runtime = useCallback((scopeId: string) => {
@@ -373,12 +373,13 @@ export function usePrototypeCanvasWorkspaceBridge({
   }, []);
 
   const toggleVisibility = useCallback(() => {
+    if (activeEditorId === 'component' && !componentScopeId) return;
     if (visible) disposePhase3Runtime(activeScopeId);
     setVisibilityByScope((current) => ({
       ...current,
       [activeScopeId]: !(current[activeScopeId] ?? false),
     }));
-  }, [activeScopeId, disposePhase3Runtime, visible]);
+  }, [activeEditorId, activeScopeId, componentScopeId, disposePhase3Runtime, visible]);
 
   const pageMemory = uiMemoryByScopeRef.current[pageScopeId] ?? DEFAULT_PROTOTYPE_SCOPE_RUNTIME_MEMORY;
   const componentMemory = componentScopeId

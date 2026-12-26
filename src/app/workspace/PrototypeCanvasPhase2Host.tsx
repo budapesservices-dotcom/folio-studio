@@ -1,6 +1,7 @@
 import { lazy, Suspense } from 'preact/compat';
 import { useCallback, useEffect, useState } from 'preact/hooks';
 import type {
+  FolioDocument,
   FolioProject,
   PrototypeScopeKind,
 } from '../../core/document/types';
@@ -25,6 +26,7 @@ export interface PrototypeCanvasPhase2HostProps {
   activePageId: string;
   activeEditorId: EditorTarget;
   editingComponentId?: string | null;
+  sourceDocument?: FolioDocument | null;
   previewStateId?: string | null;
   commandClient: MainCanvasCommandClient;
   onClose: () => void;
@@ -42,6 +44,7 @@ export function PrototypeCanvasPhase2Host({
   activePageId,
   activeEditorId,
   editingComponentId,
+  sourceDocument,
   previewStateId,
   commandClient,
   onClose,
@@ -55,11 +58,16 @@ export function PrototypeCanvasPhase2Host({
   const componentOwner = activeEditorId === 'component' && editingComponentId
     ? project.components.find((item) => item.id === editingComponentId)
     : undefined;
-  const pageOwner = project.pages.find((item) => item.id === activePageId);
-  const owner = componentOwner ?? pageOwner;
-  const scopeKind: PrototypeScopeKind = componentOwner ? 'component' : 'page';
-  const ownerId = owner?.id ?? activePageId;
-  const scopeId = `${scopeKind}:${ownerId}`;
+  const pageOwner = activeEditorId === 'component'
+    ? undefined
+    : project.pages.find((item) => item.id === activePageId);
+  const owner = activeEditorId === 'component' ? componentOwner : pageOwner;
+  const scopeKind: PrototypeScopeKind = activeEditorId === 'component' ? 'component' : 'page';
+  const ownerId = owner?.id ?? '';
+  const scopeId = owner ? `${scopeKind}:${owner.id}` : `${scopeKind}:unavailable`;
+  const sourceCanvasDocument = activeEditorId === 'component'
+    ? (sourceDocument ?? owner?.document ?? null)
+    : (owner?.document ?? null);
   const [graphMemoryByScope, setGraphMemoryByScope] = useState(readPrototypeScopeUiMemory);
   const graphUiMemory = graphMemoryByScope[scopeId] ?? DEFAULT_PROTOTYPE_SCOPE_UI_MEMORY;
   const updateGraphUiMemory = useCallback((patch: Partial<PrototypeScopeUiMemory>) =>
@@ -71,7 +79,7 @@ export function PrototypeCanvasPhase2Host({
   }, [onPanChange, onZoomChange]);
   const [logicEdgeId, setLogicEdgeId] = useState<string | null>(null);
   const logicEdge = logicEdgeId ? owner?.prototypeScope?.transitions[logicEdgeId] : undefined;
-  const nodes = owner?.document.nodes.map((node) => ({
+  const nodes = sourceCanvasDocument?.nodes.map((node) => ({
     id: node.id,
     name: node.name,
     type: node.type,
@@ -89,27 +97,40 @@ export function PrototypeCanvasPhase2Host({
 
   return (
     <>
-      <Suspense fallback={<div class="prototype-canvas-loading" role="status">Loading Prototype Canvas…</div>}>
-        <LazyPrototypeCanvasWorkspace
-          key={scopeId}
-          scopeId={scopeId}
-          scopeKind={scopeKind}
-          ownerId={ownerId}
-          activePageId={activePageId}
-          pages={project.pages.map((page) => ({ id: page.id, name: page.name }))}
-          scope={owner?.prototypeScope}
-          previewStateId={previewStateId}
-          sharedViewport={sharedViewport}
-          onSharedViewportChange={onSharedViewportChange}
-          uiMemory={graphUiMemory}
-          onUiMemoryChange={updateGraphUiMemory}
-          nodes={nodes}
-          commandClient={commandClient}
-          onClose={onClose}
-          onOpenCustomLogic={setLogicEdgeId}
-          onSelectStatePreview={(stateId) => onSelectStatePreview?.(scopeId, stateId)}
-        />
-      </Suspense>
+      {owner && sourceCanvasDocument ? (
+        <Suspense fallback={<div class="prototype-canvas-loading" role="status">Loading Prototype Canvas…</div>}>
+          <LazyPrototypeCanvasWorkspace
+            key={scopeId}
+            scopeId={scopeId}
+            scopeKind={scopeKind}
+            ownerId={ownerId}
+            activePageId={activePageId}
+            pages={project.pages.map((page) => ({ id: page.id, name: page.name }))}
+            document={sourceCanvasDocument}
+            workspace={scopeKind === 'component' ? 'component' : 'main'}
+            components={project.components}
+            assets={project.assets}
+            designTokens={project.designTokens}
+            scope={owner.prototypeScope}
+            previewStateId={previewStateId}
+            sharedViewport={sharedViewport}
+            onSharedViewportChange={onSharedViewportChange}
+            uiMemory={graphUiMemory}
+            onUiMemoryChange={updateGraphUiMemory}
+            nodes={nodes}
+            commandClient={commandClient}
+            onClose={onClose}
+            onOpenCustomLogic={setLogicEdgeId}
+            onSelectStatePreview={(stateId) => onSelectStatePreview?.(scopeId, stateId)}
+          />
+        </Suspense>
+      ) : (
+        <div class="prototype-canvas-context-error" role="status" data-testid="prototype-canvas-context-error">
+          {activeEditorId === 'component'
+            ? 'Prototype Canvas perlu Component Master yang aktif. Buka atau simpan Master Component terlebih dahulu.'
+            : 'Prototype Canvas tidak dapat menemukan Page aktif.'}
+        </div>
+      )}
       {logicEdgeId && logicEdge?.customLogicPatch && (
         <Suspense fallback={<div class="prototype-edge-logic-loading" role="status">Loading Custom Logic editor…</div>}>
           <LazyPrototypeEdgeNodeLogicProjection
