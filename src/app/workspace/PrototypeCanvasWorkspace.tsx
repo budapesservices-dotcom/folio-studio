@@ -157,7 +157,10 @@ export function PrototypeCanvasWorkspace({
   useLayoutEffect(() => {
     if (!sourceBoard || cameraFitAppliedRef.current === scopeId) return;
     cameraFitAppliedRef.current = scopeId;
-    const requiredWidth = sourceBoard.width * 2 + 48;
+    // Fit the source + first Prototype board + the 14px protruding right
+    // control + 16px viewport inset. Fitting only the board widths can leave
+    // the right-side + outside the visible browser window on narrow workspaces.
+    const requiredWidth = sourceBoard.width * 2 + 48 + 14;
     const availableWidth = Math.max(200, sourceBoard.viewportWidth - 32);
     const fitRatio = Math.min(1, availableWidth / Math.max(1, requiredWidth));
     const nextZoom = Math.max(0.25, sharedViewport.zoom * fitRatio);

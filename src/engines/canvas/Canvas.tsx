@@ -1345,7 +1345,15 @@ export function Canvas({
     updatePrototypeHoverPath(event.target);
   };
 
+  const handlePrototypeMouseMoveCapture = (event: JSX.TargetedMouseEvent<SVGSVGElement>) => {
+    updatePrototypeHoverPath(event.target);
+  };
+
   const handlePrototypePointerLeaveCapture = () => {
+    updatePrototypeHoverPath(null);
+  };
+
+  const handlePrototypeMouseLeaveCapture = () => {
     updatePrototypeHoverPath(null);
   };
 
@@ -1629,7 +1637,9 @@ export function Canvas({
             aria-label="Folio design artboard. Use the active Tool Rack tool to select, draw, edit vector paths, navigate, or inspect artwork."
             onPointerDownCapture={handlePrototypePointerDownCapture}
             onPointerMoveCapture={handlePrototypePointerMoveCapture}
+            onMouseMoveCapture={handlePrototypeMouseMoveCapture}
             onPointerLeaveCapture={handlePrototypePointerLeaveCapture}
+            onMouseLeaveCapture={handlePrototypeMouseLeaveCapture}
             onFocusCapture={(event) => {
               if (prototypeMode === 'interact') dispatchPrototypeEvent('focus', resolvePrototypeNodePath(event.target));
             }}
