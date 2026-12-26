@@ -1350,7 +1350,7 @@ export function Canvas({
     if (!svg) return null;
     // Pointer capture can keep event.target on the capture element even while
     // the cursor crosses other layers. Resolve the actual rendered hit target.
-    const hit = document.elementFromPoint(clientX, clientY);
+    const hit = window.document.elementFromPoint(clientX, clientY);
     if (hit) return svg.contains(hit) ? hit : null;
     return fallback instanceof Node && svg.contains(fallback) ? fallback : null;
   };
