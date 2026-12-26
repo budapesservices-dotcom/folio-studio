@@ -1,3 +1,4 @@
+import { createPortal } from 'preact/compat';
 import { useEffect, useMemo, useState } from 'preact/hooks';
 import type { PrototypeScopeAST, PrototypeStateDef } from '../../core/document/types';
 import type { PrototypeDockSnapshotMode } from './prototypeDockSnapshot';
@@ -120,17 +121,9 @@ export function PrototypeFloatingStateDock({
     setQuickAddOpen(false);
     setContextStateId(stateId);
 
-    // The dock is horizontally centered with transform: translateX(-50%). A
-    // fixed-position descendant therefore uses the transformed dock as its
-    // containing block, not the viewport. Convert the pointer's viewport
-    // coordinates into that containing block to keep the context menu under
-    // the actual pointer at every viewport width.
-    const dockRect = document.querySelector<HTMLElement>('[data-testid="prototype-floating-dock"]')?.getBoundingClientRect();
-    const viewportLeft = Math.max(8, Math.min(clientX, window.innerWidth - 190));
-    const viewportTop = Math.max(8, Math.min(clientY, window.innerHeight - 190));
     setContextMenuPosition({
-      left: viewportLeft - (dockRect?.left ?? 0),
-      top: viewportTop - (dockRect?.top ?? 0),
+      left: Math.max(8, Math.min(clientX, window.innerWidth - 190)),
+      top: Math.max(8, Math.min(clientY, window.innerHeight - 190)),
     });
   };
 
@@ -221,20 +214,7 @@ export function PrototypeFloatingStateDock({
           title={'State settings for ' + state.name}
           onClick={() => onOpenSettings(state.id)}
         >▾</button>
-        {contextStateId === state.id && (
-          <div
-            class="prototype-dock-context-menu"
-            role="menu"
-            aria-label={'Actions for ' + state.name}
-            style={{ left: contextMenuPosition.left + 'px', top: contextMenuPosition.top + 'px' }}
-          >
-            <button type="button" role="menuitem" onClick={() => { setContextStateId(null); onCreateBranch(state.id, 'click'); }}>Cabangkan</button>
-            <button type="button" role="menuitem" onClick={() => { setContextStateId(null); onDuplicateState(state.id); }}>Duplikat</button>
-            <button type="button" role="menuitem" disabled={scope.initialStateId === state.id} onClick={() => { setContextStateId(null); onSetInitialState(state.id); }}>Jadikan Initial State</button>
-            {customLogic && <button type="button" role="menuitem" onClick={() => { setContextStateId(null); onOpenCustomLogic(state.id); }}>Buka X-Ray Logic</button>}
-            <button type="button" role="menuitem" disabled={states.length <= 1} onClick={() => { setContextStateId(null); onDeleteState(state.id); }}>Hapus</button>
-          </div>
-        )}
+
       </div>
     );
   };
@@ -265,8 +245,14 @@ export function PrototypeFloatingStateDock({
     );
   }
 
+  const contextMenuState = contextStateId ? stateById.get(contextStateId) : undefined;
+  const contextMenuHasLogic = contextMenuState
+    ? logicEdges(contextMenuState.id).length > 0
+    : false;
+
   return (
-    <section class="prototype-floating-dock is-expanded" data-testid="prototype-floating-dock" data-dock-state="expanded" aria-label="Prototype State Dock">
+    <>
+      <section class="prototype-floating-dock is-expanded" data-testid="prototype-floating-dock" data-dock-state="expanded" aria-label="Prototype State Dock">
       {safePath.length > 0 && (
         <nav class="prototype-dock-breadcrumb" aria-label="Prototype state path">
           <button type="button" onClick={() => onPathChange([])}>All states</button>
@@ -317,6 +303,22 @@ export function PrototypeFloatingStateDock({
             aria-label="Fold Prototype State Dock" onClick={() => { setQuickAddOpen(false); setContextStateId(null); onExpandedChange(false); }}>⌄</button>
         </div>
       </div>
-    </section>
+      </section>
+      {contextMenuState && typeof document !== 'undefined' && createPortal(
+        <div
+          class="prototype-dock-context-menu"
+          role="menu"
+          aria-label={'Actions for ' + contextMenuState.name}
+          style={{ left: contextMenuPosition.left + 'px', top: contextMenuPosition.top + 'px' }}
+        >
+          <button type="button" role="menuitem" onClick={() => { setContextStateId(null); onCreateBranch(contextMenuState.id, 'click'); }}>Cabangkan</button>
+          <button type="button" role="menuitem" onClick={() => { setContextStateId(null); onDuplicateState(contextMenuState.id); }}>Duplikat</button>
+          <button type="button" role="menuitem" disabled={scope.initialStateId === contextMenuState.id} onClick={() => { setContextStateId(null); onSetInitialState(contextMenuState.id); }}>Jadikan Initial State</button>
+          {contextMenuHasLogic && <button type="button" role="menuitem" onClick={() => { setContextStateId(null); onOpenCustomLogic(contextMenuState.id); }}>Buka X-Ray Logic</button>}
+          <button type="button" role="menuitem" disabled={states.length <= 1} onClick={() => { setContextStateId(null); onDeleteState(contextMenuState.id); }}>Hapus</button>
+        </div>,
+        document.body,
+      )}
+    </>
   );
 }
