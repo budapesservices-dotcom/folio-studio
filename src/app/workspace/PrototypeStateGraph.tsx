@@ -274,7 +274,7 @@ export default function PrototypeStateGraph({
               <span aria-hidden="true" />
             </button>
           ))}
-          {states.map((state) => {}
+          {states.map((state) => {
             const point = positions.get(state.id)!;
             const isInitial = scope.initialStateId === state.id;
             return (
