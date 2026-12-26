@@ -277,6 +277,7 @@ describe('Prototype Canvas Phase 1 render gate and state freeze (Chromium)', () 
         const projectionRect = projection?.getBoundingClientRect();
         const dock = panel?.querySelector('[data-testid="prototype-floating-dock"]');
         const dockRect = dock?.getBoundingClientRect();
+        const panelRect = panel?.getBoundingClientRect();
         const viewportRect = panel?.closest('.canvas-scroll-area')?.getBoundingClientRect();
         const frame = panel?.querySelector('.prototype-dock-preview-frame');
         const frameRect = frame?.getBoundingClientRect();
@@ -291,6 +292,7 @@ describe('Prototype Canvas Phase 1 render gate and state freeze (Chromium)', () 
           dockHeight: dockRect?.height ?? null,
           dockBottomGap: dockRect && viewportRect ? viewportRect.bottom - dockRect.bottom : null,
           dockWidth: dockRect?.width ?? null,
+          canvasViewportWidth: panelRect?.width ?? null,
           viewportWidth: window.innerWidth,
           frame: frameRect ? { width: frameRect.width, height: frameRect.height } : null,
           noSpatialPlusControls: !panel?.querySelector('.prototype-artboard-edge-controls'),
@@ -304,7 +306,9 @@ describe('Prototype Canvas Phase 1 render gate and state freeze (Chromium)', () 
       expect(dockEvidence.dockState).toBe('expanded');
       expect(dockEvidence.dockHeight).toBe(104);
       expect(Math.abs(dockEvidence.dockBottomGap - 16)).toBeLessThanOrEqual(1);
-      expect(dockEvidence.dockWidth).toBeLessThanOrEqual(dockEvidence.viewportWidth * 0.72 + 1);
+      expect(dockEvidence.canvasViewportWidth).toBeGreaterThan(0);
+      expect(dockEvidence.dockWidth).toBeLessThanOrEqual(dockEvidence.canvasViewportWidth * 0.72 + 1);
+      expect(dockEvidence.dockWidth).toBeLessThanOrEqual(dockEvidence.viewportWidth);
       expect(dockEvidence.frame).toEqual({ width: 88, height: 56 });
       expect(dockEvidence.noSpatialPlusControls).toBe(true);
 
