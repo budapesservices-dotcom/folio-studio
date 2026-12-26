@@ -1,4 +1,4 @@
-import { lazy, Suspense } from 'preact/compat';
+import { createPortal, lazy, Suspense } from 'preact/compat';
 import { useCallback, useEffect, useState } from 'preact/hooks';
 import type {
   FolioDocument,
@@ -130,7 +130,7 @@ export function PrototypeCanvasPhase2Host({
             : 'Prototype Canvas tidak dapat menemukan Page aktif.'}
         </div>
       )}
-      {logicEdgeId && logicEdge?.customLogicPatch && (
+      {logicEdgeId && logicEdge?.customLogicPatch && typeof document !== 'undefined' && createPortal(
         <Suspense fallback={<div class="prototype-edge-logic-loading" role="status">Loading Custom Logic editor…</div>}>
           <LazyPrototypeEdgeNodeLogicProjection
             project={project}
@@ -155,7 +155,8 @@ export function PrototypeCanvasPhase2Host({
             onClose={() => setLogicEdgeId(null)}
             onNotice={onNotice}
           />
-        </Suspense>
+        </Suspense>,
+        document.body,
       )}
     </>
   );

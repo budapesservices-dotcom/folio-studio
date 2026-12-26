@@ -188,3 +188,11 @@
 }
 .prototype-canvas-panel .prototype-canvas-empty { inset: 16px 0 0; }
 .prototype-canvas-overlay .prototype-graph-shell.is-shared-camera { inset: 0; }
+
+/* Keep the paired source + prototype artboards inside the visible workspace.
+   The source SVG is the stage's flex item; the prototype projection is absolute
+   and must not be clipped off-screen by flex auto-centering. */
+.canvas-scroll-area.has-workspace-overlay > .canvas-stage {
+  margin-left: 0;
+  margin-right: auto;
+}

@@ -567,8 +567,8 @@ export function PrototypeCanvasWorkspace({
           class="prototype-canvas-chrome"
           data-testid="prototype-canvas-chrome"
           style={{
-            left: `${sourceBoard.left}px`,
-            top: `${sourceBoard.top - 34}px`,
+            left: '8px',
+            top: `${Math.max(8, sourceBoard.top - 34)}px`,
           }}
         >
           <header class="prototype-canvas-header">
