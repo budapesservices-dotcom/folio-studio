@@ -590,7 +590,7 @@ describe('Prototype Canvas Phase 2 — real Chromium end-to-end', () => {
       })()`);
       expect(hoverPoint.eventHandler).toBe('connected');
       expect(hoverPoint.hitNodeId).toBe('hover-trigger');
-      await browser.evaluate(\`(() => {
+      await browser.evaluate(`(() => {
         window.__folioHoverPointerTrace = [];
         for (const type of ['pointerover', 'pointermove', 'mousemove', 'pointerout', 'mouseout']) {
           document.addEventListener(type, (event) => {
@@ -611,7 +611,7 @@ describe('Prototype Canvas Phase 2 — real Chromium end-to-end', () => {
             });
           }, true);
         }
-      })()\`);
+      })()`);
       await measure('hover pointer dispatch', () => browser.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: hoverPoint.x, y: hoverPoint.y }));
       try {
         await measure('pointerEnter event delivery', () => waitFor(
@@ -621,7 +621,7 @@ describe('Prototype Canvas Phase 2 — real Chromium end-to-end', () => {
           5_000,
         ));
       } catch (error) {
-        const evidence = await browser.evaluate(\`(() => {
+        const evidence = await browser.evaluate(`(() => {
           const artboard = document.querySelector('svg.artboard[data-prototype-mode="interact"]');
           const hit = document.elementFromPoint(${JSON.stringify(hoverPoint.x)}, ${JSON.stringify(hoverPoint.y)});
           const node = hit?.closest?.('[data-node-id]');
@@ -636,7 +636,7 @@ describe('Prototype Canvas Phase 2 — real Chromium end-to-end', () => {
             lastEventType: artboard?.getAttribute('data-prototype-last-event-type') ?? null,
             lastNodePath: artboard?.getAttribute('data-prototype-last-node-path') ?? null,
           };
-        })()\`);
+        })()`);
         throw new Error('Hover pointer input evidence: ' + JSON.stringify(evidence) + '; original=' + String(error));
       }
       try {

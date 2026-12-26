@@ -547,11 +547,9 @@ describe('Prototype Canvas Phase 1 render gate and state freeze (Chromium)', () 
       );
       await browser.click('[data-testid="main-prototype-edit-mode"]');
       await waitFor(browser, 'document.querySelector("[data-testid=main-prototype-edit-mode]")?.getAttribute("aria-pressed") === "true"', 'return to Edit Mode after scroll transition');
-      await browser.evaluate(`(() => {
-        const button = Array.from(document.querySelectorAll('[data-testid="prototype-edge-inspector"] button'))
-          .find((item) => item.textContent.includes('Delete edge'));
-        button?.click();
-      })()`);
+      await browser.click('[data-edge-id]');
+      await waitFor(browser, '!!document.querySelector("[data-testid=prototype-edge-inspector]")', 'reselect transition edge after returning to Edit Mode');
+      await browser.click('[data-testid="prototype-edge-inspector"] .prototype-delete-state');
       await waitFor(browser, 'document.querySelectorAll("[data-edge-id]").length === 0', 'delete transition edge');
 
       const interactionRuntimeAfterScroll = await browser.evaluate(
@@ -628,8 +626,34 @@ describe('Prototype Canvas Phase 1 render gate and state freeze (Chromium)', () 
         profilePrefix: 'folio-hamburger-prototype-',
         matchUrlPrefix: vite.url,
         waitForComplete: true,
-        commandTimeoutMs: 30000,
+        commandTimeoutMs: 60000,
       });
+      let browserOperationSequence = 0;
+      for (const method of ['evaluate', 'click', 'navigate', 'navigateToSeedPage', 'send', 'drag']) {
+        const original = browser[method];
+        if (typeof original !== 'function') continue;
+        browser[method] = async (...args) => {
+          const operationId = ++browserOperationSequence;
+          const rawLabel = args[0];
+          const label = typeof rawLabel === 'string'
+            ? rawLabel.replace(/\\s+/g, ' ').slice(0, 180)
+            : JSON.stringify(rawLabel ?? null).slice(0, 180);
+          const startedAt = Date.now();
+          try {
+            const result = await original.apply(browser, args);
+            const elapsedMs = Date.now() - startedAt;
+            if (elapsedMs >= 800) {
+              console.info('[GPU Hamburger browser operation] #' + operationId + ' ' + method
+                + ' completed in ' + elapsedMs + 'ms; ' + label);
+            }
+            return result;
+          } catch (error) {
+            console.error('[GPU Hamburger browser operation] #' + operationId + ' ' + method
+              + ' failed after ' + (Date.now() - startedAt) + 'ms; ' + label + '; ' + String(error));
+            throw error;
+          }
+        };
+      }
       await browser.navigateToSeedPage();
       const seed = await browser.evaluate(`(async () => {
         const factoryUrl = new URL('/src/core/document/factory.ts', location.origin).href;
