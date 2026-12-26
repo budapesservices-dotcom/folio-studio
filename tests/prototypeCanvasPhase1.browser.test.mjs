@@ -736,6 +736,13 @@ describe('Prototype Canvas Phase 1 render gate and state freeze (Chromium)', () 
       expect(overlayEvidence.clipAncestors).toEqual([]);
       expect(overlayEvidence.drawerBox.width).toBeGreaterThan(0);
       expect(overlayEvidence.navbarBox.width).toBeGreaterThan(0);
+      const sourceBeforePrototypeEdits = await browser.evaluate(`() => {
+        const source = document.querySelector('.canvas-stage svg.artboard[data-workspace="main"]');
+        return {
+          text: source?.querySelector('[data-node-id="drawer-label"]')?.textContent ?? null,
+          fill: source?.querySelector('[data-node-id="drawer-panel"] rect')?.getAttribute('fill') ?? null,
+        };
+      }`);
 
       await browser.evaluate(`(() => {
         const select = document.querySelector('.prototype-state-inspector select');
@@ -757,8 +764,13 @@ describe('Prototype Canvas Phase 1 render gate and state freeze (Chromium)', () 
       await waitFor(
         browser,
         '(document.querySelector("[data-testid=prototype-artboard-board-open] [data-node-id=drawer-label]")?.textContent ?? "").replace(/\\s+/g, "").includes("Hamburgertextedited")',
-        'edited label text rendered',
+        'edited label text rendered on the Prototype artboard',
       );
+      const sourceAfterTextOverride = await browser.evaluate(`() => {
+        const source = document.querySelector('.canvas-stage svg.artboard[data-workspace="main"]');
+        return source?.querySelector('[data-node-id="drawer-label"]')?.textContent ?? null;
+      }`);
+      expect(sourceAfterTextOverride).toBe(sourceBeforePrototypeEdits.text);
 
       await browser.evaluate(`(() => {
         const select = document.querySelector('.prototype-state-inspector select');
@@ -780,8 +792,13 @@ describe('Prototype Canvas Phase 1 render gate and state freeze (Chromium)', () 
       await waitFor(
         browser,
         'document.querySelector("[data-testid=prototype-artboard-board-open] [data-node-id=drawer-panel] rect")?.getAttribute("fill") === "#ff0000"',
-        'edited DrawerPanel fill rendered',
+        'edited DrawerPanel fill rendered on the Prototype artboard',
       );
+      const sourceAfterFillOverride = await browser.evaluate(`() => {
+        const source = document.querySelector('.canvas-stage svg.artboard[data-workspace="main"]');
+        return source?.querySelector('[data-node-id="drawer-panel"] rect')?.getAttribute('fill') ?? null;
+      }`);
+      expect(sourceAfterFillOverride).toBe(sourceBeforePrototypeEdits.fill);
 
       const initialMarkerBeforeReset = await browser.evaluate(
         'Array.from(document.querySelectorAll("[data-testid=prototype-artboard-initial-marker]")).map((node)=>node.textContent)',
