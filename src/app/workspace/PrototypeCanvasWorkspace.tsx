@@ -4,7 +4,6 @@ import type { AssetReference, ComponentDefinition, DesignTokenCollection, FolioD
 import { createAdjacentPrototypeArtboardState, createInitialPrototypeArtboardState } from './prototypeArtboardLayout';
 import type { PrototypeScopeUiMemory } from './prototypeScopeUiMemory';
 import type { MainCanvasCommandClient } from '../mainCanvasCommandClient';
-import { createPrototypeDockSnapshotCacheKey } from './prototypeDockSnapshot';
 import type { PrototypeDockCreateTrigger, PrototypeDockSnapshot } from './PrototypeFloatingStateDock';
 import { PrototypeCanvasArtboard } from './PrototypeCanvasArtboard';
 import './PrototypeCanvasWorkspace.css';
@@ -52,6 +51,36 @@ interface PrototypeCanvasWorkspaceProps {
   commandClient: MainCanvasCommandClient;
   onClose: () => void;
   onOpenCustomLogic?: (transitionId: string) => void;
+}
+
+
+const prototypeDockReferenceRevisionIds = new WeakMap<object, number>();
+let nextPrototypeDockReferenceRevisionId = 1;
+
+function getReferenceRevision(value: unknown): string {
+  if ((typeof value === 'object' && value !== null) || typeof value === 'function') {
+    const reference = value as object;
+    let id = prototypeDockReferenceRevisionIds.get(reference);
+    if (!id) {
+      id = nextPrototypeDockReferenceRevisionId++;
+      prototypeDockReferenceRevisionIds.set(reference, id);
+    }
+    return 'r' + id;
+  }
+  return typeof value + ':' + String(value);
+}
+
+/** Reference-based cache identity avoids serializing a full project on each editor render. */
+export function createPrototypeDockSnapshotCacheKey(
+  scopeId: string,
+  stateId: string,
+  revision: unknown,
+  viewportHeight: number,
+): string {
+  const revisionKey = Array.isArray(revision)
+    ? revision.map(getReferenceRevision).join('.')
+    : getReferenceRevision(revision);
+  return scopeId + ':' + stateId + ':' + revisionKey + ':' + Math.round(finitePositive(viewportHeight, 720));
 }
 
 function createId(): string {
