@@ -52,6 +52,7 @@ export default function PrototypeStateGraph({
     originX: number;
     originY: number;
   } | null>(null);
+  const connectionSourceRef = useRef<string | null>(null);
   const [connectionSourceId, setConnectionSourceId] = useState<string | null>(null);
   const [connectionPointer, setConnectionPointer] = useState<{ x: number; y: number } | null>(null);
 
@@ -87,6 +88,7 @@ export default function PrototypeStateGraph({
   const beginConnection = (stateId: string, event: JSX.TargetedPointerEvent<HTMLDivElement>) => {
     event.preventDefault();
     event.stopPropagation();
+    connectionSourceRef.current = stateId;
     setConnectionSourceId(stateId);
     setConnectionPointer(worldPoint(event.clientX, event.clientY));
     try { stageRef.current?.setPointerCapture(event.pointerId); } catch { /* Pointer capture is optional. */ }
@@ -133,7 +135,7 @@ export default function PrototypeStateGraph({
 
   const handlePointerMove = (event: JSX.TargetedPointerEvent<HTMLDivElement>) => {
     const point = worldPoint(event.clientX, event.clientY);
-    if (connectionSourceId) setConnectionPointer(point);
+    if (connectionSourceRef.current) setConnectionPointer(point);
     const cardDrag = cardDragRef.current;
     if (cardDrag && cardDrag.pointerId === event.pointerId) {
       onMoveState(cardDrag.stateId, {
@@ -153,13 +155,15 @@ export default function PrototypeStateGraph({
   };
 
   const finishPointer = (event: JSX.TargetedPointerEvent<HTMLDivElement>) => {
-    if (connectionSourceId) {
+    const sourceStateId = connectionSourceRef.current;
+    if (sourceStateId) {
       const target = document.elementFromPoint(event.clientX, event.clientY)
         ?.closest<HTMLElement>('[data-prototype-connect-target]');
       const targetStateId = target?.dataset.prototypeConnectTarget;
-      if (targetStateId && targetStateId !== connectionSourceId) {
-        onConnect(connectionSourceId, targetStateId);
+      if (targetStateId && targetStateId !== sourceStateId) {
+        onConnect(sourceStateId, targetStateId);
       }
+      connectionSourceRef.current = null;
       setConnectionSourceId(null);
       setConnectionPointer(null);
     }
