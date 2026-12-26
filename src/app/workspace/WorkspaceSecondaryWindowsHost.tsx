@@ -47,7 +47,6 @@ export interface WorkspaceSecondaryWindowsHostProps {
   prototypeCanvasVisible: boolean;
   prototypeCanvasPreviewStateId?: string | null;
   onTogglePrototypeCanvas: () => void;
-  onSelectPrototypeStatePreview?: (scopeId: string, stateId: string) => void;
   componentPrototypeMode?: 'edit' | 'interact';
   componentEditingStateLabel?: string | null;
   onComponentPrototypeModeChange?: (mode: 'edit' | 'interact') => void;
@@ -113,7 +112,6 @@ export function WorkspaceSecondaryWindowsHost({
   prototypeCanvasVisible,
   prototypeCanvasPreviewStateId,
   onTogglePrototypeCanvas,
-  onSelectPrototypeStatePreview,
   componentPrototypeMode = 'edit',
   componentEditingStateLabel = null,
   onComponentPrototypeModeChange,
@@ -166,7 +164,6 @@ export function WorkspaceSecondaryWindowsHost({
           previewStateId: prototypeCanvasPreviewStateId,
           commandClient: mainCommandClient,
           onClose: onTogglePrototypeCanvas,
-          onSelectStatePreview: onSelectPrototypeStatePreview,
           onNotice,
         }}
         prototypeMode={componentPrototypeMode}

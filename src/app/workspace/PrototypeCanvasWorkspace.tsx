@@ -42,7 +42,6 @@ interface PrototypeCanvasWorkspaceProps {
   commandClient: MainCanvasCommandClient;
   onClose: () => void;
   onOpenCustomLogic?: (transitionId: string) => void;
-  onSelectStatePreview?: (stateId: string) => void;
 }
 
 function createId(): string {
@@ -76,16 +75,12 @@ export function PrototypeCanvasWorkspace({
   commandClient,
   onClose,
   onOpenCustomLogic,
-  onSelectStatePreview,
 }: PrototypeCanvasWorkspaceProps) {
-  const onSelectStatePreviewRef = useRef(onSelectStatePreview);
-  onSelectStatePreviewRef.current = onSelectStatePreview;
   const previewSyncIdentityRef = useRef<{
     scopeId: string;
     previewStateId: string | null | undefined;
     initialStateId: string | undefined;
   } | null>(null);
-  const skipPreviewEchoRef = useRef(false);
   const [renameDraft, setRenameDraft] = useState('');
   const [overrideTextDraft, setOverrideTextDraft] = useState('');
   const [overrideFillDraft, setOverrideFillDraft] = useState('');
@@ -194,7 +189,6 @@ export function PrototypeCanvasWorkspace({
 
     // The parent is authoritative for the active preview. Synchronize the local
     // card selection without echoing the old local selection back into the bridge.
-    skipPreviewEchoRef.current = true;
     const nextStateId = previewStateId && scope?.states[previewStateId]
       ? previewStateId
       : (scope?.initialStateId ?? null);
@@ -213,24 +207,6 @@ export function PrototypeCanvasWorkspace({
     : (scope?.initialStateId ?? stateEntries[0]?.id ?? null);
   const activeState = activeStateId ? scope?.states[activeStateId] : undefined;
 
-  useEffect(() => {
-    if (skipPreviewEchoRef.current) {
-      skipPreviewEchoRef.current = false;
-      return;
-    }
-    // The displayed card may temporarily fall back to Initial while the owner
-    // publishes a new scope snapshot (for example immediately after state.create).
-    // That fallback is presentation-only; never echo it into the authoritative
-    // bridge or it can erase a valid preview selection during the AST update.
-    if (!uiMemory.selectedStateId || !hasValidLocalSelection || !activeStateId) return;
-    const effectivePreviewStateId = previewStateId && scope?.states[previewStateId]
-      ? previewStateId
-      : (scope?.initialStateId ?? null);
-    // Parent-driven synchronization is already reflected by the local selection.
-    // Only a valid local selection that differs from the bridge's preview is user input.
-    if (activeStateId === effectivePreviewStateId) return;
-    onSelectStatePreviewRef.current?.(activeStateId);
-  }, [scopeId, activeStateId, uiMemory.selectedStateId, hasValidLocalSelection, previewStateId, scope?.initialStateId, scope?.states]);
   const selectedNodeId = nodes.some((node) => node.id === uiMemory.selectedNodeId)
     ? uiMemory.selectedNodeId!
     : (nodes[0]?.id ?? null);

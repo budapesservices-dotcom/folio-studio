@@ -232,7 +232,6 @@ export interface PrototypeCanvasWorkspaceBridge {
     onComponentPrototypeModeChange: (mode: PrototypeCanvasMode) => void;
     onResetComponentPrototypePreview: () => void;
     onComponentCanvasFocus: () => void;
-    onSelectPrototypeStatePreview: (scopeId: string, stateId: string) => void;
     onComponentPrototypeEvent: (event: CanvasPrototypeEvent) => void;
   };
 }
@@ -754,34 +753,6 @@ export function usePrototypeCanvasWorkspaceBridge({
     updateScopeMemory(activeScopeId, { autoRevealNodeIds: collectHiddenAncestors(focusedNodes, nodeId) });
   }, [activeScopeId, focusedNodes, updateScopeMemory]);
 
-  const selectStatePreview = useCallback((scopeId: string, stateId: string) => {
-    const targetScope = scopeId === pageScopeId
-      ? activePage.prototypeScope
-      : (componentScopeId === scopeId ? componentOwner?.prototypeScope : undefined);
-    const targetDocument = scopeId === pageScopeId
-      ? pageDocument
-      : (componentScopeId === scopeId ? componentCanvasDocument : null);
-    const workspace = scopeId === pageScopeId ? 'main' as const : 'component' as const;
-    if (!targetScope?.states[stateId]) return;
-    cancelScopeAnimation(scopeId, workspace, targetDocument);
-    setScopeRuntimeStateOverrides(scopeId, null);
-    currentStateByScopeRef.current.set(scopeId, stateId);
-    hoverOriginsByScopeRef.current.delete(scopeId);
-    updateScopeMemory(scopeId, {
-      editPreviewStateId: stateId === targetScope.initialStateId ? null : stateId,
-    });
-  }, [
-    activePage.prototypeScope,
-    cancelScopeAnimation,
-    componentCanvasDocument,
-    componentOwner?.prototypeScope,
-    componentScopeId,
-    pageDocument,
-    pageScopeId,
-    setScopeRuntimeStateOverrides,
-    updateScopeMemory,
-  ]);
-
   const routePrototypeEvent = useCallback((
     event: CanvasPrototypeEvent,
     fallbackScopeId: string,
@@ -1120,7 +1091,6 @@ export function usePrototypeCanvasWorkspaceBridge({
       onComponentPrototypeModeChange: setComponentMode,
       onResetComponentPrototypePreview: resetComponentPreview,
       onComponentCanvasFocus: clearComponentAutoReveal,
-      onSelectPrototypeStatePreview: selectStatePreview,
       onComponentPrototypeEvent,
     },
   };

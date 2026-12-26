@@ -30,7 +30,6 @@ export interface PrototypeCanvasPhase2HostProps {
   previewStateId?: string | null;
   commandClient: MainCanvasCommandClient;
   onClose: () => void;
-  onSelectStatePreview?: (scopeId: string, stateId: string) => void;
   onNotice: (message: string) => void;
   zoom: number;
   pan: { x: number; y: number };
@@ -48,7 +47,6 @@ export function PrototypeCanvasPhase2Host({
   previewStateId,
   commandClient,
   onClose,
-  onSelectStatePreview,
   onNotice,
   zoom,
   pan,
@@ -121,7 +119,6 @@ export function PrototypeCanvasPhase2Host({
             commandClient={commandClient}
             onClose={onClose}
             onOpenCustomLogic={setLogicEdgeId}
-            onSelectStatePreview={(stateId) => onSelectStatePreview?.(scopeId, stateId)}
           />
         </Suspense>
       ) : (

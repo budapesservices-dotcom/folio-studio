@@ -17,7 +17,6 @@ export interface PrototypeCanvasOverlayProps {
   previewStateId?: string | null;
   commandClient: MainCanvasCommandClient;
   onClose: () => void;
-  onSelectStatePreview?: (scopeId: string, stateId: string) => void;
   onNotice: (message: string) => void;
 }
 
@@ -44,7 +43,6 @@ export function PrototypeCanvasOverlay(
           previewStateId={props.previewStateId}
           commandClient={props.commandClient}
           onClose={props.onClose}
-          onSelectStatePreview={props.onSelectStatePreview}
           onNotice={props.onNotice}
           zoom={props.zoom}
           pan={props.pan}

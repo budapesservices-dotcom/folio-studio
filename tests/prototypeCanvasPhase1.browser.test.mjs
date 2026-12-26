@@ -314,7 +314,7 @@ describe('Prototype Canvas Phase 1 render gate and state freeze (Chromium)', () 
       await waitFor(browser, 'document.querySelectorAll("[data-state-id]").length === 2', 'second artboard created to the right');
       await browser.click('[data-testid="prototype-flow-toggle"]');
       await waitFor(browser, '!!document.querySelector("[data-testid=prototype-state-graph]")', 'switch to transition flow graph');
-      await waitFor(browser, 'JSON.parse(localStorage.getItem("folio.prototype-canvas.runtime-memory.v1") || "{}")[document.querySelector(".prototype-canvas-panel small").textContent]?.editPreviewStateId', 'scoped state preview memory');
+      await waitFor(browser, 'JSON.parse(localStorage.getItem("folio.prototype-canvas.graph-ui-memory.v1") || "{}")[document.querySelector(".prototype-canvas-panel small").textContent]?.selectedStateId', 'scoped local artboard selection memory');
 
       for (let zoomStep = 0; zoomStep < 6; zoomStep += 1) {
         await browser.click('[aria-label="Zoom out prototype graph"]');
@@ -322,8 +322,8 @@ describe('Prototype Canvas Phase 1 render gate and state freeze (Chromium)', () 
       await waitFor(browser, 'document.querySelector(".prototype-graph-tools")?.textContent?.includes("53%")', 'fit both transition connector ports inside the graph viewport');
       const wireGesture = await browser.evaluate(`(() => {
         const scopeId = document.querySelector('.prototype-canvas-panel small')?.textContent ?? '';
-        const runtimeMemory = JSON.parse(localStorage.getItem('folio.prototype-canvas.runtime-memory.v1') || '{}')[scopeId];
-        const activeStateId = runtimeMemory?.editPreviewStateId;
+        const graphMemory = JSON.parse(localStorage.getItem('folio.prototype-canvas.graph-ui-memory.v1') || '{}')[scopeId];
+        const activeStateId = graphMemory?.selectedStateId;
         const source = Array.from(document.querySelectorAll('[data-prototype-connect-source]'))
           .find((candidate) => candidate.dataset.prototypeConnectSource === activeStateId);
         const target = Array.from(document.querySelectorAll('[data-prototype-connect-target]'))
@@ -756,7 +756,7 @@ describe('Prototype Canvas Phase 1 render gate and state freeze (Chromium)', () 
       await browser.click('[data-testid="prototype-text-override-apply"]');
       await waitFor(
         browser,
-        '(document.querySelector("[data-node-id=drawer-label]")?.textContent ?? "").replace(/\\s+/g, "").includes("Hamburgertextedited")',
+        '(document.querySelector("[data-testid=prototype-artboard-board-open] [data-node-id=drawer-label]")?.textContent ?? "").replace(/\\s+/g, "").includes("Hamburgertextedited")',
         'edited label text rendered',
       );
 
@@ -779,7 +779,7 @@ describe('Prototype Canvas Phase 1 render gate and state freeze (Chromium)', () 
       await browser.click('[data-testid="prototype-fill-override-apply"]');
       await waitFor(
         browser,
-        'document.querySelector("[data-node-id=drawer-panel] rect")?.getAttribute("fill") === "#ff0000"',
+        'document.querySelector("[data-testid=prototype-artboard-board-open] [data-node-id=drawer-panel] rect")?.getAttribute("fill") === "#ff0000"',
         'edited DrawerPanel fill rendered',
       );
 
