@@ -232,7 +232,10 @@ export function PrototypeFloatingStateDock({
           aria-label={'Expand Prototype State Dock. Active state ' + (activeState?.name ?? 'None') + ', ' + states.length + ' states'}
           onClick={() => onExpandedChange(true)}
         >
-          <span class="prototype-dock-active-dot" aria-hidden="true" />
+          <span
+            class={'prototype-dock-active-dot is-' + (activeState?.layer === 'modifier' ? 'modifier' : 'base') + (activeState && logicEdges(activeState.id).length > 0 ? ' has-custom-logic' : '')}
+            aria-hidden="true"
+          />
           <strong>{activeState?.name ?? 'Prototype'}</strong>
           <span>· {states.length} states</span>
           <span class="prototype-dock-expand-mark" aria-hidden="true">⌃</span>

@@ -31,7 +31,9 @@ export function classifyPrototypeDockSnapshot(
   const ratio = safeWidth / safeHeight;
 
   if (ratio < 0.5 || safeHeight > safeViewportHeight * 2) return 'tall-page';
-  if (ratio > 3.2) return 'wide-thin-strip';
+  // Small controls such as the canonical 160×44 button example remain normal;
+  // wide-strip treatment is reserved for genuinely broad bars (navbar/ticker).
+  if (ratio > 3.2 && safeWidth > 320) return 'wide-thin-strip';
   return 'normal';
 }
 

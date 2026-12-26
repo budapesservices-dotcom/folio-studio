@@ -240,7 +240,7 @@ export function PrototypeCanvasWorkspace({
   }, []);
 
   useEffect(() => {
-    if (snapshotJob || !sourceBoard) return;
+    if (!uiMemory.dockExpanded || snapshotJob || !sourceBoard) return;
     const nextState = stateEntries.find((state) =>
       snapshotRecords[state.id]?.cacheKey !== snapshotCacheKeys.get(state.id),
     );
@@ -267,7 +267,7 @@ export function PrototypeCanvasWorkspace({
       cancelled = true;
       window.clearTimeout(handle);
     };
-  }, [snapshotJob, sourceBoard, stateEntries, snapshotRecords, snapshotCacheKeys]);
+  }, [uiMemory.dockExpanded, snapshotJob, sourceBoard, stateEntries, snapshotRecords, snapshotCacheKeys]);
 
   useEffect(() => {
     if (snapshotJob && !stateEntries.some((state) => state.id === snapshotJob.stateId)) {
@@ -819,7 +819,7 @@ export function PrototypeCanvasWorkspace({
         </Suspense>
       )}
 
-      {snapshotJob && scope && (() => {
+      {snapshotJob && scope && uiMemory.dockExpanded && (() => {
         const snapshotState = stateEntries.find((state) => state.id === snapshotJob.stateId);
         if (!snapshotState) return null;
         return (

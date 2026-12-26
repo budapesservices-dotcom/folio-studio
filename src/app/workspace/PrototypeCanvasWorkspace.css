@@ -651,3 +651,7 @@
   margin: 4px 2px;
   background: rgba(255,255,255,.22);
 }
+
+.prototype-dock-active-dot.is-base { background: #7eafff; box-shadow: 0 0 8px rgba(126,175,255,.48); }
+.prototype-dock-active-dot.is-modifier { background: #bc9bff; box-shadow: 0 0 8px rgba(188,155,255,.48); }
+.prototype-dock-active-dot.has-custom-logic { outline: 1px solid rgba(245,213,140,.9); outline-offset: 2px; }
