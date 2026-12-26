@@ -1341,12 +1341,26 @@ export function Canvas({
     updatePrototypeHoverPath(related);
   };
 
+  const resolvePrototypeHoverTargetAtPoint = (
+    clientX: number,
+    clientY: number,
+    fallback: EventTarget | null,
+  ): EventTarget | null => {
+    const svg = svgRef.current;
+    if (!svg) return null;
+    // Pointer capture can keep event.target on the capture element even while
+    // the cursor crosses other layers. Resolve the actual rendered hit target.
+    const hit = document.elementFromPoint(clientX, clientY);
+    if (hit) return svg.contains(hit) ? hit : null;
+    return fallback instanceof Node && svg.contains(fallback) ? fallback : null;
+  };
+
   const handlePrototypePointerMoveCapture = (event: JSX.TargetedPointerEvent<SVGSVGElement>) => {
-    updatePrototypeHoverPath(event.target);
+    updatePrototypeHoverPath(resolvePrototypeHoverTargetAtPoint(event.clientX, event.clientY, event.target));
   };
 
   const handlePrototypeMouseMoveCapture = (event: JSX.TargetedMouseEvent<SVGSVGElement>) => {
-    updatePrototypeHoverPath(event.target);
+    updatePrototypeHoverPath(resolvePrototypeHoverTargetAtPoint(event.clientX, event.clientY, event.target));
   };
 
   const handlePrototypePointerLeaveCapture = () => {
@@ -1363,11 +1377,7 @@ export function Canvas({
       return;
     }
     const updateFromGlobalMove = (event: MouseEvent | PointerEvent) => {
-      const target = event.target;
-      const svg = svgRef.current;
-      if (target instanceof Node && svg?.contains(target)) {
-        updatePrototypeHoverPath(target);
-      }
+      updatePrototypeHoverPath(resolvePrototypeHoverTargetAtPoint(event.clientX, event.clientY, event.target));
     };
     const clearWhenLeavingCanvas = (event: MouseEvent | PointerEvent) => {
       const related = event.relatedTarget;
