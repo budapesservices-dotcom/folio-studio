@@ -365,7 +365,7 @@ describe('Prototype Canvas Phase 1 render gate and state freeze (Chromium)', () 
         'Number.parseFloat(document.querySelector(".prototype-graph-tools > div > span")?.textContent ?? "")',
       );
       expect(finalGraphZoomPercent).toBeLessThan(initialGraphZoomPercent);
-      const graphPortBounds = await browser.evaluate(`() => {
+      const graphPortBounds = await browser.evaluate(`(() => {
         const stage = document.querySelector('.prototype-graph-stage')?.getBoundingClientRect();
         const source = document.querySelector('[data-prototype-connect-source]')?.getBoundingClientRect();
         const target = document.querySelector('[data-prototype-connect-target]')?.getBoundingClientRect();
