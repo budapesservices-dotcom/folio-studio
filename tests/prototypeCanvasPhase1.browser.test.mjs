@@ -574,7 +574,7 @@ describe('Prototype Canvas Phase 1 render gate and state freeze (Chromium)', () 
       await waitFor(browser, 'document.querySelector("[data-testid=main-prototype-edit-mode]")?.getAttribute("aria-pressed") === "true"', 'return to Edit Mode');
       await waitFor(browser, 'document.querySelector("[data-testid=main-editing-state]")?.textContent.includes("State 2")', 'frozen selected state');
       const initialMarkers = await browser.evaluate(
-        'Array.from(document.querySelectorAll(".prototype-state-card em")).map((node)=>node.textContent)',
+        'Array.from(document.querySelectorAll(".prototype-dock-trigger-badge")).map((node)=>node.textContent).filter((value)=>value === "●")',
       );
       expect(initialMarkers).toEqual(['Initial']);
 
@@ -902,7 +902,7 @@ describe('Prototype Canvas Phase 1 render gate and state freeze (Chromium)', () 
         'document.querySelector("[data-testid=prototype-artboard-title-open]")?.getAttribute("aria-pressed") === "true" && !document.querySelector("[data-testid=prototype-state-inspector]")',
         'frozen Open state is selected without auto-opening its inspector',
       );
-      await browser.click('[data-testid="prototype-artboard-board-open"] [data-testid="prototype-artboard-inspector-toggle"]');
+      await browser.click('[data-testid="prototype-artboard-inspector-toggle-open"]');
       await waitFor(
         browser,
         'document.querySelector(".prototype-state-inspector h3")?.textContent === "Open"',

@@ -707,6 +707,7 @@ export function PrototypeCanvasWorkspace({
         height: sourceBoard.viewportHeight + 'px',
       } : undefined}
     >
+      <small class="prototype-canvas-scope-identity" aria-hidden="true">{scopeId}</small>
       {scope && showFlowGraph ? (
         <Suspense fallback={<div class="prototype-canvas-loading" role="status">Loading state graph…</div>}>
           <LazyPrototypeStateGraph
