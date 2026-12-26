@@ -379,7 +379,8 @@ export function PrototypeCanvasWorkspace({
 
   const createDockBranch = (sourceStateId: string, triggerType: PrototypeDockCreateTrigger) => {
     const states = scope?.states ?? {};
-    if (!states[sourceStateId]) return;
+    const scrollSectionId = nodes[0]?.id;
+    if (!states[sourceStateId] || (triggerType === 'scrollTrigger' && !scrollSectionId)) return;
     const created = createAdjacentPrototypeArtboardState(states, sourceStateId, 'right', createId());
     if (!created) return;
     const nextState: PrototypeStateDef = {
@@ -398,12 +399,7 @@ export function PrototypeCanvasWorkspace({
     if (triggerType === 'hover') trigger = { type: 'hover', reversible: true };
     else if (triggerType === 'focus') trigger = { type: 'focus', reversible: true };
     else if (triggerType === 'scrollTrigger') {
-      const sectionId = nodes[0]?.id;
-      if (!sectionId) {
-        onUiMemoryChange({ selectedStateId: nextState.id, selectedEdgeId: null, inspectorOpen: false });
-        return;
-      }
-      trigger = { type: 'scrollTrigger', sectionId, start: 0, end: 1 };
+      trigger = { type: 'scrollTrigger', sectionId: scrollSectionId!, start: 0, end: 1 };
     } else trigger = { type: 'click' };
 
     const edge: PrototypeTransitionEdge = {
@@ -419,11 +415,15 @@ export function PrototypeCanvasWorkspace({
       update({ type: 'state.delete', stateId: nextState.id }, 'Roll back incomplete prototype dock branch');
       return;
     }
+    const currentDockPath = uiMemory.dockPathStateIds.filter((pathId) => Boolean(scope?.states[pathId]));
+    const nextDockPath = currentDockPath[currentDockPath.length - 1] === sourceStateId
+      ? currentDockPath
+      : [...currentDockPath, sourceStateId];
     onUiMemoryChange({
       selectedStateId: nextState.id,
       selectedEdgeId: null,
       inspectorOpen: false,
-      dockPathStateIds: [],
+      dockPathStateIds: nextDockPath,
     });
   };
 
