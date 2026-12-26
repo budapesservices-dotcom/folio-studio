@@ -410,7 +410,6 @@ export function WorkspaceApplicationView({ workspace }: WorkspaceApplicationView
           previewStateId: prototypeBridge.secondaryHostProps.prototypeCanvasPreviewStateId,
           commandClient: mainCommandClient,
           onClose: prototypeBridge.toggleVisibility,
-          onSelectStatePreview: prototypeBridge.secondaryHostProps.onSelectPrototypeStatePreview,
           onNotice: setNotice,
         }}
         instanceRigPosesByPath={rigEditor.instanceRigPosesByPath}

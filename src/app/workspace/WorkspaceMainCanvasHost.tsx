@@ -182,7 +182,6 @@ export function WorkspaceMainCanvasHost({
           previewStateId: prototypeBridge.secondaryHostProps.prototypeCanvasPreviewStateId,
           commandClient: mainCommandClient,
           onClose: prototypeBridge.toggleVisibility,
-          onSelectStatePreview: prototypeBridge.secondaryHostProps.onSelectPrototypeStatePreview,
           onNotice,
         }}
         instanceRigPosesByPath={rigEditor.instanceRigPosesByPath}
