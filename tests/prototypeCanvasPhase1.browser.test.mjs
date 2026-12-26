@@ -371,6 +371,46 @@ describe('Prototype Canvas Phase 1 render gate and state freeze (Chromium)', () 
       expect(branchEvidence.dockStillExpanded).toBe(true);
       expect(branchEvidence.stateIds).toContain(sourceStateId);
 
+      const firstBranchId = branchEvidence.activeStateId;
+      const firstPathEvidence = await browser.evaluate(`(() => {
+        const panel = document.querySelector('[data-testid="prototype-canvas-panel"]');
+        const scopeId = panel?.getAttribute('data-scope-id');
+        const memory = JSON.parse(localStorage.getItem('folio.prototype-canvas.graph-ui-memory.v1') || '{}')[scopeId];
+        return {
+          path: memory?.dockPathStateIds ?? [],
+          parentAnchor: panel?.querySelector('.prototype-dock-card-wrap.is-parent-anchor [data-state-id]')?.getAttribute('data-state-id') ?? null,
+        };
+      })()`);
+      expect(firstPathEvidence.path).toEqual([sourceStateId]);
+      expect(firstPathEvidence.parentAnchor).toBe(sourceStateId);
+
+      // The quick-add action must branch from the visible selected child,
+      // not from a stale parent selection outside the current dock level.
+      await browser.click('[data-testid="prototype-dock-add"]');
+      await waitFor(browser, '!!document.querySelector(".prototype-dock-add-menu")', 'nested dock quick-add menu');
+      await browser.click('.prototype-dock-add-menu button:nth-child(2)');
+      await waitFor(browser, 'document.querySelectorAll(".prototype-dock-state-card").length === 2', 'nested child state created in current dock branch');
+      const nestedPathEvidence = await browser.evaluate(`(() => {
+        const panel = document.querySelector('[data-testid="prototype-canvas-panel"]');
+        const scopeId = panel?.getAttribute('data-scope-id');
+        const memory = JSON.parse(localStorage.getItem('folio.prototype-canvas.graph-ui-memory.v1') || '{}')[scopeId];
+        return {
+          path: memory?.dockPathStateIds ?? [],
+          parentAnchor: panel?.querySelector('.prototype-dock-card-wrap.is-parent-anchor [data-state-id]')?.getAttribute('data-state-id') ?? null,
+          cards: Array.from(panel?.querySelectorAll('.prototype-dock-state-card') ?? []).map((card) => card.getAttribute('data-state-id')),
+          breadcrumbCount: panel?.querySelectorAll('.prototype-dock-breadcrumb button').length ?? 0,
+        };
+      })()`);
+      expect(nestedPathEvidence.path).toEqual([sourceStateId, firstBranchId]);
+      expect(nestedPathEvidence.parentAnchor).toBe(firstBranchId);
+      expect(nestedPathEvidence.cards).toHaveLength(2);
+      expect(nestedPathEvidence.breadcrumbCount).toBe(3);
+
+      await browser.evaluate(`window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }))`);
+      await waitFor(browser, 'JSON.parse(localStorage.getItem("folio.prototype-canvas.graph-ui-memory.v1") || "{}")[document.querySelector("[data-testid=prototype-canvas-panel]").getAttribute("data-scope-id")]?.dockPathStateIds?.length === 1', 'Escape moves up one dock level');
+      await browser.click('.prototype-dock-card-wrap.is-parent-anchor .prototype-dock-state-card');
+      await waitFor(browser, 'JSON.parse(localStorage.getItem("folio.prototype-canvas.graph-ui-memory.v1") || "{}")[document.querySelector("[data-testid=prototype-canvas-panel]").getAttribute("data-scope-id")]?.dockPathStateIds?.length === 0', 'clicking the parent anchor returns to the root state row');
+
       await browser.click('[data-testid="prototype-dock-collapse"]');
       await waitFor(browser, 'document.querySelector("[data-testid=prototype-floating-dock]")?.getAttribute("data-dock-state") === "resting"', 'Resting Pill');
       const foldedEvidence = await browser.evaluate(`(() => ({
@@ -380,7 +420,7 @@ describe('Prototype Canvas Phase 1 render gate and state freeze (Chromium)', () 
       }))()`);
       expect(foldedEvidence).toEqual({ pillHeight: 32, stateCardsUnmounted: true, addMenuUnmounted: true });
       await browser.click('[data-testid="prototype-dock-expand"]');
-      await waitFor(browser, 'document.querySelectorAll(".prototype-dock-state-card").length === 2', 'Expanded Dock after Resting Pill');
+      await waitFor(browser, 'document.querySelectorAll(".prototype-dock-state-card").length === 3', 'Expanded Dock after Resting Pill');
       await browser.click('[data-testid="prototype-flow-toggle"]');
       await waitFor(browser, '!!document.querySelector("[data-testid=prototype-state-graph]")', 'switch to transition flow graph');
       await waitFor(browser, 'JSON.parse(localStorage.getItem("folio.prototype-canvas.graph-ui-memory.v1") || "{}")[document.querySelector("[data-testid=prototype-canvas-panel]").getAttribute("data-scope-id")]?.selectedStateId', 'scoped local artboard selection memory');
@@ -388,15 +428,21 @@ describe('Prototype Canvas Phase 1 render gate and state freeze (Chromium)', () 
       await waitFor(browser, 'document.querySelector("[data-testid=prototype-floating-dock]")?.getAttribute("data-dock-state") === "resting"', 'fold the dock while Flow Graph is open');
       await waitFor(browser, '!document.querySelector("[data-testid=prototype-state-graph]")', 'unmount Flow Graph when the dock is folded');
       await browser.click('[data-testid="prototype-dock-expand"]');
-      await waitFor(browser, 'document.querySelectorAll(".prototype-dock-state-card").length === 2', 'restore the expanded state dock');
+      await waitFor(browser, 'document.querySelectorAll(".prototype-dock-state-card").length === 3', 'restore the expanded state dock');
       await browser.click('[data-testid="prototype-flow-toggle"]');
       await waitFor(browser, '!!document.querySelector("[data-testid=prototype-state-graph]")', 'reopen Flow Graph from the expanded dock');
-      // Keep the newly-created Hover state for the existing graph connection test,
-      // but remove the Dock-created transition so that test starts with zero edges.
-      await browser.click('[data-edge-id]');
-      await waitFor(browser, '!!document.querySelector("[data-testid=prototype-edge-inspector]")', 'select the Dock-created Hover transition');
-      await browser.click('[data-testid="prototype-edge-inspector"] .prototype-delete-state');
-      await waitFor(browser, 'document.querySelectorAll("[data-edge-id]").length === 0', 'remove the Dock-created transition before graph connection coverage');
+      // Keep the three dock-created states, but remove both Dock-created transitions
+      // so the existing graph connection scenario starts with zero edges.
+      for (let index = 0; index < 2; index += 1) {
+        await browser.click('[data-edge-id]');
+        await waitFor(browser, '!!document.querySelector("[data-testid=prototype-edge-inspector]")', 'select a Dock-created transition');
+        await browser.click('[data-testid="prototype-edge-inspector"] .prototype-delete-state');
+        await waitFor(
+          browser,
+          'document.querySelectorAll("[data-edge-id]").length === ' + (1 - index),
+          'remove Dock-created transition before graph connection coverage',
+        );
+      }
 
       const initialGraphZoomPercent = await browser.evaluate(
         'Number.parseFloat(document.querySelector(".prototype-graph-tools > div > span")?.textContent ?? "")',
