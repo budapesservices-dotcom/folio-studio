@@ -192,6 +192,7 @@ export default function PrototypeStateGraph({
     const curve = Math.max(48, Math.abs(x2 - x1) * 0.45);
     return {
       edge,
+      midpoint: { x: (x1 + x2) / 2, y: (y1 + y2) / 2 },
       d: `M ${x1} ${y1} C ${x1 + curve} ${y1}, ${x2 - curve} ${y2}, ${x2} ${y2}`,
     };
   }).filter((entry): entry is NonNullable<typeof entry> => entry !== null);
@@ -244,28 +245,6 @@ export default function PrototypeStateGraph({
               <g key={edge.id} class="prototype-graph-edge-group">
                 <path
                   d={d}
-                  class="prototype-graph-edge-hit-target"
-                  fill="none"
-                  stroke="transparent"
-                  strokeWidth={16}
-                  pointerEvents="stroke"
-                  style={{ cursor: 'pointer', fill: 'none', stroke: 'transparent', strokeWidth: 16, pointerEvents: 'stroke' }}
-                  data-edge-id={edge.id}
-                  data-testid="prototype-graph-edge-hit-target"
-                  tabindex={0}
-                  focusable="true"
-                  role="button"
-                  aria-label={`Select transition ${edge.id}`}
-                  onClick={(event) => { event.stopPropagation(); onSelectEdge(edge.id); }}
-                  onKeyDown={(event) => {
-                    if (event.key === 'Enter' || event.key === ' ') {
-                      event.preventDefault();
-                      onSelectEdge(edge.id);
-                    }
-                  }}
-                />
-                <path
-                  d={d}
                   class={`prototype-graph-edge ${selectedEdgeId === edge.id ? 'is-selected' : ''}`}
                   markerEnd="url(#prototype-edge-arrow)"
                   data-testid="prototype-graph-edge-visual"
@@ -277,7 +256,25 @@ export default function PrototypeStateGraph({
             ))}
             {connectionPreviewPath && <path d={connectionPreviewPath} class="prototype-graph-edge is-preview" />}
           </svg>
-          {states.map((state) => {
+          {edgePaths.map(({ edge, midpoint }) => (
+            <button
+              key={edge.id}
+              type="button"
+              class={`prototype-graph-edge-inspector-trigger${selectedEdgeId === edge.id ? ' is-selected' : ''}`}
+              data-edge-id={edge.id}
+              data-testid={`prototype-graph-edge-inspector-${edge.id}`}
+              aria-label={`Open settings for transition ${edge.id}`}
+              title="Configure transition"
+              style={{ left: midpoint.x, top: midpoint.y }}
+              onClick={(event) => {
+                event.stopPropagation();
+                onSelectEdge(edge.id);
+              }}
+            >
+              <span aria-hidden="true" />
+            </button>
+          ))}
+          {states.map((state) => {}
             const point = positions.get(state.id)!;
             const isInitial = scope.initialStateId === state.id;
             return (

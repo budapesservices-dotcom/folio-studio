@@ -481,81 +481,51 @@ describe('Prototype Canvas Phase 2 — real Chromium end-to-end', () => {
       expect(await browser.evaluate('document.querySelector("[data-testid=prototype-edge-inspector] select")?.value')).toBe('click');
 
 
-      // The connected cards share a Y coordinate, so the SVG path has a
-      // zero-height bounding box. Hit the real transparent stroke via Chromium
-      // mouse input instead of the selector-center helper.
       await browser.click('[data-state-id="base"]');
       await waitFor(
         browser,
         '!document.querySelector("[data-testid=prototype-edge-inspector]") && !!document.querySelector("[data-testid=prototype-state-inspector]")',
-        'select a state and close the previously selected edge inspector',
+        'select a state and show its state inspector',
       );
-      const horizontalEdgePoint = await browser.evaluate(`(() => {
-        const selector = '[data-testid="prototype-graph-edge-hit-target"][data-edge-id="${saved.edgeId}"]';
-        const path = document.querySelector(selector);
-        if (!path) throw new Error('Horizontal SVG edge hit target is missing.');
-        const local = path.getPointAtLength(path.getTotalLength() / 2);
-        const svgPoint = path.ownerSVGElement.createSVGPoint();
-        svgPoint.x = local.x;
-        svgPoint.y = local.y;
-        const screenPoint = svgPoint.matrixTransform(path.getScreenCTM());
-        return {
-          x: screenPoint.x,
-          y: screenPoint.y,
-          geometryHeight: path.getBBox().height,
-          pointerEvents: getComputedStyle(path).pointerEvents,
-          strokeWidth: Number.parseFloat(getComputedStyle(path).strokeWidth),
-          isHitTarget: document.elementFromPoint(screenPoint.x, screenPoint.y) === path,
-          isKeyboardAccessible: path.getAttribute('tabindex') === '0' &&
-            path.getAttribute('role') === 'button' &&
-            Boolean(path.getAttribute('aria-label')),
-        };
-      })()`);
-      expect(horizontalEdgePoint.geometryHeight).toBe(0);
-      expect(horizontalEdgePoint.pointerEvents).toBe('stroke');
-      expect(horizontalEdgePoint.strokeWidth).toBeGreaterThanOrEqual(16);
-      expect(horizontalEdgePoint.isHitTarget).toBe(true);
-      expect(horizontalEdgePoint.isKeyboardAccessible).toBe(true);
-      await browser.evaluate(`(() => {
+      const edgeInspectorSelector = '[data-testid="prototype-graph-edge-inspector-' + saved.edgeId + '"]';
+      await browser.evaluate('document.querySelector(' + JSON.stringify(edgeInspectorSelector) + ')?.scrollIntoView({ block: "center", inline: "center", behavior: "instant" })');
+      const midpointButton = await browser.evaluate('(() => {'
+        + 'const button = document.querySelector(' + JSON.stringify(edgeInspectorSelector) + ');'
+        + 'if (!button) throw new Error("Transition midpoint triangle is missing.");'
+        + 'const rect = button.getBoundingClientRect();'
+        + 'const x = rect.left + rect.width / 2, y = rect.top + rect.height / 2;'
+        + 'return { x, y, width: rect.width, height: rect.height, pointerEvents: getComputedStyle(button).pointerEvents, '
+        + 'isHitTarget: document.elementFromPoint(x, y) === button, tagName: button.tagName, '
+        + 'isKeyboardAccessible: button.tabIndex === 0 && Boolean(button.getAttribute("aria-label")) };'
+        + '})()');
+      expect(midpointButton.width).toBeGreaterThan(0);
+      expect(midpointButton.height).toBeGreaterThan(0);
+      expect(midpointButton.pointerEvents).toBe('auto');
+      expect(midpointButton.isHitTarget).toBe(true);
+      expect(midpointButton.tagName).toBe('BUTTON');
+      expect(midpointButton.isKeyboardAccessible).toBe(true);
+      await browser.evaluate(`() => {
         window.__folioPhase2EdgeMouseClicks = [];
         document.addEventListener('click', (event) => {
           const target = event.target instanceof Element
-            ? event.target.closest('[data-testid="prototype-graph-edge-hit-target"]')
+            ? event.target.closest('.prototype-graph-edge-inspector-trigger')
             : null;
           if (target) window.__folioPhase2EdgeMouseClicks.push(target.getAttribute('data-edge-id'));
         }, true);
-      })()`);
-      await browser.send('Input.dispatchMouseEvent', {
-        type: 'mouseMoved',
-        x: horizontalEdgePoint.x,
-        y: horizontalEdgePoint.y,
-      });
-      await browser.send('Input.dispatchMouseEvent', {
-        type: 'mousePressed',
-        x: horizontalEdgePoint.x,
-        y: horizontalEdgePoint.y,
-        button: 'left',
-        buttons: 1,
-        clickCount: 1,
-      });
-      await browser.send('Input.dispatchMouseEvent', {
-        type: 'mouseReleased',
-        x: horizontalEdgePoint.x,
-        y: horizontalEdgePoint.y,
-        button: 'left',
-        buttons: 0,
-        clickCount: 1,
-      });
+      }`);
+      await browser.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: midpointButton.x, y: midpointButton.y });
+      await browser.send('Input.dispatchMouseEvent', { type: 'mousePressed', x: midpointButton.x, y: midpointButton.y, button: 'left', buttons: 1, clickCount: 1 });
+      await browser.send('Input.dispatchMouseEvent', { type: 'mouseReleased', x: midpointButton.x, y: midpointButton.y, button: 'left', buttons: 0, clickCount: 1 });
       await waitFor(
         browser,
         'window.__folioPhase2EdgeMouseClicks.includes(' + JSON.stringify(saved.edgeId) + ')',
-        'real Chromium click event to reach the horizontal edge hit target',
+        'Chromium click on the midpoint triangle button',
         5_000,
       );
       await waitFor(
         browser,
         '!!document.querySelector("[data-testid=prototype-edge-inspector]") && Array.from(document.querySelectorAll("[data-testid=prototype-graph-edge-visual]")).some((path) => path.getAttribute("data-edge-visual-id") === ' + JSON.stringify(saved.edgeId) + ' && path.classList.contains("is-selected"))',
-        'selected horizontal edge visual and its quick inspector to match the clicked edge',
+        'selected transition visual and inspector match the midpoint triangle',
         5_000,
       );
       await browser.click('[aria-label="Hide Prototype Canvas"]');
@@ -712,31 +682,26 @@ describe('Prototype Canvas Phase 2 — real Chromium end-to-end', () => {
       await browser.click('[data-testid="prototype-canvas-toggle"]');
       await browser.click('[data-testid="prototype-flow-toggle"]');
       await waitFor(browser, '!!document.querySelector("[data-edge-id=logic-edge]")', 'seeded Prototype transition edge');
-      const edgeHitSelector = '[data-testid="prototype-graph-edge-hit-target"][data-edge-id="logic-edge"]';
+      const edgeHitSelector = '[data-testid="prototype-graph-edge-inspector-logic-edge"]';
       await browser.evaluate('document.querySelector(' + JSON.stringify(edgeHitSelector) + ')?.scrollIntoView({ block: "center", inline: "center", behavior: "instant" })');
       const edgeHitPoint = await browser.evaluate('(() => {'
-        + 'const edge = document.querySelector(' + JSON.stringify(edgeHitSelector) + ');'
-        + 'if (!edge) throw new Error("Horizontal edge mouse hit-target is missing.");'
-        + 'const start = edge.getPointAtLength(0), end = edge.getPointAtLength(edge.getTotalLength());'
-        + 'const midpoint = edge.getPointAtLength(edge.getTotalLength() / 2);'
-        + 'const matrix = edge.getScreenCTM();'
-        + 'const screen = new DOMPoint(midpoint.x, midpoint.y).matrixTransform(matrix);'
-        + 'const actualHit = document.elementFromPoint(screen.x, screen.y);'
-        + 'return { x: screen.x, y: screen.y, horizontal: Math.abs(start.y - end.y) < 0.01, '
-        + 'receivesMouse: actualHit === edge, pointerEvents: getComputedStyle(edge).pointerEvents, '
-        + 'strokeWidth: getComputedStyle(edge).strokeWidth, role: edge.getAttribute("role"), '
-        + 'tabIndex: edge.tabIndex };'
+        + 'const button = document.querySelector(' + JSON.stringify(edgeHitSelector) + ');'
+        + 'if (!button) throw new Error("Transition midpoint triangle is missing.");'
+        + 'const rect = button.getBoundingClientRect();'
+        + 'const x = rect.left + rect.width / 2, y = rect.top + rect.height / 2;'
+        + 'return { x, y, receivesMouse: document.elementFromPoint(x, y) === button, '
+        + 'pointerEvents: getComputedStyle(button).pointerEvents, tagName: button.tagName, '
+        + 'tabIndex: button.tabIndex, ariaLabel: button.getAttribute("aria-label") };'
         + '})()');
-      expect(edgeHitPoint.horizontal).toBe(true);
       expect(edgeHitPoint.receivesMouse).toBe(true);
-      expect(edgeHitPoint.pointerEvents).toBe('stroke');
-      expect(edgeHitPoint.strokeWidth).toBe('16px');
-      expect(edgeHitPoint.role).toBe('button');
+      expect(edgeHitPoint.pointerEvents).toBe('auto');
+      expect(edgeHitPoint.tagName).toBe('BUTTON');
       expect(edgeHitPoint.tabIndex).toBe(0);
+      expect(edgeHitPoint.ariaLabel).toContain('Open settings');
       await browser.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: edgeHitPoint.x, y: edgeHitPoint.y });
       await browser.send('Input.dispatchMouseEvent', { type: 'mousePressed', x: edgeHitPoint.x, y: edgeHitPoint.y, button: 'left', buttons: 1, clickCount: 1 });
       await browser.send('Input.dispatchMouseEvent', { type: 'mouseReleased', x: edgeHitPoint.x, y: edgeHitPoint.y, button: 'left', buttons: 0, clickCount: 1 });
-      await waitFor(browser, '!!document.querySelector("[data-testid=prototype-edge-inspector]")', 'mouse click on the horizontal SVG edge to open its edge inspector');
+      await waitFor(browser, '!!document.querySelector("[data-testid=prototype-edge-inspector]")', 'mouse click on the midpoint triangle opens its transition inspector');
       await browser.focus(edgeHitSelector);
       expect(await browser.evaluate('document.activeElement === document.querySelector(' + JSON.stringify(edgeHitSelector) + ')')).toBe(true);
       await browser.send('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13, nativeVirtualKeyCode: 13 });

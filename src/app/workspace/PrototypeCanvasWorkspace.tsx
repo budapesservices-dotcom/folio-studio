@@ -302,7 +302,7 @@ export function PrototypeCanvasWorkspace({
       motion: { easing: 'ease-out', durationMs: 180 },
     };
     const result = update({ type: 'transition.create', edge }, 'Create prototype transition');
-    if (result.status === 'applied') onUiMemoryChange({ selectedEdgeId: edge.id });
+    if (result.status === 'applied') onUiMemoryChange({ selectedEdgeId: edge.id, inspectorOpen: false });
   };
 
   const updateSelectedEdge = (patch: Partial<Pick<PrototypeTransitionEdge, 'trigger' | 'action' | 'motion' | 'sourceNodeId' | 'sourceStateId' | 'targetStateId'>>) => {
@@ -453,17 +453,22 @@ export function PrototypeCanvasWorkspace({
       <div class="prototype-canvas-toolbar">
         <span>{stateEntries.length} artboards</span>
         <div>
-          <button
-            type="button"
-            data-testid="prototype-inspector-toggle"
-            aria-expanded={uiMemory.inspectorOpen}
-            onClick={() => onUiMemoryChange({ inspectorOpen: !uiMemory.inspectorOpen })}
-          >{uiMemory.inspectorOpen ? 'Hide inspector' : 'Show inspector'}</button>
+          {!showFlowGraph && (
+            <button
+              type="button"
+              data-testid="prototype-inspector-toggle"
+              aria-expanded={uiMemory.inspectorOpen}
+              onClick={() => onUiMemoryChange({ inspectorOpen: !uiMemory.inspectorOpen })}
+            >{uiMemory.inspectorOpen ? 'Hide state inspector' : 'Show state inspector'}</button>
+          )}
           <button
             type="button"
             data-testid="prototype-flow-toggle"
             aria-pressed={showFlowGraph}
-            onClick={() => setShowFlowGraph((value) => !value)}
+            onClick={() => {
+              setShowFlowGraph((value) => !value);
+              onUiMemoryChange({ inspectorOpen: false });
+            }}
           >{showFlowGraph ? 'Artboards' : 'Flow'}</button>
           <button type="button" data-testid="prototype-create-state" onClick={createState}>+ Canvas</button>
         </div>
@@ -479,7 +484,7 @@ export function PrototypeCanvasWorkspace({
             sharedCamera
 
             onSelectState={selectState}
-            onSelectEdge={(edgeId) => onUiMemoryChange({ selectedEdgeId: edgeId })}
+            onSelectEdge={(edgeId) => onUiMemoryChange({ selectedEdgeId: edgeId, inspectorOpen: true })}
             onViewportChange={onSharedViewportChange}
             onMoveState={(stateId, position) => {
               const state = scope.states[stateId];
@@ -553,14 +558,17 @@ export function PrototypeCanvasWorkspace({
         </div>
       )}
 
-      {uiMemory.inspectorOpen && activeState && (
+      {uiMemory.inspectorOpen && !selectedEdge && activeState && (
         <section class="prototype-state-inspector" data-testid="prototype-state-inspector">
           <div class="prototype-state-title-row">
             <div>
               <span class="prototype-canvas-eyebrow">SELECTED STATE</span>
               <h3>{activeState.name}</h3>
             </div>
-            <button type="button" disabled={scope?.initialStateId === activeState.id} onClick={setInitialState}>Set Initial</button>
+            <div class="prototype-inspector-actions">
+              <button type="button" disabled={scope?.initialStateId === activeState.id} onClick={setInitialState}>Set Initial</button>
+              <button type="button" aria-label="Close state inspector" data-testid="prototype-state-inspector-close" onClick={() => onUiMemoryChange({ inspectorOpen: false })}>×</button>
+            </div>
           </div>
 
           <label class="prototype-field">
@@ -650,7 +658,10 @@ export function PrototypeCanvasWorkspace({
               <span class="prototype-canvas-eyebrow">SELECTED TRANSITION</span>
               <h3>{selectedEdge.trigger.type} → {selectedEdge.action.type}</h3>
             </div>
-            <button type="button" class="prototype-delete-state" onClick={deleteSelectedEdge}>Delete edge</button>
+            <div class="prototype-inspector-actions">
+              <button type="button" class="prototype-delete-state" onClick={deleteSelectedEdge}>Delete edge</button>
+              <button type="button" aria-label="Close transition inspector" data-testid="prototype-edge-inspector-close" onClick={() => onUiMemoryChange({ inspectorOpen: false })}>×</button>
+            </div>
           </div>
           <label class="prototype-field">
             <span>Trigger</span>

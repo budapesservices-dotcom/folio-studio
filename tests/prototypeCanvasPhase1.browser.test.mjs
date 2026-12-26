@@ -287,11 +287,11 @@ describe('Prototype Canvas Phase 1 render gate and state freeze (Chromium)', () 
         edge?.dispatchEvent(new MouseEvent('click', { bubbles: true }));
       })()`);
       await waitFor(browser, '!!document.querySelector("[data-testid=prototype-edge-inspector]")', 'transition quick inspector');
-      await browser.click('[data-testid="prototype-inspector-toggle"]');
-      await waitFor(browser, 'document.querySelector("[data-testid=prototype-inspector-toggle]")?.getAttribute("aria-expanded") === "false" && !document.querySelector("[data-testid=prototype-edge-inspector]") && !document.querySelector("[data-testid=prototype-state-inspector]")', 'hide both graph inspectors');
+      await browser.click('[data-testid="prototype-edge-inspector-close"]');
+      await waitFor(browser, '!document.querySelector("[data-testid=prototype-edge-inspector]") && !document.querySelector("[data-testid=prototype-state-inspector]")', 'close the transition inspector');
       await waitFor(browser, 'Object.values(JSON.parse(localStorage.getItem("folio.prototype-canvas.graph-ui-memory.v1") || "{}")).some((memory) => memory.inspectorOpen === false)', 'persist inspector closed state');
-      await browser.click('[data-testid="prototype-inspector-toggle"]');
-      await waitFor(browser, 'document.querySelector("[data-testid=prototype-inspector-toggle]")?.getAttribute("aria-expanded") === "true" && !!document.querySelector("[data-testid=prototype-edge-inspector]")', 'restore selected edge inspector');
+      await browser.click('[data-edge-id]');
+      await waitFor(browser, '!!document.querySelector("[data-testid=prototype-edge-inspector]")', 'reopen transition inspector from midpoint triangle');
       await browser.evaluate(`(() => {
         const button = Array.from(document.querySelectorAll('button')).find((item) => item.textContent.includes('Attach Custom Logic'));
         button?.click();
@@ -558,6 +558,8 @@ describe('Prototype Canvas Phase 1 render gate and state freeze (Chromium)', () 
       );
       await browser.click('[data-testid="prototype-canvas-toggle"]');
       await waitFor(browser, '!!document.querySelector("[data-state-id=open]")', 'seeded prototype states');
+      await browser.click('[data-testid="prototype-inspector-toggle"]');
+      await waitFor(browser, '!!document.querySelector("[data-testid=prototype-state-inspector]")', 'explicitly open the state override inspector');
 
       const hamburgerLayerSelector = await searchLayer(browser, 'Hamburger Button');
       await browser.click(hamburgerLayerSelector);

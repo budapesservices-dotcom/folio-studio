@@ -18,7 +18,7 @@ export const DEFAULT_PROTOTYPE_SCOPE_UI_MEMORY: PrototypeScopeUiMemory = Object.
   selectedStateId: null,
   selectedNodeId: null,
   selectedEdgeId: null,
-  inspectorOpen: true,
+  inspectorOpen: false,
 });
 
 const isRecord = (value: unknown): value is Record<string, unknown> =>
@@ -37,7 +37,7 @@ function normalizeMemory(value: unknown): PrototypeScopeUiMemory {
     selectedStateId: optionalId(record.selectedStateId),
     selectedNodeId: optionalId(record.selectedNodeId),
     selectedEdgeId: optionalId(record.selectedEdgeId),
-    inspectorOpen: record.inspectorOpen !== false,
+    inspectorOpen: record.inspectorOpen === true,
   };
 }
 
@@ -59,11 +59,18 @@ export function parsePrototypeScopeUiMemory(raw: string | null | undefined): Rec
 export function readPrototypeScopeUiMemory(): Record<string, PrototypeScopeUiMemory> {
   try {
     const current = localStorage.getItem('folio.prototype-canvas.graph-ui-memory.v1');
-    if (current) return parsePrototypeScopeUiMemory(current);
-    const legacy = localStorage.getItem('folio.prototype-canvas.editor-memory.v1');
-    const parsed = parsePrototypeScopeUiMemory(legacy);
-    if (legacy) localStorage.setItem('folio.prototype-canvas.graph-ui-memory.v1', JSON.stringify(parsed));
-    return parsed;
+    const stored = current
+      ? parsePrototypeScopeUiMemory(current)
+      : parsePrototypeScopeUiMemory(localStorage.getItem('folio.prototype-canvas.editor-memory.v1'));
+    // Inspector visibility is transient: reopening the workspace must never cover
+    // the design canvas merely because an older session left the inspector open.
+    const memory = Object.fromEntries(
+      Object.entries(stored).map(([scopeId, value]) => [scopeId, { ...value, inspectorOpen: false }]),
+    );
+    if (!current && Object.keys(memory).length > 0) {
+      localStorage.setItem('folio.prototype-canvas.graph-ui-memory.v1', JSON.stringify(memory));
+    }
+    return memory;
   } catch {
     return {};
   }
