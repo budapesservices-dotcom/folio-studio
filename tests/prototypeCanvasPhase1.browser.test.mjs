@@ -354,10 +354,33 @@ describe('Prototype Canvas Phase 1 render gate and state freeze (Chromium)', () 
       await waitFor(browser, '!!document.querySelector("[data-testid=prototype-state-graph]")', 'switch to transition flow graph');
       await waitFor(browser, 'JSON.parse(localStorage.getItem("folio.prototype-canvas.graph-ui-memory.v1") || "{}")[document.querySelector(".prototype-canvas-panel small").textContent]?.selectedStateId', 'scoped local artboard selection memory');
 
+      const initialGraphZoomPercent = await browser.evaluate(
+        'Number.parseFloat(document.querySelector(".prototype-graph-tools > div > span")?.textContent ?? "")',
+      );
+      expect(initialGraphZoomPercent).toBeGreaterThan(0);
       for (let zoomStep = 0; zoomStep < 6; zoomStep += 1) {
         await browser.click('[aria-label="Zoom out prototype graph"]');
       }
-      await waitFor(browser, 'document.querySelector(".prototype-graph-tools")?.textContent?.includes("53%")', 'fit both transition connector ports inside the graph viewport');
+      const expectedGraphZoomPercent = Math.round(initialGraphZoomPercent * (0.9 ** 6));
+      await waitFor(
+        browser,
+        `Number.parseFloat(document.querySelector(".prototype-graph-tools > div > span")?.textContent ?? "") === ${expectedGraphZoomPercent}`,
+        'graph zoom controls to apply six 10% reductions',
+      );
+      const graphPortBounds = await browser.evaluate(`() => {
+        const stage = document.querySelector('.prototype-graph-stage')?.getBoundingClientRect();
+        const source = document.querySelector('[data-prototype-connect-source]')?.getBoundingClientRect();
+        const target = document.querySelector('[data-prototype-connect-target]')?.getBoundingClientRect();
+        const centerInside = (rect) => Boolean(
+          stage && rect && rect.width > 0 && rect.height > 0 &&
+          rect.left + rect.width / 2 >= stage.left &&
+          rect.left + rect.width / 2 <= stage.right &&
+          rect.top + rect.height / 2 >= stage.top &&
+          rect.top + rect.height / 2 <= stage.bottom
+        );
+        return { sourceInside: centerInside(source), targetInside: centerInside(target) };
+      })()`);
+      expect(graphPortBounds).toEqual({ sourceInside: true, targetInside: true });
       const wireGesture = await browser.evaluate(`(() => {
         const scopeId = document.querySelector('.prototype-canvas-panel small')?.textContent ?? '';
         const graphMemory = JSON.parse(localStorage.getItem('folio.prototype-canvas.graph-ui-memory.v1') || '{}')[scopeId];
