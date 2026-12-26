@@ -122,3 +122,59 @@ export function createAdjacentPrototypeArtboardState(
     graphPosition: { x, y },
   };
 }
+
+
+export interface PrototypeArtboardCameraFitOptions {
+  source: { left: number; top: number; width: number; height: number };
+  prototypeOrigin: { left: number; top: number };
+  prototypeGraphPositions: readonly PrototypeArtboardGridPosition[];
+  viewport: { x: number; y: number; zoom: number };
+  viewportWidth: number;
+  viewportHeight: number;
+  minZoom: number;
+}
+export interface PrototypeArtboardCameraFitResult {
+  x: number;
+  y: number;
+  zoom: number;
+}
+
+/** Fits source Canvas + all Prototype artboards, including negative X/Y positions. */
+export function fitPrototypeArtboardViewport({
+  source, prototypeOrigin, prototypeGraphPositions, viewport,
+  viewportWidth, viewportHeight, minZoom,
+}: PrototypeArtboardCameraFitOptions): PrototypeArtboardCameraFitResult {
+  const safeInset = 16;
+  const controlBleed = 30;
+  const sourceRight = source.left + source.width;
+  const prototypeBounds = prototypeGraphPositions.map((position) => {
+    const graphXSlot = position.x / ARTBOARD_STEP_X;
+    const visualXSlot = graphXSlot < 0 ? graphXSlot - 1 : graphXSlot;
+    const left = prototypeOrigin.left + visualXSlot * (source.width + 48);
+    const top = prototypeOrigin.top + (position.y / ARTBOARD_STEP_Y) * (source.height + 48);
+    return {
+      left: left - controlBleed,
+      top: top - controlBleed,
+      right: left + source.width + controlBleed,
+      bottom: top + source.height + controlBleed,
+    };
+  });
+  const minLeft = Math.min(source.left - safeInset, ...prototypeBounds.map((b) => b.left));
+  const minTop = Math.min(source.top - safeInset, ...prototypeBounds.map((b) => b.top));
+  const maxRight = Math.max(sourceRight + safeInset, ...prototypeBounds.map((b) => b.right));
+  const maxBottom = Math.max(source.top + source.height + safeInset, ...prototypeBounds.map((b) => b.bottom));
+  const requiredWidth = Math.max(1, maxRight - minLeft);
+  const requiredHeight = Math.max(1, maxBottom - minTop);
+  const availableWidth = Math.max(120, viewportWidth - safeInset * 2);
+  const availableHeight = Math.max(120, viewportHeight - safeInset * 2);
+  const fitRatio = Math.min(1, availableWidth / requiredWidth, availableHeight / requiredHeight);
+  const zoom = Math.max(minZoom, viewport.zoom * fitRatio);
+  const ratio = zoom / viewport.zoom;
+  const targetSourceLeft = safeInset - (minLeft - source.left) * ratio;
+  const targetSourceTop = safeInset - (minTop - source.top) * ratio;
+  return {
+    x: (viewport.x - source.left) * ratio + targetSourceLeft,
+    y: (viewport.y - source.top) * ratio + targetSourceTop,
+    zoom,
+  };
+}

@@ -573,6 +573,17 @@ describe('Prototype Canvas Phase 2 — real Chromium end-to-end', () => {
         );
       });
 
+      // Opening Prototype Canvas can trigger the shared camera's CSS transform.
+      // Wait for that fit/pan transition to finish before measuring a real pointer target;
+      // otherwise CDP may dispatch to the element's previous screen position.
+      await waitFor(
+        browser,
+        '(() => { const stage = document.querySelector(".canvas-stage"); return Boolean(stage) && !stage.getAnimations().some((animation) => animation.playState === "running"); })()',
+        'shared Canvas camera transition to settle before Hover hit testing',
+        5_000,
+      );
+      await browser.evaluate('new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)))');
+
       const hoverPoint = await browser.evaluate(`(() => {
         const artboard = document.querySelector('svg.artboard[data-prototype-mode="interact"]');
         const element = artboard?.querySelector('[data-node-id="hover-trigger"]');
@@ -590,19 +601,84 @@ describe('Prototype Canvas Phase 2 — real Chromium end-to-end', () => {
       })()`);
       expect(hoverPoint.eventHandler).toBe('connected');
       expect(hoverPoint.hitNodeId).toBe('hover-trigger');
+      await browser.evaluate(`(() => {
+        window.__folioHoverPointerTrace = [];
+        for (const type of ['pointerover', 'pointermove', 'mousemove', 'pointerout', 'mouseout']) {
+          document.addEventListener(type, (event) => {
+            const target = event.target instanceof Element ? event.target : null;
+            const artboard = document.querySelector('svg.artboard[data-prototype-mode="interact"]');
+            const hit = typeof event.clientX === 'number'
+              ? document.elementFromPoint(event.clientX, event.clientY)
+              : null;
+            window.__folioHoverPointerTrace.push({
+              type: event.type,
+              targetNodeId: target?.closest('[data-node-id]')?.getAttribute('data-node-id') ?? null,
+              targetTag: target?.tagName ?? null,
+              targetClass: target?.getAttribute('class') ?? null,
+              hitNodeId: hit?.closest?.('[data-node-id]')?.getAttribute('data-node-id') ?? null,
+              hitInsideArtboard: Boolean(artboard && hit && artboard.contains(hit)),
+              x: event.clientX,
+              y: event.clientY,
+            });
+          }, true);
+        }
+      })()`);
       await measure('hover pointer dispatch', () => browser.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: hoverPoint.x, y: hoverPoint.y }));
-      await measure('pointerEnter event delivery', () => waitFor(
-        browser,
-        'document.querySelector("svg.artboard[data-prototype-mode=interact]")?.getAttribute("data-prototype-last-event-type") === "pointerEnter" && document.querySelector("svg.artboard")?.getAttribute("data-prototype-last-node-path")?.split(",").includes("hover-trigger")',
-        'Canvas to deliver pointerEnter for the actual Hover trigger node',
-        5_000,
-      ));
-      await measure('hover runtime response (max 5s)', () => waitFor(
-        browser,
-        '!document.querySelector(".artboard [data-node-id=hover-target]")',
-        'reversible Hover modifier to hide the rendered target layer',
-        5_000,
-      ));
+      try {
+        await measure('pointerEnter event delivery', () => waitFor(
+          browser,
+          'document.querySelector("svg.artboard[data-prototype-mode=interact]")?.getAttribute("data-prototype-last-event-type") === "pointerEnter" && document.querySelector("svg.artboard")?.getAttribute("data-prototype-last-node-path")?.split(",").includes("hover-trigger")',
+          'Canvas to deliver pointerEnter for the actual Hover trigger node',
+          5_000,
+        ));
+      } catch (error) {
+        const evidence = await browser.evaluate(`(() => {
+          const artboard = document.querySelector('svg.artboard[data-prototype-mode="interact"]');
+          const hit = document.elementFromPoint(${JSON.stringify(hoverPoint.x)}, ${JSON.stringify(hoverPoint.y)});
+          const node = hit?.closest?.('[data-node-id]');
+          return {
+            pointerTrace: window.__folioHoverPointerTrace?.slice(-30) ?? [],
+            artboardBounds: artboard?.getBoundingClientRect().toJSON() ?? null,
+            artboardPointerEvents: artboard ? getComputedStyle(artboard).pointerEvents : null,
+            hitNodeId: node?.getAttribute('data-node-id') ?? null,
+            hitTag: hit?.tagName ?? null,
+            hitClass: hit?.getAttribute?.('class') ?? null,
+            hitInsideArtboard: Boolean(artboard && hit && artboard.contains(hit)),
+            lastEventType: artboard?.getAttribute('data-prototype-last-event-type') ?? null,
+            lastNodePath: artboard?.getAttribute('data-prototype-last-node-path') ?? null,
+          };
+        })()`);
+        throw new Error('Hover pointer input evidence: ' + JSON.stringify(evidence) + '; original=' + String(error));
+      }
+      try {
+        await measure('hover runtime response (max 5s)', () => waitFor(
+          browser,
+          '!document.querySelector(".artboard [data-node-id=hover-target]")',
+          'reversible Hover modifier to hide the rendered target layer',
+          5_000,
+        ));
+      } catch (error) {
+        const evidence = await browser.evaluate(`(() => {
+          const artboard = document.querySelector('svg.artboard[data-prototype-mode="interact"]');
+          const target = document.querySelector('.artboard [data-node-id="hover-target"]');
+          return {
+            bridgeDebug: window.__folioPrototypeBridgeDebug?.slice(-24) ?? [],
+            lastEventType: artboard?.getAttribute('data-prototype-last-event-type') ?? null,
+            lastNodePath: artboard?.getAttribute('data-prototype-last-node-path') ?? null,
+            visibleOverrideIds: artboard?.getAttribute('data-test-visible-override-ids') ?? null,
+            target: target ? {
+              html: target.outerHTML,
+              style: target.getAttribute('style'),
+              computed: {
+                display: getComputedStyle(target).display,
+                visibility: getComputedStyle(target).visibility,
+                opacity: getComputedStyle(target).opacity,
+              },
+            } : null,
+          };
+        })()`);
+        throw new Error('Hover runtime evidence: ' + JSON.stringify(evidence) + '; original=' + String(error));
+      }
 
       const leavePoint = await browser.evaluate('(() => { const element = document.querySelector("[data-testid=main-prototype-edit-mode]"); if (!element) throw new Error("Edit Mode control is missing"); const rect = element.getBoundingClientRect(); return { x: rect.left + rect.width / 2, y: rect.top + rect.height / 2 }; })()');
       await measure('pointer-leave dispatch', () => browser.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: leavePoint.x, y: leavePoint.y }));
@@ -833,7 +909,15 @@ describe('Prototype Canvas Phase 2 — real Chromium end-to-end', () => {
       await browser.click('[data-testid="prototype-flow-toggle"]');
       await waitFor(browser, '!document.querySelector("[data-testid=prototype-state-graph]")', 'return to the Artboards workspace');
       await browser.click('[data-testid="prototype-artboard-title-open"]');
-      await browser.click('[data-testid="prototype-artboard-inspector-toggle"]');
+      await browser.evaluate(`document.querySelector('.prototype-canvas-artboard.is-selected [data-testid="prototype-artboard-inspector-toggle"]')?.scrollIntoView({ block: 'center', inline: 'center', behavior: 'instant' })`);
+      const inspectorToggleHit = await browser.evaluate(`(() => {
+        const button = document.querySelector('.prototype-canvas-artboard.is-selected [data-testid="prototype-artboard-inspector-toggle"]');
+        const rect = button?.getBoundingClientRect();
+        const hit = rect ? document.elementFromPoint(rect.left + rect.width / 2, rect.top + rect.height / 2) : null;
+        return Boolean(button && hit?.closest('button') === button);
+      })()`);
+      expect(inspectorToggleHit).toBe(true);
+      await browser.click('.prototype-canvas-artboard.is-selected [data-testid="prototype-artboard-inspector-toggle"]');
       await waitFor(
         browser,
         'document.querySelector("[data-testid=prototype-state-inspector] h3")?.textContent?.includes("Open")',

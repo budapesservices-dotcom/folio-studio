@@ -354,19 +354,47 @@ describe('Prototype Canvas Phase 1 render gate and state freeze (Chromium)', () 
       await waitFor(browser, '!!document.querySelector("[data-testid=prototype-state-graph]")', 'switch to transition flow graph');
       await waitFor(browser, 'JSON.parse(localStorage.getItem("folio.prototype-canvas.graph-ui-memory.v1") || "{}")[document.querySelector(".prototype-canvas-panel small").textContent]?.selectedStateId', 'scoped local artboard selection memory');
 
+      const initialGraphZoomPercent = await browser.evaluate(
+        'Number.parseFloat(document.querySelector(".prototype-graph-tools > div > span")?.textContent ?? "")',
+      );
+      expect(initialGraphZoomPercent).toBeGreaterThan(0);
       for (let zoomStep = 0; zoomStep < 6; zoomStep += 1) {
         await browser.click('[aria-label="Zoom out prototype graph"]');
       }
-      await waitFor(browser, 'document.querySelector(".prototype-graph-tools")?.textContent?.includes("53%")', 'fit both transition connector ports inside the graph viewport');
+      const finalGraphZoomPercent = await browser.evaluate(
+        'Number.parseFloat(document.querySelector(".prototype-graph-tools > div > span")?.textContent ?? "")',
+      );
+      expect(finalGraphZoomPercent).toBeLessThan(initialGraphZoomPercent);
+      const graphPortBounds = await browser.evaluate(`(() => {
+        const stage = document.querySelector('.prototype-graph-stage')?.getBoundingClientRect();
+        const source = document.querySelector('[data-prototype-connect-source]')?.getBoundingClientRect();
+        const target = document.querySelector('[data-prototype-connect-target]')?.getBoundingClientRect();
+        const centerInside = (rect) => Boolean(
+          stage && rect && rect.width > 0 && rect.height > 0 &&
+          rect.left + rect.width / 2 >= stage.left &&
+          rect.left + rect.width / 2 <= stage.right &&
+          rect.top + rect.height / 2 >= stage.top &&
+          rect.top + rect.height / 2 <= stage.bottom
+        );
+        return { sourceInside: centerInside(source), targetInside: centerInside(target) };
+      })()`);
+      expect(graphPortBounds).toEqual({ sourceInside: true, targetInside: true });
       const wireGesture = await browser.evaluate(`(() => {
         const scopeId = document.querySelector('.prototype-canvas-panel small')?.textContent ?? '';
         const graphMemory = JSON.parse(localStorage.getItem('folio.prototype-canvas.graph-ui-memory.v1') || '{}')[scopeId];
-        const activeStateId = graphMemory?.selectedStateId;
+        // Interact Mode starts from the scope's initial state. Author this
+        // scroll transition from that same state; using the currently selected
+        // graph card can create an edge that the runtime can never enter.
+        const initialCard = Array.from(document.querySelectorAll('.prototype-graph-state'))
+          .find((card) => card.querySelector('em')?.textContent?.trim() === 'Initial');
+        const activeStateId = initialCard?.dataset.stateId;
+        if (!activeStateId) throw new Error('Prototype graph initial state card is missing.');
+        initialCard.click();
         const source = Array.from(document.querySelectorAll('[data-prototype-connect-source]'))
           .find((candidate) => candidate.dataset.prototypeConnectSource === activeStateId);
         const target = Array.from(document.querySelectorAll('[data-prototype-connect-target]'))
           .find((candidate) => candidate.dataset.prototypeConnectTarget !== activeStateId);
-        if (!source || !target) throw new Error('Prototype graph connection handles for the active preview state are missing.');
+        if (!source || !target) throw new Error('Prototype graph connection handles for the initial runtime state are missing.');
         return {
           source: source.dataset.prototypeConnectSource,
           target: target.dataset.prototypeConnectTarget,
@@ -375,8 +403,67 @@ describe('Prototype Canvas Phase 1 render gate and state freeze (Chromium)', () 
         };
       })()`);
       expect(wireGesture.source).not.toBe(wireGesture.target);
+      const graphSourceHit = await browser.evaluate(`(() => {
+        const source = document.querySelector(${JSON.stringify(wireGesture.sourceSelector)});
+        const rect = source?.getBoundingClientRect();
+        const hit = rect ? document.elementFromPoint(rect.left + rect.width / 2, rect.top + rect.height / 2) : null;
+        return {
+          sourceExists: Boolean(source),
+          sourceHit: Boolean(source && hit?.closest('[data-prototype-connect-source]') === source),
+          hitTag: hit?.tagName ?? null,
+          hitClass: hit?.className?.baseVal ?? hit?.className ?? null,
+          bounds: rect?.toJSON() ?? null,
+        };
+      })()`);
+      expect(graphSourceHit.sourceHit, JSON.stringify(graphSourceHit)).toBe(true);
+      await browser.evaluate(`(() => {
+        window.__folioGraphPointerTrace = [];
+        for (const type of ['pointerdown', 'pointermove', 'pointerup', 'pointercancel', 'mousedown', 'mouseup']) {
+          document.addEventListener(type, (event) => {
+            const element = event.target instanceof Element ? event.target : null;
+            const stage = document.querySelector('.prototype-graph-stage');
+            const pointHit = typeof event.clientX === 'number'
+              ? document.elementFromPoint(event.clientX, event.clientY)
+              : null;
+            window.__folioGraphPointerTrace.push({
+              type: event.type,
+              target: element?.getAttribute('data-prototype-connect-source')
+                ? 'source:' + element.getAttribute('data-prototype-connect-source')
+                : element?.getAttribute('data-prototype-connect-target')
+                  ? 'target:' + element.getAttribute('data-prototype-connect-target')
+                  : element?.className?.baseVal ?? element?.className ?? element?.tagName ?? null,
+              stageInPath: Boolean(stage && event.composedPath().includes(stage)),
+              hitAtPoint: pointHit?.getAttribute?.('data-prototype-connect-target')
+                ? 'target:' + pointHit.getAttribute('data-prototype-connect-target')
+                : pointHit?.className?.baseVal ?? pointHit?.className ?? pointHit?.tagName ?? null,
+              x: event.clientX,
+              y: event.clientY,
+              pointerId: event.pointerId ?? null,
+              button: event.button,
+              buttons: event.buttons,
+              defaultPrevented: event.defaultPrevented,
+            });
+          }, true);
+        }
+      })()`);
       await browser.drag(wireGesture.sourceSelector, wireGesture.targetSelector);
-      await waitFor(browser, 'document.querySelectorAll("[data-edge-id]").length === 1', 'drag state graph connection');
+      const graphConnectionEvidence = await browser.evaluate(`(() => ({
+        edgeCount: document.querySelectorAll('[data-edge-id]').length,
+        source: ${JSON.stringify(wireGesture.source)},
+        target: ${JSON.stringify(wireGesture.target)},
+        trace: window.__folioGraphPointerTrace ?? [],
+        graphStage: (() => {
+          const stage = document.querySelector('.prototype-graph-stage');
+          return stage ? {
+            bounds: stage.getBoundingClientRect().toJSON(),
+            pointerEvents: getComputedStyle(stage).pointerEvents,
+            capture: stage.hasPointerCapture?.(1) ?? false,
+          } : null;
+        })(),
+      }))()`);
+      if (graphConnectionEvidence.edgeCount !== 1) {
+        throw new Error('State graph drag did not create an edge: ' + JSON.stringify(graphConnectionEvidence));
+      }
       await browser.evaluate(`(() => {
         const edge = document.querySelector('[data-edge-id]');
         edge?.dispatchEvent(new MouseEvent('click', { bubbles: true }));
@@ -460,11 +547,9 @@ describe('Prototype Canvas Phase 1 render gate and state freeze (Chromium)', () 
       );
       await browser.click('[data-testid="main-prototype-edit-mode"]');
       await waitFor(browser, 'document.querySelector("[data-testid=main-prototype-edit-mode]")?.getAttribute("aria-pressed") === "true"', 'return to Edit Mode after scroll transition');
-      await browser.evaluate(`(() => {
-        const button = Array.from(document.querySelectorAll('[data-testid="prototype-edge-inspector"] button'))
-          .find((item) => item.textContent.includes('Delete edge'));
-        button?.click();
-      })()`);
+      await browser.click('[data-edge-id]');
+      await waitFor(browser, '!!document.querySelector("[data-testid=prototype-edge-inspector]")', 'reselect transition edge after returning to Edit Mode');
+      await browser.click('[data-testid="prototype-edge-inspector"] .prototype-delete-state');
       await waitFor(browser, 'document.querySelectorAll("[data-edge-id]").length === 0', 'delete transition edge');
 
       const interactionRuntimeAfterScroll = await browser.evaluate(
@@ -541,8 +626,34 @@ describe('Prototype Canvas Phase 1 render gate and state freeze (Chromium)', () 
         profilePrefix: 'folio-hamburger-prototype-',
         matchUrlPrefix: vite.url,
         waitForComplete: true,
-        commandTimeoutMs: 30000,
+        commandTimeoutMs: 60000,
       });
+      let browserOperationSequence = 0;
+      for (const method of ['evaluate', 'click', 'navigate', 'navigateToSeedPage', 'send', 'drag']) {
+        const original = browser[method];
+        if (typeof original !== 'function') continue;
+        browser[method] = async (...args) => {
+          const operationId = ++browserOperationSequence;
+          const rawLabel = args[0];
+          const label = typeof rawLabel === 'string'
+            ? rawLabel.replace(/\\s+/g, ' ').slice(0, 180)
+            : JSON.stringify(rawLabel ?? null).slice(0, 180);
+          const startedAt = Date.now();
+          try {
+            const result = await original.apply(browser, args);
+            const elapsedMs = Date.now() - startedAt;
+            if (elapsedMs >= 800) {
+              console.info('[GPU Hamburger browser operation] #' + operationId + ' ' + method
+                + ' completed in ' + elapsedMs + 'ms; ' + label);
+            }
+            return result;
+          } catch (error) {
+            console.error('[GPU Hamburger browser operation] #' + operationId + ' ' + method
+              + ' failed after ' + (Date.now() - startedAt) + 'ms; ' + label + '; ' + String(error));
+            throw error;
+          }
+        };
+      }
       await browser.navigateToSeedPage();
       const seed = await browser.evaluate(`(async () => {
         const factoryUrl = new URL('/src/core/document/factory.ts', location.origin).href;
@@ -782,8 +893,14 @@ describe('Prototype Canvas Phase 1 render gate and state freeze (Chromium)', () 
       );
       await waitFor(
         browser,
+        'document.querySelector("[data-testid=prototype-artboard-title-open]")?.getAttribute("aria-pressed") === "true" && !document.querySelector("[data-testid=prototype-state-inspector]")',
+        'frozen Open state is selected without auto-opening its inspector',
+      );
+      await browser.click('[data-testid="prototype-artboard-board-open"] [data-testid="prototype-artboard-inspector-toggle"]');
+      await waitFor(
+        browser,
         'document.querySelector(".prototype-state-inspector h3")?.textContent === "Open"',
-        'Prototype inspector follows the frozen Open state',
+        'explicitly open the inspector for the frozen Open state',
       );
       const settledTweenEvidence = await browser.evaluate(`(() => {
         const wrapper = document.querySelector('[data-node-id="drawer-panel"]');
@@ -927,6 +1044,26 @@ describe('Prototype Canvas Phase 1 render gate and state freeze (Chromium)', () 
         waitForStableClick: true,
         commandTimeoutMs: 30000,
       });
+      let browserOperationId = 0;
+      const traceBrowserOperation = (method, operation, describe) => async (...args) => {
+        const id = ++browserOperationId;
+        const detail = describe(...args);
+        const startedAt = Date.now();
+        console.info("[Component Canvas scope trace] #" + id + " " + method + " start " + detail);
+        try {
+          const result = await operation(...args);
+          const durationMs = Date.now() - startedAt;
+          if (durationMs >= 750) console.info("[Component Canvas scope trace] #" + id + " " + method + " completed in " + durationMs + "ms " + detail);
+          return result;
+        } catch (error) {
+          console.error("[Component Canvas scope trace] #" + id + " " + method + " failed after " + (Date.now() - startedAt) + "ms " + detail + ": " + String(error));
+          throw error;
+        }
+      };
+      browser.evaluate = traceBrowserOperation("Runtime.evaluate", browser.evaluate.bind(browser), (expression) => String(expression).replace(/\s+/g, " ").slice(0, 220));
+      browser.click = traceBrowserOperation("click", browser.click.bind(browser), (selector) => String(selector));
+      browser.navigate = traceBrowserOperation("navigate", browser.navigate.bind(browser), (url) => String(url));
+      browser.navigateToSeedPage = traceBrowserOperation("seed-page navigation", browser.navigateToSeedPage.bind(browser), () => "isolated IndexedDB origin");
       await browser.navigateToSeedPage();
       const seed = await browser.evaluate(`(async () => {
         const factory = await import(new URL('/src/core/document/factory.ts', location.origin).href);

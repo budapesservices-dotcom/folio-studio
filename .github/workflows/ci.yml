@@ -63,7 +63,8 @@ jobs:
           BASELINE_DIR="$RUNNER_TEMP/folio-phase1-baseline"
           git worktree add --detach "$BASELINE_DIR" "$BASELINE_SHA"
           npm --prefix "$BASELINE_DIR" ci --no-audit --no-fund
-          npm --prefix "$BASELINE_DIR" run build
+          npm --prefix "$BASELINE_DIR" run check
+          node scripts/build-baseline-for-chunk-audit.mjs "$BASELINE_DIR"
           node scripts/measure-production-chunks.mjs "$BASELINE_DIR/dist" "$RUNNER_TEMP/folio-chunks-before.json"
           node scripts/measure-production-chunks.mjs dist "$RUNNER_TEMP/folio-chunks-after.json"
           node scripts/compare-production-chunks.mjs "$RUNNER_TEMP/folio-chunks-before.json" "$RUNNER_TEMP/folio-chunks-after.json"

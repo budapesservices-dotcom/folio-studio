@@ -1,7 +1,7 @@
 import { lazy, Suspense } from 'preact/compat';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'preact/hooks';
 import type { AssetReference, ComponentDefinition, DesignTokenCollection, FolioDocument, PrototypeScopeAST, PrototypeScopeKind, PrototypeStateDef, PrototypeTransitionEdge, PrototypeTrigger, PrototypeAction } from '../../core/document/types';
-import { createAdjacentPrototypeArtboardState, createInitialPrototypeArtboardState, getAvailablePrototypeArtboardDirections, type PrototypeArtboardDirection } from './prototypeArtboardLayout';
+import { createAdjacentPrototypeArtboardState, createInitialPrototypeArtboardState, fitPrototypeArtboardViewport, getAvailablePrototypeArtboardDirections, type PrototypeArtboardDirection } from './prototypeArtboardLayout';
 import type { PrototypeScopeUiMemory } from './prototypeScopeUiMemory';
 import type { MainCanvasCommandClient } from '../mainCanvasCommandClient';
 import { PrototypeCanvasArtboard } from './PrototypeCanvasArtboard';
@@ -164,29 +164,38 @@ export function PrototypeCanvasWorkspace({
 
   useLayoutEffect(() => {
     if (!sourceBoard || cameraFitAppliedRef.current === scopeId) return;
+
+    // Wait for the scope's first persisted state. Empty scopes create that state
+    // in an effect; fitting before it exists would permanently skip the fit.
+    const states = Object.values(scope?.states ?? {});
+    if (states.length === 0) return;
+
     cameraFitAppliedRef.current = scopeId;
-    // Fit to the true visible right edge (window + scroll viewport), including
-    // the 14px protruding right control and the 16px safety inset on each side.
-    // A FloatingWindow can be wider than the browser, so clientWidth alone is not
-    // proof that the board controls are actually visible to elementFromPoint().
-    const requiredWidth = sourceBoard.left + sourceBoard.width + 30;
-    const availableWidth = Math.max(200, sourceBoard.viewportWidth);
-    const fitRatio = Math.min(1, availableWidth / Math.max(1, requiredWidth));
-    const nextZoom = Math.max(MIN_CANVAS_ZOOM, sharedViewport.zoom * fitRatio);
-    const ratio = nextZoom / sharedViewport.zoom;
-    const nextViewport = {
-      x: (sharedViewport.x - sourceBoard.sourceLeft) * ratio + 16,
-      y: sharedViewport.y + sourceBoard.sourceTop * (1 - ratio),
-      zoom: nextZoom,
-    };
+
+    // Fit the complete source + Prototype union, including artboards added
+    // above or left of the source. The helper includes all four edge controls.
+    const nextViewport = fitPrototypeArtboardViewport({
+      source: {
+        left: sourceBoard.sourceLeft,
+        top: sourceBoard.sourceTop,
+        width: sourceBoard.width,
+        height: sourceBoard.height,
+      },
+      prototypeOrigin: { left: sourceBoard.left, top: sourceBoard.top },
+      prototypeGraphPositions: states.map((state) => state.graphPosition),
+      viewport: sharedViewport,
+      viewportWidth: sourceBoard.viewportWidth,
+      viewportHeight: sourceBoard.viewportHeight,
+      minZoom: MIN_CANVAS_ZOOM,
+    });
     if (Math.abs(nextViewport.x - sharedViewport.x) > 0.5 ||
         Math.abs(nextViewport.y - sharedViewport.y) > 0.5 ||
         Math.abs(nextViewport.zoom - sharedViewport.zoom) > 0.001) {
-      // Reveal the source and first Prototype artboard together using the one
-      // existing Canvas camera. The adjustment happens once per mounted scope.
+      // Reveal the source and initial Prototype artboards with the one existing
+      // Canvas camera. Subsequent user pan/zoom is left entirely under their control.
       onSharedViewportChange(nextViewport);
     }
-  }, [sourceBoard, scopeId, sharedViewport.x, sharedViewport.y, sharedViewport.zoom, onSharedViewportChange]);
+  }, [sourceBoard, scope?.states, scopeId, sharedViewport.x, sharedViewport.y, sharedViewport.zoom, onSharedViewportChange]);
 
   useEffect(() => {
     const previous = previewSyncIdentityRef.current;
@@ -281,7 +290,7 @@ export function PrototypeCanvasWorkspace({
       const target = event.target;
       if (!(target instanceof Element)) return;
       if (target.closest(
-        '.prototype-artboard-inspector-toggle, .prototype-state-inspector, .prototype-graph-edge-inspector-trigger',
+        '.prototype-artboard-inspector-toggle, .prototype-state-inspector, .prototype-graph-edge-inspector-trigger, .prototype-edge-logic-overlay',
       )) return;
       onUiMemoryChange({ inspectorOpen: false });
     };
@@ -568,7 +577,7 @@ export function PrototypeCanvasWorkspace({
           data-testid="prototype-canvas-chrome"
           style={{
             left: '8px',
-            top: `${Math.max(8, sourceBoard.top - 34)}px`,
+            top: `${Math.max(8, sourceBoard.top - 48)}px`,
           }}
         >
           <header class="prototype-canvas-header">
