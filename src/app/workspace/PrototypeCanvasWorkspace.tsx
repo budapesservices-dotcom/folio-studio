@@ -93,9 +93,11 @@ export function PrototypeCanvasWorkspace({
   const [externalUrlDraft, setExternalUrlDraft] = useState('https://example.com');
   const [showFlowGraph, setShowFlowGraph] = useState(false);
   const autoCreatedScopeRef = useRef<string | null>(null);
+  const cameraFitAppliedRef = useRef<string | null>(null);
   const panelRef = useRef<HTMLDivElement | null>(null);
   const [sourceBoard, setSourceBoard] = useState<{
-    left: number; top: number; width: number; height: number; viewportWidth: number; viewportHeight: number;
+    left: number; top: number; sourceLeft: number; sourceTop: number;
+    width: number; height: number; viewportWidth: number; viewportHeight: number;
   } | null>(null);
 
   useEffect(() => {
@@ -117,6 +119,8 @@ export function PrototypeCanvasWorkspace({
       const next = {
         left: sourceRect.right - panelRect.left + 48,
         top: sourceRect.top - panelRect.top,
+        sourceLeft: sourceRect.left - panelRect.left,
+        sourceTop: sourceRect.top - panelRect.top,
         width: sourceRect.width,
         height: sourceRect.height,
         viewportWidth: scrollArea.clientWidth,
@@ -125,6 +129,8 @@ export function PrototypeCanvasWorkspace({
       setSourceBoard((previous) => previous &&
         Math.abs(previous.left - next.left) < 0.25 &&
         Math.abs(previous.top - next.top) < 0.25 &&
+        Math.abs(previous.sourceLeft - next.sourceLeft) < 0.25 &&
+        Math.abs(previous.sourceTop - next.sourceTop) < 0.25 &&
         Math.abs(previous.width - next.width) < 0.25 &&
         Math.abs(previous.height - next.height) < 0.25 &&
         previous.viewportWidth === next.viewportWidth &&
@@ -150,6 +156,28 @@ export function PrototypeCanvasWorkspace({
       window.removeEventListener('resize', updateSourceBoard);
     };
   }, [workspace, sharedViewport.x, sharedViewport.y, sharedViewport.zoom, document.width, document.height, scopeId]);
+
+  useLayoutEffect(() => {
+    if (!sourceBoard || cameraFitAppliedRef.current === scopeId) return;
+    cameraFitAppliedRef.current = scopeId;
+    const requiredWidth = sourceBoard.width * 2 + 48;
+    const availableWidth = Math.max(200, sourceBoard.viewportWidth - 32);
+    const fitRatio = Math.min(1, availableWidth / Math.max(1, requiredWidth));
+    const nextZoom = Math.max(0.25, sharedViewport.zoom * fitRatio);
+    const ratio = nextZoom / sharedViewport.zoom;
+    const nextViewport = {
+      x: (sharedViewport.x - sourceBoard.sourceLeft) * ratio + 16,
+      y: sharedViewport.y + sourceBoard.sourceTop * (1 - ratio),
+      zoom: nextZoom,
+    };
+    if (Math.abs(nextViewport.x - sharedViewport.x) > 0.5 ||
+        Math.abs(nextViewport.y - sharedViewport.y) > 0.5 ||
+        Math.abs(nextViewport.zoom - sharedViewport.zoom) > 0.001) {
+      // Reveal the source and first Prototype artboard together using the one
+      // existing Canvas camera. The adjustment happens once per mounted scope.
+      onSharedViewportChange(nextViewport);
+    }
+  }, [sourceBoard, scopeId, sharedViewport.x, sharedViewport.y, sharedViewport.zoom, onSharedViewportChange]);
 
   useEffect(() => {
     const previous = previewSyncIdentityRef.current;
@@ -552,8 +580,11 @@ export function PrototypeCanvasWorkspace({
       ) : (
         <>
           {sourceBoard && stateEntries.map((state) => {
-            const boardLeft = sourceBoard.left + sourceBoard.width + 48
-              + (state.graphPosition.x / 440) * (sourceBoard.width + 48);
+            const graphXSlot = state.graphPosition.x / 440;
+            // The active source Canvas is outside the Prototype board set. Reserve
+            // its footprint so a new "left" artboard never covers the source design.
+            const visualXSlot = graphXSlot < 0 ? graphXSlot - 1 : graphXSlot;
+            const boardLeft = sourceBoard.left + (visualXSlot * (sourceBoard.width + 48));
             const boardTop = sourceBoard.top
               + (state.graphPosition.y / 300) * (sourceBoard.height + 48);
             const selected = activeStateId === state.id;
