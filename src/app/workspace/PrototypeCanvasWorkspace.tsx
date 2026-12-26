@@ -696,6 +696,7 @@ export function PrototypeCanvasWorkspace({
       ref={panelRef}
       class="prototype-canvas-panel prototype-canvas-overlay"
       data-testid="prototype-canvas-panel"
+      data-scope-id={scopeId}
       aria-label="Prototype Canvas"
       style={sourceBoard ? {
         left: '0px',

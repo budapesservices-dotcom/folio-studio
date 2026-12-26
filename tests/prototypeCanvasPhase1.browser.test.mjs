@@ -268,91 +268,89 @@ describe('Prototype Canvas Phase 1 render gate and state freeze (Chromium)', () 
       expect(chunksAfter.length).toBeGreaterThan(0);
 
       await waitFor(browser, 'document.querySelectorAll(".prototype-canvas-artboard[data-state-id]").length === 1', 'automatic first visual artboard');
-      const artboardSurfaceEvidence = await browser.evaluate(`(() => {
+      const dockEvidence = await browser.evaluate(() => {
         const panel = document.querySelector('[data-testid="prototype-canvas-panel"]');
         const source = panel?.closest('.canvas-scroll-area')?.querySelector('.canvas-stage svg.artboard[data-workspace="main"]');
-        const prototype = panel?.querySelector('svg.prototype-canvas-artboard-svg');
-        const bounds = prototype?.getBoundingClientRect();
-        const controls = {
-          up: panel?.querySelector('[data-testid^="prototype-add-state-up-"]'),
-          left: panel?.querySelector('[data-testid^="prototype-add-state-left-"]'),
-          right: panel?.querySelector('[data-testid^="prototype-add-state-right-"]'),
-          down: panel?.querySelector('[data-testid^="prototype-add-state-down-"]'),
-        };
-        const center = (element) => {
-          const rect = element?.getBoundingClientRect();
-          return rect ? { x: rect.left + rect.width / 2, y: rect.top + rect.height / 2 } : null;
-        };
-        const right = controls.right?.getBoundingClientRect();
-        const left = controls.left?.getBoundingClientRect();
-        const up = controls.up?.getBoundingClientRect();
-        const down = controls.down?.getBoundingClientRect();
+        const projection = panel?.querySelector('svg.prototype-canvas-artboard-svg');
+        const sourceRect = source?.getBoundingClientRect();
+        const projectionRect = projection?.getBoundingClientRect();
+        const dock = panel?.querySelector('[data-testid="prototype-floating-dock"]');
+        const dockRect = dock?.getBoundingClientRect();
+        const frame = panel?.querySelector('.prototype-dock-preview-frame');
+        const frameRect = frame?.getBoundingClientRect();
         return {
-          separateSurface: Boolean(source && prototype && source !== prototype && bounds && bounds.width > 0 && bounds.height > 0),
-          scope: panel?.querySelector('header small')?.textContent ?? null,
-          allFourControls: Object.values(controls).every(Boolean),
-          sourceSideControlSuppressed: !controls.left,
-          rightAttached: Boolean(right && bounds && Math.abs((right.left + right.width / 2) - bounds.right) < 20),
-          leftAttached: Boolean(left && bounds && Math.abs((left.left + left.width / 2) - bounds.left) < 20),
-          topAttached: Boolean(up && bounds && Math.abs((up.top + up.height / 2) - bounds.top) < 20),
-          bottomAttached: Boolean(down && bounds && Math.abs((down.top + down.height / 2) - bounds.bottom) < 20),
-          legacyInspectorMenu: Boolean(panel?.querySelector('[data-testid="prototype-inspector-toggle"]')),
-          stateTabs: Boolean(panel?.querySelector('[data-testid="prototype-artboard-state-strip"]')),
+          source: sourceRect ? { width: sourceRect.width, height: sourceRect.height } : null,
+          projection: projectionRect ? { width: projectionRect.width, height: projectionRect.height } : null,
+          parentDimensions: (() => {
+            const board = panel?.querySelector('.prototype-dock-active-artboard');
+            return board ? [board.getAttribute('data-parent-width'), board.getAttribute('data-parent-height')] : null;
+          })(),
+          dockState: dock?.getAttribute('data-dock-state') ?? null,
+          dockHeight: dockRect?.height ?? null,
+          dockBottomGap: dockRect ? window.innerHeight - dockRect.bottom : null,
+          dockWidth: dockRect?.width ?? null,
+          viewportWidth: window.innerWidth,
+          frame: frameRect ? { width: frameRect.width, height: frameRect.height } : null,
+          noSpatialPlusControls: !panel?.querySelector('.prototype-artboard-edge-controls'),
         };
-      })()`);
-      expect(artboardSurfaceEvidence).toMatchObject({
-        separateSurface: true,
-        allFourControls: false,
-        sourceSideControlSuppressed: true,
-        rightAttached: true,
-        leftAttached: false,
-        topAttached: true,
-        bottomAttached: true,
-        legacyInspectorMenu: false,
-        stateTabs: false,
       });
-      await browser.evaluate(`() => {
-        const button = document.querySelector('.prototype-canvas-artboard[data-state-id] [data-testid^="prototype-add-state-right-"]');
-        button?.scrollIntoView({ block: 'center', inline: 'center', behavior: 'instant' });
-      }`);
-      const addControlEvidence = await browser.evaluate(`(() => {
-        const board = document.querySelector('.prototype-canvas-artboard[data-state-id]');
-        const button = board?.querySelector('[data-testid^="prototype-add-state-right-"]');
-        const rect = button?.getBoundingClientRect();
-        const hit = rect ? document.elementFromPoint(rect.left + rect.width / 2, rect.top + rect.height / 2) : null;
-        return {
-          boardId: board?.getAttribute('data-state-id') ?? null,
-          buttonTestId: button?.getAttribute('data-testid') ?? null,
-          present: Boolean(button),
-          disabled: button?.disabled ?? null,
-          bounds: rect ? { left: rect.left, top: rect.top, right: rect.right, bottom: rect.bottom, width: rect.width, height: rect.height } : null,
-          viewport: { width: window.innerWidth, height: window.innerHeight },
-          scrollArea: (() => { const area = document.querySelector('.canvas-scroll-area'); const r = area?.getBoundingClientRect(); return r ? { left: r.left, right: r.right, top: r.top, bottom: r.bottom, clientWidth: area.clientWidth } : null; })(),
-          panel: (() => { const element = document.querySelector('[data-testid=prototype-canvas-panel]'); const r = element?.getBoundingClientRect(); return r ? { left: r.left, right: r.right, width: r.width } : null; })(),
-          pointerEvents: button ? getComputedStyle(button).pointerEvents : null,
-          hitTag: hit?.tagName ?? null,
-          hitTestId: hit?.closest('button')?.getAttribute('data-testid') ?? null,
-          preactListenerKeys: button ? Object.keys(button).filter((key) => key.toLowerCase().includes('listener')) : [],
-          preactClickHandler: typeof button?._listeners?.click === 'function',
-        };
-      })()`);
-      expect(addControlEvidence.present).toBe(true);
-      expect(addControlEvidence.disabled).toBe(false);
-      expect(addControlEvidence.pointerEvents).toBe('auto');
-      expect(addControlEvidence.hitTestId, JSON.stringify(addControlEvidence)).toBe(addControlEvidence.buttonTestId);
-      await browser.click('[data-testid="' + addControlEvidence.buttonTestId + '"]');
-      await waitFor(browser, 'document.querySelectorAll(".prototype-canvas-artboard[data-state-id]").length === 2', 'second artboard created to the right');
-      const sharedSideControls = await browser.evaluate(
-        '(() => { const boards = Array.from(document.querySelectorAll(".prototype-canvas-artboard[data-state-id]"));' +
-        'const first = boards.find((board) => board.getAttribute("data-state-id") === ' + JSON.stringify(addControlEvidence.boardId) + ');' +
-        'const second = boards.find((board) => board !== first);' +
-        'const has = (board, direction) => Boolean(board?.querySelector("[data-testid^=prototype-add-state-" + direction + "-]"));' +
-        'return { firstRightRemoved: !has(first, "right"), secondLeftRemoved: !has(second, "left"), secondHasRemainingThree: ["up", "right", "down"].every((direction) => has(second, direction)) }; })()'
+      expect(dockEvidence.source).toEqual(dockEvidence.projection);
+      expect(dockEvidence.parentDimensions).toEqual([
+        String(await browser.evaluate('Number(document.querySelector(".canvas-stage svg.artboard[data-workspace=main]")?.getAttribute("viewBox")?.split(" ")[2] ?? 0)')),
+        String(await browser.evaluate('Number(document.querySelector(".canvas-stage svg.artboard[data-workspace=main]")?.getAttribute("viewBox")?.split(" ")[3] ?? 0)')),
+      ]);
+      expect(dockEvidence.dockState).toBe('expanded');
+      expect(dockEvidence.dockHeight).toBe(104);
+      expect(Math.abs(dockEvidence.dockBottomGap - 16)).toBeLessThanOrEqual(1);
+      expect(dockEvidence.dockWidth).toBeLessThanOrEqual(dockEvidence.viewportWidth * 0.72 + 1);
+      expect(dockEvidence.frame).toEqual({ width: 88, height: 56 });
+      expect(dockEvidence.noSpatialPlusControls).toBe(true);
+
+      const sourceStateId = await browser.evaluate(
+        'document.querySelector(".prototype-dock-state-card")?.getAttribute("data-state-id")',
       );
-      expect(sharedSideControls).toEqual({ firstRightRemoved: true, secondLeftRemoved: true, secondHasRemainingThree: true });
+      expect(sourceStateId).toBeTruthy();
+      await browser.click('[data-testid="prototype-dock-add"]');
+      await waitFor(browser, '!!document.querySelector(".prototype-dock-add-menu")', 'dock quick-add menu');
+      await browser.click('.prototype-dock-add-menu button:first-child');
+      await waitFor(browser, 'document.querySelectorAll(".prototype-dock-state-card").length === 2', 'hover modifier created from dock');
+      const branchEvidence = await browser.evaluate(() => {
+        const panel = document.querySelector('[data-testid="prototype-canvas-panel"]');
+        const cards = Array.from(panel?.querySelectorAll('.prototype-dock-state-card') ?? []);
+        const active = panel?.querySelector('.prototype-dock-active-artboard');
+        const saved = JSON.parse(localStorage.getItem('folio.prototype-canvas.graph-ui-memory.v1') || '{}');
+        const scopeId = panel?.getAttribute('data-scope-id');
+        const transitions = Array.from(panel?.querySelectorAll('.prototype-dock-state-card') ?? []);
+        return {
+          cards: cards.length,
+          selectedStateId: saved[scopeId]?.selectedStateId ?? null,
+          activeLayer: active?.getAttribute('data-state-layer') ?? null,
+          activeStateId: active?.getAttribute('data-state-id') ?? null,
+          dockStillExpanded: panel?.querySelector('[data-testid="prototype-floating-dock"]')?.getAttribute('data-dock-state') === 'expanded',
+          branchBadge: Boolean(panel?.querySelector('.prototype-dock-branch-badge')),
+          // The branch has a Hover transition in the canonical scope; graph view exposes it below.
+          stateIds: cards.map((card) => card.getAttribute('data-state-id')),
+        };
+      });
+      expect(branchEvidence.cards).toBe(2);
+      expect(branchEvidence.activeLayer).toBe('modifier');
+      expect(branchEvidence.activeStateId).toBe(branchEvidence.selectedStateId);
+      expect(branchEvidence.dockStillExpanded).toBe(true);
+      expect(branchEvidence.stateIds).toContain(sourceStateId);
+
+      await browser.click('[data-testid="prototype-dock-collapse"]');
+      await waitFor(browser, 'document.querySelector("[data-testid=prototype-floating-dock]")?.getAttribute("data-dock-state") === "resting"', 'Resting Pill');
+      const foldedEvidence = await browser.evaluate(() => ({
+        pillHeight: document.querySelector('[data-testid="prototype-floating-dock"]')?.getBoundingClientRect().height ?? null,
+        stateCardsUnmounted: !document.querySelector('.prototype-dock-state-card'),
+        addMenuUnmounted: !document.querySelector('.prototype-dock-add-menu'),
+      }));
+      expect(foldedEvidence).toEqual({ pillHeight: 32, stateCardsUnmounted: true, addMenuUnmounted: true });
+      await browser.click('[data-testid="prototype-dock-expand"]');
+      await waitFor(browser, 'document.querySelectorAll(".prototype-dock-state-card").length === 2', 'Expanded Dock after Resting Pill');
       await browser.click('[data-testid="prototype-flow-toggle"]');
       await waitFor(browser, '!!document.querySelector("[data-testid=prototype-state-graph]")', 'switch to transition flow graph');
-      await waitFor(browser, 'JSON.parse(localStorage.getItem("folio.prototype-canvas.graph-ui-memory.v1") || "{}")[document.querySelector(".prototype-canvas-panel small").textContent]?.selectedStateId', 'scoped local artboard selection memory');
+      await waitFor(browser, 'JSON.parse(localStorage.getItem("folio.prototype-canvas.graph-ui-memory.v1") || "{}")[document.querySelector("[data-testid=prototype-canvas-panel]").getAttribute("data-scope-id")]?.selectedStateId', 'scoped local artboard selection memory');
 
       const initialGraphZoomPercent = await browser.evaluate(
         'Number.parseFloat(document.querySelector(".prototype-graph-tools > div > span")?.textContent ?? "")',
@@ -808,7 +806,7 @@ describe('Prototype Canvas Phase 1 render gate and state freeze (Chromium)', () 
         };
       })()`);
       expect(sourceAfterBoardSelection).toEqual(sourceBeforeBoardSelection);
-      await browser.click('[data-testid="prototype-artboard-board-open"] [data-testid="prototype-artboard-inspector-toggle"]');
+      await browser.click('[data-testid="prototype-artboard-inspector-toggle-open"]');
       await waitFor(browser, '!!document.querySelector("[data-testid=prototype-state-inspector]")', 'explicitly open the state override inspector');
 
       const hamburgerLayerSelector = await searchLayer(browser, 'Hamburger Button');

@@ -137,7 +137,8 @@ export function PrototypeFloatingStateDock({
         <button
           type="button"
           class={'prototype-dock-state-card' + (selected ? ' is-selected' : '') + (parentAnchor ? ' is-muted-anchor' : '')}
-          data-testid={'prototype-dock-state-' + state.id}
+          data-testid={'prototype-artboard-title-' + state.id}
+          data-dock-testid={'prototype-dock-state-' + state.id}
           data-state-id={state.id}
           aria-label={'Select ' + state.name + ', parent canvas ' + dimensions}
           title={dimensions}
@@ -172,7 +173,7 @@ export function PrototypeFloatingStateDock({
             {snapshot?.mode === 'tall-page' && <span class="prototype-dock-preview-fade" aria-hidden="true" />}
             <span class="prototype-dock-trigger-badge">{parentAnchor ? '←' : triggerName(incoming?.trigger.type)}</span>
           </span>
-          <span class="prototype-dock-state-name" data-testid={'prototype-artboard-title-' + state.id}>{state.name}</span>
+          <span class="prototype-dock-state-name">{state.name}</span>
         </button>
         {!parentAnchor && count > 0 && (
           <button
@@ -271,7 +272,7 @@ export function PrototypeFloatingStateDock({
             <button
               type="button"
               class="prototype-dock-action-button prototype-dock-add-button"
-              data-testid={selectedStateId ? 'prototype-artboard-add-right-' + selectedStateId : 'prototype-dock-add'}
+              data-testid="prototype-dock-add"
               aria-label="Add prototype state or branch"
               aria-expanded={quickAddOpen}
               onClick={() => { setContextStateId(null); setQuickAddOpen(!quickAddOpen); }}

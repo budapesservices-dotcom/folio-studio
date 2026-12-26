@@ -909,7 +909,7 @@ describe('Prototype Canvas Phase 2 — real Chromium end-to-end', () => {
       await browser.click('[data-testid="prototype-flow-toggle"]');
       await waitFor(browser, '!document.querySelector("[data-testid=prototype-state-graph]")', 'return to the Artboards workspace');
       await browser.click('[data-testid="prototype-artboard-title-open"]');
-      await browser.evaluate(`document.querySelector('.prototype-canvas-artboard.is-selected [data-testid="prototype-artboard-inspector-toggle"]')?.scrollIntoView({ block: 'center', inline: 'center', behavior: 'instant' })`);
+      await browser.evaluate(`document.querySelector('[data-testid="prototype-artboard-inspector-toggle-open"]')?.scrollIntoView({ block: 'center', inline: 'center', behavior: 'instant' })`);
       const inspectorToggleHit = await browser.evaluate(`(() => {
         const button = document.querySelector('.prototype-canvas-artboard.is-selected [data-testid="prototype-artboard-inspector-toggle"]');
         const rect = button?.getBoundingClientRect();
@@ -917,7 +917,7 @@ describe('Prototype Canvas Phase 2 — real Chromium end-to-end', () => {
         return Boolean(button && hit?.closest('button') === button);
       })()`);
       expect(inspectorToggleHit).toBe(true);
-      await browser.click('.prototype-canvas-artboard.is-selected [data-testid="prototype-artboard-inspector-toggle"]');
+      await browser.click('[data-testid="prototype-artboard-inspector-toggle-open"]');
       await waitFor(
         browser,
         'document.querySelector("[data-testid=prototype-state-inspector] h3")?.textContent?.includes("Open")',
