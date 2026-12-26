@@ -268,7 +268,11 @@ describe('Prototype Canvas Phase 1 render gate and state freeze (Chromium)', () 
       expect(chunksAfter.length).toBeGreaterThan(0);
 
       await waitFor(browser, 'document.querySelectorAll(".prototype-canvas-artboard[data-state-id]").length === 1', 'automatic first visual artboard');
-      await waitFor(browser, '!!document.querySelector(".prototype-dock-state-card img[src^=\"data:image/svg+xml\"]")', 'lazy static state snapshot');
+      await waitFor(
+        browser,
+        '!!document.querySelector(' + JSON.stringify('.prototype-dock-state-card img[src^="data:image/svg+xml"]') + ')',
+        'lazy static state snapshot',
+      );
       const dockEvidence = await browser.evaluate(`(() => {
         const panel = document.querySelector('[data-testid="prototype-canvas-panel"]');
         const source = panel?.closest('.canvas-scroll-area')?.querySelector('.canvas-stage svg.artboard[data-workspace="main"]');
@@ -904,7 +908,11 @@ describe('Prototype Canvas Phase 1 render gate and state freeze (Chromium)', () 
           ariaPressed: button?.getAttribute('aria-pressed') ?? null,
           pointerEvents: button ? getComputedStyle(button).pointerEvents : null,
           hitTag: hit?.tagName ?? null,
+          hitClassName: hit instanceof Element ? String(hit.className?.baseVal ?? hit.className ?? '') : null,
+          hitOuterHTML: hit instanceof Element ? hit.outerHTML.slice(0, 420) : null,
           hitTestId: hit?.closest('button')?.getAttribute('data-testid') ?? null,
+          dockRect: document.querySelector('[data-testid="prototype-floating-dock"]')?.getBoundingClientRect().toJSON() ?? null,
+          panelRect: document.querySelector('[data-testid="prototype-canvas-panel"]')?.getBoundingClientRect().toJSON() ?? null,
           preactClickHandler: typeof button?._listeners?.click === 'function',
         };
       })()`);
@@ -1320,7 +1328,7 @@ describe('Prototype Canvas Phase 1 render gate and state freeze (Chromium)', () 
         const prototype = panel?.querySelector('svg.prototype-canvas-artboard-svg');
         const bounds = prototype?.getBoundingClientRect();
         return {
-          scope: panel?.querySelector('header small')?.textContent ?? null,
+          scope: panel?.querySelector('.prototype-canvas-scope-identity')?.textContent ?? null,
           distinctFromComponentSource: Boolean(source && prototype && source !== prototype),
           prototypeBounds: bounds ? { width: bounds.width, height: bounds.height } : null,
           sourceBounds: source ? { width: source.getBoundingClientRect().width, height: source.getBoundingClientRect().height } : null,
