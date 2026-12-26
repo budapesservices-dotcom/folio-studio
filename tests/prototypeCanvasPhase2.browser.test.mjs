@@ -590,13 +590,55 @@ describe('Prototype Canvas Phase 2 — real Chromium end-to-end', () => {
       })()`);
       expect(hoverPoint.eventHandler).toBe('connected');
       expect(hoverPoint.hitNodeId).toBe('hover-trigger');
+      await browser.evaluate(\`(() => {
+        window.__folioHoverPointerTrace = [];
+        for (const type of ['pointerover', 'pointermove', 'mousemove', 'pointerout', 'mouseout']) {
+          document.addEventListener(type, (event) => {
+            const target = event.target instanceof Element ? event.target : null;
+            const artboard = document.querySelector('svg.artboard[data-prototype-mode="interact"]');
+            const hit = typeof event.clientX === 'number'
+              ? document.elementFromPoint(event.clientX, event.clientY)
+              : null;
+            window.__folioHoverPointerTrace.push({
+              type: event.type,
+              targetNodeId: target?.closest('[data-node-id]')?.getAttribute('data-node-id') ?? null,
+              targetTag: target?.tagName ?? null,
+              targetClass: target?.getAttribute('class') ?? null,
+              hitNodeId: hit?.closest?.('[data-node-id]')?.getAttribute('data-node-id') ?? null,
+              hitInsideArtboard: Boolean(artboard && hit && artboard.contains(hit)),
+              x: event.clientX,
+              y: event.clientY,
+            });
+          }, true);
+        }
+      })()\`);
       await measure('hover pointer dispatch', () => browser.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: hoverPoint.x, y: hoverPoint.y }));
-      await measure('pointerEnter event delivery', () => waitFor(
-        browser,
-        'document.querySelector("svg.artboard[data-prototype-mode=interact]")?.getAttribute("data-prototype-last-event-type") === "pointerEnter" && document.querySelector("svg.artboard")?.getAttribute("data-prototype-last-node-path")?.split(",").includes("hover-trigger")',
-        'Canvas to deliver pointerEnter for the actual Hover trigger node',
-        5_000,
-      ));
+      try {
+        await measure('pointerEnter event delivery', () => waitFor(
+          browser,
+          'document.querySelector("svg.artboard[data-prototype-mode=interact]")?.getAttribute("data-prototype-last-event-type") === "pointerEnter" && document.querySelector("svg.artboard")?.getAttribute("data-prototype-last-node-path")?.split(",").includes("hover-trigger")',
+          'Canvas to deliver pointerEnter for the actual Hover trigger node',
+          5_000,
+        ));
+      } catch (error) {
+        const evidence = await browser.evaluate(\`(() => {
+          const artboard = document.querySelector('svg.artboard[data-prototype-mode="interact"]');
+          const hit = document.elementFromPoint(${JSON.stringify(hoverPoint.x)}, ${JSON.stringify(hoverPoint.y)});
+          const node = hit?.closest?.('[data-node-id]');
+          return {
+            pointerTrace: window.__folioHoverPointerTrace?.slice(-30) ?? [],
+            artboardBounds: artboard?.getBoundingClientRect().toJSON() ?? null,
+            artboardPointerEvents: artboard ? getComputedStyle(artboard).pointerEvents : null,
+            hitNodeId: node?.getAttribute('data-node-id') ?? null,
+            hitTag: hit?.tagName ?? null,
+            hitClass: hit?.getAttribute?.('class') ?? null,
+            hitInsideArtboard: Boolean(artboard && hit && artboard.contains(hit)),
+            lastEventType: artboard?.getAttribute('data-prototype-last-event-type') ?? null,
+            lastNodePath: artboard?.getAttribute('data-prototype-last-node-path') ?? null,
+          };
+        })()\`);
+        throw new Error('Hover pointer input evidence: ' + JSON.stringify(evidence) + '; original=' + String(error));
+      }
       try {
         await measure('hover runtime response (max 5s)', () => waitFor(
           browser,

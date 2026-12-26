@@ -382,12 +382,19 @@ describe('Prototype Canvas Phase 1 render gate and state freeze (Chromium)', () 
       const wireGesture = await browser.evaluate(`(() => {
         const scopeId = document.querySelector('.prototype-canvas-panel small')?.textContent ?? '';
         const graphMemory = JSON.parse(localStorage.getItem('folio.prototype-canvas.graph-ui-memory.v1') || '{}')[scopeId];
-        const activeStateId = graphMemory?.selectedStateId;
+        // Interact Mode starts from the scope's initial state. Author this
+        // scroll transition from that same state; using the currently selected
+        // graph card can create an edge that the runtime can never enter.
+        const initialCard = Array.from(document.querySelectorAll('.prototype-graph-state'))
+          .find((card) => card.querySelector('em')?.textContent?.trim() === 'Initial');
+        const activeStateId = initialCard?.dataset.stateId;
+        if (!activeStateId) throw new Error('Prototype graph initial state card is missing.');
+        initialCard.click();
         const source = Array.from(document.querySelectorAll('[data-prototype-connect-source]'))
           .find((candidate) => candidate.dataset.prototypeConnectSource === activeStateId);
         const target = Array.from(document.querySelectorAll('[data-prototype-connect-target]'))
           .find((candidate) => candidate.dataset.prototypeConnectTarget !== activeStateId);
-        if (!source || !target) throw new Error('Prototype graph connection handles for the active preview state are missing.');
+        if (!source || !target) throw new Error('Prototype graph connection handles for the initial runtime state are missing.');
         return {
           source: source.dataset.prototypeConnectSource,
           target: target.dataset.prototypeConnectTarget,
