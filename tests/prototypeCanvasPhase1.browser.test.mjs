@@ -396,8 +396,54 @@ describe('Prototype Canvas Phase 1 render gate and state freeze (Chromium)', () 
         };
       })()`);
       expect(wireGesture.source).not.toBe(wireGesture.target);
+      await browser.evaluate(\`(() => {
+        window.__folioGraphPointerTrace = [];
+        for (const type of ['pointerdown', 'pointermove', 'pointerup', 'pointercancel', 'mousedown', 'mouseup']) {
+          document.addEventListener(type, (event) => {
+            const element = event.target instanceof Element ? event.target : null;
+            const stage = document.querySelector('.prototype-graph-stage');
+            const pointHit = typeof event.clientX === 'number'
+              ? document.elementFromPoint(event.clientX, event.clientY)
+              : null;
+            window.__folioGraphPointerTrace.push({
+              type: event.type,
+              target: element?.getAttribute('data-prototype-connect-source')
+                ? 'source:' + element.getAttribute('data-prototype-connect-source')
+                : element?.getAttribute('data-prototype-connect-target')
+                  ? 'target:' + element.getAttribute('data-prototype-connect-target')
+                  : element?.className?.baseVal ?? element?.className ?? element?.tagName ?? null,
+              stageInPath: Boolean(stage && event.composedPath().includes(stage)),
+              hitAtPoint: pointHit?.getAttribute?.('data-prototype-connect-target')
+                ? 'target:' + pointHit.getAttribute('data-prototype-connect-target')
+                : pointHit?.className?.baseVal ?? pointHit?.className ?? pointHit?.tagName ?? null,
+              x: event.clientX,
+              y: event.clientY,
+              pointerId: event.pointerId ?? null,
+              button: event.button,
+              buttons: event.buttons,
+              defaultPrevented: event.defaultPrevented,
+            });
+          }, true);
+        }
+      })()\`);
       await browser.drag(wireGesture.sourceSelector, wireGesture.targetSelector);
-      await waitFor(browser, 'document.querySelectorAll("[data-edge-id]").length === 1', 'drag state graph connection');
+      const graphConnectionEvidence = await browser.evaluate(\`(() => ({
+        edgeCount: document.querySelectorAll('[data-edge-id]').length,
+        source: ${JSON.stringify(wireGesture.source)},
+        target: ${JSON.stringify(wireGesture.target)},
+        trace: window.__folioGraphPointerTrace ?? [],
+        graphStage: (() => {
+          const stage = document.querySelector('.prototype-graph-stage');
+          return stage ? {
+            bounds: stage.getBoundingClientRect().toJSON(),
+            pointerEvents: getComputedStyle(stage).pointerEvents,
+            capture: stage.hasPointerCapture?.(1) ?? false,
+          } : null;
+        })(),
+      }))()\`);
+      if (graphConnectionEvidence.edgeCount !== 1) {
+        throw new Error('State graph drag did not create an edge: ' + JSON.stringify(graphConnectionEvidence));
+      }
       await browser.evaluate(`(() => {
         const edge = document.querySelector('[data-edge-id]');
         edge?.dispatchEvent(new MouseEvent('click', { bubbles: true }));
