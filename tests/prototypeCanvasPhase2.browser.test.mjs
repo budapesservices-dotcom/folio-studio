@@ -498,7 +498,7 @@ describe('Prototype Canvas Phase 2 — real Chromium end-to-end', () => {
         + 'const rect = button.getBoundingClientRect();'
         + 'const x = rect.left + rect.width / 2, y = rect.top + rect.height / 2;'
         + 'return { x, y, width: rect.width, height: rect.height, pointerEvents: getComputedStyle(button).pointerEvents, '
-        + 'isHitTarget: document.elementFromPoint(x, y) === button, tagName: button.tagName, '
+        + 'isHitTarget: document.elementFromPoint(x, y)?.closest('button') === button, tagName: button.tagName, '
         + 'isKeyboardAccessible: button.tabIndex === 0 && Boolean(button.getAttribute("aria-label")) };'
         + '})()');
       expect(midpointButton.width).toBeGreaterThan(0);
@@ -507,7 +507,7 @@ describe('Prototype Canvas Phase 2 — real Chromium end-to-end', () => {
       expect(midpointButton.isHitTarget).toBe(true);
       expect(midpointButton.tagName).toBe('BUTTON');
       expect(midpointButton.isKeyboardAccessible).toBe(true);
-      await browser.evaluate(`() => {
+      await browser.evaluate(`(() => {
         window.__folioPhase2EdgeMouseClicks = [];
         document.addEventListener('click', (event) => {
           const target = event.target instanceof Element
@@ -515,7 +515,7 @@ describe('Prototype Canvas Phase 2 — real Chromium end-to-end', () => {
             : null;
           if (target) window.__folioPhase2EdgeMouseClicks.push(target.getAttribute('data-edge-id'));
         }, true);
-      }`);
+      })()`);
       await browser.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: midpointButton.x, y: midpointButton.y });
       await browser.send('Input.dispatchMouseEvent', { type: 'mousePressed', x: midpointButton.x, y: midpointButton.y, button: 'left', buttons: 1, clickCount: 1 });
       await browser.send('Input.dispatchMouseEvent', { type: 'mouseReleased', x: midpointButton.x, y: midpointButton.y, button: 'left', buttons: 0, clickCount: 1 });
@@ -693,7 +693,7 @@ describe('Prototype Canvas Phase 2 — real Chromium end-to-end', () => {
         + 'if (!button) throw new Error("Transition midpoint triangle is missing.");'
         + 'const rect = button.getBoundingClientRect();'
         + 'const x = rect.left + rect.width / 2, y = rect.top + rect.height / 2;'
-        + 'return { x, y, receivesMouse: document.elementFromPoint(x, y) === button, '
+        + 'return { x, y, receivesMouse: document.elementFromPoint(x, y)?.closest('button') === button, '
         + 'pointerEvents: getComputedStyle(button).pointerEvents, tagName: button.tagName, '
         + 'tabIndex: button.tabIndex, ariaLabel: button.getAttribute("aria-label") };'
         + '})()');

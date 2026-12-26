@@ -176,10 +176,11 @@ export function PrototypeCanvasWorkspace({
 
   useEffect(() => {
     const previous = previewSyncIdentityRef.current;
-    const externalPreviewChanged = !previous
-      || previous.scopeId !== scopeId
-      || previous.previewStateId !== previewStateId
-      || previous.initialStateId !== scope?.initialStateId;
+    const externalPreviewChanged = previous
+      ? previous.scopeId !== scopeId
+        || previous.previewStateId !== previewStateId
+        || previous.initialStateId !== scope?.initialStateId
+      : Boolean(previewStateId && scope?.states[previewStateId]);
     previewSyncIdentityRef.current = {
       scopeId,
       previewStateId,
@@ -187,8 +188,9 @@ export function PrototypeCanvasWorkspace({
     };
     if (!externalPreviewChanged) return;
 
-    // The parent is authoritative for the active preview. Synchronize the local
-    // card selection without echoing the old local selection back into the bridge.
+    // An actual runtime preview is authoritative. On the first mount without
+    // an active runtime preview, preserve the user's valid locally-selected
+    // Prototype board instead of forcing Initial over it.
     const nextStateId = previewStateId && scope?.states[previewStateId]
       ? previewStateId
       : (scope?.initialStateId ?? null);

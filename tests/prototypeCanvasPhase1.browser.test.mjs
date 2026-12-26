@@ -268,7 +268,7 @@ describe('Prototype Canvas Phase 1 render gate and state freeze (Chromium)', () 
       expect(chunksAfter.length).toBeGreaterThan(0);
 
       await waitFor(browser, 'document.querySelectorAll("[data-state-id]").length === 1', 'automatic first visual artboard');
-      const artboardSurfaceEvidence = await browser.evaluate(`() => {
+      const artboardSurfaceEvidence = await browser.evaluate(`(() => {
         const panel = document.querySelector('[data-testid="prototype-canvas-panel"]');
         const source = panel?.closest('.canvas-scroll-area')?.querySelector('.canvas-stage svg.artboard[data-workspace="main"]');
         const prototype = panel?.querySelector('svg.prototype-canvas-artboard-svg');
@@ -298,7 +298,7 @@ describe('Prototype Canvas Phase 1 render gate and state freeze (Chromium)', () 
           legacyInspectorMenu: Boolean(panel?.querySelector('[data-testid="prototype-inspector-toggle"]')),
           stateTabs: Boolean(panel?.querySelector('[data-testid="prototype-artboard-state-strip"]')),
         };
-      }`);
+      })()`);
       expect(artboardSurfaceEvidence).toMatchObject({
         separateSurface: true,
         allFourControls: true,
@@ -615,28 +615,28 @@ describe('Prototype Canvas Phase 1 render gate and state freeze (Chromium)', () 
       );
       await browser.click('[data-testid="prototype-canvas-toggle"]');
       await waitFor(browser, '!!document.querySelector("[data-state-id=open]")', 'seeded prototype states');
-      const sourceBeforeBoardSelection = await browser.evaluate(`() => {
+      const sourceBeforeBoardSelection = await browser.evaluate(`(() => {
         const source = document.querySelector('svg.artboard[data-workspace="main"]');
         return {
           drawer: source?.querySelector('[data-node-id="drawer-panel"]')?.outerHTML ?? null,
           label: source?.querySelector('[data-node-id="drawer-label"]')?.outerHTML ?? null,
           visibleOverrides: source?.getAttribute('data-test-visible-override-ids') ?? null,
         };
-      }`);
+      })()`);
       await browser.click('[data-testid="prototype-artboard-title-open"]');
       await waitFor(
         browser,
         'document.querySelector("[data-testid=prototype-artboard-title-open]")?.getAttribute("aria-pressed") === "true"',
         'select the Open Prototype artboard',
       );
-      const sourceAfterBoardSelection = await browser.evaluate(`() => {
+      const sourceAfterBoardSelection = await browser.evaluate(`(() => {
         const source = document.querySelector('svg.artboard[data-workspace="main"]');
         return {
           drawer: source?.querySelector('[data-node-id="drawer-panel"]')?.outerHTML ?? null,
           label: source?.querySelector('[data-node-id="drawer-label"]')?.outerHTML ?? null,
           visibleOverrides: source?.getAttribute('data-test-visible-override-ids') ?? null,
         };
-      }`);
+      })()`);
       expect(sourceAfterBoardSelection).toEqual(sourceBeforeBoardSelection);
       await browser.click('[data-testid="prototype-artboard-inspector-toggle"]');
       await waitFor(browser, '!!document.querySelector("[data-testid=prototype-state-inspector]")', 'explicitly open the state override inspector');
@@ -807,7 +807,7 @@ describe('Prototype Canvas Phase 1 render gate and state freeze (Chromium)', () 
       );
       expect(initialMarkerBeforeReset).toEqual(['Initial']);
       await browser.click('[data-testid="main-reset-prototype-state"]');
-      await waitFor(browser, '!document.querySelector("[data-node-id=drawer-panel]")', 'reset to Closed initial state');
+      await waitFor(browser, '!document.querySelector(".canvas-stage svg.artboard[data-workspace=main] [data-node-id=drawer-panel]")', 'reset to Closed initial state');
       const resetEvidence = await browser.evaluate(`(() => ({
         editingState: !!document.querySelector('[data-testid="main-editing-state"]'),
         initialState: Array.from(document.querySelectorAll('[data-testid="prototype-artboard-initial-marker"]')).map((node)=>node.textContent),
@@ -999,7 +999,7 @@ describe('Prototype Canvas Phase 1 render gate and state freeze (Chromium)', () 
         'document.querySelector(".prototype-canvas-panel small")?.textContent === "component:component-prototype-menu"',
         'component-scoped Prototype Canvas mounted',
       );
-      const componentPrototypeSurface = await browser.evaluate(`() => {
+      const componentPrototypeSurface = await browser.evaluate(`(() => {
         const panel = document.querySelector('[data-testid="prototype-canvas-panel"]');
         const scrollArea = panel?.closest('.canvas-scroll-area');
         const source = scrollArea?.querySelector('.canvas-stage svg.artboard[data-workspace="component"]');
@@ -1011,7 +1011,7 @@ describe('Prototype Canvas Phase 1 render gate and state freeze (Chromium)', () 
           prototypeBounds: bounds ? { width: bounds.width, height: bounds.height } : null,
           sourceBounds: source ? { width: source.getBoundingClientRect().width, height: source.getBoundingClientRect().height } : null,
         };
-      }`);
+      })()`);
       expect(componentPrototypeSurface.scope).toBe('component:component-prototype-menu');
       expect(componentPrototypeSurface.distinctFromComponentSource).toBe(true);
       expect(componentPrototypeSurface.prototypeBounds?.width).toBeGreaterThan(0);
