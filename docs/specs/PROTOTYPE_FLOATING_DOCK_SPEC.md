@@ -1,6 +1,6 @@
 > **Target File Repositori:** `docs/specs/PROTOTYPE_FLOATING_DOCK_SPEC.md`
 > **Status:** Spesifikasi Arsitektur UI/UX — Ekstensi resmi `docs/specs/PROTOTYPE_CANVAS_BLUEPRINT.md`
-> **Cakupan:** Transformasi *shell* antarmuka Prototype Canvas menjadi *Floating Translucent State Dock* (PR #48–#49, dieksekusi setelah *merge* PR #47).
+> **Cakupan:** Transformasi *shell* antarmuka Prototype Canvas menjadi *Floating Translucent State Dock* (PR #49–#50), setelah PR #47 (mesin Fase 3) dan PR #48 (stabilisasi interaksi dasar Prototype Canvas) diterima.
 
 ---
 
@@ -158,19 +158,25 @@ Seluruh gambar *snapshot* dilarang ditarik paksa (*no stretch* / tidak pernah me
 9.1. **Tahap 1 — PR #47 (Penyelesaian Mesin Fase 3):**
 * **9.1.1.** Bereskan Type-check (`observedIndicatorNodeId` & `defaultStateId`), sambungkan *Parent Scope Inheritance* dan `prototypeAnimationBindingRuntime.ts` ke `Interact Mode` nyata, tambahkan 5 tes Chromium baru (`tests/prototypeCanvasPhase3.browser.test.mjs`, total di atas `108` tes), serta pastikan 5 benchmark dan Bundle Audit hijau 100% sebelum *merge* ke `main`.
 
-9.2. **Tahap 2 — PR #48 (*Floating Translucent State Dock* + *Fixed Frame Snapshot Engine*):**
+9.2. **Tahap 2 — PR #48 (Stabilisasi Baseline Interaksi Prototype Canvas):**
+* **9.2.1.** Pulihkan hit-testing tombol tambah artboard dan judul artboard, pastikan Flow Graph toolbar dapat diklik, pertahankan target hover Main/Component Canvas dalam Interact Mode, serta benahi auto-fit awal untuk seluruh artboard yang sudah ada.
+* **9.2.2.** Pastikan perpindahan Edit/Interact Mode, pembukaan/penutupan State dan Transition Inspector, serta keluar-masuk Logic X-Ray tidak kehilangan State/Edge selection. Selesaikan seluruh gerbang CI, browser E2E, benchmark, production build, dan bundle/dependency audit sebelum Dock mulai dibangun.
 * **9.2.1.** Ganti *shell* panel samping dengan *Floating Translucent State Dock* (*Expanded* ↔ *Resting Pill* tanpa tombol `X`), pola *Parent Anchor* + *breadcrumb* mikro + `Esc`, tombol tambah cepat `+` & menu klik kanan, kode warna tepi kanvas, dan tombol `Flow / Graph` satu klik.
 * **9.2.2.** Implementasikan bingkai pratinjau *fix* `88 × 56 px` beserta mesin *snapshot* 3 kondisi rasio (Proporsi Normal, *Tall Page* dengan *fade-out* bawah, dan *Wide Thin Strip*).
 
-9.3. **Tahap 3 — PR #49 (Enam Sentuhan UX Dewasa):**
-* **9.3.1.** Tambahkan *Ghost Reference* (`Alt`), *Hover-to-Peek* (`350 ms`), *Instant Stage* (`P`), *Motion Feel Popover* + pintu `⚡ Lanjutan`, serta *Temporary Split Compare*.
+9.3. **Tahap 3 — PR #49 (*Floating Translucent State Dock* + *Fixed Frame Snapshot Engine*):**
+* **9.3.1.** Ganti *shell* panel samping dengan *Floating Translucent State Dock* (*Expanded* ↔ *Resting Pill* tanpa tombol `X`), pola *Parent Anchor* + *breadcrumb* mikro + `Esc`, tombol tambah cepat `+` & menu klik kanan, kode warna tepi kanvas, dan tombol `Flow / Graph` satu klik.
+* **9.3.2.** Implementasikan bingkai pratinjau *fixed* `88 × 56 px` beserta mesin *snapshot* 3 kondisi rasio (Proporsi Normal, *Tall Page* dengan *fade-out* bawah, dan *Wide Thin Strip*).
 
-9.4. **Tahap 4 — PR #50 (Penutup Fase 4 — Paritas Ekspor & Uji *Low-Spec*):**
-* **9.4.1.** Pastikan seluruh interaksi Fase 1–3 berjalan identik `100%` pada ekspor mandiri HTML/React dengan `folio-integrity.json`, diikuti uji siksa simulasi CPU/jaringan lambat dan uji pakai nyata membangun 1 situs web lengkap.
+9.4. **Tahap 4 — PR #50 (Enam Sentuhan UX Dewasa):**
+* **9.4.1.** Tambahkan *Ghost Reference* (`Alt`), *Hover-to-Peek* (`350 ms`), *Instant Stage* (`P`), *Motion Feel Popover* + pintu `⚡ Lanjutan`, serta *Temporary Split Compare`.
 
-9.5. **Kriteria Penerimaan Uji Otomatis Khusus *Floating Dock* (PR #48–#49):**
-* **9.5.1. Unit Tests:** Klasifikasi 3 kondisi rasio *snapshot* (`0,5 ≤ R ≤ 3,2`, *Tall Page*, *Wide Thin Strip*), *diff-aware crop*, siklus *cache* *snapshot* *on-commit*, serta tumpukan navigasi *drill-down* dan *Parent Anchor*.
-* **9.5.2. Chromium Browser Tests:**
+9.5. **Tahap 5 — PR #51 (Penutup Fase 4 — Paritas Ekspor & Uji *Low-Spec*):**
+* **9.6.1.** Pastikan seluruh interaksi Fase 1–3 berjalan identik `100%` pada ekspor mandiri HTML/React dengan `folio-integrity.json`, diikuti uji siksa simulasi CPU/jaringan lambat dan uji pakai nyata membangun 1 situs web lengkap.
+
+9.6. **Kriteria Penerimaan Uji Otomatis Khusus *Floating Dock* (PR #49–#50):**
+* **9.6.1. Unit Tests:** Klasifikasi 3 kondisi rasio *snapshot* (`0,5 ≤ R ≤ 3,2`, *Tall Page*, *Wide Thin Strip*), *diff-aware crop*, siklus *cache* *snapshot* *on-commit*, serta tumpukan navigasi *drill-down* dan *Parent Anchor*.
+* **9.6.2. Chromium Browser Tests:**
   1. Verifikasi tinggi & lebar seluruh bingkai kartu di *dock* tetap persis `88 × 56 px` pada 3 jenis kanvas induk berbeda (`160×44`, `1440×4000`, `1440×64`), sementara kanvas kerja utama tetap menjaga dimensi `1:1` induknya.
   2. Verifikasi alur klik kanan **Cabangkan** → klik `⑂` → *Parent Anchor* bergeser ke kiri → klik jangkar kiri / tekan `Esc` kembali ke level awal.
   3. Verifikasi klik `⌄` melipat ke *Resting Pill* dan memicu *Render Gate unmount*, serta klik elemen kanvas utama tidak menyebabkan *dock* menutup sendiri.
