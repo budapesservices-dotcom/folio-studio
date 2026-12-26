@@ -233,7 +233,11 @@ export function PrototypeFloatingStateDock({
           onClick={() => onExpandedChange(true)}
         >
           <span
-            class={'prototype-dock-active-dot is-' + (activeState?.layer === 'modifier' ? 'modifier' : 'base') + (activeState && logicEdges(activeState.id).length > 0 ? ' has-custom-logic' : '')}
+            class={'prototype-dock-active-dot is-' + (
+              activeState?.id === scope.initialStateId
+                ? 'initial'
+                : activeState?.layer === 'modifier' ? 'modifier' : 'base'
+            ) + (activeState && logicEdges(activeState.id).length > 0 ? ' has-custom-logic' : '')}
             aria-hidden="true"
           />
           <strong>{activeState?.name ?? 'Prototype'}</strong>

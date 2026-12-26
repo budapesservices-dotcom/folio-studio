@@ -659,3 +659,11 @@
 @media (hover: none) {
   .prototype-dock-card-settings { display: grid; }
 }
+
+.prototype-dock-active-dot.is-initial {
+  background: #aeb9cd;
+  box-shadow: 0 0 8px rgba(190,205,231,.35);
+}
+.prototype-dock-active-artboard.is-initial-state::after {
+  display: none;
+}

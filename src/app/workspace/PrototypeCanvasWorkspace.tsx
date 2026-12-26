@@ -730,7 +730,11 @@ export function PrototypeCanvasWorkspace({
         <>
           {sourceBoard && activeState && (
             <article
-              class={'prototype-canvas-artboard prototype-dock-active-artboard is-selected ' + (activeState.layer === 'modifier' ? 'is-reversible-state' : 'is-base-state') + (activeStateHasCustomLogic ? ' has-custom-logic' : '')}
+              class={'prototype-canvas-artboard prototype-dock-active-artboard is-selected ' + (
+                activeState.id === scope?.initialStateId
+                  ? 'is-initial-state'
+                  : activeState.layer === 'modifier' ? 'is-reversible-state' : 'is-base-state'
+              ) + (activeStateHasCustomLogic ? ' has-custom-logic' : '')}
               data-testid={'prototype-artboard-board-' + activeState.id}
               data-state-id={activeState.id}
               data-state-layer={activeState.layer}
