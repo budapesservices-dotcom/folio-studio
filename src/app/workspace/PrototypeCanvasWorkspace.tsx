@@ -1,7 +1,7 @@
 import { lazy, Suspense } from 'preact/compat';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'preact/hooks';
 import type { AssetReference, ComponentDefinition, DesignTokenCollection, FolioDocument, PrototypeScopeAST, PrototypeScopeKind, PrototypeStateDef, PrototypeTransitionEdge, PrototypeTrigger, PrototypeAction } from '../../core/document/types';
-import { createAdjacentPrototypeArtboardState, createInitialPrototypeArtboardState, getAvailablePrototypeArtboardDirections, type PrototypeArtboardDirection } from './prototypeArtboardLayout';
+import { createAdjacentPrototypeArtboardState, createInitialPrototypeArtboardState, fitPrototypeArtboardViewport, getAvailablePrototypeArtboardDirections, type PrototypeArtboardDirection } from './prototypeArtboardLayout';
 import type { PrototypeScopeUiMemory } from './prototypeScopeUiMemory';
 import type { MainCanvasCommandClient } from '../mainCanvasCommandClient';
 import { PrototypeCanvasArtboard } from './PrototypeCanvasArtboard';
@@ -172,38 +172,22 @@ export function PrototypeCanvasWorkspace({
 
     cameraFitAppliedRef.current = scopeId;
 
-    // Fit every state artboard that exists on the initial mount, not only the
-    // first one. The Prototype projection is absolutely positioned and does not
-    // contribute to the scroll viewport's scrollWidth/scrollHeight.
-    const extents = states.map((state) => {
-      const graphXSlot = state.graphPosition.x / 440;
-      const visualXSlot = graphXSlot < 0 ? graphXSlot - 1 : graphXSlot;
-      const boardLeft = sourceBoard.left + visualXSlot * (sourceBoard.width + 48);
-      const boardTop = sourceBoard.top
-        + (state.graphPosition.y / 300) * (sourceBoard.height + 48);
-      return {
-        right: boardLeft + sourceBoard.width + 14 + 16,
-        bottom: boardTop + sourceBoard.height + 14 + 16,
-      };
+    // Fit the complete source + Prototype union, including artboards added
+    // above or left of the source. The helper includes all four edge controls.
+    const nextViewport = fitPrototypeArtboardViewport({
+      source: {
+        left: sourceBoard.sourceLeft,
+        top: sourceBoard.sourceTop,
+        width: sourceBoard.width,
+        height: sourceBoard.height,
+      },
+      prototypeOrigin: { left: sourceBoard.left, top: sourceBoard.top },
+      prototypeGraphPositions: states.map((state) => state.graphPosition),
+      viewport: sharedViewport,
+      viewportWidth: sourceBoard.viewportWidth,
+      viewportHeight: sourceBoard.viewportHeight,
+      minZoom: MIN_CANVAS_ZOOM,
     });
-    const requiredWidth = Math.max(1, ...extents.map((extent) => extent.right));
-    const requiredHeight = Math.max(1, ...extents.map((extent) => extent.bottom));
-    // Keep a real pointer-safe inset inside the visible browser/scroll viewport.
-    // clientWidth alone is not proof that an off-window control is hittable.
-    const availableWidth = Math.max(120, sourceBoard.viewportWidth - 24);
-    const availableHeight = Math.max(120, sourceBoard.viewportHeight - 24);
-    const fitRatio = Math.min(
-      1,
-      availableWidth / requiredWidth,
-      availableHeight / requiredHeight,
-    );
-    const nextZoom = Math.max(MIN_CANVAS_ZOOM, sharedViewport.zoom * fitRatio);
-    const ratio = nextZoom / sharedViewport.zoom;
-    const nextViewport = {
-      x: (sharedViewport.x - sourceBoard.sourceLeft) * ratio + 16,
-      y: sharedViewport.y + sourceBoard.sourceTop * (1 - ratio),
-      zoom: nextZoom,
-    };
     if (Math.abs(nextViewport.x - sharedViewport.x) > 0.5 ||
         Math.abs(nextViewport.y - sharedViewport.y) > 0.5 ||
         Math.abs(nextViewport.zoom - sharedViewport.zoom) > 0.001) {

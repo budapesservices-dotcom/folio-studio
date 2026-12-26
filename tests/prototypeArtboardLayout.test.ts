@@ -4,6 +4,7 @@ import {
   createAdjacentPrototypeArtboardState,
   createInitialPrototypeArtboardState,
   getAvailablePrototypeArtboardDirections,
+  fitPrototypeArtboardViewport,
 } from '../src/app/workspace/prototypeArtboardLayout';
 
 function state(id: string, x = 0, y = 0): PrototypeStateDef {
@@ -111,5 +112,46 @@ describe('Prototype artboard layout', () => {
 
   it('does not create an artboard when the source does not exist', () => {
     expect(createAdjacentPrototypeArtboardState({}, 'missing', 'right', 'next')).toBeNull();
+  });
+});
+
+
+describe('Prototype artboard camera fit', () => {
+  it('fits source and artboards above, right, below, and left in the visible workspace', () => {
+    const viewport = { x: 100, y: 80, zoom: 1 };
+    const source = { left: 220, top: 160, width: 440, height: 300 };
+    const origin = { left: 708, top: 160 };
+    const positions = [{ x: 0, y: 0 }, { x: 440, y: 0 }, { x: 0, y: 300 }, { x: -440, y: -300 }];
+    const viewportWidth = 960;
+    const viewportHeight = 640;
+    const fit = fitPrototypeArtboardViewport({
+      source, prototypeOrigin: origin, prototypeGraphPositions: positions,
+      viewport, viewportWidth, viewportHeight, minZoom: 0.1,
+    });
+    const ratio = fit.zoom / viewport.zoom;
+    const tx = (value: number) => (value - viewport.x) * ratio + fit.x;
+    const ty = (value: number) => (value - viewport.y) * ratio + fit.y;
+    const prototypeRects = positions.map((position) => {
+      const graphXSlot = position.x / 440;
+      const visualXSlot = graphXSlot < 0 ? graphXSlot - 1 : graphXSlot;
+      const left = origin.left + visualXSlot * (source.width + 48);
+      const top = origin.top + (position.y / 300) * (source.height + 48);
+      return { left: left - 30, top: top - 30, right: left + source.width + 30, bottom: top + source.height + 30 };
+    });
+    const rects = [
+      { left: source.left - 16, top: source.top - 16, right: source.left + source.width + 16, bottom: source.top + source.height + 16 },
+      ...prototypeRects,
+    ];
+    const fitted = {
+      left: Math.min(...rects.map((r) => tx(r.left))),
+      top: Math.min(...rects.map((r) => ty(r.top))),
+      right: Math.max(...rects.map((r) => tx(r.right))),
+      bottom: Math.max(...rects.map((r) => ty(r.bottom))),
+    };
+    expect(fit.zoom).toBeLessThan(viewport.zoom);
+    expect(fitted.left).toBeGreaterThanOrEqual(15.99);
+    expect(fitted.top).toBeGreaterThanOrEqual(15.99);
+    expect(fitted.right).toBeLessThanOrEqual(viewportWidth - 16 + 0.01);
+    expect(fitted.bottom).toBeLessThanOrEqual(viewportHeight - 16 + 0.01);
   });
 });

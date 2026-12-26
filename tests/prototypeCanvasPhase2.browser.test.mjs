@@ -597,12 +597,35 @@ describe('Prototype Canvas Phase 2 — real Chromium end-to-end', () => {
         'Canvas to deliver pointerEnter for the actual Hover trigger node',
         5_000,
       ));
-      await measure('hover runtime response (max 5s)', () => waitFor(
-        browser,
-        '!document.querySelector(".artboard [data-node-id=hover-target]")',
-        'reversible Hover modifier to hide the rendered target layer',
-        5_000,
-      ));
+      try {
+        await measure('hover runtime response (max 5s)', () => waitFor(
+          browser,
+          '!document.querySelector(".artboard [data-node-id=hover-target]")',
+          'reversible Hover modifier to hide the rendered target layer',
+          5_000,
+        ));
+      } catch (error) {
+        const evidence = await browser.evaluate(\`(() => {
+          const artboard = document.querySelector('svg.artboard[data-prototype-mode="interact"]');
+          const target = document.querySelector('.artboard [data-node-id="hover-target"]');
+          return {
+            bridgeDebug: window.__folioPrototypeBridgeDebug?.slice(-24) ?? [],
+            lastEventType: artboard?.getAttribute('data-prototype-last-event-type') ?? null,
+            lastNodePath: artboard?.getAttribute('data-prototype-last-node-path') ?? null,
+            visibleOverrideIds: artboard?.getAttribute('data-test-visible-override-ids') ?? null,
+            target: target ? {
+              html: target.outerHTML,
+              style: target.getAttribute('style'),
+              computed: {
+                display: getComputedStyle(target).display,
+                visibility: getComputedStyle(target).visibility,
+                opacity: getComputedStyle(target).opacity,
+              },
+            } : null,
+          };
+        })()\`);
+        throw new Error('Hover runtime evidence: ' + JSON.stringify(evidence) + '; original=' + String(error));
+      }
 
       const leavePoint = await browser.evaluate('(() => { const element = document.querySelector("[data-testid=main-prototype-edit-mode]"); if (!element) throw new Error("Edit Mode control is missing"); const rect = element.getBoundingClientRect(); return { x: rect.left + rect.width / 2, y: rect.top + rect.height / 2 }; })()');
       await measure('pointer-leave dispatch', () => browser.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: leavePoint.x, y: leavePoint.y }));

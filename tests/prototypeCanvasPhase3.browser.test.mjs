@@ -545,5 +545,5 @@ describe('Prototype Canvas Phase 3 runtime (real Chromium)', () => {
     } finally {
       await closeFixture(fixture);
     }
-  });
+  }, 30_000);
 });

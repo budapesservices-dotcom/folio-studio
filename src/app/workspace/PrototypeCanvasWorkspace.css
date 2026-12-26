@@ -197,7 +197,6 @@
   backdrop-filter: blur(10px);
 }
 .prototype-canvas-panel .prototype-canvas-empty { inset: 16px 0 0; }
-.prototype-canvas-overlay .prototype-graph-shell.is-shared-camera { inset: 0; }
 
 /* Keep the paired source + prototype artboards inside the visible workspace.
    The source SVG is the stage's flex item; the prototype projection is absolute
