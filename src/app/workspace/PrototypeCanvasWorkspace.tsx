@@ -5,6 +5,7 @@ import { createAdjacentPrototypeArtboardState, createInitialPrototypeArtboardSta
 import type { PrototypeScopeUiMemory } from './prototypeScopeUiMemory';
 import type { MainCanvasCommandClient } from '../mainCanvasCommandClient';
 import { PrototypeCanvasArtboard } from './PrototypeCanvasArtboard';
+import { MIN_CANVAS_ZOOM } from './canvasViewState';
 import './PrototypeCanvasWorkspace.css';
 
 const LazyPrototypeStateGraph = lazy(() => import('./PrototypeStateGraph'));
@@ -170,7 +171,7 @@ export function PrototypeCanvasWorkspace({
     const requiredWidth = sourceBoard.width * 2 + 48 + 14;
     const availableWidth = Math.max(200, sourceBoard.viewportWidth - 32);
     const fitRatio = Math.min(1, availableWidth / Math.max(1, requiredWidth));
-    const nextZoom = Math.max(0.25, sharedViewport.zoom * fitRatio);
+    const nextZoom = Math.max(MIN_CANVAS_ZOOM, sharedViewport.zoom * fitRatio);
     const ratio = nextZoom / sharedViewport.zoom;
     const nextViewport = {
       x: (sharedViewport.x - sourceBoard.sourceLeft) * ratio + 16,
