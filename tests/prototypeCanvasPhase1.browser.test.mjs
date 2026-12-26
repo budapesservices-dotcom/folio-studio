@@ -309,6 +309,10 @@ describe('Prototype Canvas Phase 1 render gate and state freeze (Chromium)', () 
         legacyInspectorMenu: false,
         stateTabs: false,
       });
+      await browser.evaluate(`() => {
+        const button = document.querySelector('.prototype-canvas-artboard[data-state-id] [data-testid^="prototype-add-state-right-"]');
+        button?.scrollIntoView({ block: 'center', inline: 'center', behavior: 'instant' });
+      }`);
       const addControlEvidence = await browser.evaluate(`(() => {
         const board = document.querySelector('.prototype-canvas-artboard[data-state-id]');
         const button = board?.querySelector('[data-testid^="prototype-add-state-right-"]');
@@ -330,7 +334,7 @@ describe('Prototype Canvas Phase 1 render gate and state freeze (Chromium)', () 
       expect(addControlEvidence.present).toBe(true);
       expect(addControlEvidence.disabled).toBe(false);
       expect(addControlEvidence.pointerEvents).toBe('auto');
-      expect(addControlEvidence.hitTestId).toBe(addControlEvidence.buttonTestId);
+      expect(addControlEvidence.hitTestId, JSON.stringify(addControlEvidence)).toBe(addControlEvidence.buttonTestId);
       await browser.click('[data-testid="' + addControlEvidence.buttonTestId + '"]');
       await waitFor(browser, 'document.querySelectorAll(".prototype-canvas-artboard[data-state-id]").length === 2', 'second artboard created to the right');
       await browser.click('[data-testid="prototype-flow-toggle"]');
@@ -644,6 +648,10 @@ describe('Prototype Canvas Phase 1 render gate and state freeze (Chromium)', () 
           visibleOverrides: source?.getAttribute('data-test-visible-override-ids') ?? null,
         };
       })()`);
+      await browser.evaluate(`() => {
+        const button = document.querySelector('[data-testid="prototype-artboard-title-open"]');
+        button?.scrollIntoView({ block: 'center', inline: 'center', behavior: 'instant' });
+      }`);
       const openTitleEvidence = await browser.evaluate(`(() => {
         const button = document.querySelector('[data-testid="prototype-artboard-title-open"]');
         const rect = button?.getBoundingClientRect();
@@ -660,7 +668,7 @@ describe('Prototype Canvas Phase 1 render gate and state freeze (Chromium)', () 
       })()`);
       expect(openTitleEvidence.present).toBe(true);
       expect(openTitleEvidence.pointerEvents).toBe('auto');
-      expect(openTitleEvidence.hitTestId).toBe('prototype-artboard-title-open');
+      expect(openTitleEvidence.hitTestId, JSON.stringify(openTitleEvidence)).toBe('prototype-artboard-title-open');
       await browser.click('[data-testid="prototype-artboard-title-open"]');
       await waitFor(
         browser,

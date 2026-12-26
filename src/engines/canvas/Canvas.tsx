@@ -178,6 +178,7 @@ export function Canvas({
   const svgRef = useRef<SVGSVGElement | null>(null);
   const prototypeClickTimerRef = useRef<number | null>(null);
   const prototypePointerClickFallbackTimerRef = useRef<number | null>(null);
+  const prototypeHoverPathRef = useRef<{ nodePath: string[]; instancePath?: string } | null>(null);
   const prototypePointerDownRef = useRef<{
     pointerId: number;
     clientX: number;
@@ -555,7 +556,10 @@ export function Canvas({
   // End any in-flight edit gesture once when the mode changes; pointer movement
   // itself remains outside Preact state and outside this effect.
   useEffect(() => {
-    if (prototypeMode !== 'interact') return;
+    if (prototypeMode !== 'interact') {
+      prototypeHoverPathRef.current = null;
+      return;
+    }
     cancelPendingPointerFrames();
     clearMotionPathDrag();
     rollbackActiveRigDrag();
@@ -1300,32 +1304,49 @@ export function Canvas({
     }, 220);
   };
 
-  const handlePrototypePointerOver = (event: JSX.TargetedPointerEvent<SVGSVGElement>) => {
+  const updatePrototypeHoverPath = (target: EventTarget | null) => {
     if (prototypeMode !== 'interact') return;
-    const entered = resolvePrototypeNodePath(event.target);
-    const instancePath = getPrototypeInstancePathForPointer(event.target);
-    const relatedInstancePath = getPrototypeInstancePathForPointer(event.relatedTarget);
-    const newlyEntered = getPrototypeNodePathDelta(
-      entered,
-      resolvePrototypeNodePath(event.relatedTarget),
-      instancePath,
-      relatedInstancePath,
+    const nextNodePath = target ? resolvePrototypeNodePath(target) : [];
+    const nextInstancePath = target ? getPrototypeInstancePathForPointer(target) : undefined;
+    const previous = prototypeHoverPathRef.current;
+    const previousNodePath = previous?.nodePath ?? [];
+    const previousInstancePath = previous?.instancePath;
+    const newlyExited = getPrototypeNodePathDelta(
+      previousNodePath,
+      nextNodePath,
+      previousInstancePath,
+      nextInstancePath,
     );
-    dispatchPrototypeEvent('pointerEnter', newlyEntered, instancePath);
+    const newlyEntered = getPrototypeNodePathDelta(
+      nextNodePath,
+      previousNodePath,
+      nextInstancePath,
+      previousInstancePath,
+    );
+    if (newlyExited.length > 0) dispatchPrototypeEvent('pointerLeave', newlyExited, previousInstancePath);
+    if (newlyEntered.length > 0) dispatchPrototypeEvent('pointerEnter', newlyEntered, nextInstancePath);
+    prototypeHoverPathRef.current = nextNodePath.length > 0
+      ? { nodePath: [...nextNodePath], ...(nextInstancePath ? { instancePath: nextInstancePath } : {}) }
+      : null;
+  };
+
+  const handlePrototypePointerOver = (event: JSX.TargetedPointerEvent<SVGSVGElement>) => {
+    updatePrototypeHoverPath(event.target);
   };
 
   const handlePrototypePointerOut = (event: JSX.TargetedPointerEvent<SVGSVGElement>) => {
-    if (prototypeMode !== 'interact') return;
-    const exited = resolvePrototypeNodePath(event.target);
-    const instancePath = getPrototypeInstancePathForPointer(event.target);
-    const relatedInstancePath = getPrototypeInstancePathForPointer(event.relatedTarget);
-    const newlyExited = getPrototypeNodePathDelta(
-      exited,
-      resolvePrototypeNodePath(event.relatedTarget),
-      instancePath,
-      relatedInstancePath,
-    );
-    dispatchPrototypeEvent('pointerLeave', newlyExited, instancePath);
+    const related = event.relatedTarget instanceof Element && svgRef.current?.contains(event.relatedTarget)
+      ? event.relatedTarget
+      : null;
+    updatePrototypeHoverPath(related);
+  };
+
+  const handlePrototypePointerMoveCapture = (event: JSX.TargetedPointerEvent<SVGSVGElement>) => {
+    updatePrototypeHoverPath(event.target);
+  };
+
+  const handlePrototypePointerLeaveCapture = () => {
+    updatePrototypeHoverPath(null);
   };
 
   const handleDoubleClick = (event: JSX.TargetedMouseEvent<SVGSVGElement>) => {
@@ -1607,6 +1628,8 @@ export function Canvas({
             aria-busy={!toolReady}
             aria-label="Folio design artboard. Use the active Tool Rack tool to select, draw, edit vector paths, navigate, or inspect artwork."
             onPointerDownCapture={handlePrototypePointerDownCapture}
+            onPointerMoveCapture={handlePrototypePointerMoveCapture}
+            onPointerLeaveCapture={handlePrototypePointerLeaveCapture}
             onFocusCapture={(event) => {
               if (prototypeMode === 'interact') dispatchPrototypeEvent('focus', resolvePrototypeNodePath(event.target));
             }}

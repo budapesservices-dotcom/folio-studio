@@ -588,7 +588,6 @@ export function PrototypeCanvasWorkspace({
                     class="prototype-artboard-title"
                     data-testid={`prototype-artboard-title-${state.id}`}
                     aria-pressed={selected}
-                    onPointerDown={(event) => event.stopPropagation()}
                     onClick={() => selectState(state.id)}
                   >
                     <strong>{state.name}</strong>
@@ -601,7 +600,6 @@ export function PrototypeCanvasWorkspace({
                       class="prototype-artboard-inspector-toggle"
                       data-testid="prototype-artboard-inspector-toggle"
                       aria-expanded={uiMemory.inspectorOpen}
-                      onPointerDown={(event) => event.stopPropagation()}
                       onClick={() => onUiMemoryChange({ selectedStateId: state.id, selectedEdgeId: null, inspectorOpen: true })}
                     >Edit state</button>
                   )}
@@ -635,19 +633,15 @@ export function PrototypeCanvasWorkspace({
                   <div class="prototype-artboard-edge-controls" data-testid={`prototype-artboard-edge-controls-${state.id}`}>
                     <button type="button" class="prototype-artboard-add prototype-artboard-add-up"
                       aria-label={`Add canvas above ${state.name}`} data-testid={`prototype-add-state-up-${state.id}`}
-                      onPointerDown={(event) => event.stopPropagation()}
                       onClick={() => createAdjacentState(state.id, 'up')}>+</button>
                     <button type="button" class="prototype-artboard-add prototype-artboard-add-left"
                       aria-label={`Add canvas left of ${state.name}`} data-testid={`prototype-add-state-left-${state.id}`}
-                      onPointerDown={(event) => event.stopPropagation()}
                       onClick={() => createAdjacentState(state.id, 'left')}>+</button>
                     <button type="button" class="prototype-artboard-add prototype-artboard-add-right"
                       aria-label={`Add canvas right of ${state.name}`} data-testid={`prototype-add-state-right-${state.id}`}
-                      onPointerDown={(event) => event.stopPropagation()}
                       onClick={() => createAdjacentState(state.id, 'right')}>+</button>
                     <button type="button" class="prototype-artboard-add prototype-artboard-add-down"
                       aria-label={`Add canvas below ${state.name}`} data-testid={`prototype-add-state-down-${state.id}`}
-                      onPointerDown={(event) => event.stopPropagation()}
                       onClick={() => createAdjacentState(state.id, 'down')}>+</button>
                   </div>
                 </div>
