@@ -839,6 +839,9 @@ export function PrototypeCanvasWorkspace({
             onExpandedChange={(dockExpanded) => {
               if (!dockExpanded) {
                 setShowFlowGraph(false);
+                // A lazy snapshot module may still be loading. Clear its pending job
+                // so expanding the dock can schedule the snapshot again.
+                setSnapshotJob(null);
                 onUiMemoryChange({ dockExpanded: false, selectedEdgeId: null, inspectorOpen: false });
                 return;
               }
