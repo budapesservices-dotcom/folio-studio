@@ -71,7 +71,7 @@ function getReferenceRevision(value: unknown): string {
 }
 
 /** Reference-based cache identity avoids serializing a full project on each editor render. */
-export function createPrototypeDockSnapshotCacheKey(
+function createPrototypeDockSnapshotCacheKey(
   scopeId: string,
   stateId: string,
   revision: unknown,
@@ -80,7 +80,8 @@ export function createPrototypeDockSnapshotCacheKey(
   const revisionKey = Array.isArray(revision)
     ? revision.map(getReferenceRevision).join('.')
     : getReferenceRevision(revision);
-  return scopeId + ':' + stateId + ':' + revisionKey + ':' + Math.round(finitePositive(viewportHeight, 720));
+  const safeViewportHeight = Number.isFinite(viewportHeight) && viewportHeight > 0 ? viewportHeight : 720;
+  return scopeId + ':' + stateId + ':' + revisionKey + ':' + Math.round(safeViewportHeight);
 }
 
 function createId(): string {
