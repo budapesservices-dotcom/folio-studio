@@ -39,7 +39,7 @@ const triggerName = (type: string | undefined): string => {
   if (type === 'pointerDown') return 'Pressed';
   if (type === 'doubleClick') return 'Double';
   if (type === 'click') return 'Click';
-  return 'Initial';
+  return '●';
 };
 
 export function PrototypeFloatingStateDock({
@@ -111,13 +111,12 @@ export function PrototypeFloatingStateDock({
   const logicEdges = (stateId: string) => incomingEdges(stateId).filter((edge) => Boolean(edge.customLogicPatch));
   const branchCount = (stateId: string) => childrenByState.get(stateId)?.length ?? 0;
 
-  const openContextMenu = (stateId: string, event: MouseEvent) => {
-    event.preventDefault();
+  const openContextMenu = (stateId: string, clientX: number, clientY: number) => {
     setQuickAddOpen(false);
     setContextStateId(stateId);
     setContextMenuPosition({
-      left: Math.min(event.clientX, Math.max(8, window.innerWidth - 190)),
-      top: Math.min(event.clientY, Math.max(8, window.innerHeight - 190)),
+      left: Math.max(8, Math.min(clientX, window.innerWidth - 190)),
+      top: Math.max(8, Math.min(clientY, window.innerHeight - 190)),
     });
   };
 
@@ -139,15 +138,31 @@ export function PrototypeFloatingStateDock({
           type="button"
           class={'prototype-dock-state-card' + (selected ? ' is-selected' : '') + (parentAnchor ? ' is-muted-anchor' : '')}
           data-testid={'prototype-dock-state-' + state.id}
-          data-legacy-testid={'prototype-artboard-title-' + state.id}
           data-state-id={state.id}
           aria-label={'Select ' + state.name + ', parent canvas ' + dimensions}
           title={dimensions}
           aria-pressed={selected}
           onClick={() => parentAnchor ? onPathChange(safePath.slice(0, -1)) : onSelectState(state.id)}
-          onContextMenu={(event) => openContextMenu(state.id, event)}
+          onContextMenu={(event) => {
+            event.preventDefault();
+            openContextMenu(state.id, event.clientX, event.clientY);
+          }}
           onKeyDown={(event) => {
-            if (event.shiftKey && event.key === 'F10') openContextMenu(state.id, event as unknown as MouseEvent);
+            if (event.shiftKey && event.key === 'F10') {
+              event.preventDefault();
+              const rect = event.currentTarget.getBoundingClientRect();
+              openContextMenu(state.id, rect.left + rect.width / 2, rect.top + rect.height / 2);
+              return;
+            }
+            if (event.key === 'ArrowLeft' || event.key === 'ArrowRight') {
+              const cards = Array.from(event.currentTarget.parentElement?.querySelectorAll<HTMLButtonElement>('.prototype-dock-state-card') ?? []);
+              const currentIndex = cards.indexOf(event.currentTarget);
+              const next = cards[currentIndex + (event.key === 'ArrowRight' ? 1 : -1)];
+              if (next) {
+                event.preventDefault();
+                next.focus();
+              }
+            }
           }}
         >
           <span class={'prototype-dock-preview-frame is-' + (snapshot?.mode ?? 'normal')} data-testid={'prototype-dock-preview-' + state.id}>
@@ -157,7 +172,7 @@ export function PrototypeFloatingStateDock({
             {snapshot?.mode === 'tall-page' && <span class="prototype-dock-preview-fade" aria-hidden="true" />}
             <span class="prototype-dock-trigger-badge">{parentAnchor ? '←' : triggerName(incoming?.trigger.type)}</span>
           </span>
-          <span class="prototype-dock-state-name">{state.name}</span>
+          <span class="prototype-dock-state-name" data-testid={'prototype-artboard-title-' + state.id}>{state.name}</span>
         </button>
         {!parentAnchor && count > 0 && (
           <button
@@ -244,7 +259,11 @@ export function PrototypeFloatingStateDock({
       <div class="prototype-dock-content">
         <div class="prototype-dock-cards" role="list" aria-label="Prototype states">
           {parentState && renderCard(parentState, true)}
-          {visibleStates.map((state) => renderCard(state))}
+          {visibleStates.filter((state) => state.layer === 'base').map((state) => renderCard(state))}
+          {visibleStates.some((state) => state.layer === 'base') && visibleStates.some((state) => state.layer === 'modifier') && (
+            <span class="prototype-dock-state-group-divider" role="separator" aria-label="Reversible modifiers" />
+          )}
+          {visibleStates.filter((state) => state.layer === 'modifier').map((state) => renderCard(state))}
           {visibleStates.length === 0 && <span class="prototype-dock-empty">No child states yet</span>}
         </div>
         <div class="prototype-dock-actions">

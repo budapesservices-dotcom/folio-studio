@@ -301,7 +301,9 @@
 }
 .prototype-dock-expand-mark { margin-left: auto; font-size: 13px; }
 .prototype-dock-breadcrumb {
-  position: relative;
+  position: absolute;
+  bottom: calc(100% + 3px);
+  left: 12px;
   z-index: 1;
   display: flex;
   align-items: center;
@@ -310,8 +312,13 @@
   min-width: 0;
   padding: 0 2px 4px;
   overflow: hidden;
+  padding: 2px 7px;
+  border: 1px solid rgba(255,255,255,.16);
+  border-radius: 6px;
+  background: rgba(22,26,35,.8);
   color: rgba(237,241,249,.72);
   white-space: nowrap;
+  backdrop-filter: blur(12px);
 }
 .prototype-dock-breadcrumb > button,
 .prototype-dock-breadcrumb span button {
@@ -635,4 +642,12 @@
 .prototype-dock-card-settings {
   display: grid;
   place-items: center;
+}
+
+.prototype-dock-state-group-divider {
+  align-self: stretch;
+  flex: 0 0 1px;
+  width: 1px;
+  margin: 4px 2px;
+  background: rgba(255,255,255,.22);
 }
