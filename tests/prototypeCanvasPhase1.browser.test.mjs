@@ -360,6 +360,12 @@ describe('Prototype Canvas Phase 1 render gate and state freeze (Chromium)', () 
       await waitFor(browser, 'document.querySelectorAll(".prototype-dock-state-card").length === 2', 'restore the expanded state dock');
       await browser.click('[data-testid="prototype-flow-toggle"]');
       await waitFor(browser, '!!document.querySelector("[data-testid=prototype-state-graph]")', 'reopen Flow Graph from the expanded dock');
+      // Keep the newly-created Hover state for the existing graph connection test,
+      // but remove the Dock-created transition so that test starts with zero edges.
+      await browser.click('[data-edge-id]');
+      await waitFor(browser, '!!document.querySelector("[data-testid=prototype-edge-inspector]")', 'select the Dock-created Hover transition');
+      await browser.click('[data-testid="prototype-edge-inspector"] .prototype-delete-state');
+      await waitFor(browser, 'document.querySelectorAll("[data-edge-id]").length === 0', 'remove the Dock-created transition before graph connection coverage');
 
       const initialGraphZoomPercent = await browser.evaluate(
         'Number.parseFloat(document.querySelector(".prototype-graph-tools > div > span")?.textContent ?? "")',
