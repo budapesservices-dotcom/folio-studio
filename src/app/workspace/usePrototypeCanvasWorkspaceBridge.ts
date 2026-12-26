@@ -223,6 +223,7 @@ export interface PrototypeCanvasWorkspaceBridge {
     onPrototypeEvent: (event: CanvasPrototypeEvent) => void;
   };
   secondaryHostProps: {
+    prototypeCanvasPreviewStateId: string | null;
     componentPrototypeCanvasVisible: boolean;
     componentPrototypeCanvasPreviewStateId: string | null;
     onToggleComponentPrototypeCanvas: () => void;
@@ -357,7 +358,7 @@ export function usePrototypeCanvasWorkspaceBridge({
   const activeScopeId = activeEditorId === 'component'
     ? (componentScopeId ?? 'component:unresolved')
     : pageScopeId;
-  const visible = visibilityByScope[activeScopeId] ?? false;
+  const visible = visibilityByScope[pageScopeId] ?? false;
   const componentPrototypeCanvasVisible = componentScopeId
     ? (visibilityByScope[componentScopeId] ?? false)
     : false;
@@ -375,13 +376,12 @@ export function usePrototypeCanvasWorkspaceBridge({
   }, []);
 
   const toggleVisibility = useCallback(() => {
-    if (activeEditorId === 'component' && !componentScopeId) return;
-    if (visible) disposePhase3Runtime(activeScopeId);
+    if (visible) disposePhase3Runtime(pageScopeId);
     setVisibilityByScope((current) => ({
       ...current,
-      [activeScopeId]: !(current[activeScopeId] ?? false),
+      [pageScopeId]: !(current[pageScopeId] ?? false),
     }));
-  }, [activeEditorId, activeScopeId, componentScopeId, disposePhase3Runtime, visible]);
+  }, [disposePhase3Runtime, pageScopeId, visible]);
 
   const toggleComponentPrototypeCanvas = useCallback(() => {
     if (!componentScopeId) return;
@@ -1092,6 +1092,7 @@ export function usePrototypeCanvasWorkspaceBridge({
       onPrototypeEvent: onPagePrototypeEvent,
     },
     secondaryHostProps: {
+      prototypeCanvasPreviewStateId: pageEditingPreviewStateId,
       componentPrototypeCanvasVisible,
       componentPrototypeCanvasPreviewStateId: componentEditingPreviewStateId,
       onToggleComponentPrototypeCanvas: toggleComponentPrototypeCanvas,
