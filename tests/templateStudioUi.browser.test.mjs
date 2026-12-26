@@ -118,10 +118,17 @@ describe('Real Chromium Verification — Template Studio UI & Admin Library V1',
         );
 
         // 2. Verify empty name validation blocks invalid submission
-        await browser.evaluate(`(() => {
+        await browser.evaluate(`() => {
           const nameInput = document.querySelector('[data-testid="template-name-input"]');
-          nameInput.value = '';
-          nameInput.dispatchEvent(new Event('input', { bubbles: true }));
+          if (!(nameInput instanceof HTMLInputElement)) throw new Error('Template name input is missing.');
+          const setValue = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')?.set;
+          if (!setValue) throw new Error('Native input value setter is unavailable.');
+          setValue.call(nameInput, '');
+          nameInput.dispatchEvent(new InputEvent('input', {
+            bubbles: true,
+            inputType: 'deleteContentBackward',
+            data: null,
+          }));
         })()`);
         await waitForApp(
           browser,
