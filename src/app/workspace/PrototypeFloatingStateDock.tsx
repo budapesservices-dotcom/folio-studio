@@ -238,7 +238,6 @@ export function PrototypeFloatingStateDock({
           />
           <strong>{activeState?.name ?? 'Prototype'}</strong>
           <span>· {states.length} states</span>
-          <span class="prototype-dock-expand-mark" aria-hidden="true">⌃</span>
         </button>
       </div>
     );

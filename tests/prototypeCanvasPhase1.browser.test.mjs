@@ -268,6 +268,7 @@ describe('Prototype Canvas Phase 1 render gate and state freeze (Chromium)', () 
       expect(chunksAfter.length).toBeGreaterThan(0);
 
       await waitFor(browser, 'document.querySelectorAll(".prototype-canvas-artboard[data-state-id]").length === 1', 'automatic first visual artboard');
+      await waitFor(browser, '!!document.querySelector(".prototype-dock-state-card img[src^=\"data:image/svg+xml\"]")', 'lazy static state snapshot');
       const dockEvidence = await browser.evaluate(() => {
         const panel = document.querySelector('[data-testid="prototype-canvas-panel"]');
         const source = panel?.closest('.canvas-scroll-area')?.querySelector('.canvas-stage svg.artboard[data-workspace="main"]');
