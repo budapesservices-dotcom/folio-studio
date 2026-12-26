@@ -310,8 +310,8 @@ describe('Prototype Canvas Phase 1 render gate and state freeze (Chromium)', () 
         stateTabs: false,
       });
       const firstArtboardId = await browser.evaluate('document.querySelector("[data-state-id]")?.getAttribute("data-state-id")');
-      const addControlEvidence = await browser.evaluate(`() => {
-        const button = document.querySelector('[data-testid="prototype-add-state-right-' + ${firstArtboardId} + '"]');
+      const addControlEvidence = await browser.evaluate(`(() => {
+        const button = document.querySelector(${JSON.stringify('[data-testid="prototype-add-state-right-' + firstArtboardId + ']')});
         const rect = button?.getBoundingClientRect();
         const hit = rect ? document.elementFromPoint(rect.left + rect.width / 2, rect.top + rect.height / 2) : null;
         return {
@@ -327,8 +327,8 @@ describe('Prototype Canvas Phase 1 render gate and state freeze (Chromium)', () 
       })()`);
       expect(addControlEvidence.present).toBe(true);
       expect(addControlEvidence.disabled).toBe(false);
-      window.__prototypeArtboardClickTrace = [];
-      await browser.evaluate(`() => {
+      await browser.evaluate('window.__prototypeArtboardClickTrace = []');
+      await browser.evaluate(`(() => {
         document.addEventListener('click', (event) => {
           const element = event.target instanceof Element ? event.target.closest('[data-testid^="prototype-add-state-"], [data-testid^="prototype-artboard-title-"]') : null;
           if (element) window.__prototypeArtboardClickTrace.push({
@@ -337,8 +337,10 @@ describe('Prototype Canvas Phase 1 render gate and state freeze (Chromium)', () 
             defaultPrevented: event.defaultPrevented,
           });
         }, true);
-      }`);
+      })()`);
       await browser.click('[data-testid="prototype-add-state-right-' + firstArtboardId + '"]');
+      const addClickTrace = await browser.evaluate('window.__prototypeArtboardClickTrace || []');
+      expect(addClickTrace.at(-1)?.testId).toBe('prototype-add-state-right-' + firstArtboardId);
       await waitFor(browser, 'document.querySelectorAll("[data-state-id]").length === 2', 'second artboard created to the right');
       await browser.click('[data-testid="prototype-flow-toggle"]');
       await waitFor(browser, '!!document.querySelector("[data-testid=prototype-state-graph]")', 'switch to transition flow graph');
@@ -651,7 +653,7 @@ describe('Prototype Canvas Phase 1 render gate and state freeze (Chromium)', () 
           visibleOverrides: source?.getAttribute('data-test-visible-override-ids') ?? null,
         };
       })()`);
-      const openTitleEvidence = await browser.evaluate(`() => {
+      const openTitleEvidence = await browser.evaluate(`(() => {
         const button = document.querySelector('[data-testid="prototype-artboard-title-open"]');
         const rect = button?.getBoundingClientRect();
         const hit = rect ? document.elementFromPoint(rect.left + rect.width / 2, rect.top + rect.height / 2) : null;
@@ -666,8 +668,8 @@ describe('Prototype Canvas Phase 1 render gate and state freeze (Chromium)', () 
         };
       })()`);
       expect(openTitleEvidence.present).toBe(true);
-      window.__prototypeArtboardClickTrace = [];
-      await browser.evaluate(`() => {
+      await browser.evaluate('window.__prototypeArtboardClickTrace = []');
+      await browser.evaluate(`(() => {
         document.addEventListener('click', (event) => {
           const element = event.target instanceof Element ? event.target.closest('[data-testid^="prototype-artboard-title-"]') : null;
           if (element) window.__prototypeArtboardClickTrace.push({
@@ -676,8 +678,10 @@ describe('Prototype Canvas Phase 1 render gate and state freeze (Chromium)', () 
             defaultPrevented: event.defaultPrevented,
           });
         }, true);
-      }`);
+      })()`);
       await browser.click('[data-testid="prototype-artboard-title-open"]');
+      const openClickTrace = await browser.evaluate('window.__prototypeArtboardClickTrace || []');
+      expect(openClickTrace.at(-1)?.testId).toBe('prototype-artboard-title-open');
       await waitFor(
         browser,
         'document.querySelector("[data-testid=prototype-artboard-title-open]")?.getAttribute("aria-pressed") === "true"',
