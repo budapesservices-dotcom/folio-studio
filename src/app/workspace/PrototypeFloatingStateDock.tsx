@@ -108,9 +108,12 @@ export function PrototypeFloatingStateDock({
       if (!hasTransientMenu && safePath.length === 0) return;
       event.preventDefault();
       event.stopPropagation();
-      if (contextStateId !== null) setContextStateId(null);
-      if (quickAddOpen) setQuickAddOpen(false);
-      else if (safePath.length > 0) onPathChange(safePath.slice(0, -1));
+      if (hasTransientMenu) {
+        setContextStateId(null);
+        setQuickAddOpen(false);
+        return;
+      }
+      if (safePath.length > 0) onPathChange(safePath.slice(0, -1));
     };
     window.addEventListener('keydown', handleKeyDown, true);
     return () => window.removeEventListener('keydown', handleKeyDown, true);
