@@ -17,6 +17,8 @@ interface PrototypeNodeOption {
   y: number;
   width: number;
   height: number;
+  rotation: number;
+  opacity: number;
   supportsFill: boolean;
   overlay?: boolean;
 }
@@ -315,11 +317,13 @@ export function PrototypeCanvasWorkspace({
     }, 'Update prototype fill override');
   };
 
-  const saveNumericOverride = (property: 'x' | 'y' | 'width' | 'height' | 'rotation', value: number) => {
+  const saveNumericOverride = (property: 'x' | 'y' | 'width' | 'height' | 'rotation' | 'opacity', value: number) => {
     if (!activeState || !selectedNodeId || !Number.isFinite(value)) return;
     const bounded = property === 'width' || property === 'height'
       ? Math.max(0, Math.min(100000, value))
-      : Math.max(-100000, Math.min(100000, value));
+      : property === 'opacity'
+        ? Math.max(0, Math.min(1, value))
+        : Math.max(-100000, Math.min(100000, value));
     update({
       type: 'override.upsert',
       stateId: activeState.id,
@@ -724,6 +728,31 @@ export function PrototypeCanvasWorkspace({
                     />
                   </label>
                 ))}
+              </div>
+              <div class="prototype-canvas-section-label">TRANSFORM & APPEARANCE</div>
+              <div class="prototype-fields-grid" data-testid="prototype-artboard-visual-properties">
+                <label class="prototype-field">
+                  <span>Rotation (°)</span>
+                  <input
+                    data-testid="prototype-override-rotation"
+                    type="number"
+                    step="1"
+                    value={typeof selectedOverride.rotation === 'number' ? selectedOverride.rotation : selectedNode.rotation}
+                    onChange={(event) => saveNumericOverride('rotation', Number(event.currentTarget.value))}
+                  />
+                </label>
+                <label class="prototype-field">
+                  <span>Opacity (0–1)</span>
+                  <input
+                    data-testid="prototype-override-opacity"
+                    type="number"
+                    min="0"
+                    max="1"
+                    step="0.05"
+                    value={typeof selectedOverride.opacity === 'number' ? selectedOverride.opacity : selectedNode.opacity}
+                    onChange={(event) => saveNumericOverride('opacity', Number(event.currentTarget.value))}
+                  />
+                </label>
               </div>
               {selectedNode.type === 'text' && (
                 <label class="prototype-field">
