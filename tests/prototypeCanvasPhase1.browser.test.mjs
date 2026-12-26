@@ -329,6 +329,8 @@ describe('Prototype Canvas Phase 1 render gate and state freeze (Chromium)', () 
       })()`);
       expect(addControlEvidence.present).toBe(true);
       expect(addControlEvidence.disabled).toBe(false);
+      expect(addControlEvidence.pointerEvents).toBe('auto');
+      expect(addControlEvidence.hitTestId).toBe(addControlEvidence.buttonTestId);
       await browser.click('[data-testid="' + addControlEvidence.buttonTestId + '"]');
       await waitFor(browser, 'document.querySelectorAll(".prototype-canvas-artboard[data-state-id]").length === 2', 'second artboard created to the right');
       await browser.click('[data-testid="prototype-flow-toggle"]');
@@ -657,6 +659,8 @@ describe('Prototype Canvas Phase 1 render gate and state freeze (Chromium)', () 
         };
       })()`);
       expect(openTitleEvidence.present).toBe(true);
+      expect(openTitleEvidence.pointerEvents).toBe('auto');
+      expect(openTitleEvidence.hitTestId).toBe('prototype-artboard-title-open');
       await browser.click('[data-testid="prototype-artboard-title-open"]');
       await waitFor(
         browser,

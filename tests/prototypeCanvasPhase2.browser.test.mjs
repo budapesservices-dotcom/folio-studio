@@ -727,7 +727,7 @@ describe('Prototype Canvas Phase 2 — real Chromium end-to-end', () => {
         item?.scrollIntoView({ block: 'center', inline: 'nearest', behavior: 'instant' });
         return null;
       })()`);
-      const xrayPaletteHit = await browser.evaluate(`() => {
+      const xrayPaletteHit = await browser.evaluate(`(() => {
         const overlay = document.querySelector('.prototype-edge-logic-overlay');
         const item = overlay?.querySelector('[data-testid="node-logic-palette"] .nl-palette-item');
         const rect = item?.getBoundingClientRect();

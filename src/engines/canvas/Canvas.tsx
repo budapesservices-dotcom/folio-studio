@@ -1615,8 +1615,8 @@ export function Canvas({
             }}
             onPointerDown={handlePointerDown}
             onPointerMove={handlePointerMove}
-            onPointerOver={handlePrototypePointerOver}
-            onPointerOut={handlePrototypePointerOut}
+            onPointerOverCapture={handlePrototypePointerOver}
+            onPointerOutCapture={handlePrototypePointerOut}
             onPointerLeave={handlePointerLeave}
             onPointerUpCapture={handlePrototypePointerUpCapture}
             onPointerUp={finishPointer}
