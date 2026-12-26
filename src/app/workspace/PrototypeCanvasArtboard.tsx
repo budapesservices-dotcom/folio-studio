@@ -120,7 +120,6 @@ export function PrototypeCanvasArtboard({
       ref={svgRef}
       class="prototype-canvas-artboard-svg"
       data-testid={`prototype-artboard-svg-${state.id}`}
-      data-state-id={state.id}
       viewBox={`0 0 ${document.width} ${document.height}`}
       preserveAspectRatio="none"
       role="group"

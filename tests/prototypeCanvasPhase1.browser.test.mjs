@@ -445,7 +445,7 @@ describe('Prototype Canvas Phase 1 render gate and state freeze (Chromium)', () 
       await waitFor(browser, 'document.querySelector("[data-testid=main-prototype-edit-mode]")?.getAttribute("aria-pressed") === "true"', 'return to Edit Mode');
       await waitFor(browser, 'document.querySelector("[data-testid=main-editing-state]")?.textContent.includes("State 2")', 'frozen selected state');
       const initialMarkers = await browser.evaluate(
-        'Array.from(document.querySelectorAll("[data-testid=prototype-artboard-initial-marker]")).map((node)=>node.textContent)',
+        'Array.from(document.querySelectorAll(".prototype-state-card em")).map((node)=>node.textContent)',
       );
       expect(initialMarkers).toEqual(['Initial']);
 
@@ -615,6 +615,7 @@ describe('Prototype Canvas Phase 1 render gate and state freeze (Chromium)', () 
       );
       await browser.click('[data-testid="prototype-canvas-toggle"]');
       await waitFor(browser, '!!document.querySelector("[data-state-id=open]")', 'seeded prototype states');
+      await browser.click('[data-testid="prototype-artboard-title-open"]');
       await browser.click('[data-testid="prototype-artboard-inspector-toggle"]');
       await waitFor(browser, '!!document.querySelector("[data-testid=prototype-state-inspector]")', 'explicitly open the state override inspector');
 
