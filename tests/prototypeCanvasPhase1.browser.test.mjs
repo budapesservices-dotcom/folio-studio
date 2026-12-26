@@ -312,6 +312,37 @@ describe('Prototype Canvas Phase 1 render gate and state freeze (Chromium)', () 
         'document.querySelector(".prototype-dock-state-card")?.getAttribute("data-state-id")',
       );
       expect(sourceStateId).toBeTruthy();
+
+      await browser.evaluate(`(() => {
+        const card = document.querySelector('.prototype-dock-state-card');
+        const rect = card?.getBoundingClientRect();
+        if (!card || !rect) throw new Error('Prototype Dock state card is missing for context-menu hit test.');
+        window.__prototypeDockContextPoint = { x: rect.right - 12, y: rect.top + 12 };
+        card.dispatchEvent(new MouseEvent('contextmenu', {
+          bubbles: true,
+          cancelable: true,
+          clientX: window.__prototypeDockContextPoint.x,
+          clientY: window.__prototypeDockContextPoint.y,
+        }));
+      })()`);
+      await waitFor(browser, '!!document.querySelector(".prototype-dock-context-menu")', 'state card context menu');
+      const contextMenuPlacement = await browser.evaluate(`(() => {
+        const menu = document.querySelector('.prototype-dock-context-menu')?.getBoundingClientRect();
+        const point = window.__prototypeDockContextPoint;
+        return menu && point ? {
+          leftDelta: Math.abs(menu.left - point.x),
+          topDelta: Math.abs(menu.top - point.y),
+        } : null;
+      })()`);
+      expect(contextMenuPlacement?.leftDelta).toBeLessThan(3);
+      expect(contextMenuPlacement?.topDelta).toBeLessThan(3);
+      await browser.evaluate(`window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }))`);
+      await waitFor(browser, '!document.querySelector(".prototype-dock-context-menu")', 'Escape closes the state card context menu');
+
+      await browser.click('[data-testid="prototype-dock-add"]');
+      await waitFor(browser, '!!document.querySelector(".prototype-dock-add-menu")', 'dock quick-add menu before Escape');
+      await browser.evaluate(`window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }))`);
+      await waitFor(browser, '!document.querySelector(".prototype-dock-add-menu")', 'Escape closes quick-add at the root level');
       await browser.click('[data-testid="prototype-dock-add"]');
       await waitFor(browser, '!!document.querySelector(".prototype-dock-add-menu")', 'dock quick-add menu');
       await browser.click('.prototype-dock-add-menu button:first-child');
