@@ -352,6 +352,13 @@ describe('Prototype Canvas Phase 1 render gate and state freeze (Chromium)', () 
       await browser.click('[data-testid="prototype-flow-toggle"]');
       await waitFor(browser, '!!document.querySelector("[data-testid=prototype-state-graph]")', 'switch to transition flow graph');
       await waitFor(browser, 'JSON.parse(localStorage.getItem("folio.prototype-canvas.graph-ui-memory.v1") || "{}")[document.querySelector("[data-testid=prototype-canvas-panel]").getAttribute("data-scope-id")]?.selectedStateId', 'scoped local artboard selection memory');
+      await browser.click('[data-testid="prototype-dock-collapse"]');
+      await waitFor(browser, 'document.querySelector("[data-testid=prototype-floating-dock]")?.getAttribute("data-dock-state") === "resting"', 'fold the dock while Flow Graph is open');
+      await waitFor(browser, '!document.querySelector("[data-testid=prototype-state-graph]")', 'unmount Flow Graph when the dock is folded');
+      await browser.click('[data-testid="prototype-dock-expand"]');
+      await waitFor(browser, 'document.querySelectorAll(".prototype-dock-state-card").length === 2', 'restore the expanded state dock');
+      await browser.click('[data-testid="prototype-flow-toggle"]');
+      await waitFor(browser, '!!document.querySelector("[data-testid=prototype-state-graph]")', 'reopen Flow Graph from the expanded dock');
 
       const initialGraphZoomPercent = await browser.evaluate(
         'Number.parseFloat(document.querySelector(".prototype-graph-tools > div > span")?.textContent ?? "")',

@@ -801,7 +801,14 @@ export function PrototypeCanvasWorkspace({
             parentHeight={document.height}
             expanded={uiMemory.dockExpanded}
             pathStateIds={uiMemory.dockPathStateIds}
-            onExpandedChange={(dockExpanded) => onUiMemoryChange({ dockExpanded })}
+            onExpandedChange={(dockExpanded) => {
+              if (!dockExpanded) {
+                setShowFlowGraph(false);
+                onUiMemoryChange({ dockExpanded: false, selectedEdgeId: null, inspectorOpen: false });
+                return;
+              }
+              onUiMemoryChange({ dockExpanded: true });
+            }}
             onPathChange={(dockPathStateIds) => onUiMemoryChange({ dockPathStateIds })}
             onSelectState={selectState}
             onCreateBranch={createDockBranch}
