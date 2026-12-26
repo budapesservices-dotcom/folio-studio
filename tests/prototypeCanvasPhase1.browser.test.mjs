@@ -396,7 +396,7 @@ describe('Prototype Canvas Phase 1 render gate and state freeze (Chromium)', () 
         };
       })()`);
       expect(wireGesture.source).not.toBe(wireGesture.target);
-      await browser.evaluate(\`(() => {
+      await browser.evaluate(`(() => {
         window.__folioGraphPointerTrace = [];
         for (const type of ['pointerdown', 'pointermove', 'pointerup', 'pointercancel', 'mousedown', 'mouseup']) {
           document.addEventListener(type, (event) => {
@@ -425,9 +425,9 @@ describe('Prototype Canvas Phase 1 render gate and state freeze (Chromium)', () 
             });
           }, true);
         }
-      })()\`);
+      })()`);
       await browser.drag(wireGesture.sourceSelector, wireGesture.targetSelector);
-      const graphConnectionEvidence = await browser.evaluate(\`(() => ({
+      const graphConnectionEvidence = await browser.evaluate(`(() => ({
         edgeCount: document.querySelectorAll('[data-edge-id]').length,
         source: ${JSON.stringify(wireGesture.source)},
         target: ${JSON.stringify(wireGesture.target)},
@@ -440,7 +440,7 @@ describe('Prototype Canvas Phase 1 render gate and state freeze (Chromium)', () 
             capture: stage.hasPointerCapture?.(1) ?? false,
           } : null;
         })(),
-      }))()\`);
+      }))()`);
       if (graphConnectionEvidence.edgeCount !== 1) {
         throw new Error('State graph drag did not create an edge: ' + JSON.stringify(graphConnectionEvidence));
       }
