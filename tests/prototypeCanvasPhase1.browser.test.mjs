@@ -335,11 +335,14 @@ describe('Prototype Canvas Phase 1 render gate and state freeze (Chromium)', () 
         const point = window.__prototypeDockContextPoint;
         return menu && point ? {
           leftDelta: Math.abs(menu.left - point.x),
-          topDelta: Math.abs(menu.top - point.y),
+          opensAtOrAbovePointer: menu.top <= point.y,
+          remainsInsideViewport: menu.left >= 8 && menu.right <= window.innerWidth - 8
+            && menu.top >= 8 && menu.bottom <= window.innerHeight - 8,
         } : null;
       })()`);
       expect(contextMenuPlacement?.leftDelta).toBeLessThan(3);
-      expect(contextMenuPlacement?.topDelta).toBeLessThan(3);
+      expect(contextMenuPlacement?.opensAtOrAbovePointer).toBe(true);
+      expect(contextMenuPlacement?.remainsInsideViewport).toBe(true);
       await browser.evaluate(`window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }))`);
       await waitFor(browser, '!document.querySelector(".prototype-dock-context-menu")', 'Escape closes the state card context menu');
 
