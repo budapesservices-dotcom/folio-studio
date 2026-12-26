@@ -179,7 +179,9 @@ export function PrototypeCanvasWorkspace({
   }, [commandClient, ownerId, scopeId, scopeKind]);
 
   const selectState = (stateId: string) => {
-    onUiMemoryChange({ selectedStateId: stateId, selectedEdgeId: null });
+    // Selecting a state changes the graph focus, not the inspector visibility.
+    // In Flow view, only the midpoint transition control may open an inspector.
+    onUiMemoryChange({ selectedStateId: stateId, selectedEdgeId: null, inspectorOpen: false });
   };
 
   const createAdjacentState = (sourceStateId: string, direction: PrototypeArtboardDirection) => {

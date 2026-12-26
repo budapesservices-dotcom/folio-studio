@@ -473,10 +473,12 @@ describe('Prototype Canvas Phase 2 — real Chromium end-to-end', () => {
         '!!document.querySelector("[data-edge-id=' + saved.edgeId + ']")',
         'new SVG edge rendered from the persisted Prototype AST',
       );
+      expect(await browser.evaluate('!document.querySelector("[data-testid=prototype-edge-inspector]")')).toBe(true);
+      await browser.click('[data-testid="prototype-graph-edge-inspector-' + saved.edgeId + '"]');
       await waitFor(
         browser,
         'document.querySelector("[data-testid=prototype-edge-inspector]") && document.querySelector("[data-testid=prototype-custom-logic-badge]") === null',
-        'quick edge inspector to select the newly connected SVG noodle',
+        'midpoint triangle opens the newly connected transition inspector',
       );
       expect(await browser.evaluate('document.querySelector("[data-testid=prototype-edge-inspector] select")?.value')).toBe('click');
 
@@ -484,8 +486,8 @@ describe('Prototype Canvas Phase 2 — real Chromium end-to-end', () => {
       await browser.click('[data-state-id="base"]');
       await waitFor(
         browser,
-        '!document.querySelector("[data-testid=prototype-edge-inspector]") && !!document.querySelector("[data-testid=prototype-state-inspector]")',
-        'select a state and show its state inspector',
+        '!document.querySelector("[data-testid=prototype-edge-inspector]") && !document.querySelector("[data-testid=prototype-state-inspector]")',
+        'select a state without opening the inspector',
       );
       const edgeInspectorSelector = '[data-testid="prototype-graph-edge-inspector-' + saved.edgeId + '"]';
       await browser.evaluate('document.querySelector(' + JSON.stringify(edgeInspectorSelector) + ')?.scrollIntoView({ block: "center", inline: "center", behavior: "instant" })');
@@ -794,8 +796,16 @@ describe('Prototype Canvas Phase 2 — real Chromium end-to-end', () => {
       await browser.click('[data-state-id="open"]');
       await waitFor(
         browser,
+        '!document.querySelector("[data-testid=prototype-state-inspector]")',
+        'select the state without auto-opening its inspector in Flow view',
+      );
+      await browser.click('[data-testid="prototype-flow-toggle"]');
+      await waitFor(browser, '!document.querySelector("[data-testid=prototype-state-graph]")', 'return to the Artboards workspace');
+      await browser.click('[data-testid="prototype-inspector-toggle"]');
+      await waitFor(
+        browser,
         'document.querySelector("[data-testid=prototype-state-inspector] h3")?.textContent?.includes("Open")',
-        'select the state for visual override editing',
+        'explicitly open the selected state inspector for visual override editing',
       );
       await browser.click('[data-testid=prototype-state-inspector] input[type=checkbox]');
       const mutationDeadline = Date.now() + 30000;

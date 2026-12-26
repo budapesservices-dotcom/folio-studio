@@ -246,6 +246,20 @@ describe('Prototype Canvas Phase 1 render gate and state freeze (Chromium)', () 
         separateDock: false,
         separateArtboardViewport: false,
       });
+      const canvasVisibility = await browser.evaluate(`() => {
+        const artboard = document.querySelector('svg.artboard[data-workspace="main"]');
+        const bounds = artboard?.getBoundingClientRect();
+        return {
+          visibleCanvas: Boolean(artboard && bounds && bounds.width > 0 && bounds.height > 0),
+          stateInspectorInitiallyHidden: !document.querySelector('[data-testid="prototype-state-inspector"]'),
+          edgeInspectorInitiallyHidden: !document.querySelector('[data-testid="prototype-edge-inspector"]'),
+        };
+      }`);
+      expect(canvasVisibility).toEqual({
+        visibleCanvas: true,
+        stateInspectorInitiallyHidden: true,
+        edgeInspectorInitiallyHidden: true,
+      });
       const chunksAfter = await browser.evaluate(
         'performance.getEntriesByType("resource").map((entry)=>entry.name).filter((name)=>name.includes("PrototypeCanvasWorkspace") && !name.includes("usePrototypeCanvasWorkspaceBridge") && !name.includes("PrototypeCanvasWorkspace.css"))',
       );
