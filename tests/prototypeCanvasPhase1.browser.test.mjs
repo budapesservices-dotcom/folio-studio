@@ -406,6 +406,27 @@ describe('Prototype Canvas Phase 1 render gate and state freeze (Chromium)', () 
       expect(nestedPathEvidence.cards).toHaveLength(2);
       expect(nestedPathEvidence.breadcrumbCount).toBe(3);
 
+      await browser.evaluate(`(() => {
+        const card = document.querySelector('.prototype-dock-card-wrap.is-parent-anchor .prototype-dock-state-card');
+        const rect = card?.getBoundingClientRect();
+        if (!card || !rect) throw new Error('Nested dock parent anchor is missing for Escape sequencing.');
+        card.dispatchEvent(new MouseEvent('contextmenu', {
+          bubbles: true,
+          cancelable: true,
+          clientX: rect.left + rect.width / 2,
+          clientY: rect.top + rect.height / 2,
+        }));
+      })()`);
+      await waitFor(browser, '!!document.querySelector(".prototype-dock-context-menu")', 'nested parent anchor context menu');
+      await browser.evaluate(`window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }))`);
+      await waitFor(browser, '!document.querySelector(".prototype-dock-context-menu")', 'first Escape dismisses nested context menu');
+      const pathAfterMenuDismiss = await browser.evaluate(`(() => {
+        const panel = document.querySelector('[data-testid="prototype-canvas-panel"]');
+        const scopeId = panel?.getAttribute('data-scope-id');
+        return JSON.parse(localStorage.getItem('folio.prototype-canvas.graph-ui-memory.v1') || '{}')[scopeId]?.dockPathStateIds ?? [];
+      })()`);
+      expect(pathAfterMenuDismiss).toEqual([sourceStateId, firstBranchId]);
+
       await browser.evaluate(`window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }))`);
       await waitFor(browser, 'JSON.parse(localStorage.getItem("folio.prototype-canvas.graph-ui-memory.v1") || "{}")[document.querySelector("[data-testid=prototype-canvas-panel]").getAttribute("data-scope-id")]?.dockPathStateIds?.length === 1', 'Escape moves up one dock level');
       await browser.click('.prototype-dock-card-wrap.is-parent-anchor .prototype-dock-state-card');
