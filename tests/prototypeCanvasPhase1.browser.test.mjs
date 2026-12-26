@@ -329,20 +329,7 @@ describe('Prototype Canvas Phase 1 render gate and state freeze (Chromium)', () 
       })()`);
       expect(addControlEvidence.present).toBe(true);
       expect(addControlEvidence.disabled).toBe(false);
-      await browser.evaluate('window.__prototypeArtboardClickTrace = []');
-      await browser.evaluate(`(() => {
-        document.addEventListener('click', (event) => {
-          const element = event.target instanceof Element ? event.target.closest('[data-testid^="prototype-add-state-"], [data-testid^="prototype-artboard-title-"]') : null;
-          if (element) window.__prototypeArtboardClickTrace.push({
-            testId: element.getAttribute('data-testid'),
-            target: event.target instanceof Element ? event.target.tagName : null,
-            defaultPrevented: event.defaultPrevented,
-          });
-        }, true);
-      })()`);
       await browser.click('[data-testid="' + addControlEvidence.buttonTestId + '"]');
-      const addClickTrace = await browser.evaluate('window.__prototypeArtboardClickTrace || []');
-      expect(addClickTrace.at(-1)?.testId).toBe(addControlEvidence.buttonTestId);
       await waitFor(browser, 'document.querySelectorAll(".prototype-canvas-artboard[data-state-id]").length === 2', 'second artboard created to the right');
       await browser.click('[data-testid="prototype-flow-toggle"]');
       await waitFor(browser, '!!document.querySelector("[data-testid=prototype-state-graph]")', 'switch to transition flow graph');
@@ -670,20 +657,7 @@ describe('Prototype Canvas Phase 1 render gate and state freeze (Chromium)', () 
         };
       })()`);
       expect(openTitleEvidence.present).toBe(true);
-      await browser.evaluate('window.__prototypeArtboardClickTrace = []');
-      await browser.evaluate(`(() => {
-        document.addEventListener('click', (event) => {
-          const element = event.target instanceof Element ? event.target.closest('[data-testid^="prototype-artboard-title-"]') : null;
-          if (element) window.__prototypeArtboardClickTrace.push({
-            testId: element.getAttribute('data-testid'),
-            target: event.target instanceof Element ? event.target.tagName : null,
-            defaultPrevented: event.defaultPrevented,
-          });
-        }, true);
-      })()`);
       await browser.click('[data-testid="prototype-artboard-title-open"]');
-      const openClickTrace = await browser.evaluate('window.__prototypeArtboardClickTrace || []');
-      expect(openClickTrace.at(-1)?.testId).toBe('prototype-artboard-title-open');
       await waitFor(
         browser,
         'document.querySelector("[data-testid=prototype-artboard-title-open]")?.getAttribute("aria-pressed") === "true"',

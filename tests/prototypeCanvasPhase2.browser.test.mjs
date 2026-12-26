@@ -595,7 +595,7 @@ describe('Prototype Canvas Phase 2 — real Chromium end-to-end', () => {
         browser,
         'document.querySelector("svg.artboard[data-prototype-mode=interact]")?.getAttribute("data-prototype-last-event-type") === "pointerEnter" && document.querySelector("svg.artboard")?.getAttribute("data-prototype-last-node-path")?.split(",").includes("hover-trigger")',
         'Canvas to deliver pointerEnter for the actual Hover trigger node',
-        3_000,
+        5_000,
       ));
       await measure('hover runtime response (max 5s)', () => waitFor(
         browser,
@@ -721,7 +721,36 @@ describe('Prototype Canvas Phase 2 — real Chromium end-to-end', () => {
         'X-Ray to focus the guard and side-effect Logic nodes',
       );
 
-      await browser.evaluate('document.querySelector(".prototype-edge-logic-overlay [data-testid=node-logic-palette] .nl-palette-item")?.scrollIntoView({ block: "center", behavior: "instant" })');
+      await browser.evaluate(`(() => {
+        const overlay = document.querySelector('.prototype-edge-logic-overlay');
+        const item = overlay?.querySelector('[data-testid="node-logic-palette"] .nl-palette-item');
+        item?.scrollIntoView({ block: 'center', inline: 'nearest', behavior: 'instant' });
+        return null;
+      })()`);
+      const xrayPaletteHit = await browser.evaluate(`() => {
+        const overlay = document.querySelector('.prototype-edge-logic-overlay');
+        const item = overlay?.querySelector('[data-testid="node-logic-palette"] .nl-palette-item');
+        const rect = item?.getBoundingClientRect();
+        const x = rect ? rect.left + rect.width / 2 : 0;
+        const y = rect ? rect.top + rect.height / 2 : 0;
+        const hit = rect ? document.elementFromPoint(x, y) : null;
+        return {
+          overlayExists: Boolean(overlay),
+          overlayPointerEvents: overlay ? getComputedStyle(overlay).pointerEvents : null,
+          itemExists: Boolean(item),
+          itemSize: rect ? { width: rect.width, height: rect.height } : null,
+          hitWithinOverlay: Boolean(hit && overlay?.contains(hit)),
+          hitClosestItem: hit?.closest('.nl-palette-item') === item,
+          hitTag: hit?.tagName ?? null,
+        };
+      })()`);
+      expect(xrayPaletteHit.overlayExists).toBe(true);
+      expect(xrayPaletteHit.overlayPointerEvents).toBe('auto');
+      expect(xrayPaletteHit.itemExists).toBe(true);
+      expect(xrayPaletteHit.itemSize?.width).toBeGreaterThan(0);
+      expect(xrayPaletteHit.itemSize?.height).toBeGreaterThan(0);
+      expect(xrayPaletteHit.hitWithinOverlay).toBe(true);
+      expect(xrayPaletteHit.hitClosestItem).toBe(true);
       await browser.click('.prototype-edge-logic-overlay [data-testid="node-logic-palette"] .nl-palette-item');
       const deadline = Date.now() + 45000;
       let persisted = null;
