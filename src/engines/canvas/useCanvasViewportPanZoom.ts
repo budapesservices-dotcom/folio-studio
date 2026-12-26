@@ -125,7 +125,7 @@ export function useCanvasViewportPanZoom({
 
     if (event.ctrlKey || event.metaKey) {
       const direction = deltaY > 0 ? -1 : 1;
-      const nextZoom = Math.min(8, Math.max(0.15, Number((zoom * (direction > 0 ? 1.1 : 1 / 1.1)).toFixed(3))));
+      const nextZoom = Math.min(8, Math.max(0.1, Number((zoom * (direction > 0 ? 1.1 : 1 / 1.1)).toFixed(3))));
       if (nextZoom === zoom) return;
 
       const rect = event.currentTarget.getBoundingClientRect();
