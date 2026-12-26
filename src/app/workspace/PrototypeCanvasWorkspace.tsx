@@ -112,7 +112,12 @@ export function PrototypeCanvasWorkspace({
       if (!source) return;
       const sourceRect = source.getBoundingClientRect();
       const panelRect = panel.getBoundingClientRect();
+      const scrollRect = scrollArea.getBoundingClientRect();
       if (sourceRect.width <= 0 || sourceRect.height <= 0) return;
+      const visibleRight = Math.min(scrollRect.right, window.innerWidth);
+      const visibleBottom = Math.min(scrollRect.bottom, window.innerHeight);
+      const visibleWidth = Math.max(0, visibleRight - panelRect.left);
+      const visibleHeight = Math.max(0, visibleBottom - panelRect.top);
       const next = {
         left: sourceRect.right - panelRect.left + 48,
         top: sourceRect.top - panelRect.top,
@@ -120,8 +125,9 @@ export function PrototypeCanvasWorkspace({
         sourceTop: sourceRect.top - panelRect.top,
         width: sourceRect.width,
         height: sourceRect.height,
-        viewportWidth: scrollArea.clientWidth,
-        viewportHeight: scrollArea.clientHeight,
+        // These are visible screen-space extents relative to the overlay origin.
+        viewportWidth: visibleWidth,
+        viewportHeight: visibleHeight,
       };
       setSourceBoard((previous) => previous &&
         Math.abs(previous.left - next.left) < 0.25 &&
@@ -157,9 +163,10 @@ export function PrototypeCanvasWorkspace({
   useLayoutEffect(() => {
     if (!sourceBoard || cameraFitAppliedRef.current === scopeId) return;
     cameraFitAppliedRef.current = scopeId;
-    // Fit the source + first Prototype board + the 14px protruding right
-    // control + 16px viewport inset. Fitting only the board widths can leave
-    // the right-side + outside the visible browser window on narrow workspaces.
+    // Fit to the true visible right edge (window + scroll viewport), including
+    // the 14px protruding right control and the 16px safety inset on each side.
+    // A FloatingWindow can be wider than the browser, so clientWidth alone is not
+    // proof that the board controls are actually visible to elementFromPoint().
     const requiredWidth = sourceBoard.width * 2 + 48 + 14;
     const availableWidth = Math.max(200, sourceBoard.viewportWidth - 32);
     const fitRatio = Math.min(1, availableWidth / Math.max(1, requiredWidth));

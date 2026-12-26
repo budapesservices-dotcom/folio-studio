@@ -1357,6 +1357,42 @@ export function Canvas({
     updatePrototypeHoverPath(null);
   };
 
+  useEffect(() => {
+    if (prototypeMode !== 'interact') {
+      prototypeHoverPathRef.current = null;
+      return;
+    }
+    const updateFromGlobalMove = (event: MouseEvent | PointerEvent) => {
+      const target = event.target;
+      const svg = svgRef.current;
+      if (target instanceof Node && svg?.contains(target)) {
+        updatePrototypeHoverPath(target);
+      }
+    };
+    const clearWhenLeavingCanvas = (event: MouseEvent | PointerEvent) => {
+      const related = event.relatedTarget;
+      const svg = svgRef.current;
+      if (!(related instanceof Node) || !svg?.contains(related)) {
+        updatePrototypeHoverPath(null);
+      }
+    };
+    const handleMouseMove = (event: MouseEvent) => updateFromGlobalMove(event);
+    const handlePointerMove = (event: PointerEvent) => updateFromGlobalMove(event);
+    const handleMouseOut = (event: MouseEvent) => clearWhenLeavingCanvas(event);
+    const handlePointerOut = (event: PointerEvent) => clearWhenLeavingCanvas(event);
+    window.addEventListener('mousemove', handleMouseMove, true);
+    window.addEventListener('pointermove', handlePointerMove, true);
+    window.addEventListener('mouseout', handleMouseOut, true);
+    window.addEventListener('pointerout', handlePointerOut, true);
+    return () => {
+      window.removeEventListener('mousemove', handleMouseMove, true);
+      window.removeEventListener('pointermove', handlePointerMove, true);
+      window.removeEventListener('mouseout', handleMouseOut, true);
+      window.removeEventListener('pointerout', handlePointerOut, true);
+      prototypeHoverPathRef.current = null;
+    };
+  }, [prototypeMode]);
+
   const handleDoubleClick = (event: JSX.TargetedMouseEvent<SVGSVGElement>) => {
     if (prototypeMode === 'interact') {
       if (prototypePointerClickFallbackTimerRef.current !== null) {
