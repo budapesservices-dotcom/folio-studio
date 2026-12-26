@@ -362,7 +362,7 @@ describe('workspace/layerOperations', () => {
 
 describe('workspace/canvasViewState', () => {
   it('clamps and steps canvas zoom deterministically', () => {
-    expect(clampCanvasZoom(0.01)).toBe(0.15);
+    expect(clampCanvasZoom(0.01)).toBe(0.1);
     expect(clampCanvasZoom(15)).toBe(8);
     expect(clampCanvasZoom(Number.NaN)).toBe(DEFAULT_CANVAS_VIEW.zoom);
     expect(clampCanvasZoom(1.23)).toBe(1.23);
@@ -370,7 +370,8 @@ describe('workspace/canvasViewState', () => {
     expect(stepCanvasZoom(1, 'in')).toBe(1.2);
     expect(stepCanvasZoom(1, 'out')).toBe(0.83);
     expect(stepCanvasZoom(8, 'in')).toBe(8);
-    expect(stepCanvasZoom(0.15, 'out')).toBe(0.15);
+    expect(stepCanvasZoom(0.15, 'out')).toBe(0.13);
+    expect(stepCanvasZoom(0.1, 'out')).toBe(0.1);
   });
 
   it('parses persisted view state safely with fallback defaults', () => {
