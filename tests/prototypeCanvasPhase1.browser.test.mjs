@@ -268,6 +268,47 @@ describe('Prototype Canvas Phase 1 render gate and state freeze (Chromium)', () 
       expect(chunksAfter.length).toBeGreaterThan(0);
 
       await waitFor(browser, 'document.querySelectorAll("[data-state-id]").length === 1', 'automatic first visual artboard');
+      const artboardSurfaceEvidence = await browser.evaluate(`() => {
+        const panel = document.querySelector('[data-testid="prototype-canvas-panel"]');
+        const source = panel?.closest('.canvas-scroll-area')?.querySelector('.canvas-stage svg.artboard[data-workspace="main"]');
+        const prototype = panel?.querySelector('svg.prototype-canvas-artboard-svg');
+        const bounds = prototype?.getBoundingClientRect();
+        const controls = {
+          up: panel?.querySelector('[data-testid^="prototype-add-state-up-"]'),
+          left: panel?.querySelector('[data-testid^="prototype-add-state-left-"]'),
+          right: panel?.querySelector('[data-testid^="prototype-add-state-right-"]'),
+          down: panel?.querySelector('[data-testid^="prototype-add-state-down-"]'),
+        };
+        const center = (element) => {
+          const rect = element?.getBoundingClientRect();
+          return rect ? { x: rect.left + rect.width / 2, y: rect.top + rect.height / 2 } : null;
+        };
+        const right = controls.right?.getBoundingClientRect();
+        const left = controls.left?.getBoundingClientRect();
+        const up = controls.up?.getBoundingClientRect();
+        const down = controls.down?.getBoundingClientRect();
+        return {
+          separateSurface: Boolean(source && prototype && source !== prototype && bounds && bounds.width > 0 && bounds.height > 0),
+          scope: panel?.querySelector('header small')?.textContent ?? null,
+          allFourControls: Object.values(controls).every(Boolean),
+          rightAttached: Boolean(right && bounds && Math.abs((right.left + right.width / 2) - bounds.right) < 20),
+          leftAttached: Boolean(left && bounds && Math.abs((left.left + left.width / 2) - bounds.left) < 20),
+          topAttached: Boolean(up && bounds && Math.abs((up.top + up.height / 2) - bounds.top) < 20),
+          bottomAttached: Boolean(down && bounds && Math.abs((down.top + down.height / 2) - bounds.bottom) < 20),
+          legacyInspectorMenu: Boolean(panel?.querySelector('[data-testid="prototype-inspector-toggle"]')),
+          stateTabs: Boolean(panel?.querySelector('[data-testid="prototype-artboard-state-strip"]')),
+        };
+      }`);
+      expect(artboardSurfaceEvidence).toMatchObject({
+        separateSurface: true,
+        allFourControls: true,
+        rightAttached: true,
+        leftAttached: true,
+        topAttached: true,
+        bottomAttached: true,
+        legacyInspectorMenu: false,
+        stateTabs: false,
+      });
       const firstArtboardId = await browser.evaluate('document.querySelector("[data-state-id]")?.getAttribute("data-state-id")');
       await browser.click('[data-testid="prototype-add-state-right-' + firstArtboardId + '"]');
       await waitFor(browser, 'document.querySelectorAll("[data-state-id]").length === 2', 'second artboard created to the right');
@@ -404,7 +445,7 @@ describe('Prototype Canvas Phase 1 render gate and state freeze (Chromium)', () 
       await waitFor(browser, 'document.querySelector("[data-testid=main-prototype-edit-mode]")?.getAttribute("aria-pressed") === "true"', 'return to Edit Mode');
       await waitFor(browser, 'document.querySelector("[data-testid=main-editing-state]")?.textContent.includes("State 2")', 'frozen selected state');
       const initialMarkers = await browser.evaluate(
-        'Array.from(document.querySelectorAll(".prototype-state-card em")).map((node)=>node.textContent)',
+        'Array.from(document.querySelectorAll("[data-testid=prototype-artboard-initial-marker]")).map((node)=>node.textContent)',
       );
       expect(initialMarkers).toEqual(['Initial']);
 
@@ -574,7 +615,7 @@ describe('Prototype Canvas Phase 1 render gate and state freeze (Chromium)', () 
       );
       await browser.click('[data-testid="prototype-canvas-toggle"]');
       await waitFor(browser, '!!document.querySelector("[data-state-id=open]")', 'seeded prototype states');
-      await browser.click('[data-testid="prototype-inspector-toggle"]');
+      await browser.click('[data-testid="prototype-artboard-inspector-toggle"]');
       await waitFor(browser, '!!document.querySelector("[data-testid=prototype-state-inspector]")', 'explicitly open the state override inspector');
 
       const hamburgerLayerSelector = await searchLayer(browser, 'Hamburger Button');
@@ -742,14 +783,14 @@ describe('Prototype Canvas Phase 1 render gate and state freeze (Chromium)', () 
       );
 
       const initialMarkerBeforeReset = await browser.evaluate(
-        'Array.from(document.querySelectorAll(".prototype-state-card em")).map((node)=>node.textContent)',
+        'Array.from(document.querySelectorAll("[data-testid=prototype-artboard-initial-marker]")).map((node)=>node.textContent)',
       );
       expect(initialMarkerBeforeReset).toEqual(['Initial']);
       await browser.click('[data-testid="main-reset-prototype-state"]');
       await waitFor(browser, '!document.querySelector("[data-node-id=drawer-panel]")', 'reset to Closed initial state');
       const resetEvidence = await browser.evaluate(`(() => ({
         editingState: !!document.querySelector('[data-testid="main-editing-state"]'),
-        initialState: Array.from(document.querySelectorAll('.prototype-state-card em')).map((node)=>node.textContent),
+        initialState: Array.from(document.querySelectorAll('[data-testid="prototype-artboard-initial-marker"]')).map((node)=>node.textContent),
         closedOverrideMemory: JSON.parse(localStorage.getItem('folio.prototype-canvas.runtime-memory.v1') || '{}')
           [document.querySelector('.prototype-canvas-panel small').textContent]?.editPreviewStateId ?? null,
       }))()`);
@@ -938,6 +979,23 @@ describe('Prototype Canvas Phase 1 render gate and state freeze (Chromium)', () 
         'document.querySelector(".prototype-canvas-panel small")?.textContent === "component:component-prototype-menu"',
         'component-scoped Prototype Canvas mounted',
       );
+      const componentPrototypeSurface = await browser.evaluate(`() => {
+        const panel = document.querySelector('[data-testid="prototype-canvas-panel"]');
+        const scrollArea = panel?.closest('.canvas-scroll-area');
+        const source = scrollArea?.querySelector('.canvas-stage svg.artboard[data-workspace="component"]');
+        const prototype = panel?.querySelector('svg.prototype-canvas-artboard-svg');
+        const bounds = prototype?.getBoundingClientRect();
+        return {
+          scope: panel?.querySelector('header small')?.textContent ?? null,
+          distinctFromComponentSource: Boolean(source && prototype && source !== prototype),
+          prototypeBounds: bounds ? { width: bounds.width, height: bounds.height } : null,
+          sourceBounds: source ? { width: source.getBoundingClientRect().width, height: source.getBoundingClientRect().height } : null,
+        };
+      }`);
+      expect(componentPrototypeSurface.scope).toBe('component:component-prototype-menu');
+      expect(componentPrototypeSurface.distinctFromComponentSource).toBe(true);
+      expect(componentPrototypeSurface.prototypeBounds?.width).toBeGreaterThan(0);
+      expect(componentPrototypeSurface.prototypeBounds?.height).toBeGreaterThan(0);
       // The floating state editor sits above the Component Canvas toolbar;
       // close it before exercising the canvas interaction surface.
       await browser.click('[aria-label="Hide Prototype Canvas"]');

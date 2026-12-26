@@ -3,7 +3,6 @@ import type { JSX } from 'preact';
 import type {
   AssetReference,
   ComponentDefinition,
-  DesignNode,
   DesignTokenCollection,
   FolioDocument,
   PrototypeStateDef,

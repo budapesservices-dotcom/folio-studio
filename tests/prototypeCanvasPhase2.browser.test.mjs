@@ -803,7 +803,7 @@ describe('Prototype Canvas Phase 2 — real Chromium end-to-end', () => {
       );
       await browser.click('[data-testid="prototype-flow-toggle"]');
       await waitFor(browser, '!document.querySelector("[data-testid=prototype-state-graph]")', 'return to the Artboards workspace');
-      await browser.click('[data-testid="prototype-inspector-toggle"]');
+      await browser.click('[data-testid="prototype-artboard-inspector-toggle"]');
       await waitFor(
         browser,
         'document.querySelector("[data-testid=prototype-state-inspector] h3")?.textContent?.includes("Open")',
