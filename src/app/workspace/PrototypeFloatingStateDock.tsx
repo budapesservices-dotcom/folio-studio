@@ -123,6 +123,7 @@ export function PrototypeFloatingStateDock({
   const renderCard = (state: PrototypeStateDef, parentAnchor = false) => {
     const snapshot = snapshots[state.id];
     const incoming = incomingEdges(state.id)[0];
+    const isInitialState = scope.initialStateId === state.id;
     const customLogic = logicEdges(state.id)[0];
     const selected = selectedStateId === state.id;
     const count = branchCount(state.id);
@@ -171,7 +172,10 @@ export function PrototypeFloatingStateDock({
               ? <img src={snapshot.dataUrl} alt="" draggable={false} />
               : <span class="prototype-dock-preview-placeholder" aria-hidden="true"><i /><i /><i /></span>}
             {snapshot?.mode === 'tall-page' && <span class="prototype-dock-preview-fade" aria-hidden="true" />}
-            <span class="prototype-dock-trigger-badge">{parentAnchor ? '←' : triggerName(incoming?.trigger.type)}</span>
+            <span
+              class="prototype-dock-trigger-badge"
+              data-testid={isInitialState ? 'prototype-dock-initial-marker' : undefined}
+            >{parentAnchor ? '←' : isInitialState ? '●' : incoming ? triggerName(incoming.trigger.type) : ''}</span>
           </span>
           <span class="prototype-dock-state-name">{state.name}</span>
         </button>
