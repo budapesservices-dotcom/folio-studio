@@ -626,22 +626,20 @@ export function PrototypeCanvasWorkspace({
                       onUiMemoryChange({ selectedStateId: state.id, selectedNodeId: nodeId, selectedEdgeId: null, inspectorOpen: false });
                     }}
                   />
-                  {selected && (
-                    <div class="prototype-artboard-edge-controls" data-testid="prototype-artboard-edge-controls">
-                      <button type="button" class="prototype-artboard-add prototype-artboard-add-up"
-                        aria-label={`Add canvas above ${state.name}`} data-testid={`prototype-add-state-up-${state.id}`}
-                        onClick={() => createAdjacentState(state.id, 'up')}>+</button>
-                      <button type="button" class="prototype-artboard-add prototype-artboard-add-left"
-                        aria-label={`Add canvas left of ${state.name}`} data-testid={`prototype-add-state-left-${state.id}`}
-                        onClick={() => createAdjacentState(state.id, 'left')}>+</button>
-                      <button type="button" class="prototype-artboard-add prototype-artboard-add-right"
-                        aria-label={`Add canvas right of ${state.name}`} data-testid={`prototype-add-state-right-${state.id}`}
-                        onClick={() => createAdjacentState(state.id, 'right')}>+</button>
-                      <button type="button" class="prototype-artboard-add prototype-artboard-add-down"
-                        aria-label={`Add canvas below ${state.name}`} data-testid={`prototype-add-state-down-${state.id}`}
-                        onClick={() => createAdjacentState(state.id, 'down')}>+</button>
-                    </div>
-                  )}
+                  <div class="prototype-artboard-edge-controls" data-testid={`prototype-artboard-edge-controls-${state.id}`}>
+                    <button type="button" class="prototype-artboard-add prototype-artboard-add-up"
+                      aria-label={`Add canvas above ${state.name}`} data-testid={`prototype-add-state-up-${state.id}`}
+                      onClick={() => createAdjacentState(state.id, 'up')}>+</button>
+                    <button type="button" class="prototype-artboard-add prototype-artboard-add-left"
+                      aria-label={`Add canvas left of ${state.name}`} data-testid={`prototype-add-state-left-${state.id}`}
+                      onClick={() => createAdjacentState(state.id, 'left')}>+</button>
+                    <button type="button" class="prototype-artboard-add prototype-artboard-add-right"
+                      aria-label={`Add canvas right of ${state.name}`} data-testid={`prototype-add-state-right-${state.id}`}
+                      onClick={() => createAdjacentState(state.id, 'right')}>+</button>
+                    <button type="button" class="prototype-artboard-add prototype-artboard-add-down"
+                      aria-label={`Add canvas below ${state.name}`} data-testid={`prototype-add-state-down-${state.id}`}
+                      onClick={() => createAdjacentState(state.id, 'down')}>+</button>
+                  </div>
                 </div>
               </article>
             );

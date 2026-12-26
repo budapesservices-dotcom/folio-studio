@@ -152,6 +152,15 @@ export function useCanvasViewportPanZoom({
   };
 
   const handlePanPointerDown = (event: JSX.TargetedPointerEvent<HTMLDivElement>) => {
+    // Native Canvas controls and workspace overlays are allowed to receive their
+    // own pointer/click sequence even while Space-pan is held. Without this
+    // guard, the scroll viewport can capture the pointer on pointerdown and
+    // retarget pointerup/click away from the interactive control.
+    const target = event.target as Element | null;
+    if (target?.closest(
+      'button, a, input, select, textarea, [role="button"], [contenteditable="true"], [data-window-no-drag]',
+    )) return;
+
     if (event.button === 1 && event.ctrlKey && event.shiftKey) {
       event.preventDefault();
       panFrameQueue.cancelAll();
