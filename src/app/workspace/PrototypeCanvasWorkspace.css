@@ -149,7 +149,17 @@
   pointer-events: auto;
 }
 .prototype-canvas-chrome > .prototype-canvas-header { flex: 0 1 auto; }
-.prototype-canvas-chrome > .prototype-canvas-toolbar { flex: 0 0 auto; }
+.prototype-canvas-chrome > .prototype-canvas-toolbar {
+  flex: 0 0 auto;
+  pointer-events: none;
+}
+.prototype-canvas-toolbar > span,
+.prototype-canvas-toolbar > div { pointer-events: none; }
+.prototype-canvas-toolbar button {
+  position: relative;
+  z-index: 1;
+  pointer-events: auto;
+}
 .prototype-canvas-artboard.is-selected { z-index: 41; }
 .prototype-artboard-inspector-toggle {
   display: grid !important;

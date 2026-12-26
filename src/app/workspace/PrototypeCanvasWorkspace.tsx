@@ -306,7 +306,7 @@ export function PrototypeCanvasWorkspace({
       const target = event.target;
       if (!(target instanceof Element)) return;
       if (target.closest(
-        '.prototype-artboard-inspector-toggle, .prototype-state-inspector, .prototype-graph-edge-inspector-trigger',
+        '.prototype-artboard-inspector-toggle, .prototype-state-inspector, .prototype-graph-edge-inspector-trigger, .prototype-edge-logic-overlay',
       )) return;
       onUiMemoryChange({ inspectorOpen: false });
     };

@@ -782,8 +782,14 @@ describe('Prototype Canvas Phase 1 render gate and state freeze (Chromium)', () 
       );
       await waitFor(
         browser,
+        'document.querySelector("[data-testid=prototype-artboard-title-open]")?.getAttribute("aria-pressed") === "true" && !document.querySelector("[data-testid=prototype-state-inspector]")',
+        'frozen Open state is selected without auto-opening its inspector',
+      );
+      await browser.click('[data-testid="prototype-artboard-board-open"] [data-testid="prototype-artboard-inspector-toggle"]');
+      await waitFor(
+        browser,
         'document.querySelector(".prototype-state-inspector h3")?.textContent === "Open"',
-        'Prototype inspector follows the frozen Open state',
+        'explicitly open the inspector for the frozen Open state',
       );
       const settledTweenEvidence = await browser.evaluate(`(() => {
         const wrapper = document.querySelector('[data-node-id="drawer-panel"]');
