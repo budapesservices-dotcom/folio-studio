@@ -12,7 +12,7 @@ export interface CanvasViewState {
   pan: { x: number; y: number };
 }
 
-export const MIN_CANVAS_ZOOM = 0.15;
+export const MIN_CANVAS_ZOOM = 0.1;
 export const MAX_CANVAS_ZOOM = 8;
 export const DEFAULT_CANVAS_ZOOM = 0.82;
 export const ZOOM_STEP_FACTOR = 1.2;
