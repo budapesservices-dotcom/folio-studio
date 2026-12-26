@@ -80,7 +80,10 @@ export function PrototypeFloatingStateDock({
     }
     return result;
   }, [scope.states, transitions]);
-  const safePath = pathStateIds.filter((stateId) => stateById.has(stateId));
+  const safePath = useMemo(
+    () => pathStateIds.filter((stateId) => stateById.has(stateId)),
+    [pathStateIds, stateById],
+  );
   const parentStateId = safePath[safePath.length - 1] ?? null;
   const parentState = parentStateId ? stateById.get(parentStateId) : undefined;
   const visibleStates = useMemo(() => {
@@ -92,18 +95,20 @@ export function PrototypeFloatingStateDock({
   const activeState = selectedStateId ? stateById.get(selectedStateId) : undefined;
 
   useEffect(() => {
-    if (!expanded || safePath.length === 0) return;
+    if (!expanded) return;
     const handleKeyDown = (event: KeyboardEvent) => {
       if (event.key !== 'Escape') return;
+      const hasTransientMenu = contextStateId !== null || quickAddOpen;
+      if (!hasTransientMenu && safePath.length === 0) return;
       event.preventDefault();
       event.stopPropagation();
-      setContextStateId(null);
-      setQuickAddOpen(false);
-      onPathChange(safePath.slice(0, -1));
+      if (contextStateId !== null) setContextStateId(null);
+      if (quickAddOpen) setQuickAddOpen(false);
+      else if (safePath.length > 0) onPathChange(safePath.slice(0, -1));
     };
     window.addEventListener('keydown', handleKeyDown, true);
     return () => window.removeEventListener('keydown', handleKeyDown, true);
-  }, [expanded, onPathChange, safePath]);
+  }, [contextStateId, expanded, onPathChange, quickAddOpen, safePath]);
 
   const incomingEdges = (stateId: string) => transitions.filter((edge) =>
     edge.action.type === 'setState' && edge.action.targetStateId === stateId,
@@ -114,9 +119,18 @@ export function PrototypeFloatingStateDock({
   const openContextMenu = (stateId: string, clientX: number, clientY: number) => {
     setQuickAddOpen(false);
     setContextStateId(stateId);
+
+    // The dock is horizontally centered with transform: translateX(-50%). A
+    // fixed-position descendant therefore uses the transformed dock as its
+    // containing block, not the viewport. Convert the pointer's viewport
+    // coordinates into that containing block to keep the context menu under
+    // the actual pointer at every viewport width.
+    const dockRect = document.querySelector<HTMLElement>('[data-testid="prototype-floating-dock"]')?.getBoundingClientRect();
+    const viewportLeft = Math.max(8, Math.min(clientX, window.innerWidth - 190));
+    const viewportTop = Math.max(8, Math.min(clientY, window.innerHeight - 190));
     setContextMenuPosition({
-      left: Math.max(8, Math.min(clientX, window.innerWidth - 190)),
-      top: Math.max(8, Math.min(clientY, window.innerHeight - 190)),
+      left: viewportLeft - (dockRect?.left ?? 0),
+      top: viewportTop - (dockRect?.top ?? 0),
     });
   };
 
