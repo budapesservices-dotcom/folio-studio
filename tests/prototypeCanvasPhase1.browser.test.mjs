@@ -583,7 +583,7 @@ describe('Prototype Canvas Phase 1 render gate and state freeze (Chromium)', () 
       const initialMarkers = await browser.evaluate(
         'Array.from(document.querySelectorAll(".prototype-dock-trigger-badge")).map((node)=>node.textContent).filter((value)=>value === "●")',
       );
-      expect(initialMarkers).toEqual(['Initial']);
+      expect(initialMarkers).toEqual(['●']);
 
       const resetControlEvidence = await browser.evaluate(`(() => ({
         controls: Array.from(document.querySelectorAll('.prototype-mode-controls')).map((control) => control.outerHTML),
