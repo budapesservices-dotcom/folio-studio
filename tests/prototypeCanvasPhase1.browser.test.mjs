@@ -1044,6 +1044,26 @@ describe('Prototype Canvas Phase 1 render gate and state freeze (Chromium)', () 
         waitForStableClick: true,
         commandTimeoutMs: 30000,
       });
+      let browserOperationId = 0;
+      const traceBrowserOperation = (method, operation, describe) => async (...args) => {
+        const id = ++browserOperationId;
+        const detail = describe(...args);
+        const startedAt = Date.now();
+        console.info("[Component Canvas scope trace] #" + id + " " + method + " start " + detail);
+        try {
+          const result = await operation(...args);
+          const durationMs = Date.now() - startedAt;
+          if (durationMs >= 750) console.info("[Component Canvas scope trace] #" + id + " " + method + " completed in " + durationMs + "ms " + detail);
+          return result;
+        } catch (error) {
+          console.error("[Component Canvas scope trace] #" + id + " " + method + " failed after " + (Date.now() - startedAt) + "ms " + detail + ": " + String(error));
+          throw error;
+        }
+      };
+      browser.evaluate = traceBrowserOperation("Runtime.evaluate", browser.evaluate.bind(browser), (expression) => String(expression).replace(/\s+/g, " ").slice(0, 220));
+      browser.click = traceBrowserOperation("click", browser.click.bind(browser), (selector) => String(selector));
+      browser.navigate = traceBrowserOperation("navigate", browser.navigate.bind(browser), (url) => String(url));
+      browser.navigateToSeedPage = traceBrowserOperation("seed-page navigation", browser.navigateToSeedPage.bind(browser), () => "isolated IndexedDB origin");
       await browser.navigateToSeedPage();
       const seed = await browser.evaluate(`(async () => {
         const factory = await import(new URL('/src/core/document/factory.ts', location.origin).href);

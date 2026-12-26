@@ -489,26 +489,44 @@ describe('Prototype Canvas Phase 3 runtime (real Chromium)', () => {
         const originalRaf = window.requestAnimationFrame.bind(window);
         const originalCancel = window.cancelAnimationFrame.bind(window);
         const activeRafs = new Set();
-        window.__folioPhase3ListenerAudit = { added: [], removed: [], activeRafs };
+        const listenerWrappers = new WeakMap();
+        const audit = {
+          added: [], removed: [], activeRafs,
+          pointerMoveEvents: 0, lastPointer: null,
+          rafRequests: 0, rafExecutions: 0, rafCancellations: 0,
+        };
+        window.__folioPhase3ListenerAudit = audit;
         window.addEventListener = (type, listener, options) => {
-          if (type === 'pointermove' || type === 'blur') window.__folioPhase3ListenerAudit.added.push(type);
+          if (type === 'pointermove') {
+            audit.added.push(type);
+            const wrapped = function (event) {
+              audit.pointerMoveEvents += 1;
+              audit.lastPointer = { clientX: event.clientX, clientY: event.clientY };
+              return listener.call(this, event);
+            };
+            listenerWrappers.set(listener, wrapped);
+            return originalAdd(type, wrapped, options);
+          }
+          if (type === 'blur') audit.added.push(type);
           return originalAdd(type, listener, options);
         };
         window.removeEventListener = (type, listener, options) => {
-          if (type === 'pointermove' || type === 'blur') window.__folioPhase3ListenerAudit.removed.push(type);
-          return originalRemove(type, listener, options);
+          if (type === 'pointermove' || type === 'blur') audit.removed.push(type);
+          return originalRemove(type, listenerWrappers.get(listener) ?? listener, options);
         };
         window.requestAnimationFrame = (callback) => {
+          audit.rafRequests += 1;
           let id = 0;
           id = originalRaf((time) => {
             activeRafs.delete(id);
+            audit.rafExecutions += 1;
             callback(time);
           });
           activeRafs.add(id);
           return id;
         };
         window.cancelAnimationFrame = (id) => {
-          activeRafs.delete(id);
+          if (activeRafs.delete(id)) audit.rafCancellations += 1;
           return originalCancel(id);
         };
       })()`);
@@ -518,29 +536,45 @@ describe('Prototype Canvas Phase 3 runtime (real Chromium)', () => {
           normalization: 'signed',
           deadzone: 0.04,
           hysteresis: { enter: 0.2, exit: 0.1 },
-          idleTimeoutMs: 100,
-          idleDecayMs: 100,
+          // Keep the pending frame alive long enough to inspect and dispose it deterministically.
+          idleTimeoutMs: 5000,
+          idleDecayMs: 1000,
           smoothing: 0.5,
         },
       });
-      await fixture.browser.evaluate(`(() => {
+      const pointerDispatch = await fixture.browser.evaluate(`(() => {
         const bounds = window.__folioPhase3Runtime.root.getBoundingClientRect();
         window.dispatchEvent(new PointerEvent('pointermove', {
           clientX: bounds.left + bounds.width * 0.9,
           clientY: bounds.top + bounds.height * 0.5,
         }));
+        // RAF callbacks cannot run until this synchronous evaluation yields, so
+        // this captures the real pending request without polling between frames.
+        return {
+          pointerMoveEvents: window.__folioPhase3ListenerAudit.pointerMoveEvents,
+          rafRequests: window.__folioPhase3ListenerAudit.rafRequests,
+          activeRafCount: window.__folioPhase3ListenerAudit.activeRafs.size,
+        };
       })()`);
-      await waitFor(fixture.browser, 'window.__folioPhase3ListenerAudit.activeRafs.size > 0', 'pointer RAF scheduled');
+      expect(pointerDispatch.pointerMoveEvents).toBe(1);
+      expect(pointerDispatch.rafRequests).toBeGreaterThan(0);
+      expect(pointerDispatch.activeRafCount).toBeGreaterThan(0);
       await fixture.browser.evaluate(`(() => {
         window.__folioPhase3Runtime.handle.dispose();
       })()`);
       const audit = await fixture.browser.evaluate(`({
         added: window.__folioPhase3ListenerAudit.added,
         removed: window.__folioPhase3ListenerAudit.removed,
+        pointerMoveEvents: window.__folioPhase3ListenerAudit.pointerMoveEvents,
+        rafRequests: window.__folioPhase3ListenerAudit.rafRequests,
+        rafCancellations: window.__folioPhase3ListenerAudit.rafCancellations,
         activeRafCount: window.__folioPhase3ListenerAudit.activeRafs.size
       })`);
       expect(audit.added).toContain('pointermove');
       expect(audit.removed).toContain('pointermove');
+      expect(audit.pointerMoveEvents).toBe(1);
+      expect(audit.rafRequests).toBeGreaterThan(0);
+      expect(audit.rafCancellations).toBeGreaterThan(0);
       expect(audit.activeRafCount).toBe(0);
     } finally {
       await closeFixture(fixture);
