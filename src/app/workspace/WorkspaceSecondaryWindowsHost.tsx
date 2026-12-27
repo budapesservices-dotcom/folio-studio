@@ -172,6 +172,7 @@ export function WorkspaceSecondaryWindowsHost({
         onResetPrototypePreview={onResetComponentPrototypePreview}
         onPrototypeEvent={onComponentPrototypeEvent}
         visible={componentCanvasVisible}
+        active={windows.activeWindowId === 'component-canvas'}
         minimized={windows.componentCanvasMinimized}
         closed={windows.componentCanvasClosed}
         floating={windows.componentCanvasFloating}
