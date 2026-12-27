@@ -122,6 +122,14 @@
 .prototype-canvas-overlay .prototype-graph-shell.is-shared-camera .prototype-graph-tools{position:absolute;top:0;left:50%;transform:translateX(-50%);width:max-content;max-width:calc(100% - 20px);z-index:52;padding:5px 8px;border:1px solid var(--panel-border,rgba(255,255,255,.16));border-radius:7px;background:rgba(23,25,31,.96);pointer-events:auto}
 .prototype-canvas-overlay .prototype-graph-shell.is-shared-camera .prototype-graph-stage{position:absolute;inset:28px 0 0;min-height:0;overflow:visible;border:0;border-radius:0;background:transparent;cursor:default;touch-action:auto}
 .prototype-canvas-overlay .prototype-graph-shell.is-shared-camera .prototype-graph-wires{pointer-events:none}
+/* The Graph shares the document viewport, but its first connector must not sit
+   underneath the fixed Layers sidebar. Reserve a small screen-space hit gutter
+   only while that sidebar is visible; keep the remaining stage fluid. */
+.app-shell:not(.layers-hidden) .prototype-canvas-overlay .prototype-graph-shell.is-shared-camera .prototype-graph-stage{left:clamp(28px,3.5vw,52px)}
+/* The toolbar is floating chrome. Only its actual controls should intercept
+   pointer input; its empty bounding area must let graph cards/ports receive it. */
+.prototype-canvas-overlay .prototype-graph-shell.is-shared-camera .prototype-graph-tools{pointer-events:none}
+.prototype-canvas-overlay .prototype-graph-shell.is-shared-camera .prototype-graph-tools button{pointer-events:auto}
 .prototype-canvas-overlay .prototype-graph-shell.is-shared-camera .prototype-graph-state{pointer-events:auto}
 @media(max-width:700px){.prototype-canvas-header{max-width:45%}.prototype-canvas-header small{display:none}.prototype-canvas-state-strip{max-width:calc(100% - 20px)}.prototype-canvas-panel .prototype-state-inspector{width:min(240px,calc(100% - 20px))}}
 
