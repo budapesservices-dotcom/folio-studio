@@ -177,7 +177,7 @@ describe('FloatingWindow focus and pointer-session component contract', () => {
   it('defers pointer focus until after a Prototype canvas child click', () => {
     const onFocus = vi.fn();
     const root = renderFloatingWindow({ onFocus, deferInteractiveFocus: true });
-    const target = { closest: (selector: string) => selector.includes('button') ? {} : null };
+    const target = { closest: (selector: string) => selector.includes('.prototype-floating-dock') ? {} : null };
     root.onPointerDown({
       button: 0, isPrimary: true, pointerId: 2, clientX: 0, clientY: 0,
       target, currentTarget: { closest: () => null },
@@ -191,7 +191,7 @@ describe('FloatingWindow focus and pointer-session component contract', () => {
   it('does not refocus active Prototype canvases after an interactive click', () => {
     const onFocus = vi.fn();
     const root = renderFloatingWindow({ onFocus, active: true, deferInteractiveFocus: true });
-    const target = { closest: (selector: string) => selector.includes('button') ? {} : null };
+    const target = { closest: (selector: string) => selector.includes('.prototype-floating-dock') ? {} : null };
     root.onPointerDown({
       button: 0, isPrimary: true, pointerId: 3, clientX: 0, clientY: 0,
       target, currentTarget: { closest: () => null },
