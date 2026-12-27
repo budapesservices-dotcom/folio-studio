@@ -1,4 +1,4 @@
-import { useMemo, useRef, useState } from 'preact/hooks';
+import { useLayoutEffect, useMemo, useRef, useState } from 'preact/hooks';
 import type { JSX } from 'preact';
 import type { PrototypeScopeAST } from '../../core/document/types';
 
@@ -57,6 +57,50 @@ export default function PrototypeStateGraph({
   const connectionSourceRef = useRef<string | null>(null);
   const [connectionSourceId, setConnectionSourceId] = useState<string | null>(null);
   const [connectionPointer, setConnectionPointer] = useState<{ x: number; y: number } | null>(null);
+
+  const [sharedGraphLeftInset, setSharedGraphLeftInset] = useState(0);
+
+  useLayoutEffect(() => {
+    if (!sharedCamera) return;
+    const updateSharedGraphInset = () => {
+      const panel = stageRef.current?.closest<HTMLElement>('.prototype-canvas-panel');
+      const layers = document.querySelector<HTMLElement>(
+        '.app-shell:not(.layers-hidden) .layers-panel:not(.is-hidden)',
+      );
+      if (!panel || !layers) {
+        setSharedGraphLeftInset((current) => current === 0 ? current : 0);
+        return;
+      }
+      const panelRect = panel.getBoundingClientRect();
+      const layersRect = layers.getBoundingClientRect();
+      const nextInset = layersRect.width > 0
+        ? Math.max(0, Math.ceil(layersRect.right - panelRect.left + 16))
+        : 0;
+      setSharedGraphLeftInset((current) => current === nextInset ? current : nextInset);
+    };
+
+    updateSharedGraphInset();
+    const panel = stageRef.current?.closest<HTMLElement>('.prototype-canvas-panel');
+    const layers = document.querySelector<HTMLElement>('.layers-panel');
+    const shell = document.querySelector<HTMLElement>('.app-shell');
+    const resizeObserver = typeof ResizeObserver !== 'undefined'
+      ? new ResizeObserver(updateSharedGraphInset)
+      : null;
+    if (panel) resizeObserver?.observe(panel);
+    if (layers) resizeObserver?.observe(layers);
+    const mutationObserver = typeof MutationObserver !== 'undefined'
+      ? new MutationObserver(updateSharedGraphInset)
+      : null;
+    if (shell) mutationObserver?.observe(shell, { attributes: true, attributeFilter: ['class'] });
+    if (layers) mutationObserver?.observe(layers, { attributes: true, attributeFilter: ['class', 'style'] });
+    window.addEventListener('resize', updateSharedGraphInset);
+    return () => {
+      resizeObserver?.disconnect();
+      mutationObserver?.disconnect();
+      window.removeEventListener('resize', updateSharedGraphInset);
+    };
+  }, [sharedCamera]);
+
 
   const states = useMemo(
     () => Object.values(scope.states).sort((a, b) =>
@@ -244,6 +288,7 @@ export default function PrototypeStateGraph({
         ref={stageRef}
         class="prototype-graph-stage"
         data-testid="prototype-graph-stage"
+        style={sharedCamera ? { left: sharedGraphLeftInset + 'px' } : undefined}
         onPointerDown={handlePointerDown}
         onPointerMove={handlePointerMove}
         onPointerUp={finishPointer}
