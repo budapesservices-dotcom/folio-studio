@@ -102,9 +102,17 @@ export function updatePrototypeScopeUiMemory(
   if (!scopeId || scopeId.length > 256) return { ...current };
   const previous = current[scopeId] ?? DEFAULT_PROTOTYPE_SCOPE_UI_MEMORY;
   const next = normalizeMemory({ ...previous, ...patch });
-  if (Object.keys(next).every((key) =>
-    Object.is(next[key as keyof PrototypeScopeUiMemory], previous[key as keyof PrototypeScopeUiMemory]),
-  ) && Object.prototype.hasOwnProperty.call(current, scopeId)) return current as Record<string, PrototypeScopeUiMemory>;
+  const unchanged = next.graphPanX === previous.graphPanX
+    && next.graphPanY === previous.graphPanY
+    && next.graphZoom === previous.graphZoom
+    && next.selectedStateId === previous.selectedStateId
+    && next.selectedNodeId === previous.selectedNodeId
+    && next.selectedEdgeId === previous.selectedEdgeId
+    && next.inspectorOpen === previous.inspectorOpen
+    && next.dockExpanded === previous.dockExpanded
+    && next.dockPathStateIds.length === previous.dockPathStateIds.length
+    && next.dockPathStateIds.every((id, index) => id === previous.dockPathStateIds[index]);
+  if (unchanged) return current as Record<string, PrototypeScopeUiMemory>;
   const result = { ...current, [scopeId]: next };
   writePrototypeScopeUiMemory(result);
   return result;
