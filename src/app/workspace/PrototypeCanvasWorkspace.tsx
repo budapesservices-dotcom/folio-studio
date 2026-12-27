@@ -383,9 +383,11 @@ export function PrototypeCanvasWorkspace({
     if (!states[sourceStateId] || (triggerType === 'scrollTrigger' && !scrollSectionId)) return;
     const created = createAdjacentPrototypeArtboardState(states, sourceStateId, 'right', createId());
     if (!created) return;
+    // The scope has exactly one Base State (the initial state). Every
+    // branch target is a Modifier; Click is a transition trigger, not a layer.
     const nextState: PrototypeStateDef = {
       ...created,
-      layer: triggerType === 'click' ? 'base' : 'modifier',
+      layer: 'modifier',
     };
     const createResult = update({ type: 'state.create', state: nextState }, 'Create prototype dock state');
     if (createResult.status !== 'applied') return;
