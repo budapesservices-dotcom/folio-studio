@@ -102,9 +102,11 @@ export function PrototypeFloatingStateDock({
       .filter((state): state is PrototypeStateDef => Boolean(state));
   }, [childrenByState, parentStateId, stateById, states]);
   const activeState = selectedStateId ? stateById.get(selectedStateId) : undefined;
-  // Quick-add follows the active selection, not the current breadcrumb's
-  // parent. This keeps nested branches anchored to the state the user is editing.
-  const quickAddSourceStateId = selectedStateId && stateById.has(selectedStateId)
+  // Quick-add follows the selected card only when it belongs to the current
+  // dock level; otherwise it branches from the breadcrumb's parent anchor.
+  const quickAddSourceStateId = selectedStateId && (
+    selectedStateId === parentStateId || visibleStates.some((state) => state.id === selectedStateId)
+  )
     ? selectedStateId
     : parentStateId ?? scope.initialStateId;
 
