@@ -125,7 +125,7 @@
 /* The Graph shares the document viewport, but its first connector must not sit
    underneath the fixed Layers sidebar. Reserve a small screen-space hit gutter
    only while that sidebar is visible; keep the remaining stage fluid. */
-.app-shell:not(.layers-hidden) .prototype-canvas-overlay .prototype-graph-shell.is-shared-camera .prototype-graph-stage{left:clamp(28px,3.5vw,52px)}
+.app-shell:not(.layers-hidden) .prototype-canvas-overlay .prototype-graph-shell.is-shared-camera .prototype-graph-stage{left:clamp(76px,9vw,104px)}
 /* The toolbar is floating chrome. Only its actual controls should intercept
    pointer input; its empty bounding area must let graph cards/ports receive it. */
 .prototype-canvas-overlay .prototype-graph-shell.is-shared-camera .prototype-graph-tools{pointer-events:none}
