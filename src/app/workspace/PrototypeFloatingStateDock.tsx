@@ -274,7 +274,7 @@ export function PrototypeFloatingStateDock({
 
   return (
     <>
-      <section class="prototype-floating-dock is-expanded" data-testid="prototype-floating-dock" data-dock-state="expanded" aria-label="Prototype State Dock"
+      <section class={'prototype-floating-dock is-expanded' + (flowGraphOpen ? ' is-graph-open' : '')} data-testid="prototype-floating-dock" data-dock-state="expanded" aria-label="Prototype State Dock"
         onKeyDownCapture={(event) => handleDockKeyDown(event as unknown as KeyboardEvent)}>
       {safePath.length > 0 && (
         <nav class="prototype-dock-breadcrumb" aria-label="Prototype state path">
