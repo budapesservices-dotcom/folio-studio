@@ -513,6 +513,7 @@ describe('Prototype Canvas Phase 2 — real Chromium end-to-end', () => {
       await browser.drag(
         '[data-prototype-connect-source="base"]',
         '[data-prototype-connect-target="hovered"]',
+        { preserveViewportPosition: true },
       );
 
       let saved = null;
@@ -869,7 +870,6 @@ describe('Prototype Canvas Phase 2 — real Chromium end-to-end', () => {
       await browser.send('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13, nativeVirtualKeyCode: 13 });
       await browser.send('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13, nativeVirtualKeyCode: 13 });
       await waitFor(browser, '!!document.querySelector("[data-testid=prototype-custom-logic-badge]")', 'Custom Logic badge on the selected edge');
-      await browser.evaluate('document.querySelector("[data-testid=prototype-custom-logic-badge]")?.scrollIntoView({ block: "center", behavior: "instant" })');
       await browser.click('[data-testid="prototype-custom-logic-badge"]', { preserveViewportPosition: true });
       await waitFor(browser, '!!document.querySelector(".prototype-edge-logic-overlay [data-testid=node-logic-palette]")', 'Node Logic X-Ray projection');
 
@@ -928,7 +928,6 @@ describe('Prototype Canvas Phase 2 — real Chromium end-to-end', () => {
       await browser.evaluate('document.querySelector("[data-testid=prototype-edge-logic-close]")?.scrollIntoView({ block: "center", behavior: "instant" })');
       await browser.click('[data-testid="prototype-edge-logic-close"]', { preserveViewportPosition: true });
       await waitFor(browser, '!!document.querySelector("[data-testid=prototype-custom-logic-badge]")', 'return to the Prototype Edge inspector');
-      await browser.evaluate('document.querySelector("[data-testid=prototype-custom-logic-badge]")?.scrollIntoView({ block: "center", behavior: "instant" })');
       await browser.click('[data-testid="prototype-custom-logic-badge"]', { preserveViewportPosition: true });
       await waitFor(
         browser,
