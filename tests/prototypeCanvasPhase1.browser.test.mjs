@@ -525,7 +525,9 @@ describe('Prototype Canvas Phase 1 render gate and state freeze (Chromium)', () 
       for (let index = 0; index < 2; index += 1) {
         await browser.click('[data-edge-id]');
         await waitFor(browser, '!!document.querySelector("[data-testid=prototype-edge-inspector]")', 'select a Dock-created transition');
-        await browser.click('[data-testid="prototype-edge-inspector"] .prototype-delete-state');
+        const deleteEdgeSelector = '[data-testid="prototype-edge-inspector"] .prototype-delete-state';
+        await browser.evaluate('document.querySelector(' + JSON.stringify(deleteEdgeSelector) + ')?.scrollIntoView({ block: "center", inline: "nearest", behavior: "instant" })');
+        await browser.click(deleteEdgeSelector, { preserveViewportPosition: true });
         await waitFor(
           browser,
           'document.querySelectorAll("[data-edge-id]").length === ' + (1 - index),
