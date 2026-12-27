@@ -1,8 +1,10 @@
+import type { FolioDocument, PrototypeStateDef } from '../src/core/document/types';
 import { describe, expect, it } from 'vitest';
 import {
   classifyPrototypeDockSnapshot,
   createPrototypeDockSnapshotCacheKey,
   getPrototypeDockSnapshotGeometry,
+  getPrototypeDockStateFocusBounds,
 } from '../src/app/workspace/prototypeDockSnapshot';
 
 describe('Prototype Dock fixed-frame snapshot geometry', () => {
@@ -38,6 +40,24 @@ describe('Prototype Dock fixed-frame snapshot geometry', () => {
     });
     expect(geometry.viewBox.y).toBe(1390);
     expect(geometry.viewBox.height).toBe(800);
+  });
+
+  it('uses effective overridden geometry for diff-aware tall-page focus bounds', () => {
+    const document = {
+      nodes: [{ id: 'cta', x: 16, y: 120, width: 100, height: 40 }],
+    } as unknown as FolioDocument;
+    const state = {
+      propertyOverrides: {
+        cta: { x: 210, y: 1720, width: 140, height: 56 },
+      },
+    } as unknown as PrototypeStateDef;
+
+    expect(getPrototypeDockStateFocusBounds(document, state)).toEqual({
+      x: 210,
+      y: 1720,
+      width: 140,
+      height: 56,
+    });
   });
 
   it('uses full-width composition for thin strips and exposes a subtle grid cue', () => {
