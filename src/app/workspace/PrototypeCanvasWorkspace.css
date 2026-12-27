@@ -720,5 +720,8 @@
 /* Flow Graph owns pointer input while the Dock remains a visual floating rail. */
 .prototype-floating-dock.is-graph-open,
 .prototype-floating-dock.is-graph-open * { pointer-events: none !important; }
-.prototype-floating-dock.is-graph-open .prototype-dock-collapse,
-.prototype-floating-dock.is-graph-open [data-testid="prototype-flow-toggle"] { pointer-events: auto !important; }
+/* The graph toolbar provides its own “Back to States” action. Keep only
+   Dock collapse active here; the selected Flow button must not cover graph
+   nodes, connection ports, or edge-inspector hit targets beneath the rail. */
+.prototype-floating-dock.is-graph-open .prototype-dock-collapse { pointer-events: auto !important; }
+.prototype-floating-dock.is-graph-open [data-testid="prototype-flow-toggle"] { pointer-events: none !important; }
