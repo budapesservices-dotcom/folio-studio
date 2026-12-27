@@ -294,7 +294,7 @@ describe('Prototype Canvas Phase 1 render gate and state freeze (Chromium)', () 
           })(),
           dockState: dock?.getAttribute('data-dock-state') ?? null,
           dockHeight: dockRect?.height ?? null,
-          dockBottomGap: dockRect && viewportRect ? viewportRect.bottom - dockRect.bottom : null,
+          dockPanelBottomGap: dockRect && panelRect ? panelRect.bottom - dockRect.bottom : null,
           dockWidth: dockRect?.width ?? null,
           canvasViewportWidth: panelRect?.width ?? null,
           viewportWidth: window.innerWidth,
@@ -309,7 +309,7 @@ describe('Prototype Canvas Phase 1 render gate and state freeze (Chromium)', () 
       ]);
       expect(dockEvidence.dockState).toBe('expanded');
       expect(dockEvidence.dockHeight).toBe(104);
-      expect(Math.abs(dockEvidence.dockBottomGap - 16)).toBeLessThanOrEqual(1);
+      expect(Math.abs(dockEvidence.dockPanelBottomGap - 16)).toBeLessThanOrEqual(1);
       expect(dockEvidence.canvasViewportWidth).toBeGreaterThan(0);
       expect(dockEvidence.dockWidth).toBeLessThanOrEqual(dockEvidence.canvasViewportWidth * 0.72 + 1);
       expect(dockEvidence.dockWidth).toBeLessThanOrEqual(dockEvidence.viewportWidth);
@@ -896,7 +896,20 @@ describe('Prototype Canvas Phase 1 render gate and state freeze (Chromium)', () 
       })()`);
       await browser.evaluate(`() => {
         const button = document.querySelector('[data-testid="prototype-artboard-title-open"]');
-        button?.scrollIntoView({ block: 'center', inline: 'center', behavior: 'instant' });
+        const cards = button?.closest('.prototype-dock-cards');
+        if (button && cards) {
+          let buttonRect = button.getBoundingClientRect();
+          let cardsRect = cards.getBoundingClientRect();
+          if (buttonRect.left < cardsRect.left) {
+            cards.scrollLeft -= cardsRect.left - buttonRect.left;
+          }
+          buttonRect = button.getBoundingClientRect();
+          cardsRect = cards.getBoundingClientRect();
+          if (buttonRect.right > cardsRect.right) {
+            cards.scrollLeft += buttonRect.right - cardsRect.right;
+          }
+        }
+        button?.scrollIntoView({ block: 'nearest', inline: 'nearest', behavior: 'instant' });
       }`);
       const openTitleEvidence = await browser.evaluate(`(() => {
         const button = document.querySelector('[data-testid="prototype-artboard-title-open"]');
@@ -1339,7 +1352,8 @@ describe('Prototype Canvas Phase 1 render gate and state freeze (Chromium)', () 
       expect(componentPrototypeSurface.prototypeBounds?.width).toBeGreaterThan(0);
       expect(componentPrototypeSurface.prototypeBounds?.height).toBeGreaterThan(0);
       // The Prototype Canvas popover is anchored to its artboard; close the workspace before testing input.
-      await browser.click('[aria-label="Hide Prototype Canvas"]');
+      // The editor is toggled from the active Component Canvas workspace toolbar.
+      await browser.click('[data-testid="prototype-canvas-toggle"]');
       await waitFor(
         browser,
         '!document.querySelector("[data-testid=prototype-canvas-panel]")',

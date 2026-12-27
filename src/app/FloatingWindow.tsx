@@ -76,6 +76,7 @@ export function FloatingWindow({
 }: FloatingWindowProps) {
   const sessionRef = useRef<PointerSession | null>(null);
   const cleanupRef = useRef<(() => void) | null>(null);
+  const pointerActivationRef = useRef(false);
 
   const cleanupSession = () => {
     cleanupRef.current?.();
@@ -84,20 +85,29 @@ export function FloatingWindow({
   useEffect(() => () => cleanupSession(), []);
 
   const handlePointerDown = (event: JSX.TargetedPointerEvent<HTMLElement>) => {
+    const target = event.target as HTMLElement;
+    const interactive = target.closest(
+      'button, a, input, select, textarea, [role="button"], [contenteditable="true"], [data-window-no-drag]',
+    );
+
+    // Do not rerender the owning workspace between pointerdown and click on
+    // an interactive child. The child must receive its native click first;
+    // focus the window from the bubbling click handler below.
+    if (interactive) {
+      if (event.button === 0 && event.isPrimary) pointerActivationRef.current = true;
+      return;
+    }
+
     onFocus?.();
     if (locked || event.button !== 0 || !event.isPrimary) return;
 
-    const target = event.target as HTMLElement;
     const resizeHandle = target.closest('[data-window-resize]') as HTMLElement | null;
     const dragHandle = target.closest(
       '.workspace-toolbar-draggable, .canvas-minimized-titlebar, [data-window-drag-handle]',
     );
-    const interactive = target.closest(
-      'button, a, input, select, textarea, [role="button"], [contenteditable="true"], [data-window-no-drag]',
-    );
     const mode = resizeHandle && floating
       ? 'resize'
-      : draggable && dragHandle && !interactive
+      : draggable && dragHandle
         ? 'drag'
         : null;
 
@@ -228,10 +238,27 @@ export function FloatingWindow({
       class={locked ? `${className} window-locked` : className}
       style={rootStyle}
       onPointerDown={handlePointerDown}
+      onPointerCancel={() => { pointerActivationRef.current = false; }}
+      onPointerUp={() => {
+        // A cancelled native click (for example, pointer cancellation after a
+        // press) must not leave the next keyboard focus event suppressed.
+        window.setTimeout(() => {
+          if (!pointerActivationRef.current) return;
+          pointerActivationRef.current = false;
+          onFocus?.();
+        }, 0);
+      }}
+      onClick={() => {
+        if (!pointerActivationRef.current) return;
+        pointerActivationRef.current = false;
+        // Bubbling runs after the child action, preserving the clicked node
+        // until its own Preact handler has completed.
+        onFocus?.();
+      }}
       onFocusCapture={(event) => {
-        // Focus entering a child control (including keyboard navigation) raises
-        // the owning window without moving focus or causing a focus loop.
-        if (event.target !== event.currentTarget) onFocus?.();
+        // Mouse focus is deferred until after the native click completes.
+        // Keyboard focus still raises the owning window immediately.
+        if (event.target !== event.currentTarget && !pointerActivationRef.current) onFocus?.();
       }}
       onMouseEnter={onMouseEnter}
       data-window-id={id}
