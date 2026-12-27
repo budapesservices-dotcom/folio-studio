@@ -93,16 +93,18 @@ export function FloatingWindow({
     const interactive = target.closest(
       'button, a, input, select, textarea, [role="button"], [contenteditable="true"], [data-window-no-drag]',
     );
+    const prototypeControl = deferInteractiveFocus && target.closest(
+      '.prototype-floating-dock, .prototype-dock-context-menu, [data-testid="prototype-canvas-toggle"]',
+    );
 
-    // Canvas windows defer focus for interactive Prototype controls so their
-    // local state receives the click before workspace activation can rerender.
-    // Other FloatingWindow users retain the original immediate-focus contract.
-    if (deferInteractiveFocus && interactive) {
+    // Only the Prototype toggle/dock owns local UI state that must receive a
+    // click before workspace activation. Other controls keep normal focus order.
+    if (prototypeControl) {
       if (event.button === 0 && event.isPrimary) pointerActivationExpiresAtRef.current = Date.now() + 1000;
       return;
     }
 
-    if (!deferInteractiveFocus || !active) onFocus?.();
+    onFocus?.();
     if (locked || event.button !== 0 || !event.isPrimary) return;
 
     const resizeHandle = target.closest('[data-window-resize]') as HTMLElement | null;
