@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'preact/hooks';
+import { useLayoutEffect, useMemo, useRef, useState } from 'preact/hooks';
 import type { JSX } from 'preact';
 import type { PrototypeScopeAST } from '../../core/document/types';
 
@@ -142,16 +142,6 @@ export default function PrototypeStateGraph({
     };
   };
 
-  const beginConnection = (stateId: string, event: PointerEvent) => {
-    if (event.button !== 0 || event.isPrimary === false) return;
-    event.preventDefault();
-    event.stopPropagation();
-    connectionSourceRef.current = stateId;
-    setConnectionSourceId(stateId);
-    setConnectionPointer(worldPoint(event.clientX, event.clientY));
-  };
-
-
   const handlePointerDown = (event: JSX.TargetedPointerEvent<HTMLDivElement>) => {
     const target = event.target as HTMLElement;
     const dragHandle = target.closest<HTMLElement>('[data-prototype-card-drag]');
@@ -236,7 +226,6 @@ export default function PrototypeStateGraph({
     const updateConnectionPointer = (event: PointerEvent) => {
       if (!connectionSourceRef.current) return;
       const point = worldPoint(event.clientX, event.clientY);
-      connectionPointerRef.current = point;
       setConnectionPointer(point);
     };
 
