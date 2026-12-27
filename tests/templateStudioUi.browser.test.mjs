@@ -118,18 +118,21 @@ describe('Real Chromium Verification — Template Studio UI & Admin Library V1',
         );
 
         // 2. Verify empty name validation blocks invalid submission
-        await browser.evaluate(`(() => {
-          const nameInput = document.querySelector('[data-testid="template-name-input"]');
-          if (!(nameInput instanceof HTMLInputElement)) throw new Error('Template name input is missing.');
-          const setValue = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')?.set;
-          if (!setValue) throw new Error('Native input value setter is unavailable.');
-          setValue.call(nameInput, '');
-          nameInput.dispatchEvent(new InputEvent('input', {
-            bubbles: true,
-            inputType: 'deleteContentBackward',
-            data: null,
-          }));
-        })()`);
+        // Use real keyboard input so the controlled Preact field receives the
+        // same editing sequence as a user, rather than mutating its DOM value
+        // behind the framework's input-value tracker.
+        await browser.focus('[data-testid="template-name-input"]');
+        await browser.evaluate(
+          'document.querySelector(\'[data-testid="template-name-input"]\').select()',
+        );
+        const backspaceKey = {
+          key: 'Backspace',
+          code: 'Backspace',
+          windowsVirtualKeyCode: 8,
+          nativeVirtualKeyCode: 8,
+        };
+        await browser.send('Input.dispatchKeyEvent', { type: 'keyDown', ...backspaceKey });
+        await browser.send('Input.dispatchKeyEvent', { type: 'keyUp', ...backspaceKey });
         await waitForApp(
           browser,
           'document.querySelector(\'[data-testid="template-name-input"]\')?.value === ""',
