@@ -831,7 +831,7 @@ export function PrototypeCanvasWorkspace({
         </>
       )}
 
-      {scope && sourceBoard && !showFlowGraph && (
+      {scope && sourceBoard && (
         <Suspense fallback={<div class="prototype-canvas-loading" role="status">Loading State Dock…</div>}>
           <LazyPrototypeFloatingStateDock
             scope={scope}
@@ -862,6 +862,11 @@ export function PrototypeCanvasWorkspace({
             onOpenSettings={openDockSettings}
             onOpenCustomLogic={openDockCustomLogic}
             onOpenGraph={() => {
+              if (showFlowGraph) {
+                setShowFlowGraph(false);
+                onUiMemoryChange({ inspectorOpen: false, selectedEdgeId: null });
+                return;
+              }
               setSnapshotJob(null);
               setShowFlowGraph(true);
               onUiMemoryChange({ inspectorOpen: false, selectedEdgeId: null });
