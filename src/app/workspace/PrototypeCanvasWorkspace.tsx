@@ -938,7 +938,7 @@ export function PrototypeCanvasWorkspace({
                 </select>
               </label>
               <label class="prototype-check-field">
-                <input type="checkbox" checked={overrideVisible} onChange={(event) => saveVisibleOverride(event.currentTarget.checked)} />
+                <input type="checkbox" checked={overrideVisible} onInput={(event) => saveVisibleOverride(event.currentTarget.checked)} />
                 <span>Visible in this state</span>
               </label>
               <div class="prototype-canvas-section-label">POSITION & SIZE</div>
@@ -1028,7 +1028,7 @@ export function PrototypeCanvasWorkspace({
           </div>
           <label class="prototype-field">
             <span>Trigger</span>
-            <select value={selectedEdge.trigger.type} onChange={(event) => setSelectedEdgeTrigger(event.currentTarget.value)}>
+            <select value={selectedEdge.trigger.type} onInput={(event) => setSelectedEdgeTrigger(event.currentTarget.value)}>
               <option value="click">Click</option>
               <option value="doubleClick">Double click</option>
               <option value="hover">Hover (reversible)</option>
@@ -1152,7 +1152,7 @@ export function PrototypeCanvasWorkspace({
               min="0"
               max="10000"
               value={selectedEdge.motion.durationMs}
-              onChange={(event) => {
+              onInput={(event) => {
                 const durationMs = Number(event.currentTarget.value);
                 if (Number.isFinite(durationMs) && durationMs >= 0 && durationMs <= 10000) {
                   updateSelectedEdge({ motion: { ...selectedEdge.motion, durationMs } });
