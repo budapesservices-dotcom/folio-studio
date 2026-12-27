@@ -437,7 +437,32 @@ describe('Prototype Canvas Phase 2 — real Chromium end-to-end', () => {
       await openSeededApp(browser, vite);
       await browser.click('[data-testid="prototype-canvas-toggle"]');
       await waitFor(browser, '!!document.querySelector("[data-testid=prototype-flow-toggle]")', 'lazy Prototype Canvas toolbar controls');
+      await browser.evaluate(`(() => {
+        const target = document.querySelector('[data-testid="prototype-flow-toggle"]');
+        window.__prototypeFlowInputTrace = [];
+        const describe = (event, phase) => {
+          const path = event.composedPath().filter((entry) => entry instanceof Element).slice(0, 10)
+            .map((entry) => ({
+              tag: entry.tagName,
+              testId: entry.getAttribute('data-testid'),
+              className: typeof entry.className === 'string' ? entry.className : '',
+            }));
+          window.__prototypeFlowInputTrace.push({
+            type: event.type, phase, defaultPrevented: event.defaultPrevented,
+            targetTag: event.target?.tagName ?? null,
+            targetTestId: event.target?.closest?.('[data-testid]')?.getAttribute('data-testid') ?? null,
+            path,
+          });
+        };
+        for (const type of ['pointerdown', 'mousedown', 'pointerup', 'mouseup', 'click']) {
+          document.addEventListener(type, (event) => describe(event, 'capture'), true);
+          document.addEventListener(type, (event) => describe(event, 'bubble'), false);
+        }
+        target?.addEventListener('click', (event) => describe(event, 'target-observer'));
+        return { targetPresent: Boolean(target), preactClickHandler: typeof target?._listeners?.click === 'function' };
+      })()`);
       await browser.click('[data-testid="prototype-flow-toggle"]');
+      console.info('[Prototype Flow button input trace] ' + JSON.stringify(await browser.evaluate('window.__prototypeFlowInputTrace ?? []')));
       const flowToggleEvidence = await browser.evaluate(`(() => {
         const button = document.querySelector('[data-testid="prototype-flow-toggle"]');
         const rect = button?.getBoundingClientRect();
