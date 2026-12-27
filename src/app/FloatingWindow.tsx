@@ -17,8 +17,6 @@ interface FloatingWindowProps {
   className: string;
   children: ComponentChildren;
   floating?: boolean;
-  active?: boolean;
-  deferInteractiveFocus?: boolean;
   minimized?: boolean;
   draggable?: boolean;
   locked?: boolean;
@@ -62,8 +60,6 @@ export function FloatingWindow({
   className,
   children,
   floating = false,
-  active = false,
-  deferInteractiveFocus = false,
   minimized = false,
   draggable = false,
   locked = false,
@@ -80,7 +76,6 @@ export function FloatingWindow({
 }: FloatingWindowProps) {
   const sessionRef = useRef<PointerSession | null>(null);
   const cleanupRef = useRef<(() => void) | null>(null);
-  const pointerActivationExpiresAtRef = useRef(0);
 
   const cleanupSession = () => {
     cleanupRef.current?.();
@@ -89,25 +84,16 @@ export function FloatingWindow({
   useEffect(() => () => cleanupSession(), []);
 
   const handlePointerDown = (event: JSX.TargetedPointerEvent<HTMLElement>) => {
-    const target = event.target as HTMLElement;
-    const interactive = target.closest(
-      'button, a, input, select, textarea, [role="button"], [contenteditable="true"], [data-window-no-drag]',
-    );
-    // Only Prototype Dock controls defer workspace focus. Other Canvas controls
-    // preserve their original pointerdown focus behavior.
-    pointerActivationExpiresAtRef.current = 0;
-    const prototypeControl = deferInteractiveFocus && target.closest(".prototype-floating-dock, .prototype-dock-context-menu, .prototype-canvas-workspace-toggle, [data-testid=\"prototype-canvas-toggle\"]");
-    if (prototypeControl) {
-      if (event.button === 0 && event.isPrimary) pointerActivationExpiresAtRef.current = Date.now() + 1000;
-      return;
-    }
-
     onFocus?.();
     if (locked || event.button !== 0 || !event.isPrimary) return;
 
+    const target = event.target as HTMLElement;
     const resizeHandle = target.closest('[data-window-resize]') as HTMLElement | null;
     const dragHandle = target.closest(
       '.workspace-toolbar-draggable, .canvas-minimized-titlebar, [data-window-drag-handle]',
+    );
+    const interactive = target.closest(
+      'button, a, input, select, textarea, [role="button"], [contenteditable="true"], [data-window-no-drag]',
     );
     const mode = resizeHandle && floating
       ? 'resize'
@@ -242,23 +228,10 @@ export function FloatingWindow({
       class={locked ? `${className} window-locked` : className}
       style={rootStyle}
       onPointerDown={handlePointerDown}
-      onPointerCancel={() => { pointerActivationExpiresAtRef.current = 0; }}
-      // Let the child finish its native click before focusing the owning window.
-      // Focusing can update workspace state, so doing it on pointerdown would
-      // interrupt controls that are in the middle of handling that same click.
-      onClick={(event) => {
-        const target = event.target as HTMLElement;
-        const prototypeControl = deferInteractiveFocus && target.closest(".prototype-floating-dock, .prototype-dock-context-menu, .prototype-canvas-workspace-toggle, [data-testid=\"prototype-canvas-toggle\"]");
-        const shouldFocus = prototypeControl && pointerActivationExpiresAtRef.current > Date.now();
-        pointerActivationExpiresAtRef.current = 0;
-        if (shouldFocus && !active) onFocus?.();
-      }}
       onFocusCapture={(event) => {
-        const target = event.target as HTMLElement;
-        const prototypePointerFocus = deferInteractiveFocus
-          && Boolean(target.closest(".prototype-floating-dock, .prototype-dock-context-menu, .prototype-canvas-workspace-toggle, [data-testid=\"prototype-canvas-toggle\"]"))
-          && pointerActivationExpiresAtRef.current > Date.now();
-        if (event.target !== event.currentTarget && !prototypePointerFocus) onFocus?.();
+        // Focus entering a child control (including keyboard navigation) raises
+        // the owning window without moving focus or causing a focus loop.
+        if (event.target !== event.currentTarget) onFocus?.();
       }}
       onMouseEnter={onMouseEnter}
       data-window-id={id}
