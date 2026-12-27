@@ -135,7 +135,7 @@ export default function PrototypeStateGraph({
     };
   };
 
-  const beginConnection = (stateId: string, event: JSX.TargetedPointerEvent<HTMLDivElement>) => {
+  const beginConnection = <T extends HTMLElement,>(stateId: string, event: JSX.TargetedPointerEvent<T>) => {
     event.preventDefault();
     event.stopPropagation();
     connectionSourceRef.current = stateId;
@@ -341,9 +341,15 @@ export default function PrototypeStateGraph({
               aria-label={`Open settings for transition ${edge.id}`}
               title="Configure transition"
               style={{ left: midpoint.x, top: midpoint.y }}
-              onClick={(event) => {
+              onPointerUp={(event) => {
+                if (event.button !== 0) return;
                 event.stopPropagation();
                 onSelectEdge(edge.id);
+              }}
+              onClick={(event) => {
+                event.stopPropagation();
+                // Preserve keyboard activation; pointer activation is handled on pointerup.
+                if (event.detail === 0) onSelectEdge(edge.id);
               }}
             >
               <span aria-hidden="true" />
@@ -387,6 +393,7 @@ export default function PrototypeStateGraph({
                   type="button"
                   class="prototype-graph-port prototype-graph-port-out"
                   data-prototype-connect-source={state.id}
+                  onPointerDown={(event) => beginConnection(state.id, event)}
                   aria-label={`Create transition from ${state.name}`}
                   title="Drag to another state"
                 />
