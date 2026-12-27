@@ -270,7 +270,7 @@ export function PrototypeCanvasWorkspace({
   }, []);
 
   useEffect(() => {
-    if (!uiMemory.dockExpanded || snapshotJob || !sourceBoard) return;
+    if (!uiMemory.dockExpanded || snapshotJob || !sourceBoard || showFlowGraph) return;
     const nextState = stateEntries.find((state) =>
       snapshotRecords[state.id]?.cacheKey !== snapshotCacheKeys.get(state.id),
     );
@@ -297,7 +297,7 @@ export function PrototypeCanvasWorkspace({
       cancelled = true;
       window.clearTimeout(handle);
     };
-  }, [uiMemory.dockExpanded, snapshotJob, sourceBoard, stateEntries, snapshotRecords, snapshotCacheKeys]);
+  }, [uiMemory.dockExpanded, snapshotJob, sourceBoard, stateEntries, snapshotRecords, snapshotCacheKeys, showFlowGraph]);
 
   useEffect(() => {
     if (snapshotJob && !stateEntries.some((state) => state.id === snapshotJob.stateId)) {
@@ -754,6 +754,10 @@ export function PrototypeCanvasWorkspace({
               if (state) saveGraphPosition(state, position);
             }}
             onConnect={createTransition}
+            onClose={() => {
+              setShowFlowGraph(false);
+              onUiMemoryChange({ inspectorOpen: false, selectedEdgeId: null });
+            }}
           />
         </Suspense>
       ) : (
@@ -825,7 +829,7 @@ export function PrototypeCanvasWorkspace({
         </>
       )}
 
-      {scope && sourceBoard && (
+      {scope && sourceBoard && !showFlowGraph && (
         <Suspense fallback={<div class="prototype-canvas-loading" role="status">Loading State Dock…</div>}>
           <LazyPrototypeFloatingStateDock
             scope={scope}
@@ -856,7 +860,8 @@ export function PrototypeCanvasWorkspace({
             onOpenSettings={openDockSettings}
             onOpenCustomLogic={openDockCustomLogic}
             onOpenGraph={() => {
-              setShowFlowGraph((value) => !value);
+              setSnapshotJob(null);
+              setShowFlowGraph(true);
               onUiMemoryChange({ inspectorOpen: false, selectedEdgeId: null });
             }}
             flowGraphOpen={showFlowGraph}
@@ -864,7 +869,7 @@ export function PrototypeCanvasWorkspace({
         </Suspense>
       )}
 
-      {snapshotJob && scope && uiMemory.dockExpanded && (() => {
+      {snapshotJob && scope && uiMemory.dockExpanded && !showFlowGraph && (() => {
         const snapshotState = stateEntries.find((state) => state.id === snapshotJob.stateId);
         if (!snapshotState) return null;
         return (
