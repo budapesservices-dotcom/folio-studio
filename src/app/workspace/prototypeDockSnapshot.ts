@@ -104,14 +104,29 @@ export function getPrototypeDockStateFocusBounds(
   state: PrototypeStateDef,
 ): { x: number; y: number; width: number; height: number } | null {
   const nodesById = new Map(document.nodes.map((node) => [node.id, node]));
-  const changed = Object.keys(state.propertyOverrides)
-    .map((nodeId) => nodesById.get(nodeId))
-    .filter((node): node is NonNullable<typeof node> => Boolean(node));
+  const changed = Object.entries(state.propertyOverrides).flatMap(([nodeId, override]) => {
+    const node = nodesById.get(nodeId);
+    if (!node) return [];
+
+    // Crop around the effective geometry, not the master's old position. A state
+    // that moves/resizes a layer on a long page must bring that changed region into
+    // the fixed snapshot viewport.
+    const readOverrideNumber = (property: string, fallback: number): number => {
+      const value = override[property];
+      return typeof value === 'number' && Number.isFinite(value) ? value : fallback;
+    };
+    return [{
+      x: readOverrideNumber('x', node.x),
+      y: readOverrideNumber('y', node.y),
+      width: Math.max(1, readOverrideNumber('width', node.width)),
+      height: Math.max(1, readOverrideNumber('height', node.height)),
+    }];
+  });
   if (changed.length === 0) return null;
 
   const minX = Math.min(...changed.map((node) => node.x));
   const minY = Math.min(...changed.map((node) => node.y));
-  const maxX = Math.max(...changed.map((node) => node.x + Math.max(1, node.width)));
-  const maxY = Math.max(...changed.map((node) => node.y + Math.max(1, node.height)));
+  const maxX = Math.max(...changed.map((node) => node.x + node.width));
+  const maxY = Math.max(...changed.map((node) => node.y + node.height));
   return { x: minX, y: minY, width: Math.max(1, maxX - minX), height: Math.max(1, maxY - minY) };
 }
