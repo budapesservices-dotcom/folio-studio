@@ -704,7 +704,7 @@ export function PrototypeCanvasWorkspace({
   const deleteSelectedEdge = () => {
     if (!selectedEdge) return;
     update({ type: 'transition.delete', transitionId: selectedEdge.id }, 'Delete prototype transition');
-    onUiMemoryChange({ selectedEdgeId: null });
+    onUiMemoryChange({ selectedEdgeId: null, inspectorOpen: false });
   };
 
   const saveGraphPosition = (state: PrototypeStateDef, position: { x: number; y: number }) => {
@@ -1023,7 +1023,7 @@ export function PrototypeCanvasWorkspace({
             </div>
             <div class="prototype-inspector-actions">
               <button type="button" class="prototype-delete-state" onClick={deleteSelectedEdge}>Delete edge</button>
-              <button type="button" aria-label="Close transition inspector" data-testid="prototype-edge-inspector-close" onClick={() => onUiMemoryChange({ inspectorOpen: false })}>×</button>
+              <button type="button" aria-label="Close transition inspector" data-testid="prototype-edge-inspector-close" onClick={() => onUiMemoryChange({ inspectorOpen: false, selectedEdgeId: null })}>×</button>
             </div>
           </div>
           <label class="prototype-field">
