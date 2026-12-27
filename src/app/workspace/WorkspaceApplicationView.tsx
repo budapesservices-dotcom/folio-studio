@@ -326,6 +326,7 @@ export function WorkspaceApplicationView({ workspace }: WorkspaceApplicationView
 
       <MainCanvasWindow
         visible={mainCanvasVisible}
+        active={windows.activeWindowId === 'main-canvas'}
         minimized={windows.canvasMinimized}
         closed={windows.canvasClosed}
         floating={windows.canvasFloating}
