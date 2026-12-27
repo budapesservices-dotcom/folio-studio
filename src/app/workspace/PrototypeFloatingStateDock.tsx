@@ -1,5 +1,5 @@
 import { createPortal } from 'preact/compat';
-import { useEffect, useMemo, useState } from 'preact/hooks';
+import { useLayoutEffect, useMemo, useState } from 'preact/hooks';
 import type { PrototypeScopeAST, PrototypeStateDef } from '../../core/document/types';
 import type { PrototypeDockSnapshotMode } from './prototypeDockSnapshot';
 
@@ -100,7 +100,7 @@ export function PrototypeFloatingStateDock({
     ? selectedStateId
     : parentStateId ?? scope.initialStateId;
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (!expanded) return;
     const handleKeyDown = (event: KeyboardEvent) => {
       if (event.key !== 'Escape') return;
