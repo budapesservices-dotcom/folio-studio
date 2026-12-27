@@ -898,18 +898,23 @@ describe('Prototype Canvas Phase 1 render gate and state freeze (Chromium)', () 
         const button = document.querySelector('[data-testid="prototype-artboard-title-open"]');
         const cards = button?.closest('.prototype-dock-cards');
         if (button && cards) {
-          let buttonRect = button.getBoundingClientRect();
-          let cardsRect = cards.getBoundingClientRect();
-          if (buttonRect.left < cardsRect.left) {
-            cards.scrollLeft -= cardsRect.left - buttonRect.left;
-          }
-          buttonRect = button.getBoundingClientRect();
-          cardsRect = cards.getBoundingClientRect();
-          if (buttonRect.right > cardsRect.right) {
-            cards.scrollLeft += buttonRect.right - cardsRect.right;
+          // The Open state is the second seeded card. Scroll the horizontal
+          // dock rail to its far edge rather than scrolling the outer canvas.
+          cards.scrollLeft = cards.scrollWidth;
+          const buttonRect = button.getBoundingClientRect();
+          const cardsRect = cards.getBoundingClientRect();
+          const centerX = buttonRect.left + buttonRect.width / 2;
+          if (centerX < cardsRect.left || centerX > cardsRect.right) {
+            throw new Error('Open state card did not enter the visible dock rail after horizontal scroll: '
+              + JSON.stringify({
+                button: buttonRect.toJSON(),
+                cards: cardsRect.toJSON(),
+                scrollLeft: cards.scrollLeft,
+                scrollWidth: cards.scrollWidth,
+                clientWidth: cards.clientWidth,
+              }));
           }
         }
-        button?.scrollIntoView({ block: 'nearest', inline: 'nearest', behavior: 'instant' });
       }`);
       const openTitleEvidence = await browser.evaluate(`(() => {
         const button = document.querySelector('[data-testid="prototype-artboard-title-open"]');

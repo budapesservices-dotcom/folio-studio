@@ -78,6 +78,17 @@ export function FloatingWindow({
   const cleanupRef = useRef<(() => void) | null>(null);
   const pointerActivationRef = useRef(false);
 
+  const schedulePointerActivationFocus = () => {
+    if (!pointerActivationRef.current) return;
+    // Native Preact child handlers may be delegated beyond this window root.
+    // Defer window focus until the full click dispatch has reached them.
+    window.requestAnimationFrame(() => {
+      if (!pointerActivationRef.current) return;
+      pointerActivationRef.current = false;
+      onFocus?.();
+    });
+  };
+
   const cleanupSession = () => {
     cleanupRef.current?.();
   };
@@ -239,23 +250,8 @@ export function FloatingWindow({
       style={rootStyle}
       onPointerDown={handlePointerDown}
       onPointerCancel={() => { pointerActivationRef.current = false; }}
-      onPointerUp={() => {
-        // Native click dispatch follows pointerup. Wait until the next frame
-        // before applying fallback focus, so a real child click gets first
-        // chance to run and clear the activation guard.
-        window.requestAnimationFrame(() => {
-          if (!pointerActivationRef.current) return;
-          pointerActivationRef.current = false;
-          onFocus?.();
-        });
-      }}
-      onClick={() => {
-        if (!pointerActivationRef.current) return;
-        pointerActivationRef.current = false;
-        // Bubbling runs after the child action, preserving the clicked node
-        // until its own Preact handler has completed.
-        onFocus?.();
-      }}
+      onPointerUp={schedulePointerActivationFocus}
+      onClick={schedulePointerActivationFocus}
       onFocusCapture={(event) => {
         // Mouse focus is deferred until after the native click completes.
         // Keyboard focus still raises the owning window immediately.
