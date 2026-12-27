@@ -22,7 +22,7 @@
 .prototype-graph-state-drag span{font-size:12px;font-weight:700}
 .prototype-graph-state-drag em{font-size:9px;color:#a8c7ff;font-style:normal}
 .prototype-graph-state-meta{display:flex;gap:8px;color:var(--muted-fg,#a1a1aa);font-size:9px}
-.prototype-graph-port{position:absolute;width:12px;height:12px;min-height:12px;padding:0!important;border:2px solid #a9bbf2!important;border-radius:50%!important;background:#303d5a!important;top:calc(50% - 6px)}
+.prototype-graph-port{position:absolute;width:12px;height:12px;min-height:12px;padding:0!important;pointer-events:auto!important;border:2px solid #a9bbf2!important;border-radius:50%!important;background:#303d5a!important;top:calc(50% - 6px)}
 .prototype-graph-port-in{left:-7px}
 .prototype-graph-port-out{right:-7px;cursor:crosshair}
 .prototype-graph-port:hover{background:#a9bbf2!important;box-shadow:0 0 0 4px rgba(169,187,242,.15)}
