@@ -80,12 +80,22 @@ export function FloatingWindow({
 
   const schedulePointerActivationFocus = () => {
     if (!pointerActivationRef.current) return;
-    // Native Preact child handlers may be delegated beyond this window root.
-    // Defer window focus until the full click dispatch has reached them.
-    window.requestAnimationFrame(() => {
+    // Run after the complete click dispatch (including child Preact handlers).
+    // A timer is deliberate: a frame scheduled from pointerup can run before
+    // Chromium dispatches click and rerender the child before its action lands.
+    window.setTimeout(() => {
       if (!pointerActivationRef.current) return;
       pointerActivationRef.current = false;
       onFocus?.();
+    }, 0);
+  };
+
+  const releaseUnclickedPointerActivation = () => {
+    // Dragging an interactive control may end without producing a click.
+    // Clear the guard after the native click opportunity without focusing or
+    // rerendering the owner before the control's action can run.
+    window.requestAnimationFrame(() => {
+      pointerActivationRef.current = false;
     });
   };
 
@@ -250,7 +260,7 @@ export function FloatingWindow({
       style={rootStyle}
       onPointerDown={handlePointerDown}
       onPointerCancel={() => { pointerActivationRef.current = false; }}
-      onPointerUp={schedulePointerActivationFocus}
+      onPointerUp={releaseUnclickedPointerActivation}
       onClick={schedulePointerActivationFocus}
       onFocusCapture={(event) => {
         // Mouse focus is deferred until after the native click completes.
