@@ -311,7 +311,12 @@ describe('Prototype Canvas Phase 1 render gate and state freeze (Chromium)', () 
       expect(dockEvidence.dockHeight).toBe(104);
       expect(Math.abs(dockEvidence.dockPanelBottomGap - 16)).toBeLessThanOrEqual(1);
       expect(dockEvidence.canvasViewportWidth).toBeGreaterThan(0);
-      expect(dockEvidence.dockWidth).toBeLessThanOrEqual(dockEvidence.canvasViewportWidth * 0.72 + 1);
+      const expectedDockWidth = Math.min(
+        980,
+        Math.max(dockEvidence.canvasViewportWidth * 0.72, 420),
+        dockEvidence.canvasViewportWidth - 24,
+      );
+      expect(dockEvidence.dockWidth).toBeLessThanOrEqual(expectedDockWidth + 1);
       expect(dockEvidence.dockWidth).toBeLessThanOrEqual(dockEvidence.viewportWidth);
       expect(dockEvidence.frame).toEqual({ width: 88, height: 56 });
       expect(dockEvidence.noSpatialPlusControls).toBe(true);

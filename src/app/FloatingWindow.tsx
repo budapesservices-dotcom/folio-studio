@@ -76,27 +76,15 @@ export function FloatingWindow({
 }: FloatingWindowProps) {
   const sessionRef = useRef<PointerSession | null>(null);
   const cleanupRef = useRef<(() => void) | null>(null);
-  const pointerActivationRef = useRef(false);
+  const pointerActivationExpiresAtRef = useRef(0);
 
   const schedulePointerActivationFocus = () => {
-    if (!pointerActivationRef.current) return;
+    if (pointerActivationExpiresAtRef.current <= Date.now()) return;
     // Run after the complete click dispatch (including child Preact handlers).
-    // A timer is deliberate: a frame scheduled from pointerup can run before
-    // Chromium dispatches click and rerender the child before its action lands.
-    window.setTimeout(() => {
-      if (!pointerActivationRef.current) return;
-      pointerActivationRef.current = false;
-      onFocus?.();
-    }, 0);
-  };
-
-  const releaseUnclickedPointerActivation = () => {
-    // Dragging an interactive control may end without producing a click.
-    // Clear the guard after the native click opportunity without focusing or
-    // rerendering the owner before the control's action can run.
-    window.requestAnimationFrame(() => {
-      pointerActivationRef.current = false;
-    });
+    // Keep the activation guard until this native click opportunity: pointerup
+    // and click can straddle a frame in Chromium's real input dispatch.
+    pointerActivationExpiresAtRef.current = 0;
+    window.setTimeout(() => onFocus?.(), 0);
   };
 
   const cleanupSession = () => {
@@ -115,7 +103,7 @@ export function FloatingWindow({
     // an interactive child. The child must receive its native click first;
     // focus the window from the bubbling click handler below.
     if (interactive) {
-      if (event.button === 0 && event.isPrimary) pointerActivationRef.current = true;
+      if (event.button === 0 && event.isPrimary) pointerActivationExpiresAtRef.current = Date.now() + 1000;
       return;
     }
 
@@ -259,13 +247,12 @@ export function FloatingWindow({
       class={locked ? `${className} window-locked` : className}
       style={rootStyle}
       onPointerDown={handlePointerDown}
-      onPointerCancel={() => { pointerActivationRef.current = false; }}
-      onPointerUp={releaseUnclickedPointerActivation}
+      onPointerCancel={() => { pointerActivationExpiresAtRef.current = 0; }}
       onClick={schedulePointerActivationFocus}
       onFocusCapture={(event) => {
         // Mouse focus is deferred until after the native click completes.
         // Keyboard focus still raises the owning window immediately.
-        if (event.target !== event.currentTarget && !pointerActivationRef.current) onFocus?.();
+        if (event.target !== event.currentTarget && pointerActivationExpiresAtRef.current <= Date.now()) onFocus?.();
       }}
       onMouseEnter={onMouseEnter}
       data-window-id={id}

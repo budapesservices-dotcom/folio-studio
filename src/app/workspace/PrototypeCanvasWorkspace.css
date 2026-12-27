@@ -245,7 +245,7 @@
   transform: translateX(-50%);
   z-index: 76;
   box-sizing: border-box;
-  width: min(72%, 980px);
+  width: min(980px, max(72%, 420px));
   height: 104px;
   max-width: calc(100% - 24px);
   padding: 7px 9px 8px;
