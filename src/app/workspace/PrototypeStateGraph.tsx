@@ -81,9 +81,13 @@ export default function PrototypeStateGraph({
   const worldPoint = (clientX: number, clientY: number) => {
     const rect = stageRef.current?.getBoundingClientRect();
     if (!rect) return { x: 0, y: 0 };
+    // The shared Canvas stage already applies the document pan to this overlay.
+    // Only the standalone graph owns its own x/y viewport translation.
+    const panX = sharedCamera ? 0 : viewport.x;
+    const panY = sharedCamera ? 0 : viewport.y;
     return {
-      x: (clientX - rect.left - viewport.x) / viewport.zoom,
-      y: (clientY - rect.top - viewport.y) / viewport.zoom,
+      x: (clientX - rect.left - panX) / viewport.zoom,
+      y: (clientY - rect.top - panY) / viewport.zoom,
     };
   };
 
@@ -177,11 +181,17 @@ export default function PrototypeStateGraph({
     const nextZoom = Math.max(0.25, Math.min(2.5, viewport.zoom * delta));
     if (nextZoom === viewport.zoom) return;
     const rect = stageRef.current?.getBoundingClientRect();
-    // Toolbar zoom has no pointer position: anchor it at the visible stage center.
-    // Anchoring at (0, 0) drags graph ports toward the left tool rack after repeated
-    // zoom-out steps, where the layer controls can intercept real connector input.
-    const anchorX = clientX !== undefined && rect ? clientX - rect.left : (rect?.width ?? 0) / 2;
-    const anchorY = clientY !== undefined && rect ? clientY - rect.top : (rect?.height ?? 0) / 2;
+    // A shared graph lives inside .canvas-stage, which has already translated by
+    // the document pan. Convert screen coordinates back to the unpanned stage
+    // origin before updating that shared camera; standalone graphs own their pan.
+    const sharedPanX = sharedCamera ? viewport.x : 0;
+    const sharedPanY = sharedCamera ? viewport.y : 0;
+    const anchorX = clientX !== undefined && rect
+      ? clientX - rect.left + sharedPanX
+      : (rect?.width ?? 0) / 2 + sharedPanX;
+    const anchorY = clientY !== undefined && rect
+      ? clientY - rect.top + sharedPanY
+      : (rect?.height ?? 0) / 2 + sharedPanY;
     const scale = nextZoom / viewport.zoom;
     onViewportChange({
       x: anchorX - (anchorX - viewport.x) * scale,
@@ -249,7 +259,10 @@ export default function PrototypeStateGraph({
           style={{
             width,
             height,
-            transform: `translate(${viewport.x}px, ${viewport.y}px) scale(${viewport.zoom})`,
+            // The enclosing Canvas applies shared pan; standalone graph owns x/y.
+            transform: sharedCamera
+              ? `scale(${viewport.zoom})`
+              : `translate(${viewport.x}px, ${viewport.y}px) scale(${viewport.zoom})`,
           }}
         >
           <svg class="prototype-graph-wires" width={width} height={height} viewBox={`0 0 ${width} ${height}`} aria-label="Prototype transitions">
