@@ -449,6 +449,7 @@ describe('Prototype Canvas Phase 2 — real Chromium end-to-end', () => {
             }));
           window.__prototypeFlowInputTrace.push({
             type: event.type, phase, defaultPrevented: event.defaultPrevented,
+            clientX: event.clientX ?? null, clientY: event.clientY ?? null,
             targetTag: event.target?.tagName ?? null,
             targetTestId: event.target?.closest?.('[data-testid]')?.getAttribute('data-testid') ?? null,
             path,
@@ -461,6 +462,30 @@ describe('Prototype Canvas Phase 2 — real Chromium end-to-end', () => {
         target?.addEventListener('click', (event) => describe(event, 'target-observer'));
         return { targetPresent: Boolean(target), preactClickHandler: typeof target?._listeners?.click === 'function' };
       })()`);
+      console.info('[PRECLICK] ' + JSON.stringify(await browser.evaluate(`(() => {
+        const button = document.querySelector('[data-testid="prototype-flow-toggle"]');
+        const dock = button?.closest('.prototype-floating-dock');
+        const panel = button?.closest('.prototype-canvas-panel');
+        const artboard = panel?.querySelector('.prototype-dock-active-artboard');
+        const rect = button?.getBoundingClientRect();
+        const point = rect ? { x: rect.left + rect.width / 2, y: rect.top + rect.height / 2 } : null;
+        const describe = (element) => element ? {
+          tag: element.tagName,
+          testId: element.getAttribute('data-testid'),
+          className: typeof element.className === 'string' ? element.className : '',
+          rect: element.getBoundingClientRect().toJSON(),
+          pointerEvents: getComputedStyle(element).pointerEvents,
+          position: getComputedStyle(element).position,
+          zIndex: getComputedStyle(element).zIndex,
+          transform: getComputedStyle(element).transform,
+        } : null;
+        return {
+          button: describe(button), dock: describe(dock), panel: describe(panel), artboard: describe(artboard),
+          point,
+          hit: point ? describe(document.elementFromPoint(point.x, point.y)) : null,
+          stack: point ? document.elementsFromPoint(point.x, point.y).slice(0, 8).map(describe) : [],
+        };
+      })()`)));
       await browser.click('[data-testid="prototype-flow-toggle"]');
       console.info('[Prototype Flow button input trace] ' + JSON.stringify(await browser.evaluate('window.__prototypeFlowInputTrace ?? []')));
       const flowToggleEvidence = await browser.evaluate(`(() => {
