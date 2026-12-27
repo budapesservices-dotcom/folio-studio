@@ -460,6 +460,7 @@ export interface MainCanvasWindowProps {
   onResetPrototypePreview?: () => void;
   onPrototypeEvent?: CanvasProps['onPrototypeEvent'];
   visible: boolean;
+  active?: boolean;
   minimized: boolean;
   closed: boolean;
   floating: boolean;
@@ -549,6 +550,7 @@ export function MainCanvasWindow({
   onResetPrototypePreview,
   onPrototypeEvent,
   visible,
+  active = false,
   minimized,
   closed,
   floating,
@@ -721,6 +723,7 @@ export function MainCanvasWindow({
           id="main-canvas"
           className={`workspace main-canvas-window${floating ? ' canvas-floating' : ''}`}
           floating={floating}
+          active={active}
           draggable={floating}
           position={position}
           size={size}
