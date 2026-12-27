@@ -67,14 +67,6 @@ export function PrototypeFloatingStateDock({
   const [quickAddOpen, setQuickAddOpen] = useState(false);
   const [contextStateId, setContextStateId] = useState<string | null>(null);
   const [contextMenuPosition, setContextMenuPosition] = useState({ left: 0, top: 0 });
-  const quickAddOpenRef = useRef(quickAddOpen);
-  const contextStateIdRef = useRef(contextStateId);
-  const pathStateIdsRef = useRef(safePath);
-  const onPathChangeRef = useRef(onPathChange);
-  quickAddOpenRef.current = quickAddOpen;
-  contextStateIdRef.current = contextStateId;
-  pathStateIdsRef.current = safePath;
-  onPathChangeRef.current = onPathChange;
   const stateById = useMemo(() => new Map(states.map((state) => [state.id, state])), [states]);
   const transitions = useMemo(() => Object.values(scope.transitions), [scope.transitions]);
   const childrenByState = useMemo(() => {
@@ -93,6 +85,14 @@ export function PrototypeFloatingStateDock({
     () => pathStateIds.filter((stateId) => stateById.has(stateId)),
     [pathStateIds, stateById],
   );
+  const quickAddOpenRef = useRef(quickAddOpen);
+  const contextStateIdRef = useRef(contextStateId);
+  const pathStateIdsRef = useRef(safePath);
+  const onPathChangeRef = useRef(onPathChange);
+  quickAddOpenRef.current = quickAddOpen;
+  contextStateIdRef.current = contextStateId;
+  pathStateIdsRef.current = safePath;
+  onPathChangeRef.current = onPathChange;
   const parentStateId = safePath[safePath.length - 1] ?? null;
   const parentState = parentStateId ? stateById.get(parentStateId) : undefined;
   const visibleStates = useMemo(() => {
