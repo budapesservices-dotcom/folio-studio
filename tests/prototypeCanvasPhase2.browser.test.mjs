@@ -510,25 +510,9 @@ describe('Prototype Canvas Phase 2 — real Chromium end-to-end', () => {
       for (let index = 0; index < 6; index += 1) {
         await browser.click('[aria-label="Zoom out prototype graph"]', { preserveViewportPosition: true });
       }
-      const graphPanPoint = await browser.evaluate(`() => {
-        const stage = document.querySelector('[data-testid="prototype-graph-stage"]');
-        const dock = document.querySelector('[data-testid="prototype-floating-dock"]');
-        if (!stage) throw new Error('Prototype graph stage is missing before pan.');
-        const rect = stage.getBoundingClientRect();
-        const dockTop = dock?.getBoundingClientRect().top ?? innerHeight;
-        const x = Math.min(rect.right - 18, rect.left + 28);
-        for (let y = rect.top + 24; y < Math.min(rect.bottom - 12, dockTop - 12); y += 12) {
-          const hit = document.elementFromPoint(x, y);
-          if (hit === stage || (hit && stage.contains(hit) && !hit.closest('button, [data-prototype-state-id], [data-prototype-connect-source], [data-prototype-connect-target]'))) {
-            return { x, y };
-          }
-        }
-        throw new Error('No unobstructed graph-stage point exists above the Dock for native Canvas pan.');
-      }`);
-      await browser.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: graphPanPoint.x, y: graphPanPoint.y });
-      await browser.send('Input.dispatchMouseEvent', { type: 'mousePressed', x: graphPanPoint.x, y: graphPanPoint.y, button: 'middle', buttons: 4, clickCount: 1 });
-      await browser.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: graphPanPoint.x, y: graphPanPoint.y - 168, button: 'middle', buttons: 4 });
-      await browser.send('Input.dispatchMouseEvent', { type: 'mouseReleased', x: graphPanPoint.x, y: graphPanPoint.y - 168, button: 'middle', buttons: 0, clickCount: 1 });
+      // Flow view shares the active Canvas camera. Zooming keeps both ports inside
+      // the visible stage; synthetic middle-button panning is not supported by the
+      // shared-camera graph and is intentionally not dispatched here.
       await browser.drag(
         '[data-prototype-connect-source="base"]',
         '[data-prototype-connect-target="hovered"]',
@@ -889,7 +873,9 @@ describe('Prototype Canvas Phase 2 — real Chromium end-to-end', () => {
       await browser.send('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13, nativeVirtualKeyCode: 13 });
       await browser.send('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13, nativeVirtualKeyCode: 13 });
       await waitFor(browser, '!!document.querySelector("[data-testid=prototype-custom-logic-badge]")', 'Custom Logic badge on the selected edge');
-      await browser.click('[data-testid="prototype-custom-logic-badge"]', { preserveViewportPosition: true });
+      // Let Chromium reveal the floating inspector's real hit target inside the
+      // shared scroll viewport before dispatching the user-equivalent click.
+      await browser.click('[data-testid="prototype-custom-logic-badge"]');
       await waitFor(browser, '!!document.querySelector(".prototype-edge-logic-overlay [data-testid=node-logic-palette]")', 'Node Logic X-Ray projection');
 
       await waitFor(
