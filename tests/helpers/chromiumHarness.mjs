@@ -615,13 +615,14 @@ async function launchChromiumAttempt(targetUrl, options, attemptNumber) {
       });
     };
 
-    const drag = async (sourceSelector, targetSelector) => {
+    const drag = async (sourceSelector, targetSelector, dragOptions = {}) => {
       const points = await evaluate(
         '(() => { const source = document.querySelector(' + JSON.stringify(sourceSelector) +
         '), target = document.querySelector(' + JSON.stringify(targetSelector) +
         '); if (!source || !target) throw new Error("Drag source or target is missing"); ' +
-        'target.scrollIntoView({ block: "center", inline: "center", behavior: "instant" }); ' +
+        (dragOptions.preserveViewportPosition ? '' : 'target.scrollIntoView({ block: "center", inline: "center", behavior: "instant" }); ') +
         'const a = source.getBoundingClientRect(), b = target.getBoundingClientRect(); ' +
+        (dragOptions.preserveViewportPosition ? 'if (b.left < 0 || b.top < 0 || b.right > innerWidth || b.bottom > innerHeight) throw new Error("Position-preserving drag target is not fully visible: " + JSON.stringify(b.toJSON())); ' : '') +
         'const start = { x: a.left + a.width / 2, y: a.top + a.height / 2 }; ' +
         'const end = { x: b.left + b.width / 2, y: b.top + b.height / 2 }; ' +
         'const hit = document.elementFromPoint(end.x, end.y); ' +
