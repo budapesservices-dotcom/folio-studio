@@ -34,7 +34,7 @@ class FakeEventTarget {
 
 type RootProps = {
   onPointerDown: (event: any) => void;
-  onClick: () => void;
+  onClick: (event: { target: unknown }) => void;
   onFocusCapture: (event: { target: unknown; currentTarget: unknown }) => void;
 };
 
@@ -177,15 +177,28 @@ describe('FloatingWindow focus and pointer-session component contract', () => {
   it('defers pointer focus until after an interactive child click in a Canvas window', () => {
     const onFocus = vi.fn();
     const root = renderFloatingWindow({ onFocus, deferInteractiveFocus: true });
-    const target = { closest: (selector: string) => selector.includes('button, a, input') ? {} : null };
+    const target = { closest: (selector: string) => selector.includes('.prototype-floating-dock') ? {} : null };
     root.onPointerDown({
       button: 0, isPrimary: true, pointerId: 2, clientX: 0, clientY: 0,
       target, currentTarget: { closest: () => null },
       preventDefault: vi.fn(), stopPropagation: vi.fn(),
     });
     expect(onFocus).not.toHaveBeenCalled();
-    root.onClick();
+    root.onClick({ target: { closest: (selector: string) => selector.includes('.prototype-floating-dock') ? {} : null } });
     expect(onFocus).toHaveBeenCalledOnce();
+  });
+
+  it('does not apply a deferred Dock focus token to a programmatic click elsewhere in Canvas', () => {
+    const onFocus = vi.fn();
+    const root = renderFloatingWindow({ onFocus, deferInteractiveFocus: true });
+    const target = { closest: (selector: string) => selector.includes('.prototype-floating-dock') ? {} : null };
+    root.onPointerDown({
+      button: 0, isPrimary: true, pointerId: 4, clientX: 0, clientY: 0,
+      target, currentTarget: { closest: () => null },
+      preventDefault: vi.fn(), stopPropagation: vi.fn(),
+    });
+    root.onClick({ target: { closest: () => null } });
+    expect(onFocus).not.toHaveBeenCalled();
   });
 
   it('does not refocus active Prototype canvases after an interactive click', () => {
@@ -197,7 +210,7 @@ describe('FloatingWindow focus and pointer-session component contract', () => {
       target, currentTarget: { closest: () => null },
       preventDefault: vi.fn(), stopPropagation: vi.fn(),
     });
-    root.onClick();
+    root.onClick({ target: { closest: (selector: string) => selector.includes('.prototype-floating-dock') ? {} : null } });
     expect(onFocus).not.toHaveBeenCalled();
   });
 
