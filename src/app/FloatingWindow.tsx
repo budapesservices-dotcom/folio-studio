@@ -94,7 +94,7 @@ export function FloatingWindow({
       'button, a, input, select, textarea, [role="button"], [contenteditable="true"], [data-window-no-drag]',
     );
     const prototypeControl = deferInteractiveFocus && target.closest(
-      '.prototype-floating-dock, .prototype-dock-context-menu, [data-testid="prototype-canvas-toggle"]',
+      '.prototype-floating-dock, .prototype-dock-context-menu, .prototype-canvas-workspace-toggle, [data-testid="prototype-canvas-toggle"]',
     );
 
     // Only the Prototype toggle/dock owns local UI state that must receive a
