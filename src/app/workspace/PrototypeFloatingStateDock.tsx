@@ -85,7 +85,6 @@ export function PrototypeFloatingStateDock({
     () => pathStateIds.filter((stateId) => stateById.has(stateId)),
     [pathStateIds, stateById],
   );
-  pathStateIdsRef.current = safePath;
   const quickAddOpenRef = useRef(quickAddOpen);
   const contextStateIdRef = useRef(contextStateId);
   const pathStateIdsRef = useRef<string[]>([]);
