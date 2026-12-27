@@ -34,6 +34,7 @@ class FakeEventTarget {
 
 type RootProps = {
   onPointerDown: (event: any) => void;
+  onClick: () => void;
   onFocusCapture: (event: { target: unknown; currentTarget: unknown }) => void;
 };
 
@@ -45,6 +46,8 @@ let previousDocument: PropertyDescriptor | undefined;
 
 function renderFloatingWindow(options: {
   onFocus?: () => void;
+  active?: boolean;
+  deferInteractiveFocus?: boolean;
   onPositionChange?: (position: { x: number; y: number }) => void;
   onSizeChange?: (size: { width: number; height: number }) => void;
 } = {}) {
@@ -53,6 +56,8 @@ function renderFloatingWindow(options: {
     className: 'workspace canvas-floating',
     children: null,
     floating: true,
+    active: options.active,
+    deferInteractiveFocus: options.deferInteractiveFocus,
     draggable: true,
     position: { x: 48, y: 80 },
     size: { width: 860, height: 620 },
@@ -154,6 +159,45 @@ describe('FloatingWindow focus and pointer-session component contract', () => {
     const root = renderFloatingWindow({ onFocus });
     const rootElement = {};
     root.onFocusCapture({ target: rootElement, currentTarget: rootElement });
+    expect(onFocus).not.toHaveBeenCalled();
+  });
+
+  it('preserves immediate pointer focus for ordinary FloatingWindow consumers', () => {
+    const onFocus = vi.fn();
+    const root = renderFloatingWindow({ onFocus });
+    const target = { closest: (selector: string) => selector.includes('button') ? {} : null };
+    root.onPointerDown({
+      button: 0, isPrimary: true, pointerId: 1, clientX: 0, clientY: 0,
+      target, currentTarget: { closest: () => null },
+      preventDefault: vi.fn(), stopPropagation: vi.fn(),
+    });
+    expect(onFocus).toHaveBeenCalledOnce();
+  });
+
+  it('defers pointer focus until after a Prototype canvas child click', () => {
+    const onFocus = vi.fn();
+    const root = renderFloatingWindow({ onFocus, deferInteractiveFocus: true });
+    const target = { closest: (selector: string) => selector.includes('button') ? {} : null };
+    root.onPointerDown({
+      button: 0, isPrimary: true, pointerId: 2, clientX: 0, clientY: 0,
+      target, currentTarget: { closest: () => null },
+      preventDefault: vi.fn(), stopPropagation: vi.fn(),
+    });
+    expect(onFocus).not.toHaveBeenCalled();
+    root.onClick();
+    expect(onFocus).toHaveBeenCalledOnce();
+  });
+
+  it('does not refocus active Prototype canvases after an interactive click', () => {
+    const onFocus = vi.fn();
+    const root = renderFloatingWindow({ onFocus, active: true, deferInteractiveFocus: true });
+    const target = { closest: (selector: string) => selector.includes('button') ? {} : null };
+    root.onPointerDown({
+      button: 0, isPrimary: true, pointerId: 3, clientX: 0, clientY: 0,
+      target, currentTarget: { closest: () => null },
+      preventDefault: vi.fn(), stopPropagation: vi.fn(),
+    });
+    root.onClick();
     expect(onFocus).not.toHaveBeenCalled();
   });
 
