@@ -1,5 +1,5 @@
 import { createPortal } from 'preact/compat';
-import { useLayoutEffect, useMemo, useState } from 'preact/hooks';
+import { useLayoutEffect, useMemo, useRef, useState } from 'preact/hooks';
 import type { PrototypeScopeAST, PrototypeStateDef } from '../../core/document/types';
 import type { PrototypeDockSnapshotMode } from './prototypeDockSnapshot';
 
@@ -67,6 +67,14 @@ export function PrototypeFloatingStateDock({
   const [quickAddOpen, setQuickAddOpen] = useState(false);
   const [contextStateId, setContextStateId] = useState<string | null>(null);
   const [contextMenuPosition, setContextMenuPosition] = useState({ left: 0, top: 0 });
+  const quickAddOpenRef = useRef(quickAddOpen);
+  const contextStateIdRef = useRef(contextStateId);
+  const pathStateIdsRef = useRef(safePath);
+  const onPathChangeRef = useRef(onPathChange);
+  quickAddOpenRef.current = quickAddOpen;
+  contextStateIdRef.current = contextStateId;
+  pathStateIdsRef.current = safePath;
+  onPathChangeRef.current = onPathChange;
   const stateById = useMemo(() => new Map(states.map((state) => [state.id, state])), [states]);
   const transitions = useMemo(() => Object.values(scope.transitions), [scope.transitions]);
   const childrenByState = useMemo(() => {
@@ -100,24 +108,28 @@ export function PrototypeFloatingStateDock({
     ? selectedStateId
     : parentStateId ?? scope.initialStateId;
 
+  const handleDockKeyDown = (event: KeyboardEvent) => {
+    if (event.key !== 'Escape') return;
+    const hasTransientMenu = contextStateIdRef.current !== null || quickAddOpenRef.current;
+    const currentPath = pathStateIdsRef.current;
+    if (!hasTransientMenu && currentPath.length === 0) return;
+    event.preventDefault();
+    event.stopPropagation();
+    if (hasTransientMenu) {
+      contextStateIdRef.current = null;
+      quickAddOpenRef.current = false;
+      setContextStateId(null);
+      setQuickAddOpen(false);
+      return;
+    }
+    if (currentPath.length > 0) onPathChangeRef.current(currentPath.slice(0, -1));
+  };
+
   useLayoutEffect(() => {
     if (!expanded) return;
-    const handleKeyDown = (event: KeyboardEvent) => {
-      if (event.key !== 'Escape') return;
-      const hasTransientMenu = contextStateId !== null || quickAddOpen;
-      if (!hasTransientMenu && safePath.length === 0) return;
-      event.preventDefault();
-      event.stopPropagation();
-      if (hasTransientMenu) {
-        setContextStateId(null);
-        setQuickAddOpen(false);
-        return;
-      }
-      if (safePath.length > 0) onPathChange(safePath.slice(0, -1));
-    };
-    window.addEventListener('keydown', handleKeyDown, true);
-    return () => window.removeEventListener('keydown', handleKeyDown, true);
-  }, [contextStateId, expanded, onPathChange, quickAddOpen, safePath]);
+    window.addEventListener('keydown', handleDockKeyDown, true);
+    return () => window.removeEventListener('keydown', handleDockKeyDown, true);
+  }, [expanded]);
 
   const incomingEdges = (stateId: string) => transitions.filter((edge) =>
     edge.action.type === 'setState' && edge.action.targetStateId === stateId,
@@ -260,7 +272,8 @@ export function PrototypeFloatingStateDock({
 
   return (
     <>
-      <section class="prototype-floating-dock is-expanded" data-testid="prototype-floating-dock" data-dock-state="expanded" aria-label="Prototype State Dock">
+      <section class="prototype-floating-dock is-expanded" data-testid="prototype-floating-dock" data-dock-state="expanded" aria-label="Prototype State Dock"
+        onKeyDownCapture={(event) => handleDockKeyDown(event as unknown as KeyboardEvent)}>
       {safePath.length > 0 && (
         <nav class="prototype-dock-breadcrumb" aria-label="Prototype state path">
           <button type="button" onClick={() => onPathChange([])}>All states</button>
