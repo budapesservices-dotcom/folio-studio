@@ -311,7 +311,7 @@ export function PrototypeFloatingStateDock({
             {quickAddOpen && (
               <div class="prototype-dock-add-menu" role="menu" aria-label="Create state">
                 <button type="button" role="menuitem" onClick={() => { setQuickAddOpen(false); onCreateBranch(quickAddSourceStateId, 'hover'); }}>Saat Hover · Reversibel</button>
-                <button type="button" role="menuitem" onClick={() => { setQuickAddOpen(false); onCreateBranch(quickAddSourceStateId, 'click'); }}>Saat Klik · Base State</button>
+                <button type="button" role="menuitem" onClick={() => { setQuickAddOpen(false); onCreateBranch(quickAddSourceStateId, 'click'); }}>Saat Klik · Modifier</button>
                 <button type="button" role="menuitem" onClick={() => { setQuickAddOpen(false); onCreateBranch(quickAddSourceStateId, 'focus'); }}>Saat Fokus</button>
                 <button type="button" role="menuitem" onClick={() => { setQuickAddOpen(false); onCreateBranch(quickAddSourceStateId, 'scrollTrigger'); }}>Saat Scroll</button>
                 <button type="button" role="menuitem" onClick={() => { setQuickAddOpen(false); onCreateBranch(quickAddSourceStateId, 'empty'); }}>State Kosong</button>
