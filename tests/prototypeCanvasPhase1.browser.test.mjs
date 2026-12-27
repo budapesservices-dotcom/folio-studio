@@ -352,7 +352,9 @@ describe('Prototype Canvas Phase 1 render gate and state freeze (Chromium)', () 
       expect(contextMenuPlacement?.leftDelta).toBeLessThan(3);
       expect(contextMenuPlacement?.opensAtOrAbovePointer).toBe(true);
       expect(contextMenuPlacement?.remainsInsideViewport).toBe(true);
-      await browser.evaluate(`window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }))`);
+      await delay(40);
+      await browser.send('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 27, nativeVirtualKeyCode: 27 });
+      await browser.send('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 27, nativeVirtualKeyCode: 27 });
       await waitFor(browser, '!document.querySelector(".prototype-dock-context-menu")', 'Escape closes the state card context menu');
 
       await browser.evaluate(`(() => {
