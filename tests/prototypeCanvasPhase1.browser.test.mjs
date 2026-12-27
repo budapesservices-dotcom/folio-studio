@@ -404,14 +404,14 @@ describe('Prototype Canvas Phase 1 render gate and state freeze (Chromium)', () 
           stack: point ? document.elementsFromPoint(point.x, point.y).slice(0, 8).map(describe) : [],
         };
       })()`)));
-      await browser.click('[data-testid="prototype-dock-add"]');
+      await browser.click('[data-testid="prototype-dock-add"]', { preserveViewportPosition: true });
       console.info('[Prototype Dock quick-add input trace] ' + JSON.stringify(await browser.evaluate('window.__prototypeDockInputTrace ?? []')));
       await waitFor(browser, '!!document.querySelector(".prototype-dock-add-menu")', 'dock quick-add menu before Escape');
       await browser.evaluate(`window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }))`);
       await waitFor(browser, '!document.querySelector(".prototype-dock-add-menu")', 'Escape closes quick-add at the root level');
-      await browser.click('[data-testid="prototype-dock-add"]');
+      await browser.click('[data-testid="prototype-dock-add"]', { preserveViewportPosition: true });
       await waitFor(browser, '!!document.querySelector(".prototype-dock-add-menu")', 'dock quick-add menu');
-      await browser.click('.prototype-dock-add-menu button:first-child');
+      await browser.click('.prototype-dock-add-menu button:first-child', { preserveViewportPosition: true });
       await waitFor(browser, 'document.querySelectorAll(".prototype-dock-state-card").length === 2', 'hover modifier created from dock');
       const branchEvidence = await browser.evaluate(`(() => {
         const panel = document.querySelector('[data-testid="prototype-canvas-panel"]');
@@ -452,9 +452,9 @@ describe('Prototype Canvas Phase 1 render gate and state freeze (Chromium)', () 
 
       // The quick-add action must branch from the visible selected child,
       // not from a stale parent selection outside the current dock level.
-      await browser.click('[data-testid="prototype-dock-add"]');
+      await browser.click('[data-testid="prototype-dock-add"]', { preserveViewportPosition: true });
       await waitFor(browser, '!!document.querySelector(".prototype-dock-add-menu")', 'nested dock quick-add menu');
-      await browser.click('.prototype-dock-add-menu button:nth-child(2)');
+      await browser.click('.prototype-dock-add-menu button:nth-child(2)', { preserveViewportPosition: true });
       await waitFor(browser, 'document.querySelectorAll(".prototype-dock-state-card").length === 2', 'nested child state created in current dock branch');
       const nestedPathEvidence = await browser.evaluate(`(() => {
         const panel = document.querySelector('[data-testid="prototype-canvas-panel"]');
@@ -495,10 +495,10 @@ describe('Prototype Canvas Phase 1 render gate and state freeze (Chromium)', () 
 
       await browser.evaluate(`window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }))`);
       await waitFor(browser, 'JSON.parse(localStorage.getItem("folio.prototype-canvas.graph-ui-memory.v1") || "{}")[document.querySelector("[data-testid=prototype-canvas-panel]").getAttribute("data-scope-id")]?.dockPathStateIds?.length === 1', 'Escape moves up one dock level');
-      await browser.click('.prototype-dock-card-wrap.is-parent-anchor .prototype-dock-state-card');
+      await browser.click('.prototype-dock-card-wrap.is-parent-anchor .prototype-dock-state-card', { preserveViewportPosition: true });
       await waitFor(browser, 'JSON.parse(localStorage.getItem("folio.prototype-canvas.graph-ui-memory.v1") || "{}")[document.querySelector("[data-testid=prototype-canvas-panel]").getAttribute("data-scope-id")]?.dockPathStateIds?.length === 0', 'clicking the parent anchor returns to the root state row');
 
-      await browser.click('[data-testid="prototype-dock-collapse"]');
+      await browser.click('[data-testid="prototype-dock-collapse"]', { preserveViewportPosition: true });
       await waitFor(browser, 'document.querySelector("[data-testid=prototype-floating-dock]")?.getAttribute("data-dock-state") === "resting"', 'Resting Pill');
       const foldedEvidence = await browser.evaluate(`(() => ({
         pillHeight: document.querySelector('[data-testid="prototype-floating-dock"]')?.getBoundingClientRect().height ?? null,
@@ -506,17 +506,17 @@ describe('Prototype Canvas Phase 1 render gate and state freeze (Chromium)', () 
         addMenuUnmounted: !document.querySelector('.prototype-dock-add-menu'),
       }))()`);
       expect(foldedEvidence).toEqual({ pillHeight: 32, stateCardsUnmounted: true, addMenuUnmounted: true });
-      await browser.click('[data-testid="prototype-dock-expand"]');
+      await browser.click('[data-testid="prototype-dock-expand"]', { preserveViewportPosition: true });
       await waitFor(browser, 'document.querySelectorAll(".prototype-dock-state-card").length === 3', 'Expanded Dock after Resting Pill');
-      await browser.click('[data-testid="prototype-flow-toggle"]');
+      await browser.click('[data-testid="prototype-flow-toggle"]', { preserveViewportPosition: true });
       await waitFor(browser, '!!document.querySelector("[data-testid=prototype-state-graph]")', 'switch to transition flow graph');
       await waitFor(browser, 'JSON.parse(localStorage.getItem("folio.prototype-canvas.graph-ui-memory.v1") || "{}")[document.querySelector("[data-testid=prototype-canvas-panel]").getAttribute("data-scope-id")]?.selectedStateId', 'scoped local artboard selection memory');
-      await browser.click('[data-testid="prototype-dock-collapse"]');
+      await browser.click('[data-testid="prototype-dock-collapse"]', { preserveViewportPosition: true });
       await waitFor(browser, 'document.querySelector("[data-testid=prototype-floating-dock]")?.getAttribute("data-dock-state") === "resting"', 'fold the dock while Flow Graph is open');
       await waitFor(browser, '!document.querySelector("[data-testid=prototype-state-graph]")', 'unmount Flow Graph when the dock is folded');
-      await browser.click('[data-testid="prototype-dock-expand"]');
+      await browser.click('[data-testid="prototype-dock-expand"]', { preserveViewportPosition: true });
       await waitFor(browser, 'document.querySelectorAll(".prototype-dock-state-card").length === 3', 'restore the expanded state dock');
-      await browser.click('[data-testid="prototype-flow-toggle"]');
+      await browser.click('[data-testid="prototype-flow-toggle"]', { preserveViewportPosition: true });
       await waitFor(browser, '!!document.querySelector("[data-testid=prototype-state-graph]")', 'reopen Flow Graph from the expanded dock');
       // Keep the three dock-created states, but remove both Dock-created transitions
       // so the existing graph connection scenario starts with zero edges.
@@ -536,7 +536,7 @@ describe('Prototype Canvas Phase 1 render gate and state freeze (Chromium)', () 
       );
       expect(initialGraphZoomPercent).toBeGreaterThan(0);
       for (let zoomStep = 0; zoomStep < 6; zoomStep += 1) {
-        await browser.click('[aria-label="Zoom out prototype graph"]');
+        await browser.click('[aria-label="Zoom out prototype graph"]', { preserveViewportPosition: true });
       }
       const finalGraphZoomPercent = await browser.evaluate(
         'Number.parseFloat(document.querySelector(".prototype-graph-tools > div > span")?.textContent ?? "")',
@@ -656,7 +656,7 @@ describe('Prototype Canvas Phase 1 render gate and state freeze (Chromium)', () 
         button?.click();
       })()`);
       await waitFor(browser, '!!document.querySelector("[data-testid=prototype-custom-logic-badge]")', 'attach Custom Logic fragment');
-      await browser.click('[data-testid="prototype-custom-logic-badge"]');
+      await browser.click('[data-testid="prototype-custom-logic-badge"]', { preserveViewportPosition: true });
       await waitFor(browser, '!!document.querySelector("[role=dialog][aria-label=\\"Custom Logic editor\\"]")', 'X-Ray Node Logic projection');
       const projectionEvidence = await browser.evaluate(`(() => ({
         visible: !!document.querySelector('[role="dialog"][aria-label="Custom Logic editor"]'),
@@ -1005,7 +1005,7 @@ describe('Prototype Canvas Phase 1 render gate and state freeze (Chromium)', () 
       expect(openTitleEvidence.present).toBe(true);
       expect(openTitleEvidence.pointerEvents).toBe('auto');
       expect(openTitleEvidence.hitTestId, JSON.stringify(openTitleEvidence)).toBe('prototype-artboard-title-open');
-      await browser.click('[data-testid="prototype-artboard-title-open"]');
+      await browser.click('[data-testid="prototype-artboard-title-open"]', { preserveViewportPosition: true });
       await waitFor(
         browser,
         'document.querySelector("[data-testid=prototype-artboard-title-open]")?.getAttribute("aria-pressed") === "true"',
@@ -1020,7 +1020,7 @@ describe('Prototype Canvas Phase 1 render gate and state freeze (Chromium)', () 
         };
       })()`);
       expect(sourceAfterBoardSelection).toEqual(sourceBeforeBoardSelection);
-      await browser.click('[data-testid="prototype-artboard-inspector-toggle-open"]');
+      await browser.click('[data-testid="prototype-artboard-inspector-toggle-open"]', { preserveViewportPosition: true });
       await waitFor(browser, '!!document.querySelector("[data-testid=prototype-state-inspector]")', 'explicitly open the state override inspector');
 
       const hamburgerLayerSelector = await searchLayer(browser, 'Hamburger Button');
@@ -1108,7 +1108,7 @@ describe('Prototype Canvas Phase 1 render gate and state freeze (Chromium)', () 
         'document.querySelector("[data-testid=prototype-artboard-title-open]")?.getAttribute("aria-pressed") === "true" && !document.querySelector("[data-testid=prototype-state-inspector]")',
         'frozen Open state is selected without auto-opening its inspector',
       );
-      await browser.click('[data-testid="prototype-artboard-inspector-toggle-open"]');
+      await browser.click('[data-testid="prototype-artboard-inspector-toggle-open"]', { preserveViewportPosition: true });
       await waitFor(
         browser,
         'document.querySelector(".prototype-state-inspector h3")?.textContent === "Open"',
