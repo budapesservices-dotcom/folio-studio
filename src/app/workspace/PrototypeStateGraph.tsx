@@ -142,16 +142,14 @@ export default function PrototypeStateGraph({
     connectionSourceRef.current = stateId;
     setConnectionSourceId(stateId);
     setConnectionPointer(worldPoint(event.clientX, event.clientY));
-    try { stageRef.current?.setPointerCapture(event.pointerId); } catch { /* Pointer capture is optional. */ }
   };
 
-  // Connector input is delegated from document capture. The shared Canvas stage
-  // and its pointer-capture layer can sit between the port and graph handlers;
-  // capture the source before either layer retargets the gesture.
+  // Resolve the real hit target from viewport coordinates. Do not acquire
+  // pointer capture: the graph tracks the gesture at window level, and allowing
+  // Chromium to hit-test the drop port on pointerup makes the destination exact.
   const handleConnectPointerDown = (event: PointerEvent) => {
-    const target = event.target;
-    if (!(target instanceof Element)) return;
-    const source = target.closest<HTMLElement>('[data-prototype-connect-source]');
+    const hit = document.elementFromPoint(event.clientX, event.clientY);
+    const source = hit?.closest<HTMLElement>('[data-prototype-connect-source]');
     const sourceStateId = source?.dataset.prototypeConnectSource;
     if (sourceStateId) beginConnection(sourceStateId, event);
   };
@@ -237,9 +235,8 @@ export default function PrototypeStateGraph({
     const handlePointerUp = (event: PointerEvent) => finishConnection(event);
     const handlePointerCancel = (event: PointerEvent) => finishConnection(event);
 
-    // Capture the start and end of a connector gesture above the shared Canvas
-    // event layer. document.elementFromPoint still resolves the actual drop port
-    // while pointer capture keeps the gesture routed to this graph.
+    // Capture the connector start above shared Canvas listeners, then follow
+    // the uncaptured pointer at window level until the browser hit-tests a drop.
     document.addEventListener('pointerdown', handleConnectPointerDown, true);
     window.addEventListener('pointermove', handlePointerMove, true);
     window.addEventListener('pointerup', handlePointerUp, true);
@@ -251,6 +248,25 @@ export default function PrototypeStateGraph({
       window.removeEventListener('pointercancel', handlePointerCancel, true);
     };
   }, [onConnect, sharedCamera, viewport.x, viewport.y, viewport.zoom]);
+
+  // Edge selection is deliberately handled by a native capture listener rather
+  // than Preact's delegated click event. The Graph is layered over the shared
+  // Canvas portal, whose document-level input delegation can consume framework
+  // events before they reach this lazy child.
+  useEffect(() => {
+    const selectEdge = (event: MouseEvent) => {
+      const target = event.target;
+      if (!(target instanceof Element)) return;
+      const trigger = target.closest<HTMLButtonElement>('.prototype-graph-edge-inspector-trigger[data-edge-id]');
+      const edgeId = trigger?.dataset.edgeId;
+      if (!edgeId) return;
+      event.preventDefault();
+      event.stopPropagation();
+      onSelectEdge(edgeId);
+    };
+    document.addEventListener('click', selectEdge, true);
+    return () => document.removeEventListener('click', selectEdge, true);
+  }, [onSelectEdge]);
 
   const finishPointer = () => {
     cardDragRef.current = null;
@@ -377,19 +393,6 @@ export default function PrototypeStateGraph({
               aria-label={`Open settings for transition ${edge.id}`}
               title="Configure transition"
               style={{ left: midpoint.x, top: midpoint.y }}
-              onPointerDown={(event) => {
-                if (event.button !== 0) return;
-                event.preventDefault();
-                event.stopPropagation();
-                onSelectEdge(edge.id);
-              }}
-              onClick={(event) => {
-                event.stopPropagation();
-                // Keep the click path authoritative as well as pointerdown. This
-                // covers mouse, touch, keyboard, and assistive activation without
-                // depending on a particular pointer-event dispatch sequence.
-                onSelectEdge(edge.id);
-              }}
             >
               <span aria-hidden="true" />
             </button>
