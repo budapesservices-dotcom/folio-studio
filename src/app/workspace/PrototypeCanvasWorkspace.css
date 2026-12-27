@@ -122,10 +122,8 @@
 .prototype-canvas-overlay .prototype-graph-shell.is-shared-camera .prototype-graph-tools{position:absolute;top:0;left:50%;transform:translateX(-50%);width:max-content;max-width:calc(100% - 20px);z-index:52;padding:5px 8px;border:1px solid var(--panel-border,rgba(255,255,255,.16));border-radius:7px;background:rgba(23,25,31,.96);pointer-events:auto}
 .prototype-canvas-overlay .prototype-graph-shell.is-shared-camera .prototype-graph-stage{position:absolute;inset:28px 0 0;min-height:0;overflow:visible;border:0;border-radius:0;background:transparent;cursor:default;touch-action:auto}
 .prototype-canvas-overlay .prototype-graph-shell.is-shared-camera .prototype-graph-wires{pointer-events:none}
-/* The Graph shares the document viewport, but its first connector must not sit
-   underneath the fixed Layers sidebar. Reserve a small screen-space hit gutter
-   only while that sidebar is visible; keep the remaining stage fluid. */
-.app-shell:not(.layers-hidden) .prototype-canvas-overlay .prototype-graph-shell.is-shared-camera .prototype-graph-stage{left:clamp(76px,9vw,104px)}
+/* Shared Graph computes its stage inset from the actual sidebar overlap in
+   PrototypeStateGraph; do not hard-code a gutter here. */
 /* The toolbar is floating chrome. Only its actual controls should intercept
    pointer input; its empty bounding area must let graph cards/ports receive it. */
 .prototype-canvas-overlay .prototype-graph-shell.is-shared-camera .prototype-graph-tools{pointer-events:none}
