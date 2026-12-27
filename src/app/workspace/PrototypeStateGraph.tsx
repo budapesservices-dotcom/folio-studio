@@ -135,7 +135,8 @@ export default function PrototypeStateGraph({
     };
   };
 
-  const beginConnection = <T extends HTMLElement,>(stateId: string, event: JSX.TargetedPointerEvent<T>) => {
+  const beginConnection = (stateId: string, event: PointerEvent) => {
+    if (event.button !== 0 || event.isPrimary === false) return;
     event.preventDefault();
     event.stopPropagation();
     connectionSourceRef.current = stateId;
@@ -144,13 +145,19 @@ export default function PrototypeStateGraph({
     try { stageRef.current?.setPointerCapture(event.pointerId); } catch { /* Pointer capture is optional. */ }
   };
 
+  // Connector input is delegated from document capture. The shared Canvas stage
+  // and its pointer-capture layer can sit between the port and graph handlers;
+  // capture the source before either layer retargets the gesture.
+  const handleConnectPointerDown = (event: PointerEvent) => {
+    const target = event.target;
+    if (!(target instanceof Element)) return;
+    const source = target.closest<HTMLElement>('[data-prototype-connect-source]');
+    const sourceStateId = source?.dataset.prototypeConnectSource;
+    if (sourceStateId) beginConnection(sourceStateId, event);
+  };
+
   const handlePointerDown = (event: JSX.TargetedPointerEvent<HTMLDivElement>) => {
     const target = event.target as HTMLElement;
-    const connectSource = target.closest<HTMLElement>('[data-prototype-connect-source]');
-    if (connectSource?.dataset.prototypeConnectSource) {
-      beginConnection(connectSource.dataset.prototypeConnectSource, event);
-      return;
-    }
     const dragHandle = target.closest<HTMLElement>('[data-prototype-card-drag]');
     if (dragHandle?.dataset.prototypeCardDrag) {
       const stateId = dragHandle.dataset.prototypeCardDrag;
@@ -230,16 +237,18 @@ export default function PrototypeStateGraph({
     const handlePointerUp = (event: PointerEvent) => finishConnection(event);
     const handlePointerCancel = (event: PointerEvent) => finishConnection(event);
 
-    // A shared-camera graph may be layered above an input-transparent Canvas
-    // overlay. Track the complete gesture at window level so capture/retargeting
-    // cannot swallow the final drop event before the transition is committed.
-    window.addEventListener('pointermove', handlePointerMove);
-    window.addEventListener('pointerup', handlePointerUp);
-    window.addEventListener('pointercancel', handlePointerCancel);
+    // Capture the start and end of a connector gesture above the shared Canvas
+    // event layer. document.elementFromPoint still resolves the actual drop port
+    // while pointer capture keeps the gesture routed to this graph.
+    document.addEventListener('pointerdown', handleConnectPointerDown, true);
+    window.addEventListener('pointermove', handlePointerMove, true);
+    window.addEventListener('pointerup', handlePointerUp, true);
+    window.addEventListener('pointercancel', handlePointerCancel, true);
     return () => {
-      window.removeEventListener('pointermove', handlePointerMove);
-      window.removeEventListener('pointerup', handlePointerUp);
-      window.removeEventListener('pointercancel', handlePointerCancel);
+      document.removeEventListener('pointerdown', handleConnectPointerDown, true);
+      window.removeEventListener('pointermove', handlePointerMove, true);
+      window.removeEventListener('pointerup', handlePointerUp, true);
+      window.removeEventListener('pointercancel', handlePointerCancel, true);
     };
   }, [onConnect, sharedCamera, viewport.x, viewport.y, viewport.zoom]);
 
@@ -376,8 +385,10 @@ export default function PrototypeStateGraph({
               }}
               onClick={(event) => {
                 event.stopPropagation();
-                // Keyboard activation does not produce a preceding pointerdown.
-                if (event.detail === 0) onSelectEdge(edge.id);
+                // Keep the click path authoritative as well as pointerdown. This
+                // covers mouse, touch, keyboard, and assistive activation without
+                // depending on a particular pointer-event dispatch sequence.
+                onSelectEdge(edge.id);
               }}
             >
               <span aria-hidden="true" />
