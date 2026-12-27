@@ -55,6 +55,14 @@ export default function PrototypeStateGraph({
     originY: number;
   } | null>(null);
   const connectionSourceRef = useRef<string | null>(null);
+  const connectionPointerRef = useRef<{ x: number; y: number } | null>(null);
+  const selectedEdgePointerRef = useRef<string | null>(null);
+  const viewportRef = useRef({ viewport, sharedCamera });
+  viewportRef.current = { viewport, sharedCamera };
+  const onConnectRef = useRef(onConnect);
+  onConnectRef.current = onConnect;
+  const onSelectEdgeRef = useRef(onSelectEdge);
+  onSelectEdgeRef.current = onSelectEdge;
   const [connectionSourceId, setConnectionSourceId] = useState<string | null>(null);
   const [connectionPointer, setConnectionPointer] = useState<{ x: number; y: number } | null>(null);
 
@@ -127,11 +135,12 @@ export default function PrototypeStateGraph({
     if (!rect) return { x: 0, y: 0 };
     // The shared Canvas stage already applies the document pan to this overlay.
     // Only the standalone graph owns its own x/y viewport translation.
-    const panX = sharedCamera ? 0 : viewport.x;
-    const panY = sharedCamera ? 0 : viewport.y;
+    const camera = viewportRef.current;
+    const panX = camera.sharedCamera ? 0 : camera.viewport.x;
+    const panY = camera.sharedCamera ? 0 : camera.viewport.y;
     return {
-      x: (clientX - rect.left - panX) / viewport.zoom,
-      y: (clientY - rect.top - panY) / viewport.zoom,
+      x: (clientX - rect.left - panX) / camera.viewport.zoom,
+      y: (clientY - rect.top - panY) / camera.viewport.zoom,
     };
   };
 
@@ -144,15 +153,6 @@ export default function PrototypeStateGraph({
     setConnectionPointer(worldPoint(event.clientX, event.clientY));
   };
 
-  // Resolve the real hit target from viewport coordinates. Do not acquire
-  // pointer capture: the graph tracks the gesture at window level, and allowing
-  // Chromium to hit-test the drop port on pointerup makes the destination exact.
-  const handleConnectPointerDown = (event: PointerEvent) => {
-    const hit = document.elementFromPoint(event.clientX, event.clientY);
-    const source = hit?.closest<HTMLElement>('[data-prototype-connect-source]');
-    const sourceStateId = source?.dataset.prototypeConnectSource;
-    if (sourceStateId) beginConnection(sourceStateId, event);
-  };
 
   const handlePointerDown = (event: JSX.TargetedPointerEvent<HTMLDivElement>) => {
     const target = event.target as HTMLElement;
@@ -209,64 +209,103 @@ export default function PrototypeStateGraph({
     }
   };
 
-  useEffect(() => {
-    const finishConnection = (event: PointerEvent) => {
+  useLayoutEffect(() => {
+    const findInEventPath = <T extends HTMLElement>(event: Event, selector: string): T | null => {
+      for (const entry of event.composedPath()) {
+        if (entry instanceof HTMLElement && entry.matches(selector)) return entry as T;
+      }
+      const target = event.target;
+      return target instanceof Element ? target.closest<T>(selector) : null;
+    };
+
+    const beginConnectionFromInput = (event: PointerEvent | MouseEvent) => {
+      if (event.button !== 0 || ('isPrimary' in event && event.isPrimary === false)) return;
+      if (connectionSourceRef.current) return;
+      const source = findInEventPath<HTMLButtonElement>(event, '[data-prototype-connect-source]');
+      const sourceStateId = source?.dataset.prototypeConnectSource;
+      if (!sourceStateId) return;
+
+      // Window capture runs before Canvas/document delegates, so the native
+      // connector gesture cannot be consumed by the shared artboard event path.
+      event.preventDefault();
+      event.stopPropagation();
+      connectionSourceRef.current = sourceStateId;
+      setConnectionSourceId(sourceStateId);
+      const point = worldPoint(event.clientX, event.clientY);
+      connectionPointerRef.current = point;
+      setConnectionPointer(point);
+    };
+
+    const updateConnectionPointer = (event: PointerEvent) => {
+      if (!connectionSourceRef.current) return;
+      const point = worldPoint(event.clientX, event.clientY);
+      connectionPointerRef.current = point;
+      setConnectionPointer(point);
+    };
+
+    const finishConnection = (event: PointerEvent | MouseEvent) => {
       const sourceStateId = connectionSourceRef.current;
       if (!sourceStateId) return;
 
-      if (event.type === 'pointerup' && event.button === 0) {
-        const target = document.elementFromPoint(event.clientX, event.clientY)
-          ?.closest<HTMLElement>('[data-prototype-connect-target]');
+      if ((event.type === 'pointerup' || event.type === 'mouseup') && event.button === 0) {
+        const target = findInEventPath<HTMLButtonElement>(event, '[data-prototype-connect-target]')
+          ?? document.elementFromPoint(event.clientX, event.clientY)
+            ?.closest<HTMLButtonElement>('[data-prototype-connect-target]');
         const targetStateId = target?.dataset.prototypeConnectTarget;
         if (targetStateId && targetStateId !== sourceStateId) {
-          onConnect(sourceStateId, targetStateId);
+          onConnectRef.current(sourceStateId, targetStateId);
         }
       }
 
       connectionSourceRef.current = null;
+      connectionPointerRef.current = null;
       setConnectionSourceId(null);
       setConnectionPointer(null);
     };
 
-    const handlePointerMove = (event: PointerEvent) => {
-      if (!connectionSourceRef.current) return;
-      setConnectionPointer(worldPoint(event.clientX, event.clientY));
-    };
-    const handlePointerUp = (event: PointerEvent) => finishConnection(event);
-    const handlePointerCancel = (event: PointerEvent) => finishConnection(event);
-
-    // Capture the connector start above shared Canvas listeners, then follow
-    // the uncaptured pointer at window level until the browser hit-tests a drop.
-    document.addEventListener('pointerdown', handleConnectPointerDown, true);
-    window.addEventListener('pointermove', handlePointerMove, true);
-    window.addEventListener('pointerup', handlePointerUp, true);
-    window.addEventListener('pointercancel', handlePointerCancel, true);
-    return () => {
-      document.removeEventListener('pointerdown', handleConnectPointerDown, true);
-      window.removeEventListener('pointermove', handlePointerMove, true);
-      window.removeEventListener('pointerup', handlePointerUp, true);
-      window.removeEventListener('pointercancel', handlePointerCancel, true);
-    };
-  }, [onConnect, sharedCamera, viewport.x, viewport.y, viewport.zoom]);
-
-  // Edge selection is deliberately handled by a native capture listener rather
-  // than Preact's delegated click event. The Graph is layered over the shared
-  // Canvas portal, whose document-level input delegation can consume framework
-  // events before they reach this lazy child.
-  useEffect(() => {
-    const selectEdge = (event: MouseEvent) => {
-      const target = event.target;
-      if (!(target instanceof Element)) return;
-      const trigger = target.closest<HTMLButtonElement>('.prototype-graph-edge-inspector-trigger[data-edge-id]');
+    const selectEdgeFromInput = (event: MouseEvent | PointerEvent) => {
+      if ((event.type === 'pointerdown' || event.type === 'mousedown') && event.button !== 0) return;
+      const trigger = findInEventPath<HTMLButtonElement>(
+        event,
+        '.prototype-graph-edge-inspector-trigger[data-edge-id]',
+      );
       const edgeId = trigger?.dataset.edgeId;
       if (!edgeId) return;
+
+      // Select on pointerdown for immediate feedback, and retain click handling
+      // for keyboard activation and assistive-technology-generated clicks.
+      if (event.type === 'click' && selectedEdgePointerRef.current === edgeId) {
+        selectedEdgePointerRef.current = null;
+        event.preventDefault();
+        event.stopPropagation();
+        return;
+      }
+      if (event.type === 'pointerdown') selectedEdgePointerRef.current = edgeId;
       event.preventDefault();
       event.stopPropagation();
-      onSelectEdge(edgeId);
+      onSelectEdgeRef.current(edgeId);
     };
-    document.addEventListener('click', selectEdge, true);
-    return () => document.removeEventListener('click', selectEdge, true);
-  }, [onSelectEdge]);
+
+    window.addEventListener('pointerdown', beginConnectionFromInput, true);
+    window.addEventListener('mousedown', beginConnectionFromInput, true);
+    window.addEventListener('pointermove', updateConnectionPointer, true);
+    window.addEventListener('pointerup', finishConnection, true);
+    window.addEventListener('mouseup', finishConnection, true);
+    window.addEventListener('pointercancel', finishConnection, true);
+    window.addEventListener('pointerdown', selectEdgeFromInput, true);
+    window.addEventListener('click', selectEdgeFromInput, true);
+    return () => {
+      window.removeEventListener('pointerdown', beginConnectionFromInput, true);
+      window.removeEventListener('mousedown', beginConnectionFromInput, true);
+      window.removeEventListener('pointermove', updateConnectionPointer, true);
+      window.removeEventListener('pointerup', finishConnection, true);
+      window.removeEventListener('mouseup', finishConnection, true);
+      window.removeEventListener('pointercancel', finishConnection, true);
+      window.removeEventListener('pointerdown', selectEdgeFromInput, true);
+      window.removeEventListener('click', selectEdgeFromInput, true);
+    };
+  }, []);
+
 
   const finishPointer = () => {
     cardDragRef.current = null;
