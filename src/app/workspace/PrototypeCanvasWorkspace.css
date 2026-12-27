@@ -692,4 +692,13 @@
 .prototype-floating-dock .prototype-dock-breadcrumb,
 .prototype-floating-dock .prototype-dock-cards,
 .prototype-floating-dock .prototype-dock-actions,
-.prototype-floating-dock .prototype-dock-resting-pill { pointer-events: auto; }
+.prototype-floating-dock .prototype-dock-card-wrap,
+.prototype-floating-dock .prototype-dock-add-wrap { pointer-events: none; }
+.prototype-floating-dock .prototype-dock-resting-pill,
+.prototype-floating-dock .prototype-dock-breadcrumb button,
+.prototype-floating-dock .prototype-dock-state-card,
+.prototype-floating-dock .prototype-dock-branch-badge,
+.prototype-floating-dock .prototype-dock-logic-badge,
+.prototype-floating-dock .prototype-dock-card-settings,
+.prototype-floating-dock .prototype-dock-actions button,
+.prototype-floating-dock .prototype-dock-add-menu { pointer-events: auto; }
