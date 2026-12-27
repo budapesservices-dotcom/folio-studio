@@ -174,10 +174,10 @@ describe('FloatingWindow focus and pointer-session component contract', () => {
     expect(onFocus).toHaveBeenCalledOnce();
   });
 
-  it('defers pointer focus until after a Prototype canvas child click', () => {
+  it('defers pointer focus until after an interactive child click in a Canvas window', () => {
     const onFocus = vi.fn();
     const root = renderFloatingWindow({ onFocus, deferInteractiveFocus: true });
-    const target = { closest: (selector: string) => selector.includes('.prototype-floating-dock') ? {} : null };
+    const target = { closest: (selector: string) => selector.includes('button, a, input') ? {} : null };
     root.onPointerDown({
       button: 0, isPrimary: true, pointerId: 2, clientX: 0, clientY: 0,
       target, currentTarget: { closest: () => null },
