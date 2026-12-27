@@ -191,7 +191,7 @@ describe('FloatingWindow focus and pointer-session component contract', () => {
   it('does not refocus active Prototype canvases after an interactive click', () => {
     const onFocus = vi.fn();
     const root = renderFloatingWindow({ onFocus, active: true, deferInteractiveFocus: true });
-    const target = { closest: (selector: string) => selector.includes('.prototype-floating-dock') ? {} : null };
+    const target = { closest: (selector: string) => selector.includes('button, a, input') ? {} : null };
     root.onPointerDown({
       button: 0, isPrimary: true, pointerId: 3, clientX: 0, clientY: 0,
       target, currentTarget: { closest: () => null },
