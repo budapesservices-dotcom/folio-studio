@@ -486,7 +486,7 @@ describe('Prototype Canvas Phase 2 — real Chromium end-to-end', () => {
           stack: point ? document.elementsFromPoint(point.x, point.y).slice(0, 8).map(describe) : [],
         };
       })()`)));
-      await browser.click('[data-testid="prototype-flow-toggle"]');
+      await browser.click('[data-testid="prototype-flow-toggle"]', { preserveViewportPosition: true });
       console.info('[Prototype Flow button input trace] ' + JSON.stringify(await browser.evaluate('window.__prototypeFlowInputTrace ?? []')));
       const flowToggleEvidence = await browser.evaluate(`(() => {
         const button = document.querySelector('[data-testid="prototype-flow-toggle"]');
@@ -508,7 +508,7 @@ describe('Prototype Canvas Phase 2 — real Chromium end-to-end', () => {
       // Zoom out to bring both ports inside the narrow real panel viewport.
       // The harness also verifies elementFromPoint hits the actual target port.
       for (let index = 0; index < 6; index += 1) {
-        await browser.click('[aria-label="Zoom out prototype graph"]');
+        await browser.click('[aria-label="Zoom out prototype graph"]', { preserveViewportPosition: true });
       }
       await browser.drag(
         '[data-prototype-connect-source="base"]',
@@ -541,7 +541,7 @@ describe('Prototype Canvas Phase 2 — real Chromium end-to-end', () => {
         'new SVG edge rendered from the persisted Prototype AST',
       );
       expect(await browser.evaluate('!document.querySelector("[data-testid=prototype-edge-inspector]")')).toBe(true);
-      await browser.click('[data-testid="prototype-graph-edge-inspector-' + saved.edgeId + '"]');
+      await browser.click('[data-testid="prototype-graph-edge-inspector-' + saved.edgeId + '"]', { preserveViewportPosition: true });
       await waitFor(
         browser,
         'document.querySelector("[data-testid=prototype-edge-inspector]") && document.querySelector("[data-testid=prototype-custom-logic-badge]") === null',
@@ -826,7 +826,7 @@ describe('Prototype Canvas Phase 2 — real Chromium end-to-end', () => {
       await openSeededApp(browser, vite);
       await browser.click('[data-testid="prototype-canvas-toggle"]');
       await waitFor(browser, '!!document.querySelector("[data-testid=prototype-flow-toggle]")', 'lazy Prototype Canvas toolbar controls');
-      await browser.click('[data-testid="prototype-flow-toggle"]');
+      await browser.click('[data-testid="prototype-flow-toggle"]', { preserveViewportPosition: true });
       const logicFlowToggleEvidence = await browser.evaluate(`(() => {
         const button = document.querySelector('[data-testid="prototype-flow-toggle"]');
         const rect = button?.getBoundingClientRect();
@@ -870,7 +870,7 @@ describe('Prototype Canvas Phase 2 — real Chromium end-to-end', () => {
       await browser.send('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13, nativeVirtualKeyCode: 13 });
       await waitFor(browser, '!!document.querySelector("[data-testid=prototype-custom-logic-badge]")', 'Custom Logic badge on the selected edge');
       await browser.evaluate('document.querySelector("[data-testid=prototype-custom-logic-badge]")?.scrollIntoView({ block: "center", behavior: "instant" })');
-      await browser.click('[data-testid="prototype-custom-logic-badge"]');
+      await browser.click('[data-testid="prototype-custom-logic-badge"]', { preserveViewportPosition: true });
       await waitFor(browser, '!!document.querySelector(".prototype-edge-logic-overlay [data-testid=node-logic-palette]")', 'Node Logic X-Ray projection');
 
       await waitFor(
@@ -909,7 +909,7 @@ describe('Prototype Canvas Phase 2 — real Chromium end-to-end', () => {
       expect(xrayPaletteHit.itemSize?.height).toBeGreaterThan(0);
       expect(xrayPaletteHit.hitWithinOverlay).toBe(true);
       expect(xrayPaletteHit.hitClosestItem).toBe(true);
-      await browser.click('.prototype-edge-logic-overlay [data-testid="node-logic-palette"] .nl-palette-item');
+      await browser.click('.prototype-edge-logic-overlay [data-testid="node-logic-palette"] .nl-palette-item', { preserveViewportPosition: true });
       const deadline = Date.now() + 45000;
       let persisted = null;
       while (Date.now() < deadline) {
@@ -926,10 +926,10 @@ describe('Prototype Canvas Phase 2 — real Chromium end-to-end', () => {
       expect(persisted.logicGraphCount).toBe(0);
 
       await browser.evaluate('document.querySelector("[data-testid=prototype-edge-logic-close]")?.scrollIntoView({ block: "center", behavior: "instant" })');
-      await browser.click('[data-testid="prototype-edge-logic-close"]');
+      await browser.click('[data-testid="prototype-edge-logic-close"]', { preserveViewportPosition: true });
       await waitFor(browser, '!!document.querySelector("[data-testid=prototype-custom-logic-badge]")', 'return to the Prototype Edge inspector');
       await browser.evaluate('document.querySelector("[data-testid=prototype-custom-logic-badge]")?.scrollIntoView({ block: "center", behavior: "instant" })');
-      await browser.click('[data-testid="prototype-custom-logic-badge"]');
+      await browser.click('[data-testid="prototype-custom-logic-badge"]', { preserveViewportPosition: true });
       await waitFor(
         browser,
         '!!document.querySelector("[data-logic-node-id=' + persisted.newNodeId + ']")',
@@ -950,7 +950,7 @@ describe('Prototype Canvas Phase 2 — real Chromium end-to-end', () => {
       const expectedPatch = JSON.stringify(finalPatch);
 
       await browser.evaluate('document.querySelector("[data-testid=prototype-edge-logic-close]")?.scrollIntoView({ block: "center", behavior: "instant" })');
-      await browser.click('[data-testid="prototype-edge-logic-close"]');
+      await browser.click('[data-testid="prototype-edge-logic-close"]', { preserveViewportPosition: true });
       await waitFor(browser, '!!document.querySelector("[data-testid=prototype-edge-inspector]")', 'return to the editable Prototype Edge inspector');
 
       await browser.evaluate(`(() => {
@@ -988,9 +988,9 @@ describe('Prototype Canvas Phase 2 — real Chromium end-to-end', () => {
         '!document.querySelector("[data-testid=prototype-state-inspector]")',
         'select the state without auto-opening its inspector in Flow view',
       );
-      await browser.click('[data-testid="prototype-flow-toggle"]');
+      await browser.click('[data-testid="prototype-flow-toggle"]', { preserveViewportPosition: true });
       await waitFor(browser, '!document.querySelector("[data-testid=prototype-state-graph]")', 'return to the Artboards workspace');
-      await browser.click('[data-testid="prototype-artboard-title-open"]');
+      await browser.click('[data-testid="prototype-artboard-title-open"]', { preserveViewportPosition: true });
       await browser.evaluate(`document.querySelector('[data-testid="prototype-artboard-inspector-toggle-open"]')?.scrollIntoView({ block: 'center', inline: 'center', behavior: 'instant' })`);
       const inspectorToggleHit = await browser.evaluate(`(() => {
         const button = document.querySelector('[data-testid="prototype-artboard-inspector-toggle-open"]');
@@ -999,7 +999,7 @@ describe('Prototype Canvas Phase 2 — real Chromium end-to-end', () => {
         return Boolean(button && hit?.closest('button') === button);
       })()`);
       expect(inspectorToggleHit).toBe(true);
-      await browser.click('[data-testid="prototype-artboard-inspector-toggle-open"]');
+      await browser.click('[data-testid="prototype-artboard-inspector-toggle-open"]', { preserveViewportPosition: true });
       await waitFor(
         browser,
         'document.querySelector("[data-testid=prototype-state-inspector] h3")?.textContent?.includes("Open")',
