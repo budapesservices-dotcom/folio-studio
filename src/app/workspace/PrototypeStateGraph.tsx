@@ -1,4 +1,4 @@
-import { useLayoutEffect, useMemo, useRef, useState } from 'preact/hooks';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'preact/hooks';
 import type { JSX } from 'preact';
 import type { PrototypeScopeAST } from '../../core/document/types';
 
@@ -204,19 +204,46 @@ export default function PrototypeStateGraph({
     }
   };
 
-  const finishPointer = (event: JSX.TargetedPointerEvent<HTMLDivElement>) => {
-    const sourceStateId = connectionSourceRef.current;
-    if (sourceStateId) {
-      const target = document.elementFromPoint(event.clientX, event.clientY)
-        ?.closest<HTMLElement>('[data-prototype-connect-target]');
-      const targetStateId = target?.dataset.prototypeConnectTarget;
-      if (targetStateId && targetStateId !== sourceStateId) {
-        onConnect(sourceStateId, targetStateId);
+  useEffect(() => {
+    const finishConnection = (event: PointerEvent) => {
+      const sourceStateId = connectionSourceRef.current;
+      if (!sourceStateId) return;
+
+      if (event.type === 'pointerup' && event.button === 0) {
+        const target = document.elementFromPoint(event.clientX, event.clientY)
+          ?.closest<HTMLElement>('[data-prototype-connect-target]');
+        const targetStateId = target?.dataset.prototypeConnectTarget;
+        if (targetStateId && targetStateId !== sourceStateId) {
+          onConnect(sourceStateId, targetStateId);
+        }
       }
+
       connectionSourceRef.current = null;
       setConnectionSourceId(null);
       setConnectionPointer(null);
-    }
+    };
+
+    const handlePointerMove = (event: PointerEvent) => {
+      if (!connectionSourceRef.current) return;
+      setConnectionPointer(worldPoint(event.clientX, event.clientY));
+    };
+    const handlePointerUp = (event: PointerEvent) => finishConnection(event);
+    const handlePointerCancel = (event: PointerEvent) => finishConnection(event);
+
+    // A shared-camera graph may be layered above an input-transparent Canvas
+    // overlay. Track the complete gesture at window level so capture/retargeting
+    // cannot swallow the final drop event before the transition is committed.
+    window.addEventListener('pointermove', handlePointerMove);
+    window.addEventListener('pointerup', handlePointerUp);
+    window.addEventListener('pointercancel', handlePointerCancel);
+    return () => {
+      window.removeEventListener('pointermove', handlePointerMove);
+      window.removeEventListener('pointerup', handlePointerUp);
+      window.removeEventListener('pointercancel', handlePointerCancel);
+    };
+  }, [onConnect, sharedCamera, viewport.x, viewport.y, viewport.zoom]);
+
+  const finishPointer = () => {
     cardDragRef.current = null;
     panDragRef.current = null;
   };
@@ -341,14 +368,15 @@ export default function PrototypeStateGraph({
               aria-label={`Open settings for transition ${edge.id}`}
               title="Configure transition"
               style={{ left: midpoint.x, top: midpoint.y }}
-              onPointerUp={(event) => {
+              onPointerDown={(event) => {
                 if (event.button !== 0) return;
+                event.preventDefault();
                 event.stopPropagation();
                 onSelectEdge(edge.id);
               }}
               onClick={(event) => {
                 event.stopPropagation();
-                // Preserve keyboard activation; pointer activation is handled on pointerup.
+                // Keyboard activation does not produce a preceding pointerdown.
                 if (event.detail === 0) onSelectEdge(edge.id);
               }}
             >
@@ -393,7 +421,6 @@ export default function PrototypeStateGraph({
                   type="button"
                   class="prototype-graph-port prototype-graph-port-out"
                   data-prototype-connect-source={state.id}
-                  onPointerDown={(event) => beginConnection(state.id, event)}
                   aria-label={`Create transition from ${state.name}`}
                   title="Drag to another state"
                 />
