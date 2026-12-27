@@ -17,6 +17,7 @@ interface FloatingWindowProps {
   className: string;
   children: ComponentChildren;
   floating?: boolean;
+  active?: boolean;
   minimized?: boolean;
   draggable?: boolean;
   locked?: boolean;
@@ -60,6 +61,7 @@ export function FloatingWindow({
   className,
   children,
   floating = false,
+  active = false,
   minimized = false,
   draggable = false,
   locked = false,
@@ -245,12 +247,12 @@ export function FloatingWindow({
       onClick={() => {
         const shouldFocus = pointerActivationExpiresAtRef.current > Date.now();
         pointerActivationExpiresAtRef.current = 0;
-        if (shouldFocus) onFocus?.();
+        if (shouldFocus && !active) onFocus?.();
       }}
       onFocusCapture={(event) => {
         // Mouse focus is deferred until after the native click completes.
         // Keyboard focus still raises the owning window immediately.
-        if (event.target !== event.currentTarget && pointerActivationExpiresAtRef.current <= Date.now()) onFocus?.();
+        if (!active && event.target !== event.currentTarget && pointerActivationExpiresAtRef.current <= Date.now()) onFocus?.();
       }}
       onMouseEnter={onMouseEnter}
       data-window-id={id}
