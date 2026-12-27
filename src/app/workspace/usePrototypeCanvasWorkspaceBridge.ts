@@ -337,6 +337,12 @@ export function usePrototypeCanvasWorkspaceBridge({
     // Keep the imperative event guard current before the next render/microtask.
     // A lazy interaction chunk may resolve while a mode change is being committed.
     const previous = uiMemoryByScopeRef.current[scopeId] ?? DEFAULT_PROTOTYPE_SCOPE_RUNTIME_MEMORY;
+    const patchIsUnchanged = (patch.mode === undefined || patch.mode === previous.mode)
+      && (patch.editPreviewStateId === undefined || patch.editPreviewStateId === previous.editPreviewStateId)
+      && (patch.autoRevealNodeIds === undefined
+        || (patch.autoRevealNodeIds.length === previous.autoRevealNodeIds.length
+          && patch.autoRevealNodeIds.every((id, index) => id === previous.autoRevealNodeIds[index])));
+    if (patchIsUnchanged) return;
     const store = runtimeMemoryStoreRef.current;
     const next = store
       ? store.update(scopeId, patch)
