@@ -38,6 +38,20 @@ describe('Prototype Canvas interaction memory', () => {
     expect(changed['component:menu-b']).toEqual(memory['component:menu-b']);
   });
 
+  it('preserves map identity when clearing already-empty auto-reveal state', () => {
+    const empty: Record<string, PrototypeScopeRuntimeMemory> = {};
+    expect(updatePrototypeScopeRuntimeMemory(empty, 'page:home', {
+      autoRevealNodeIds: [],
+    })).toBe(empty);
+
+    const populated = updatePrototypeScopeRuntimeMemory(empty, 'page:home', {
+      autoRevealNodeIds: ['drawer'],
+    });
+    expect(updatePrototypeScopeRuntimeMemory(populated, 'page:home', {
+      autoRevealNodeIds: ['drawer'],
+    })).toBe(populated);
+  });
+
   it('parses legacy combined local UI memory safely and bounds runtime fields', () => {
     const parsed = parsePrototypeScopeRuntimeMemory(JSON.stringify({
       'page:home': { mode: 'interact', editPreviewStateId: 'open', autoRevealNodeIds: ['drawer', 'drawer', 3, ''] },
