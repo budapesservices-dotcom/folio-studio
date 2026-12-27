@@ -55,8 +55,6 @@ export default function PrototypeStateGraph({
     originY: number;
   } | null>(null);
   const connectionSourceRef = useRef<string | null>(null);
-  const connectionPointerRef = useRef<{ x: number; y: number } | null>(null);
-  const selectedEdgePointerRef = useRef<string | null>(null);
   const viewportRef = useRef({ viewport, sharedCamera });
   viewportRef.current = { viewport, sharedCamera };
   const onConnectRef = useRef(onConnect);
@@ -232,7 +230,6 @@ export default function PrototypeStateGraph({
       connectionSourceRef.current = sourceStateId;
       setConnectionSourceId(sourceStateId);
       const point = worldPoint(event.clientX, event.clientY);
-      connectionPointerRef.current = point;
       setConnectionPointer(point);
     };
 
@@ -258,7 +255,6 @@ export default function PrototypeStateGraph({
       }
 
       connectionSourceRef.current = null;
-      connectionPointerRef.current = null;
       setConnectionSourceId(null);
       setConnectionPointer(null);
     };
@@ -274,13 +270,6 @@ export default function PrototypeStateGraph({
 
       // Select on pointerdown for immediate feedback, and retain click handling
       // for keyboard activation and assistive-technology-generated clicks.
-      if (event.type === 'click' && selectedEdgePointerRef.current === edgeId) {
-        selectedEdgePointerRef.current = null;
-        event.preventDefault();
-        event.stopPropagation();
-        return;
-      }
-      if (event.type === 'pointerdown') selectedEdgePointerRef.current = edgeId;
       event.preventDefault();
       event.stopPropagation();
       onSelectEdgeRef.current(edgeId);
