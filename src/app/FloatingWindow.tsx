@@ -78,15 +78,6 @@ export function FloatingWindow({
   const cleanupRef = useRef<(() => void) | null>(null);
   const pointerActivationExpiresAtRef = useRef(0);
 
-  const schedulePointerActivationFocus = () => {
-    if (pointerActivationExpiresAtRef.current <= Date.now()) return;
-    // Run after the complete click dispatch (including child Preact handlers).
-    // Keep the activation guard until this native click opportunity: pointerup
-    // and click can straddle a frame in Chromium's real input dispatch.
-    pointerActivationExpiresAtRef.current = 0;
-    window.setTimeout(() => onFocus?.(), 0);
-  };
-
   const cleanupSession = () => {
     cleanupRef.current?.();
   };
@@ -248,7 +239,9 @@ export function FloatingWindow({
       style={rootStyle}
       onPointerDown={handlePointerDown}
       onPointerCancel={() => { pointerActivationExpiresAtRef.current = 0; }}
-      onClick={schedulePointerActivationFocus}
+      // Mouse clicks on interactive descendants must not rerender their owner.
+      // Focus is already native on the child; only clear the guard here.
+      onClick={() => { pointerActivationExpiresAtRef.current = 0; }}
       onFocusCapture={(event) => {
         // Mouse focus is deferred until after the native click completes.
         // Keyboard focus still raises the owning window immediately.
