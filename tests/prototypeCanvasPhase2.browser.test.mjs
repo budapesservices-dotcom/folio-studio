@@ -601,7 +601,11 @@ describe('Prototype Canvas Phase 2 — real Chromium end-to-end', () => {
         'selected transition visual and inspector match the midpoint triangle',
         5_000,
       );
-      await browser.click('[aria-label="Hide Prototype Canvas"]');
+      const prototypeCanvasToggleChecked = await browser.evaluate(
+        'document.querySelector(\'[data-testid="prototype-canvas-toggle"]\')?.checked === true',
+      );
+      expect(prototypeCanvasToggleChecked).toBe(true);
+      await browser.click('[data-testid="prototype-canvas-toggle"]');
       await waitFor(
         browser,
         '!document.querySelector("[data-testid=prototype-canvas-panel]") && !document.querySelector("[data-testid=prototype-state-graph]")',
@@ -986,6 +990,14 @@ describe('Prototype Canvas Phase 2 — real Chromium end-to-end', () => {
         'trigger and motion updates to reach the selected Prototype edge',
       );
 
+      // The selected-edge inspector is a floating interactive panel. Close it
+      // explicitly before targeting the graph node beneath its overlay.
+      await browser.click('[data-testid="prototype-edge-inspector-close"]');
+      await waitFor(
+        browser,
+        '!document.querySelector("[data-testid=prototype-edge-inspector]")',
+        'close the selected-edge inspector before selecting another Flow state',
+      );
       await browser.click('[data-state-id="open"]');
       await waitFor(
         browser,
