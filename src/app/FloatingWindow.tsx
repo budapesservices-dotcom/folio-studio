@@ -104,7 +104,7 @@ export function FloatingWindow({
       return;
     }
 
-    onFocus?.();
+    if (!deferInteractiveFocus || !active) onFocus?.();
     if (locked || event.button !== 0 || !event.isPrimary) return;
 
     const resizeHandle = target.closest('[data-window-resize]') as HTMLElement | null;
