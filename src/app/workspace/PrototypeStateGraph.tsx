@@ -177,8 +177,11 @@ export default function PrototypeStateGraph({
     const nextZoom = Math.max(0.25, Math.min(2.5, viewport.zoom * delta));
     if (nextZoom === viewport.zoom) return;
     const rect = stageRef.current?.getBoundingClientRect();
-    const anchorX = clientX !== undefined && rect ? clientX - rect.left : 0;
-    const anchorY = clientY !== undefined && rect ? clientY - rect.top : 0;
+    // Toolbar zoom has no pointer position: anchor it at the visible stage center.
+    // Anchoring at (0, 0) drags graph ports toward the left tool rack after repeated
+    // zoom-out steps, where the layer controls can intercept real connector input.
+    const anchorX = clientX !== undefined && rect ? clientX - rect.left : (rect?.width ?? 0) / 2;
+    const anchorY = clientY !== undefined && rect ? clientY - rect.top : (rect?.height ?? 0) / 2;
     const scale = nextZoom / viewport.zoom;
     onViewportChange({
       x: anchorX - (anchorX - viewport.x) * scale,
