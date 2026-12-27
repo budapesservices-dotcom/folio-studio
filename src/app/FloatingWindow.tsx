@@ -239,9 +239,14 @@ export function FloatingWindow({
       style={rootStyle}
       onPointerDown={handlePointerDown}
       onPointerCancel={() => { pointerActivationExpiresAtRef.current = 0; }}
-      // Mouse clicks on interactive descendants must not rerender their owner.
-      // Focus is already native on the child; only clear the guard here.
-      onClick={() => { pointerActivationExpiresAtRef.current = 0; }}
+      // Let the child finish its native click before focusing the owning window.
+      // Focusing can update workspace state, so doing it on pointerdown would
+      // interrupt controls that are in the middle of handling that same click.
+      onClick={() => {
+        const shouldFocus = pointerActivationExpiresAtRef.current > Date.now();
+        pointerActivationExpiresAtRef.current = 0;
+        if (shouldFocus) onFocus?.();
+      }}
       onFocusCapture={(event) => {
         // Mouse focus is deferred until after the native click completes.
         // Keyboard focus still raises the owning window immediately.
