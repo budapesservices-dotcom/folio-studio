@@ -610,8 +610,12 @@
   top: auto !important;
   right: 12px !important;
   bottom: 132px !important;
-  z-index: 77 !important;
+  z-index: 90 !important;
   max-height: min(520px,calc(100vh - 170px)) !important;
+  pointer-events: auto !important;
+}
+.prototype-floating-inspector button {
+  pointer-events: auto !important;
 }
 .prototype-canvas-overlay .prototype-graph-shell.is-shared-camera {
   z-index: 39;
