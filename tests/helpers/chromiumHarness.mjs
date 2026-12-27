@@ -440,9 +440,23 @@ async function launchChromiumAttempt(targetUrl, options, attemptNumber) {
       if (!focused) throw new Error(`Browser refused focus for ${selector}`);
     };
 
-    const click = async (selector) => {
+    const click = async (selector, clickOptions = {}) => {
       let point;
-      if (options.waitForStableClick) {
+      if (clickOptions.preserveViewportPosition) {
+        point = await evaluate(
+          '(() => { const element = document.querySelector(' +
+            JSON.stringify(selector) +
+            '); if (!element) throw new Error("Click target missing: " + ' +
+            JSON.stringify(selector) +
+            '); const rect = element.getBoundingClientRect(); ' +
+            'if (rect.left < 0 || rect.top < 0 || rect.right > innerWidth || rect.bottom > innerHeight) ' +
+            'throw new Error("Position-preserving click target is not fully visible: " + ' + JSON.stringify(selector) + '); ' +
+            'const p = { x: rect.left + rect.width / 2, y: rect.top + rect.height / 2 }; ' +
+            'const hit = document.elementFromPoint(p.x, p.y); ' +
+            'if (!hit || !(hit === element || element.contains(hit))) throw new Error("Position-preserving click target is occluded by: " + (hit?.outerHTML?.slice(0, 180) || "nothing")); ' +
+            'return p; })()',
+        );
+      } else if (options.waitForStableClick) {
         const waitForClickPoint = (targetSelector) =>
           new Promise((resolve, reject) => {
             const element = document.querySelector(targetSelector);
