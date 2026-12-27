@@ -240,13 +240,14 @@ export function FloatingWindow({
       onPointerDown={handlePointerDown}
       onPointerCancel={() => { pointerActivationRef.current = false; }}
       onPointerUp={() => {
-        // A cancelled native click (for example, pointer cancellation after a
-        // press) must not leave the next keyboard focus event suppressed.
-        window.setTimeout(() => {
+        // Native click dispatch follows pointerup. Wait until the next frame
+        // before applying fallback focus, so a real child click gets first
+        // chance to run and clear the activation guard.
+        window.requestAnimationFrame(() => {
           if (!pointerActivationRef.current) return;
           pointerActivationRef.current = false;
           onFocus?.();
-        }, 0);
+        });
       }}
       onClick={() => {
         if (!pointerActivationRef.current) return;

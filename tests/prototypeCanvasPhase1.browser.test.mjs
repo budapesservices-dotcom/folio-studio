@@ -915,11 +915,24 @@ describe('Prototype Canvas Phase 1 render gate and state freeze (Chromium)', () 
         const button = document.querySelector('[data-testid="prototype-artboard-title-open"]');
         const rect = button?.getBoundingClientRect();
         const hit = rect ? document.elementFromPoint(rect.left + rect.width / 2, rect.top + rect.height / 2) : null;
+        const cards = button?.closest('.prototype-dock-cards');
+        const content = button?.closest('.prototype-dock-content');
+        const actions = content?.querySelector('.prototype-dock-actions');
+        const targetRect = button?.getBoundingClientRect();
+        const cardsRect = cards?.getBoundingClientRect();
         return {
           present: Boolean(button),
           disabled: button?.disabled ?? null,
           ariaPressed: button?.getAttribute('aria-pressed') ?? null,
           pointerEvents: button ? getComputedStyle(button).pointerEvents : null,
+          targetRect: targetRect?.toJSON() ?? null,
+          cardsRect: cardsRect?.toJSON() ?? null,
+          contentRect: content?.getBoundingClientRect().toJSON() ?? null,
+          actionsRect: actions?.getBoundingClientRect().toJSON() ?? null,
+          cardsScroll: cards ? { left: cards.scrollLeft, width: cards.clientWidth, scrollWidth: cards.scrollWidth } : null,
+          centerWithinCards: Boolean(targetRect && cardsRect
+            && targetRect.left + targetRect.width / 2 >= cardsRect.left
+            && targetRect.left + targetRect.width / 2 <= cardsRect.right),
           hitTag: hit?.tagName ?? null,
           hitClassName: hit instanceof Element ? String(hit.className?.baseVal ?? hit.className ?? '') : null,
           hitOuterHTML: hit instanceof Element ? hit.outerHTML.slice(0, 420) : null,

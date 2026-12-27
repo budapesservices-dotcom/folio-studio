@@ -341,6 +341,12 @@
   gap: 10px;
   height: 78px;
   min-width: 0;
+  /* Empty flex gaps must not intercept clicks meant for the active Canvas. */
+  pointer-events: none;
+}
+.prototype-dock-cards,
+.prototype-dock-actions {
+  pointer-events: auto;
 }
 .prototype-dock-cards {
   display: flex;
