@@ -1008,7 +1008,7 @@ export function PrototypeCanvasWorkspace({
       )}
 
             {uiMemory.inspectorOpen && selectedEdge && (
-        <section class="prototype-state-inspector" data-testid="prototype-edge-inspector">
+        <section class="prototype-state-inspector prototype-floating-inspector" data-testid="prototype-edge-inspector">
           <div class="prototype-state-title-row">
             <div>
               <span class="prototype-canvas-eyebrow">SELECTED TRANSITION</span>
