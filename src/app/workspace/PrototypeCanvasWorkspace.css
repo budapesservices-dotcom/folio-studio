@@ -607,11 +607,12 @@
 }
 .prototype-dock-empty { align-self: center; color: rgba(240,243,250,.62); font-size: 9px; }
 .prototype-floating-inspector {
-  top: auto !important;
+  position: absolute !important;
+  top: 48px !important;
   right: 12px !important;
-  bottom: 132px !important;
-  z-index: 90 !important;
-  max-height: min(520px,calc(100vh - 170px)) !important;
+  bottom: auto !important;
+  z-index: 120 !important;
+  max-height: min(520px,calc(100% - 168px)) !important;
   pointer-events: auto !important;
 }
 .prototype-floating-inspector button {
