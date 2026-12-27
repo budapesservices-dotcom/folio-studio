@@ -18,6 +18,7 @@ interface FloatingWindowProps {
   children: ComponentChildren;
   floating?: boolean;
   active?: boolean;
+  deferInteractiveFocus?: boolean;
   minimized?: boolean;
   draggable?: boolean;
   locked?: boolean;
@@ -62,6 +63,7 @@ export function FloatingWindow({
   children,
   floating = false,
   active = false,
+  deferInteractiveFocus = false,
   minimized = false,
   draggable = false,
   locked = false,
@@ -92,15 +94,15 @@ export function FloatingWindow({
       'button, a, input, select, textarea, [role="button"], [contenteditable="true"], [data-window-no-drag]',
     );
 
-    // Do not rerender the owning workspace between pointerdown and click on
-    // an interactive child. The child must receive its native click first;
-    // focus the window from the bubbling click handler below.
-    if (interactive) {
+    // Canvas windows defer focus for interactive Prototype controls so their
+    // local state receives the click before workspace activation can rerender.
+    // Other FloatingWindow users retain the original immediate-focus contract.
+    if (deferInteractiveFocus && interactive) {
       if (event.button === 0 && event.isPrimary) pointerActivationExpiresAtRef.current = Date.now() + 1000;
       return;
     }
 
-    onFocus?.();
+    if (!deferInteractiveFocus || !active) onFocus?.();
     if (locked || event.button !== 0 || !event.isPrimary) return;
 
     const resizeHandle = target.closest('[data-window-resize]') as HTMLElement | null;
@@ -109,7 +111,7 @@ export function FloatingWindow({
     );
     const mode = resizeHandle && floating
       ? 'resize'
-      : draggable && dragHandle
+      : draggable && dragHandle && !interactive
         ? 'drag'
         : null;
 
@@ -245,14 +247,18 @@ export function FloatingWindow({
       // Focusing can update workspace state, so doing it on pointerdown would
       // interrupt controls that are in the middle of handling that same click.
       onClick={() => {
+        if (!deferInteractiveFocus) return;
         const shouldFocus = pointerActivationExpiresAtRef.current > Date.now();
         pointerActivationExpiresAtRef.current = 0;
         if (shouldFocus && !active) onFocus?.();
       }}
       onFocusCapture={(event) => {
-        // Mouse focus is deferred until after the native click completes.
-        // Keyboard focus still raises the owning window immediately.
-        if (!active && event.target !== event.currentTarget && pointerActivationExpiresAtRef.current <= Date.now()) onFocus?.();
+        // Preserve the original focus behavior for non-canvas windows. Prototype
+        // canvas controls defer mouse focus; keyboard focus still activates them.
+        if (event.target !== event.currentTarget && (
+          !deferInteractiveFocus ||
+          (!active && pointerActivationExpiresAtRef.current <= Date.now())
+        )) onFocus?.();
       }}
       onMouseEnter={onMouseEnter}
       data-window-id={id}
