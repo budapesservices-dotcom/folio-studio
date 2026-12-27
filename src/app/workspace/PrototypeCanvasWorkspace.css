@@ -685,3 +685,11 @@
 .prototype-dock-active-artboard.is-initial-state::after {
   display: none;
 }
+
+
+/* Dock chrome must not occlude interactive Canvas content. Only actual Dock controls capture pointer input. */
+.prototype-floating-dock { pointer-events: none; }
+.prototype-floating-dock .prototype-dock-breadcrumb,
+.prototype-floating-dock .prototype-dock-cards,
+.prototype-floating-dock .prototype-dock-actions,
+.prototype-floating-dock .prototype-dock-resting-pill { pointer-events: auto; }
