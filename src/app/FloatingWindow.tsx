@@ -93,16 +93,16 @@ export function FloatingWindow({
     const interactive = target.closest(
       'button, a, input, select, textarea, [role="button"], [contenteditable="true"], [data-window-no-drag]',
     );
-    // Canvas windows defer focus for interactive descendants so the
-    // native control click completes before workspace activation can rerender
-    // its owner. This opt-in is passed only by Main / Component Canvas windows;
-    // other FloatingWindow consumers retain immediate focus.
-    if (deferInteractiveFocus && interactive) {
+    // Only Prototype Dock controls defer workspace focus. Other Canvas controls
+    // preserve their original pointerdown focus behavior.
+    pointerActivationExpiresAtRef.current = 0;
+    const prototypeControl = deferInteractiveFocus && target.closest(".prototype-floating-dock, .prototype-dock-context-menu, .prototype-canvas-workspace-toggle, [data-testid=\"prototype-canvas-toggle\"]");
+    if (prototypeControl) {
       if (event.button === 0 && event.isPrimary) pointerActivationExpiresAtRef.current = Date.now() + 1000;
       return;
     }
 
-    if (!deferInteractiveFocus || !active) onFocus?.();
+    onFocus?.();
     if (locked || event.button !== 0 || !event.isPrimary) return;
 
     const resizeHandle = target.closest('[data-window-resize]') as HTMLElement | null;
@@ -246,19 +246,19 @@ export function FloatingWindow({
       // Let the child finish its native click before focusing the owning window.
       // Focusing can update workspace state, so doing it on pointerdown would
       // interrupt controls that are in the middle of handling that same click.
-      onClick={() => {
-        if (!deferInteractiveFocus) return;
-        const shouldFocus = pointerActivationExpiresAtRef.current > Date.now();
+      onClick={(event) => {
+        const target = event.target as HTMLElement;
+        const prototypeControl = deferInteractiveFocus && target.closest(".prototype-floating-dock, .prototype-dock-context-menu, .prototype-canvas-workspace-toggle, [data-testid=\"prototype-canvas-toggle\"]");
+        const shouldFocus = prototypeControl && pointerActivationExpiresAtRef.current > Date.now();
         pointerActivationExpiresAtRef.current = 0;
         if (shouldFocus && !active) onFocus?.();
       }}
       onFocusCapture={(event) => {
-        // Preserve the original focus behavior for non-canvas windows. Prototype
-        // canvas controls defer mouse focus; keyboard focus still activates them.
-        if (event.target !== event.currentTarget && (
-          !deferInteractiveFocus ||
-          (!active && pointerActivationExpiresAtRef.current <= Date.now())
-        )) onFocus?.();
+        const target = event.target as HTMLElement;
+        const prototypePointerFocus = deferInteractiveFocus
+          && Boolean(target.closest(".prototype-floating-dock, .prototype-dock-context-menu, .prototype-canvas-workspace-toggle, [data-testid=\"prototype-canvas-toggle\"]"))
+          && pointerActivationExpiresAtRef.current > Date.now();
+        if (event.target !== event.currentTarget && !prototypePointerFocus) onFocus?.();
       }}
       onMouseEnter={onMouseEnter}
       data-window-id={id}
