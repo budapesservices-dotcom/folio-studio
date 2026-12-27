@@ -54,6 +54,26 @@ describe('Prototype Canvas graph UI memory', () => {
     expect(changed['component:menu-b']).toEqual(memory['component:menu-b']);
   });
 
+  it('preserves map identity for equivalent dock memory, including empty and copied path arrays', () => {
+    const empty: Record<string, PrototypeScopeUiMemory> = {};
+    const unchangedEmpty = updatePrototypeScopeUiMemory(empty, 'page:home', {
+      inspectorOpen: false,
+      selectedEdgeId: null,
+      dockPathStateIds: [],
+    });
+    expect(unchangedEmpty).toBe(empty);
+
+    const populated = updatePrototypeScopeUiMemory(empty, 'page:home', {
+      dockExpanded: false,
+      dockPathStateIds: ['default', 'active'],
+    });
+    const unchangedPopulated = updatePrototypeScopeUiMemory(populated, 'page:home', {
+      dockExpanded: false,
+      dockPathStateIds: ['default', 'active'],
+    });
+    expect(unchangedPopulated).toBe(populated);
+  });
+
   it('parses and clamps graph-only persisted memory without runtime or project AST fields', () => {
     const parsed = parsePrototypeScopeUiMemory(JSON.stringify({
       'page:home': {
