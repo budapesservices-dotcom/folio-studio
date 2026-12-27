@@ -723,3 +723,10 @@
    nodes, connection ports, or edge-inspector hit targets beneath the rail. */
 .prototype-floating-dock.is-graph-open .prototype-dock-collapse { pointer-events: auto !important; }
 .prototype-floating-dock.is-graph-open [data-testid="prototype-flow-toggle"] { pointer-events: none !important; }
+/* Keep the Flow toggle above the active artboard hit surface in Edit Mode.
+   The Dock's empty rail remains transparent to Canvas pointer input. */
+.prototype-floating-dock:not(.is-graph-open) .prototype-dock-actions [data-testid="prototype-flow-toggle"] {
+  position: relative;
+  z-index: 90;
+  pointer-events: auto !important;
+}
