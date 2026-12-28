@@ -30,11 +30,11 @@ import type {
 import {
   isPrototypeStateDef,
   isPrototypeFollowActiveTargetConfig,
-  isPrototypeActiveTargetBinding,
   isPrototypeMouseTrackingConfig,
   isPrototypeParentScopeInheritance,
   isPrototypeAnimationBinding,
 } from '../../document/validation/prototype';
+import { isActiveTargetBindingsMutationPayload } from './activeTargetBindings';
 import {
   type ValidationOutcome,
   cloneRuntimeData,
@@ -78,20 +78,8 @@ export function validatePrototypeScopeUpdatePayload(
       return invalid('INVALID_PAYLOAD', 'The Follow Active Target configuration is malformed.');
     }
   } else if (kind === 'scope.active-target-bindings.set') {
-    const bindings = mutation.bindings;
-    const seenBindingKeys = new Set<string>();
-    const bindingsValid = bindings === null || (
-      Array.isArray(bindings) &&
-      bindings.length <= 128 &&
-      bindings.every((binding) => {
-        if (!isPrototypeActiveTargetBinding(binding)) return false;
-        const key = binding.itemNodeId + '\\0' + (binding.trigger ?? 'click');
-        if (seenBindingKeys.has(key)) return false;
-        seenBindingKeys.add(key);
-        return true;
-      })
-    );
-    if (!hasOnlyKeys(mutation, ['type', 'bindings']) || !bindingsValid) {
+    if (!hasOnlyKeys(mutation, ['type', 'bindings']) ||
+        !isActiveTargetBindingsMutationPayload(mutation.bindings)) {
       return invalid('INVALID_PAYLOAD', 'Active target bindings must be null or a bounded list of unique item-to-state mappings.');
     }
   } else if (kind === 'scope.mouse-tracking.set') {
