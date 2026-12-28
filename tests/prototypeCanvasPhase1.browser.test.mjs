@@ -87,9 +87,16 @@ async function readArtboardCenter(browser, workspace) {
     if (!svg || !scroll || !shell) return null;
     const rect = svg.getBoundingClientRect();
     const viewport = scroll.getBoundingClientRect();
+    const workspace = svg.closest('.workspace');
+    const workspaceRect = workspace?.getBoundingClientRect();
     return {
       x: rect.left + rect.width / 2,
       y: rect.top + rect.height / 2,
+      artboard: { left: rect.left, top: rect.top, width: rect.width, height: rect.height },
+      workspace: workspaceRect ? {
+        left: workspaceRect.left, top: workspaceRect.top,
+        width: workspaceRect.width, height: workspaceRect.height,
+      } : null,
       viewport: {
         left: viewport.left,
         top: viewport.top,
@@ -113,18 +120,29 @@ async function waitForStableArtboardCenter(browser, workspace, snapshot, descrip
       if (!svg || !scroll || !shell) return false;
       const rect = svg.getBoundingClientRect();
       const viewport = scroll.getBoundingClientRect();
+      const workspaceRect = svg.closest('.workspace')?.getBoundingClientRect();
       const centerStable = Math.hypot(
         rect.left + rect.width / 2 - ${snapshot.x},
         rect.top + rect.height / 2 - ${snapshot.y},
-      ) < 1.5;
+      ) < 0.15;
+      const artboardStable =
+        Math.abs(rect.left - ${snapshot.artboard.left}) < 0.15 &&
+        Math.abs(rect.top - ${snapshot.artboard.top}) < 0.15 &&
+        Math.abs(rect.width - ${snapshot.artboard.width}) < 0.15 &&
+        Math.abs(rect.height - ${snapshot.artboard.height}) < 0.15;
+      const workspaceStable = Boolean(workspaceRect) &&
+        Math.abs(workspaceRect.left - ${snapshot.workspace.left}) < 0.15 &&
+        Math.abs(workspaceRect.top - ${snapshot.workspace.top}) < 0.15 &&
+        Math.abs(workspaceRect.width - ${snapshot.workspace.width}) < 0.15 &&
+        Math.abs(workspaceRect.height - ${snapshot.workspace.height}) < 0.15;
       const viewportStable =
-        Math.abs(viewport.left - ${snapshot.viewport.left}) < 0.5 &&
-        Math.abs(viewport.top - ${snapshot.viewport.top}) < 0.5 &&
-        Math.abs(viewport.width - ${snapshot.viewport.width}) < 0.5 &&
-        Math.abs(viewport.height - ${snapshot.viewport.height}) < 0.5 &&
+        Math.abs(viewport.left - ${snapshot.viewport.left}) < 0.15 &&
+        Math.abs(viewport.top - ${snapshot.viewport.top}) < 0.15 &&
+        Math.abs(viewport.width - ${snapshot.viewport.width}) < 0.15 &&
+        Math.abs(viewport.height - ${snapshot.viewport.height}) < 0.15 &&
         scroll.clientWidth === ${snapshot.viewport.clientWidth} &&
         scroll.clientHeight === ${snapshot.viewport.clientHeight};
-      return centerStable && viewportStable &&
+      return centerStable && artboardStable && workspaceStable && viewportStable &&
         getComputedStyle(shell).gridTemplateColumns === ${JSON.stringify(snapshot.gridColumns)};
     })()`,
     description,
@@ -186,6 +204,23 @@ async function assertStableArtboardCenterAcrossSidebars(browser, workspace) {
   expect(panelLayout.dockPortalIsAppShellChild).toBe(true);
   expect(panelLayout.dockZ).toBeGreaterThan(panelLayout.canvasZ);
   expect(panelLayout.legacyStatusBarMounted).toBe(false);
+
+  const dockInitial = await readArtboardCenter(browser, workspace);
+  expect(dockInitial).not.toBeNull();
+  await browser.click('[data-testid="prototype-dock-collapse"]', { preserveViewportPosition: true });
+  await waitFor(
+    browser,
+    'document.querySelector("[data-testid=prototype-floating-dock]")?.getAttribute("data-dock-state") === "resting"',
+    workspace + ' dock folded without changing canvas geometry',
+  );
+  await waitForStableArtboardCenter(browser, workspace, dockInitial, workspace + ' canvas geometry after dock fold');
+  await browser.click('[data-testid="prototype-dock-expand"]', { preserveViewportPosition: true });
+  await waitFor(
+    browser,
+    'document.querySelector("[data-testid=prototype-floating-dock]")?.getAttribute("data-dock-state") === "expanded"',
+    workspace + ' dock expanded without changing canvas geometry',
+  );
+  await waitForStableArtboardCenter(browser, workspace, dockInitial, workspace + ' canvas geometry after dock expand');
 
   for (const [label, selector] of [
     ['Layers', '.global-panel-toggle[aria-label="Show or hide Layers sidebar"]'],
