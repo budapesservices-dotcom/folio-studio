@@ -324,6 +324,7 @@ describe('Studio Tool Registry & Workspace Scoping', () => {
     expect(isToolAvailableInWorkspace('section', 'component')).toBe(false);
     expect(isToolAvailableInWorkspace('curvature', 'component')).toBe(true);
     expect(isToolAvailableInWorkspace('curvature', 'main')).toBe(true);
+    expect(MAIN_CANVAS_TOOL_GROUPS.find((group) => group.id === 'vector')?.tools).toContain('curvature');
     expect(isToolAvailableInWorkspace('scissors', 'component')).toBe(true);
     expect(isToolAvailableInWorkspace('smooth', 'component')).toBe(true);
     expect(isToolAvailableInWorkspace('anchor-point', 'component')).toBe(true);
