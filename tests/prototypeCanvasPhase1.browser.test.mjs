@@ -233,7 +233,9 @@ async function assertStableArtboardCenterAcrossSidebars(browser, workspace) {
 
   const dockInitial = await readArtboardCenter(browser, workspace);
   expect(dockInitial).not.toBeNull();
-  await browser.click('[data-testid="prototype-dock-collapse"]', { preserveViewportPosition: true });
+  await browser.click('[data-testid="prototype-dock-add"]', { preserveViewportPosition: true });
+      await waitFor(browser, '!!document.querySelector(".prototype-dock-add-menu")', 'Prototype Dock plus menu');
+      await browser.click('[data-testid="prototype-dock-collapse"]', { preserveViewportPosition: true });
   await waitFor(
     browser,
     'document.querySelector("[data-testid=prototype-floating-dock]")?.getAttribute("data-dock-state") === "resting"',
@@ -715,6 +717,8 @@ describe('Prototype Canvas Phase 1 render gate and state freeze (Chromium)', () 
       await browser.click('.prototype-dock-card-wrap.is-parent-anchor .prototype-dock-state-card', { preserveViewportPosition: true });
       await waitFor(browser, 'JSON.parse(localStorage.getItem("folio.prototype-canvas.graph-ui-memory.v1") || "{}")[document.querySelector("[data-testid=prototype-canvas-panel]").getAttribute("data-scope-id")]?.dockPathStateIds?.length === 0', 'clicking the parent anchor returns to the root state row');
 
+      await browser.click('[data-testid="prototype-dock-add"]', { preserveViewportPosition: true });
+      await waitFor(browser, '!!document.querySelector(".prototype-dock-add-menu")', 'Prototype Dock plus menu');
       await browser.click('[data-testid="prototype-dock-collapse"]', { preserveViewportPosition: true });
       await waitFor(browser, 'document.querySelector("[data-testid=prototype-floating-dock]")?.getAttribute("data-dock-state") === "resting"', 'Resting Pill');
       const foldedEvidence = await browser.evaluate(`(() => ({
@@ -725,14 +729,20 @@ describe('Prototype Canvas Phase 1 render gate and state freeze (Chromium)', () 
       expect(foldedEvidence).toEqual({ pillHeight: 32, stateCardsUnmounted: true, addMenuUnmounted: true });
       await browser.click('[data-testid="prototype-dock-expand"]', { preserveViewportPosition: true });
       await waitFor(browser, 'document.querySelectorAll(".prototype-dock-state-card").length === 3', 'Expanded Dock after Resting Pill');
+      await browser.click('[data-testid="prototype-dock-add"]', { preserveViewportPosition: true });
+      await waitFor(browser, '!!document.querySelector(".prototype-dock-add-menu")', 'Prototype Dock plus menu');
       await browser.click('[data-testid="prototype-flow-toggle"]', { preserveViewportPosition: true });
       await waitFor(browser, '!!document.querySelector("[data-testid=prototype-state-graph]")', 'switch to transition flow graph');
       await waitFor(browser, 'JSON.parse(localStorage.getItem("folio.prototype-canvas.graph-ui-memory.v1") || "{}")[document.querySelector("[data-testid=prototype-canvas-panel]").getAttribute("data-scope-id")]?.selectedStateId', 'scoped local artboard selection memory');
+      await browser.click('[data-testid="prototype-dock-add"]', { preserveViewportPosition: true });
+      await waitFor(browser, '!!document.querySelector(".prototype-dock-add-menu")', 'Prototype Dock plus menu');
       await browser.click('[data-testid="prototype-dock-collapse"]', { preserveViewportPosition: true });
       await waitFor(browser, 'document.querySelector("[data-testid=prototype-floating-dock]")?.getAttribute("data-dock-state") === "resting"', 'fold the dock while Flow Graph is open');
       await waitFor(browser, '!document.querySelector("[data-testid=prototype-state-graph]")', 'unmount Flow Graph when the dock is folded');
       await browser.click('[data-testid="prototype-dock-expand"]', { preserveViewportPosition: true });
       await waitFor(browser, 'document.querySelectorAll(".prototype-dock-state-card").length === 3', 'restore the expanded state dock');
+      await browser.click('[data-testid="prototype-dock-add"]', { preserveViewportPosition: true });
+      await waitFor(browser, '!!document.querySelector(".prototype-dock-add-menu")', 'Prototype Dock plus menu');
       await browser.click('[data-testid="prototype-flow-toggle"]', { preserveViewportPosition: true });
       await waitFor(browser, '!!document.querySelector("[data-testid=prototype-state-graph]")', 'reopen Flow Graph from the expanded dock');
       // Keep the three dock-created states, but remove both Dock-created transitions
