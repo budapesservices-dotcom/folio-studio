@@ -197,8 +197,8 @@ async function readMainProject(browser) {
 
 async function getStatus(browser) {
   return browser.evaluate(
-    '(()=>{const element=document.querySelector(".statusbar .status-right");' +
-    'return element?{text:element.textContent.trim(),className:element.className}:null;})()',
+    '(()=>{const status=document.querySelector(".app-shell")?.getAttribute("data-test-save-status");' +
+    'return status?{text:status,className:"save-"+status}:null;})()',
   );
 }
 
@@ -316,7 +316,7 @@ describe('Main Canvas App autosave with native Chromium IndexedDB', () => {
           'document.querySelector(".app-shell")?.getAttribute("aria-busy")==="false"',
           'actual Preact App hydration');
         await waitForApp(browser,
-          'document.querySelector(".statusbar .status-right")?.classList.contains("save-saved")',
+          'document.querySelector(".app-shell")?.getAttribute("data-test-save-status")==="saved"',
           'initial Main Canvas autosave completes');
 
         const ready = await browser.evaluate(
@@ -343,11 +343,11 @@ describe('Main Canvas App autosave with native Chromium IndexedDB', () => {
         await delay(50);
         await addShape(browser, 'Text');
         await waitForApp(browser,
-          'document.querySelector(".statusbar .status-right")?.classList.contains("save-saving")',
+          'document.querySelector(".app-shell")?.getAttribute("data-test-save-status")==="saving"',
           'Main Canvas shows saving while the latest debounce is pending');
         await waitForApp(browser,
           'window.__folioNativePersistenceProbe.puts.length>=1 && ' +
-          'document.querySelector(".statusbar .status-right")?.classList.contains("save-saved")',
+          'document.querySelector(".app-shell")?.getAttribute("data-test-save-status")==="saved"',
           'latest debounce snapshot becomes durable');
         const pendingDebounce = await browser.evaluate('window.__folioNativePersistenceProbe.puts');
         expect(pendingDebounce).toHaveLength(1);
@@ -375,7 +375,7 @@ describe('Main Canvas App autosave with native Chromium IndexedDB', () => {
         expect(afterAbortStatus?.className).toContain('save-saving');
         expect(await browser.evaluate('window.__folioNativePersistenceProbe.triggerErrors')).toEqual([]);
         await waitForApp(browser,
-          'document.querySelector(".statusbar .status-right")?.classList.contains("save-saved")',
+          'document.querySelector(".app-shell")?.getAttribute("data-test-save-status")==="saved"',
           'newer revision is saved after the intentional native abort');
         const abortEvidence = await browser.evaluate(
           '({puts:window.__folioNativePersistenceProbe.puts,events:window.__folioNativePersistenceProbe.events,' +
@@ -419,7 +419,7 @@ describe('Main Canvas App autosave with native Chromium IndexedDB', () => {
         expect(afterCommitEvidence.puts[0].nodeCount).toBe(baselineCount + 5);
         expect(afterCommitEvidence.readCount).toBe(baselineCount + 5);
         await waitForApp(browser,
-          'document.querySelector(".statusbar .status-right")?.classList.contains("save-saved")',
+          'document.querySelector(".app-shell")?.getAttribute("data-test-save-status")==="saved"',
           'post-commit newer canonical revision is eventually saved');
         const afterCommit = await readMainProject(browser);
         expect(afterCommit.nodeCount).toBe(baselineCount + 6);
@@ -431,7 +431,7 @@ describe('Main Canvas App autosave with native Chromium IndexedDB', () => {
           'document.querySelector(".app-shell")?.getAttribute("aria-busy")==="false"',
           'App rehydrates from native IndexedDB after reload');
         await waitForApp(browser,
-          'document.querySelector(".statusbar .status-right")?.classList.contains("save-saved")',
+          'document.querySelector(".app-shell")?.getAttribute("data-test-save-status")==="saved"',
           'restored project finishes its autosave cycle');
         const reloadedProject = await readMainProject(browser);
         const rendered = await browser.evaluate(
