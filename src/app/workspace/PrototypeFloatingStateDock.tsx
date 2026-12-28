@@ -321,26 +321,37 @@ export function PrototypeFloatingStateDock({
           <div class="prototype-dock-add-wrap">
             <button
               type="button"
-              class="prototype-dock-action-button prototype-dock-add-button"
+              class="prototype-dock-add-button"
               data-testid="prototype-dock-add"
-              aria-label="Add prototype state or branch"
+              aria-label="Prototype Dock actions" title="Prototype Dock actions"
               aria-expanded={quickAddOpen}
               onClick={() => { setContextStateId(null); setQuickAddOpen(!quickAddOpen); }}
             >+</button>
             {quickAddOpen && (
-              <div class="prototype-dock-add-menu" role="menu" aria-label="Create state">
-                <button type="button" role="menuitem" onClick={() => { setQuickAddOpen(false); onCreateBranch(quickAddSourceStateId, 'hover'); }}>Saat Hover · Reversibel</button>
-                <button type="button" role="menuitem" onClick={() => { setQuickAddOpen(false); onCreateBranch(quickAddSourceStateId, 'click'); }}>Saat Klik · Modifier</button>
-                <button type="button" role="menuitem" onClick={() => { setQuickAddOpen(false); onCreateBranch(quickAddSourceStateId, 'focus'); }}>Saat Fokus</button>
-                <button type="button" role="menuitem" onClick={() => { setQuickAddOpen(false); onCreateBranch(quickAddSourceStateId, 'scrollTrigger'); }}>Saat Scroll</button>
-                <button type="button" role="menuitem" onClick={() => { setQuickAddOpen(false); onCreateBranch(quickAddSourceStateId, 'empty'); }}>State Kosong</button>
+              <div class="prototype-dock-add-menu" role="menu" aria-label="Prototype Dock actions">
+                <button type="button" role="menuitem" class="prototype-dock-create-state" disabled={flowGraphOpen} onClick={() => { setQuickAddOpen(false); onCreateBranch(quickAddSourceStateId, 'hover'); }}>Saat Hover · Reversibel</button>
+                <button type="button" role="menuitem" class="prototype-dock-create-state" disabled={flowGraphOpen} onClick={() => { setQuickAddOpen(false); onCreateBranch(quickAddSourceStateId, 'click'); }}>Saat Klik · Modifier</button>
+                <button type="button" role="menuitem" class="prototype-dock-create-state" disabled={flowGraphOpen} onClick={() => { setQuickAddOpen(false); onCreateBranch(quickAddSourceStateId, 'focus'); }}>Saat Fokus</button>
+                <button type="button" role="menuitem" class="prototype-dock-create-state" disabled={flowGraphOpen} onClick={() => { setQuickAddOpen(false); onCreateBranch(quickAddSourceStateId, 'scrollTrigger'); }}>Saat Scroll</button>
+                <button type="button" role="menuitem" class="prototype-dock-create-state" disabled={flowGraphOpen} onClick={() => { setQuickAddOpen(false); onCreateBranch(quickAddSourceStateId, 'empty'); }}>State Kosong</button>
+                <div class="prototype-dock-menu-divider" role="separator" />
+                <button
+                  type="button"
+                  role="menuitem"
+                  data-testid="prototype-flow-toggle"
+                  aria-pressed={flowGraphOpen}
+                  disabled={flowGraphOpen}
+                  onClick={() => { setQuickAddOpen(false); onOpenGraph(); }}
+                >Flow / Graph</button>
+                <button
+                  type="button"
+                  role="menuitem"
+                  data-testid="prototype-dock-collapse"
+                  onClick={() => { setQuickAddOpen(false); setContextStateId(null); onExpandedChange(false); }}
+                >Ciutkan Dock</button>
               </div>
             )}
           </div>
-          <button type="button" class="prototype-dock-action-button" data-testid="prototype-flow-toggle"
-            aria-pressed={flowGraphOpen} onClick={onOpenGraph}>Flow / Graph</button>
-          <button type="button" class="prototype-dock-collapse" data-testid="prototype-dock-collapse"
-            aria-label="Fold Prototype State Dock" onClick={() => { setQuickAddOpen(false); setContextStateId(null); onExpandedChange(false); }}>⌄</button>
         </div>
       </div>
       </section>

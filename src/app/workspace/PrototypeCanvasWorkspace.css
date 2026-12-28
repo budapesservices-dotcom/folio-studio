@@ -574,34 +574,36 @@
 }
 .prototype-dock-context-menu button:hover,
 .prototype-dock-add-menu button:hover { background: rgba(255,255,255,.09) !important; }
-.prototype-dock-context-menu button:disabled { opacity: .35; }
+.prototype-dock-context-menu button:disabled,
+.prototype-dock-add-menu button:disabled { opacity: .35; }
+.prototype-dock-menu-divider {
+  height: 1px;
+  margin: 3px 2px;
+  background: rgba(255,255,255,.14);
+  pointer-events: none;
+}
 .prototype-dock-actions {
   display: flex;
   align-items: center;
   gap: 5px;
   flex: 0 0 auto;
   height: 56px;
-  padding-left: 8px;
-  border-left: 1px solid rgba(255,255,255,.15);
+  padding-left: 0;
+  border-left: 0;
 }
-.prototype-dock-action-button {
+.prototype-dock-add-wrap { position: relative; }
+.prototype-dock-add-button {
+  display: grid;
+  place-items: center;
+  width: 30px;
   min-height: 28px;
-  padding: 5px 8px !important;
+  padding: 0 !important;
   border: 1px solid rgba(255,255,255,.2) !important;
   border-radius: 7px !important;
   background: rgba(255,255,255,.075) !important;
   color: rgba(247,249,253,.95) !important;
-  font-size: 9px !important;
-  white-space: nowrap;
-}
-.prototype-dock-add-wrap { position: relative; }
-.prototype-dock-add-button { width: 30px; padding: 0 !important; font-size: 20px !important; }
-.prototype-dock-collapse {
-  width: 26px;
-  min-height: 28px;
-  padding: 0 !important;
-  font-size: 16px !important;
-  background: rgba(255,255,255,.04) !important;
+  font-size: 20px !important;
+  line-height: 1;
 }
 .prototype-dock-empty { align-self: center; color: rgba(240,243,250,.62); font-size: 9px; }
 .prototype-floating-inspector {
@@ -626,8 +628,7 @@
 @media (max-width: 760px) {
   .prototype-floating-dock { max-width: calc(100% - 24px); padding-left: 6px; padding-right: 6px; }
   .prototype-dock-content { gap: 6px; }
-  .prototype-dock-actions { gap: 3px; padding-left: 5px; }
-  .prototype-dock-action-button { padding: 5px 6px !important; font-size: 8px !important; }
+  .prototype-dock-actions { gap: 3px; padding-left: 0; }
 }
 @media (prefers-reduced-motion: reduce) {
   .prototype-floating-dock, .prototype-dock-state-card, .prototype-dock-resting-pill { transition: none !important; animation: none !important; }
@@ -707,17 +708,19 @@
 .prototype-floating-dock .prototype-dock-add-menu { pointer-events: auto; }
 
 
-/* Flow Graph owns pointer input while the Dock remains a visual floating rail. */
+/* Flow Graph owns pointer input while the Dock remains a visual floating rail.
+   The unified plus control stays available for collapsing the dock, while the
+   menu's state-creation and graph actions remain inert above the graph canvas. */
 .prototype-floating-dock.is-graph-open,
 .prototype-floating-dock.is-graph-open * { pointer-events: none !important; }
-/* The graph toolbar provides its own “Back to States” action. Keep only
-   Dock collapse active here; the selected Flow button must not cover graph
-   nodes, connection ports, or edge-inspector hit targets beneath the rail. */
-.prototype-floating-dock.is-graph-open .prototype-dock-collapse { pointer-events: auto !important; }
- .prototype-floating-dock.is-graph-open [data-testid="prototype-flow-toggle"] { pointer-events: none !important; }
+.prototype-floating-dock.is-graph-open .prototype-dock-add-button,
+.prototype-floating-dock.is-graph-open .prototype-dock-add-menu,
+.prototype-floating-dock.is-graph-open .prototype-dock-add-menu * { pointer-events: auto !important; }
+.prototype-floating-dock.is-graph-open .prototype-dock-create-state,
+.prototype-floating-dock.is-graph-open [data-testid="prototype-flow-toggle"] { pointer-events: none !important; }
 .prototype-floating-dock.is-interaction-locked,
 .prototype-floating-dock.is-interaction-locked * { pointer-events: none !important; }
-/* Keep the Flow toggle above the active artboard hit surface in Edit Mode.
+/* Keep the Flow / Graph menu action above the active artboard hit surface in Edit Mode.
    The Dock's empty rail remains transparent to Canvas pointer input. */
 .prototype-floating-dock:not(.is-graph-open) .prototype-dock-actions [data-testid="prototype-flow-toggle"] {
   position: relative;
