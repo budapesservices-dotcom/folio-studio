@@ -113,7 +113,7 @@ describe('Declarative active-target item bindings', () => {
     expect(resolvePrototypeActiveTargetBinding(scope, 'search', {
       type: 'pointerEnter',
       nodePath: ['item-search'],
-    })).toBeNull();
+    })).toMatchObject({ fromStateId: 'search', toStateId: 'search', trigger: 'hover' });
     expect(resolvePrototypeActiveTargetBinding(scope, 'home', {
       type: 'click',
       nodePath: ['item-search'],
