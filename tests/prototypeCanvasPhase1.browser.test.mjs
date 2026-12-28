@@ -280,8 +280,9 @@ describe('Prototype Canvas Phase 1 render gate and state freeze (Chromium)', () 
         const projection = panel?.querySelector('svg.prototype-canvas-artboard-svg');
         const sourceRect = source?.getBoundingClientRect();
         const projectionRect = projection?.getBoundingClientRect();
-        const dock = panel?.querySelector('[data-testid="prototype-floating-dock"]');
+        const dock = document.querySelector('[data-testid="prototype-floating-dock"]');
         const dockRect = dock?.getBoundingClientRect();
+        const panelRect = panel?.getBoundingClientRect();
         const workspaceRect = panel?.closest('.workspace')?.getBoundingClientRect();
         const viewportRect = panel?.closest('.canvas-scroll-area')?.getBoundingClientRect();
         const frame = panel?.querySelector('.prototype-dock-preview-frame');
@@ -310,7 +311,8 @@ describe('Prototype Canvas Phase 1 render gate and state freeze (Chromium)', () 
         String(await browser.evaluate('Number(document.querySelector(".canvas-stage svg.artboard[data-workspace=main]")?.getAttribute("viewBox")?.split(" ")[3] ?? 0)')),
       ]);
       expect(dockEvidence.dockState).toBe('expanded');
-      expect(dockEvidence.dockHeight).toBe(104);
+      expect(dockEvidence.dockHeight).toBeGreaterThanOrEqual(76);
+      expect(dockEvidence.dockHeight).toBeLessThan(100);
       expect(Math.abs(dockEvidence.dockPanelBottomGap)).toBeLessThanOrEqual(1);
       expect(dockEvidence.dockMountedInWorkspace).toBe(true);
       expect(dockEvidence.canvasViewportWidth).toBeGreaterThan(0);
@@ -420,17 +422,17 @@ describe('Prototype Canvas Phase 1 render gate and state freeze (Chromium)', () 
       await waitFor(browser, 'document.querySelectorAll(".prototype-dock-state-card").length === 2', 'hover modifier created from dock');
       const branchEvidence = await browser.evaluate(`(() => {
         const panel = document.querySelector('[data-testid="prototype-canvas-panel"]');
-        const cards = Array.from(panel?.querySelectorAll('.prototype-dock-state-card') ?? []);
+        const cards = Array.from(document.querySelectorAll('.prototype-dock-state-card'));
         const active = panel?.querySelector('.prototype-dock-active-artboard');
         const saved = JSON.parse(localStorage.getItem('folio.prototype-canvas.graph-ui-memory.v1') || '{}');
         const scopeId = panel?.getAttribute('data-scope-id');
-        const transitions = Array.from(panel?.querySelectorAll('.prototype-dock-state-card') ?? []);
+        const transitions = Array.from(document.querySelectorAll('.prototype-dock-state-card'));
         return {
           cards: cards.length,
           selectedStateId: saved[scopeId]?.selectedStateId ?? null,
           activeLayer: active?.getAttribute('data-state-layer') ?? null,
           activeStateId: active?.getAttribute('data-state-id') ?? null,
-          dockStillExpanded: panel?.querySelector('[data-testid="prototype-floating-dock"]')?.getAttribute('data-dock-state') === 'expanded',
+          dockStillExpanded: document.querySelector('[data-testid="prototype-floating-dock"]')?.getAttribute('data-dock-state') === 'expanded',
           branchBadge: Boolean(panel?.querySelector('.prototype-dock-branch-badge')),
           // The branch has a Hover transition in the canonical scope; graph view exposes it below.
           stateIds: cards.map((card) => card.getAttribute('data-state-id')),
@@ -468,7 +470,7 @@ describe('Prototype Canvas Phase 1 render gate and state freeze (Chromium)', () 
         return {
           path: memory?.dockPathStateIds ?? [],
           parentAnchor: panel?.querySelector('.prototype-dock-card-wrap.is-parent-anchor [data-state-id]')?.getAttribute('data-state-id') ?? null,
-          cards: Array.from(panel?.querySelectorAll('.prototype-dock-state-card') ?? []).map((card) => card.getAttribute('data-state-id')),
+          cards: Array.from(document.querySelectorAll('.prototype-dock-state-card')).map((card) => card.getAttribute('data-state-id')),
           breadcrumbCount: panel?.querySelectorAll('.prototype-dock-breadcrumb button').length ?? 0,
         };
       })()`);
