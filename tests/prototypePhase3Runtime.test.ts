@@ -98,9 +98,7 @@ describe('Universal Follow Active Target geometry', () => {
   const indicator = { x: 12, y: 24, width: 24, height: 18 };
 
   it('preserves legacy matchBounds behavior when all new options are omitted', () => {
-    expect(resolvePrototypeFollowerBounds(target, indicator, {
-      matchBorderRadius: undefined,
-    })).toEqual(target);
+    expect(resolvePrototypeFollowerBounds(target, indicator, {})).toEqual(target);
   });
 
   it('covers all axes, anchors, and match/fixed dimension combinations with offsets', () => {
