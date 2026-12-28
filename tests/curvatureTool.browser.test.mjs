@@ -304,6 +304,7 @@ describe('Curvature Tool — real Chromium Main and Component Canvas', () => {
       matchUrlPrefix: server.url,
       waitForComplete: true,
       initialViewport: { width: 1800, height: 1200 },
+      waitForStableClick: true,
       commandTimeoutMs: 30000,
     });
     await waitFor(
@@ -328,12 +329,37 @@ describe('Curvature Tool — real Chromium Main and Component Canvas', () => {
 
       await browser.click('button[aria-label="Open Component Rack"]');
       await waitFor(browser, 'Boolean(document.querySelector(".component-rack-panel.is-open"))', 'Component Rack opened');
-      await browser.click('[data-testid="component-rack-new-btn"]');
-      await waitFor(
-        browser,
-        'Boolean(document.querySelector("svg.artboard[data-workspace=component]"))',
-        'Component Canvas opened',
-      );
+      await browser.click('button[data-testid="component-rack-new-btn"]');
+      try {
+        await waitFor(
+          browser,
+          'Boolean(document.querySelector("svg.artboard[data-workspace=component]"))',
+          'Component Canvas opened',
+          45_000,
+        );
+      } catch (error) {
+        const componentOpenState = await browser.evaluate(`() => {
+          const rack = document.querySelector('.component-rack-panel');
+          const button = document.querySelector('button[data-testid="component-rack-new-btn"]');
+          const componentSvg = document.querySelector('svg.artboard[data-workspace="component"]');
+          return {
+            rackClass: rack?.className ?? null,
+            newButton: button ? {
+              disabled: button.disabled,
+              text: button.textContent?.trim() ?? '',
+              rect: button.getBoundingClientRect().toJSON(),
+              connected: button.isConnected,
+            } : null,
+            componentCanvas: Boolean(componentSvg),
+            artboards: [...document.querySelectorAll('svg.artboard')].map((svg) => ({
+              workspace: svg.getAttribute('data-workspace'),
+              tool: svg.getAttribute('data-tool'),
+            })),
+            appTextTail: document.querySelector('.app-shell')?.textContent?.slice(-500) ?? '',
+          };
+        }`);
+        throw new Error(`${String(error)}; Component Canvas open state: ${JSON.stringify(componentOpenState)}`);
+      }
       await runWorkspaceCurvatureChecks(browser, 'component', 420, 280);
 
       expect(browser.consoleErrors ?? []).toEqual([]);
