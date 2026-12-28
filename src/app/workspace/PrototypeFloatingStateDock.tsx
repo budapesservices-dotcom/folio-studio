@@ -323,17 +323,17 @@ export function PrototypeFloatingStateDock({
               type="button"
               class="prototype-dock-add-button"
               data-testid="prototype-dock-add"
-              aria-label="Add prototype state or branch"
+              aria-label="Prototype Dock actions" title="Prototype Dock actions"
               aria-expanded={quickAddOpen}
               onClick={() => { setContextStateId(null); setQuickAddOpen(!quickAddOpen); }}
             >+</button>
             {quickAddOpen && (
               <div class="prototype-dock-add-menu" role="menu" aria-label="Prototype Dock actions">
-                <button type="button" role="menuitem" class="prototype-dock-create-state" onClick={() => { setQuickAddOpen(false); onCreateBranch(quickAddSourceStateId, 'hover'); }}>Saat Hover · Reversibel</button>
-                <button type="button" role="menuitem" class="prototype-dock-create-state" onClick={() => { setQuickAddOpen(false); onCreateBranch(quickAddSourceStateId, 'click'); }}>Saat Klik · Modifier</button>
-                <button type="button" role="menuitem" class="prototype-dock-create-state" onClick={() => { setQuickAddOpen(false); onCreateBranch(quickAddSourceStateId, 'focus'); }}>Saat Fokus</button>
-                <button type="button" role="menuitem" class="prototype-dock-create-state" onClick={() => { setQuickAddOpen(false); onCreateBranch(quickAddSourceStateId, 'scrollTrigger'); }}>Saat Scroll</button>
-                <button type="button" role="menuitem" class="prototype-dock-create-state" onClick={() => { setQuickAddOpen(false); onCreateBranch(quickAddSourceStateId, 'empty'); }}>State Kosong</button>
+                <button type="button" role="menuitem" class="prototype-dock-create-state" disabled={flowGraphOpen} onClick={() => { setQuickAddOpen(false); onCreateBranch(quickAddSourceStateId, 'hover'); }}>Saat Hover · Reversibel</button>
+                <button type="button" role="menuitem" class="prototype-dock-create-state" disabled={flowGraphOpen} onClick={() => { setQuickAddOpen(false); onCreateBranch(quickAddSourceStateId, 'click'); }}>Saat Klik · Modifier</button>
+                <button type="button" role="menuitem" class="prototype-dock-create-state" disabled={flowGraphOpen} onClick={() => { setQuickAddOpen(false); onCreateBranch(quickAddSourceStateId, 'focus'); }}>Saat Fokus</button>
+                <button type="button" role="menuitem" class="prototype-dock-create-state" disabled={flowGraphOpen} onClick={() => { setQuickAddOpen(false); onCreateBranch(quickAddSourceStateId, 'scrollTrigger'); }}>Saat Scroll</button>
+                <button type="button" role="menuitem" class="prototype-dock-create-state" disabled={flowGraphOpen} onClick={() => { setQuickAddOpen(false); onCreateBranch(quickAddSourceStateId, 'empty'); }}>State Kosong</button>
                 <div class="prototype-dock-menu-divider" role="separator" />
                 <button
                   type="button"
