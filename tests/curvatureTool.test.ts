@@ -3,7 +3,8 @@ import {
   createInitialProject,
   createRectNode,
 } from '../src/core/document/factory';
-import { parseFlopZipArchive, serializeProjectToFlopZip } from '../src/core/persistence/flopArchive';
+import { serializeProjectToFlopZip } from '../src/core/persistence/flopArchive';
+import { readProjectFile } from '../src/core/persistence/projectFile';
 import { scalePathNodeGeometry } from '../src/core/document/vector';
 import { rotateNodesAroundPivot } from '../src/engines/canvas/geometry';
 import type {
@@ -46,6 +47,15 @@ function makePointer(overrides: Partial<CanvasToolPointerInput> = {}): CanvasToo
     metaKey: false,
     ...overrides,
   };
+}
+
+function projectFileFromArchive(bytes: Uint8Array): File {
+  const copy = bytes.slice();
+  return {
+    name: 'curvature-round-trip.flop',
+    size: copy.byteLength,
+    arrayBuffer: async () => copy.buffer.slice(copy.byteOffset, copy.byteOffset + copy.byteLength),
+  } as File;
 }
 
 function makeContext(
@@ -335,7 +345,7 @@ describe('Curvature Tool — transform, .flop, SVG, HTML and React round-trip', 
     // Exercise the actual native .flop ZIP archive, not only its internal JSON payload.
     const flopBytes = await serializeProjectToFlopZip(project);
     expect(Array.from(flopBytes.subarray(0, 4))).toEqual([0x50, 0x4b, 0x03, 0x04]);
-    const migrated = await parseFlopZipArchive(flopBytes);
+    const migrated = await readProjectFile(projectFileFromArchive(flopBytes));
     const restoredPage = migrated.pages.find((page) => page.id === migrated.activePageId);
     const restoredPath = restoredPage?.document.nodes.find((node) => node.id === transformed.id);
 
