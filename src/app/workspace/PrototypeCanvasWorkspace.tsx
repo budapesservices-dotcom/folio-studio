@@ -1,14 +1,20 @@
 import { lazy, Suspense } from 'preact/compat';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'preact/hooks';
 import type { AssetReference, ComponentDefinition, DesignTokenCollection, FolioDocument, PrototypeScopeAST, PrototypeScopeKind, PrototypeStateDef, PrototypeTransitionEdge, PrototypeTrigger, PrototypeAction } from '../../core/document/types';
-import { createAdjacentPrototypeArtboardState, createInitialPrototypeArtboardState, fitPrototypeArtboardViewport, getAvailablePrototypeArtboardDirections, type PrototypeArtboardDirection } from './prototypeArtboardLayout';
+import { createAdjacentPrototypeArtboardState, createInitialPrototypeArtboardState } from './prototypeArtboardLayout';
 import type { PrototypeScopeUiMemory } from './prototypeScopeUiMemory';
 import type { MainCanvasCommandClient } from '../mainCanvasCommandClient';
+import type { PrototypeDockCreateTrigger, PrototypeDockSnapshot } from './PrototypeFloatingStateDock';
 import { PrototypeCanvasArtboard } from './PrototypeCanvasArtboard';
-import { MIN_CANVAS_ZOOM } from './canvasViewState';
 import './PrototypeCanvasWorkspace.css';
 
 const LazyPrototypeStateGraph = lazy(() => import('./PrototypeStateGraph'));
+const LazyPrototypeFloatingStateDock = lazy(() =>
+  import('./PrototypeFloatingStateDock').then((module) => ({ default: module.PrototypeFloatingStateDock })),
+);
+const LazyPrototypeDockSnapshotCapture = lazy(() =>
+  import('./PrototypeDockSnapshotCapture').then((module) => ({ default: module.PrototypeDockSnapshotCapture })),
+);
 
 interface PrototypeNodeOption {
   id: string;
@@ -47,6 +53,37 @@ interface PrototypeCanvasWorkspaceProps {
   onOpenCustomLogic?: (transitionId: string) => void;
 }
 
+
+const prototypeDockReferenceRevisionIds = new WeakMap<object, number>();
+let nextPrototypeDockReferenceRevisionId = 1;
+
+function getReferenceRevision(value: unknown): string {
+  if ((typeof value === 'object' && value !== null) || typeof value === 'function') {
+    const reference = value as object;
+    let id = prototypeDockReferenceRevisionIds.get(reference);
+    if (!id) {
+      id = nextPrototypeDockReferenceRevisionId++;
+      prototypeDockReferenceRevisionIds.set(reference, id);
+    }
+    return 'r' + id;
+  }
+  return typeof value + ':' + String(value);
+}
+
+/** Reference-based cache identity avoids serializing a full project on each editor render. */
+function createPrototypeDockSnapshotCacheKey(
+  scopeId: string,
+  stateId: string,
+  revision: unknown,
+  viewportHeight: number,
+): string {
+  const revisionKey = Array.isArray(revision)
+    ? revision.map(getReferenceRevision).join('.')
+    : getReferenceRevision(revision);
+  const safeViewportHeight = Number.isFinite(viewportHeight) && viewportHeight > 0 ? viewportHeight : 720;
+  return scopeId + ':' + stateId + ':' + revisionKey + ':' + Math.round(safeViewportHeight);
+}
+
 function createId(): string {
   const uuid = globalThis.crypto?.randomUUID?.();
   return uuid ? `state-${uuid}` : `state-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
@@ -76,7 +113,6 @@ export function PrototypeCanvasWorkspace({
   onUiMemoryChange,
   nodes,
   commandClient,
-  onClose,
   onOpenCustomLogic,
 }: PrototypeCanvasWorkspaceProps) {
   const previewSyncIdentityRef = useRef<{
@@ -90,8 +126,9 @@ export function PrototypeCanvasWorkspace({
   const [overrideVisible, setOverrideVisible] = useState(true);
   const [externalUrlDraft, setExternalUrlDraft] = useState('https://example.com');
   const [showFlowGraph, setShowFlowGraph] = useState(false);
+  const [snapshotRecords, setSnapshotRecords] = useState<Record<string, PrototypeDockSnapshot>>({});
+  const [snapshotJob, setSnapshotJob] = useState<{ stateId: string; cacheKey: string } | null>(null);
   const autoCreatedScopeRef = useRef<string | null>(null);
-  const cameraFitAppliedRef = useRef<string | null>(null);
   const panelRef = useRef<HTMLDivElement | null>(null);
   const inspectorRef = useRef<HTMLElement | null>(null);
   const [sourceBoard, setSourceBoard] = useState<{
@@ -162,41 +199,6 @@ export function PrototypeCanvasWorkspace({
     };
   }, [workspace, sharedViewport.x, sharedViewport.y, sharedViewport.zoom, document.width, document.height, scopeId]);
 
-  useLayoutEffect(() => {
-    if (!sourceBoard || cameraFitAppliedRef.current === scopeId) return;
-
-    // Wait for the scope's first persisted state. Empty scopes create that state
-    // in an effect; fitting before it exists would permanently skip the fit.
-    const states = Object.values(scope?.states ?? {});
-    if (states.length === 0) return;
-
-    cameraFitAppliedRef.current = scopeId;
-
-    // Fit the complete source + Prototype union, including artboards added
-    // above or left of the source. The helper includes all four edge controls.
-    const nextViewport = fitPrototypeArtboardViewport({
-      source: {
-        left: sourceBoard.sourceLeft,
-        top: sourceBoard.sourceTop,
-        width: sourceBoard.width,
-        height: sourceBoard.height,
-      },
-      prototypeOrigin: { left: sourceBoard.left, top: sourceBoard.top },
-      prototypeGraphPositions: states.map((state) => state.graphPosition),
-      viewport: sharedViewport,
-      viewportWidth: sourceBoard.viewportWidth,
-      viewportHeight: sourceBoard.viewportHeight,
-      minZoom: MIN_CANVAS_ZOOM,
-    });
-    if (Math.abs(nextViewport.x - sharedViewport.x) > 0.5 ||
-        Math.abs(nextViewport.y - sharedViewport.y) > 0.5 ||
-        Math.abs(nextViewport.zoom - sharedViewport.zoom) > 0.001) {
-      // Reveal the source and initial Prototype artboards with the one existing
-      // Canvas camera. Subsequent user pan/zoom is left entirely under their control.
-      onSharedViewportChange(nextViewport);
-    }
-  }, [sourceBoard, scope?.states, scopeId, sharedViewport.x, sharedViewport.y, sharedViewport.zoom, onSharedViewportChange]);
-
   useEffect(() => {
     const previous = previewSyncIdentityRef.current;
     const externalPreviewChanged = previous
@@ -224,13 +226,6 @@ export function PrototypeCanvasWorkspace({
     () => Object.values(scope?.states ?? {}).sort((a, b) => a.graphPosition.y - b.graphPosition.y || a.graphPosition.x - b.graphPosition.x || a.name.localeCompare(b.name)),
     [scope?.states],
   );
-  const availableDirectionsByState = useMemo(
-    () => new Map(stateEntries.map((state) => [
-      state.id,
-      getAvailablePrototypeArtboardDirections(scope?.states ?? {}, state.id),
-    ] as const)),
-    [scope?.states, stateEntries],
-  );
   const hasValidLocalSelection = Boolean(
     uiMemory.selectedStateId && stateEntries.some((state) => state.id === uiMemory.selectedStateId),
   );
@@ -238,6 +233,78 @@ export function PrototypeCanvasWorkspace({
     ? uiMemory.selectedStateId!
     : (scope?.initialStateId ?? stateEntries[0]?.id ?? null);
   const activeState = activeStateId ? scope?.states[activeStateId] : undefined;
+  const activeStateHasCustomLogic = Boolean(activeState && Object.values(scope?.transitions ?? {}).some((edge) =>
+    edge.action.type === 'setState'
+    && edge.action.targetStateId === activeState.id
+    && Boolean(edge.customLogicPatch),
+  ));
+
+  const snapshotViewportHeight = Math.max(1, sourceBoard?.viewportHeight ?? 720);
+  const snapshotCacheKeys = useMemo(() => new Map(stateEntries.map((state) => [
+    state.id,
+    createPrototypeDockSnapshotCacheKey(
+      scopeId,
+      state.id,
+      [document, state, components, assets, designTokens],
+      snapshotViewportHeight,
+    ),
+  ] as const)), [scopeId, stateEntries, document, components, assets, designTokens, snapshotViewportHeight]);
+
+  const validSnapshotRecords = useMemo(() => {
+    const records: Record<string, PrototypeDockSnapshot> = {};
+    for (const state of stateEntries) {
+      const record = snapshotRecords[state.id];
+      if (record && record.cacheKey === snapshotCacheKeys.get(state.id)) records[state.id] = record;
+    }
+    return records;
+  }, [snapshotRecords, snapshotCacheKeys, stateEntries]);
+
+  const onSnapshotCaptured = useCallback((
+    stateId: string,
+    cacheKey: string,
+    dataUrl: string | null,
+    mode: PrototypeDockSnapshot['mode'],
+  ) => {
+    setSnapshotRecords((current) => ({ ...current, [stateId]: { cacheKey, dataUrl, mode } }));
+    setSnapshotJob((current) => current?.stateId === stateId ? null : current);
+  }, []);
+
+  useEffect(() => {
+    if (!uiMemory.dockExpanded || snapshotJob || !sourceBoard || showFlowGraph) return;
+    const nextState = stateEntries.find((state) =>
+      snapshotRecords[state.id]?.cacheKey !== snapshotCacheKeys.get(state.id),
+    );
+    if (!nextState) return;
+    const cacheKey = snapshotCacheKeys.get(nextState.id);
+    if (!cacheKey) return;
+    let cancelled = false;
+    const start = () => {
+      if (!cancelled) setSnapshotJob({ stateId: nextState.id, cacheKey });
+    };
+    const idleWindow = window as Window & {
+      requestIdleCallback?: (callback: () => void, options?: { timeout: number }) => number;
+      cancelIdleCallback?: (handle: number) => void;
+    };
+    if (idleWindow.requestIdleCallback) {
+      const handle = idleWindow.requestIdleCallback(start, { timeout: 1200 });
+      return () => {
+        cancelled = true;
+        idleWindow.cancelIdleCallback?.(handle);
+      };
+    }
+    const handle = window.setTimeout(start, 80);
+    return () => {
+      cancelled = true;
+      window.clearTimeout(handle);
+    };
+  }, [uiMemory.dockExpanded, snapshotJob, sourceBoard, stateEntries, snapshotRecords, snapshotCacheKeys, showFlowGraph]);
+
+  useEffect(() => {
+    if (snapshotJob && !stateEntries.some((state) => state.id === snapshotJob.stateId)) {
+      setSnapshotJob(null);
+    }
+  }, [snapshotJob, stateEntries]);
+
 
   const selectedNodeId = nodes.some((node) => node.id === uiMemory.selectedNodeId)
     ? uiMemory.selectedNodeId!
@@ -308,14 +375,111 @@ export function PrototypeCanvasWorkspace({
     };
   }, [uiMemory.inspectorOpen, onUiMemoryChange]);
 
-  const createAdjacentState = (sourceStateId: string, direction: PrototypeArtboardDirection) => {
+
+
+  const createDockBranch = (sourceStateId: string, triggerType: PrototypeDockCreateTrigger) => {
     const states = scope?.states ?? {};
-    const nextState = createAdjacentPrototypeArtboardState(states, sourceStateId, direction, createId());
-    if (!nextState) return;
-    const result = update({ type: 'state.create', state: nextState }, `Create prototype artboard ${direction}`);
-    if (result.status === 'applied') {
-      onUiMemoryChange({ selectedStateId: nextState.id, selectedEdgeId: null });
+    const scrollSectionId = nodes[0]?.id;
+    if (!states[sourceStateId] || (triggerType === 'scrollTrigger' && !scrollSectionId)) return;
+    const created = createAdjacentPrototypeArtboardState(states, sourceStateId, 'right', createId());
+    if (!created) return;
+    // The scope has exactly one Base State (the initial state). Every
+    // branch target is a Modifier; Click is a transition trigger, not a layer.
+    const nextState: PrototypeStateDef = {
+      ...created,
+      layer: 'modifier',
+    };
+    const createResult = update({ type: 'state.create', state: nextState }, 'Create prototype dock state');
+    if (createResult.status !== 'applied') return;
+
+    if (triggerType === 'empty') {
+      onUiMemoryChange({ selectedStateId: nextState.id, selectedEdgeId: null, inspectorOpen: false });
+      return;
     }
+
+    let trigger: PrototypeTrigger;
+    if (triggerType === 'hover') trigger = { type: 'hover', reversible: true };
+    else if (triggerType === 'focus') trigger = { type: 'focus', reversible: true };
+    else if (triggerType === 'scrollTrigger') {
+      trigger = { type: 'scrollTrigger', sectionId: scrollSectionId!, start: 0, end: 1 };
+    } else trigger = { type: 'click' };
+
+    const edge: PrototypeTransitionEdge = {
+      id: createId().replace(/^state-/, 'transition-'),
+      sourceStateId,
+      targetStateId: nextState.id,
+      trigger,
+      action: { type: 'setState', targetStateId: nextState.id },
+      motion: { easing: 'ease-out', durationMs: 180 },
+    };
+    const transitionResult = update({ type: 'transition.create', edge }, 'Connect prototype dock branch');
+    if (transitionResult.status !== 'applied') {
+      update({ type: 'state.delete', stateId: nextState.id }, 'Roll back incomplete prototype dock branch');
+      return;
+    }
+    const currentDockPath = uiMemory.dockPathStateIds.filter((pathId) => Boolean(scope?.states[pathId]));
+    const nextDockPath = currentDockPath[currentDockPath.length - 1] === sourceStateId
+      ? currentDockPath
+      : [...currentDockPath, sourceStateId];
+    onUiMemoryChange({
+      selectedStateId: nextState.id,
+      selectedEdgeId: null,
+      inspectorOpen: false,
+      dockPathStateIds: nextDockPath,
+    });
+  };
+
+  const duplicateDockState = (stateId: string) => {
+    const original = scope?.states[stateId];
+    if (!original) return;
+    const duplicate: PrototypeStateDef = {
+      ...original,
+      id: createId(),
+      name: original.name + ' Copy',
+      propertyOverrides: JSON.parse(JSON.stringify(original.propertyOverrides)) as PrototypeStateDef['propertyOverrides'],
+      addedNodeIds: [...original.addedNodeIds],
+      graphPosition: { x: original.graphPosition.x + 440, y: original.graphPosition.y },
+    };
+    const result = update({ type: 'state.create', state: duplicate }, 'Duplicate prototype dock state');
+    if (result.status === 'applied') onUiMemoryChange({
+      selectedStateId: duplicate.id,
+      selectedEdgeId: null,
+      inspectorOpen: false,
+      dockPathStateIds: [],
+    });
+  };
+
+  const setDockInitialState = (stateId: string) => {
+    if (!scope?.states[stateId] || scope.initialStateId === stateId) return;
+    update({ type: 'initial.set', stateId }, 'Set prototype initial state');
+    onUiMemoryChange({ selectedStateId: stateId, selectedEdgeId: null, inspectorOpen: false });
+  };
+
+  const deleteDockState = (stateId: string) => {
+    if (!scope?.states[stateId] || stateEntries.length <= 1) return;
+    const nextId = scope.initialStateId === stateId
+      ? stateEntries.find((state) => state.id !== stateId)?.id ?? null
+      : scope.initialStateId ?? stateEntries.find((state) => state.id !== stateId)?.id ?? null;
+    update({ type: 'state.delete', stateId }, 'Delete prototype dock state');
+    onUiMemoryChange({
+      selectedStateId: nextId,
+      selectedEdgeId: null,
+      inspectorOpen: false,
+      dockPathStateIds: uiMemory.dockPathStateIds.filter((pathId) => pathId !== stateId),
+    });
+  };
+
+  const openDockCustomLogic = (stateId: string) => {
+    const edge = Object.values(scope?.transitions ?? {}).find((transition) =>
+      transition.action.type === 'setState'
+      && transition.action.targetStateId === stateId
+      && Boolean(transition.customLogicPatch),
+    );
+    if (edge?.customLogicPatch) onOpenCustomLogic?.(edge.id);
+  };
+
+  const openDockSettings = (stateId: string) => {
+    onUiMemoryChange({ selectedStateId: stateId, selectedEdgeId: null, inspectorOpen: true });
   };
 
   useEffect(() => {
@@ -540,7 +704,7 @@ export function PrototypeCanvasWorkspace({
   const deleteSelectedEdge = () => {
     if (!selectedEdge) return;
     update({ type: 'transition.delete', transitionId: selectedEdge.id }, 'Delete prototype transition');
-    onUiMemoryChange({ selectedEdgeId: null });
+    onUiMemoryChange({ selectedEdgeId: null, inspectorOpen: false });
   };
 
   const saveGraphPosition = (state: PrototypeStateDef, position: { x: number; y: number }) => {
@@ -564,48 +728,19 @@ export function PrototypeCanvasWorkspace({
       ref={panelRef}
       class="prototype-canvas-panel prototype-canvas-overlay"
       data-testid="prototype-canvas-panel"
+      data-scope-id={scopeId}
       aria-label="Prototype Canvas"
       style={sourceBoard ? {
-        left: '0px', top: '0px', right: 'auto', bottom: 'auto',
-        width: `${Math.max(sourceBoard.viewportWidth, sourceBoard.left + sourceBoard.width + 48 + Math.max(0, ...stateEntries.map((state) => (state.graphPosition.x / 440) * (sourceBoard.width + 48 + sourceBoard.width))))}px`,
-        height: `${Math.max(sourceBoard.viewportHeight, sourceBoard.top + sourceBoard.height + 48 + Math.max(0, ...stateEntries.map((state) => (state.graphPosition.y / 300) * (sourceBoard.height + 48 + sourceBoard.height))))}px`,
+        left: '0px',
+        top: '0px',
+        right: 'auto',
+        bottom: 'auto',
+        width: sourceBoard.viewportWidth + 'px',
+        height: sourceBoard.viewportHeight + 'px',
       } : undefined}
     >
-      {sourceBoard && (
-        <div
-          class="prototype-canvas-chrome"
-          data-testid="prototype-canvas-chrome"
-          style={{
-            left: '8px',
-            top: `${Math.max(8, sourceBoard.top - 48)}px`,
-          }}
-        >
-          <header class="prototype-canvas-header">
-            <div>
-              <span class="prototype-canvas-eyebrow">FOLIO / PROTOTYPE</span>
-              <strong>Prototype Canvas</strong>
-              <small>{scopeId}</small>
-            </div>
-            <button type="button" class="prototype-canvas-close" aria-label="Hide Prototype Canvas" onClick={onClose}>×</button>
-          </header>
-          <div class="prototype-canvas-toolbar">
-            <span>{stateEntries.length} artboards</span>
-            <div>
-              <button
-                type="button"
-                data-testid="prototype-flow-toggle"
-                aria-pressed={showFlowGraph}
-                onClick={() => {
-                  setShowFlowGraph((value) => !value);
-                  onUiMemoryChange({ inspectorOpen: false, selectedEdgeId: null });
-                }}
-              >{showFlowGraph ? 'Artboards' : 'Flow'}</button>
-            </div>
-          </div>
-        </div>
-      )}
-
-      {scope && (showFlowGraph ? (
+      <small class="prototype-canvas-scope-identity" aria-hidden="true" style={{ display: 'none' }}>{scopeId}</small>
+      {scope && showFlowGraph ? (
         <Suspense fallback={<div class="prototype-canvas-loading" role="status">Loading state graph…</div>}>
           <LazyPrototypeStateGraph
             scope={scope}
@@ -613,7 +748,6 @@ export function PrototypeCanvasWorkspace({
             selectedEdgeId={uiMemory.selectedEdgeId}
             viewport={sharedViewport}
             sharedCamera
-
             onSelectState={selectState}
             onSelectEdge={(edgeId) => onUiMemoryChange({ selectedEdgeId: edgeId, inspectorOpen: true })}
             onViewportChange={onSharedViewportChange}
@@ -622,108 +756,148 @@ export function PrototypeCanvasWorkspace({
               if (state) saveGraphPosition(state, position);
             }}
             onConnect={createTransition}
+            onClose={() => {
+              setShowFlowGraph(false);
+              onUiMemoryChange({ inspectorOpen: false, selectedEdgeId: null });
+            }}
           />
         </Suspense>
       ) : (
         <>
-          {sourceBoard && stateEntries.map((state) => {
-            const graphXSlot = state.graphPosition.x / 440;
-            // The active source Canvas is outside the Prototype board set. Reserve
-            // its footprint so a new "left" artboard never covers the source design.
-            const visualXSlot = graphXSlot < 0 ? graphXSlot - 1 : graphXSlot;
-            const boardLeft = sourceBoard.left + (visualXSlot * (sourceBoard.width + 48));
-            const boardTop = sourceBoard.top
-              + (state.graphPosition.y / 300) * (sourceBoard.height + 48);
-            const selected = activeStateId === state.id;
-            return (
-              <article
-                key={state.id}
-                class={`prototype-canvas-artboard${selected ? ' is-selected' : ''}`}
-                data-testid={`prototype-artboard-board-${state.id}`}
-                data-state-id={state.id}
+          {sourceBoard && activeState && (
+            <article
+              class={'prototype-canvas-artboard prototype-dock-active-artboard is-selected ' + (
+                activeState.id === scope?.initialStateId
+                  ? 'is-initial-state'
+                  : activeState.layer === 'modifier' ? 'is-reversible-state' : 'is-base-state'
+              ) + (activeStateHasCustomLogic ? ' has-custom-logic' : '')}
+              data-testid={'prototype-artboard-board-' + activeState.id}
+              data-state-id={activeState.id}
+              data-state-layer={activeState.layer}
+              data-parent-width={document.width}
+              data-parent-height={document.height}
+              style={{
+                left: sourceBoard.sourceLeft + 'px',
+                top: sourceBoard.sourceTop + 'px',
+                width: sourceBoard.width + 'px',
+                height: sourceBoard.height + 'px',
+              }}
+            >
+              <div
+                class="prototype-artboard-surface"
+                data-testid={'prototype-artboard-surface-' + activeState.id}
                 style={{
-                  left: `${boardLeft}px`,
-                  top: `${boardTop}px`,
-                  width: `${sourceBoard.width}px`,
+                  width: sourceBoard.width + 'px',
+                  height: sourceBoard.height + 'px',
                 }}
               >
-                <header class="prototype-artboard-titlebar">
-                  <button
-                    type="button"
-                    class="prototype-artboard-title"
-                    data-testid={`prototype-artboard-title-${state.id}`}
-                    aria-pressed={selected}
-                    onClick={() => selectState(state.id)}
-                  >
-                    <strong>{state.name}</strong>
-                    {scope.initialStateId === state.id && <em data-testid="prototype-artboard-initial-marker">Initial</em>}
-                    <small>{Object.keys(state.propertyOverrides).length} edits</small>
-                  </button>
-                  <button
-                    type="button"
-                    class="prototype-artboard-inspector-toggle"
-                    data-testid="prototype-artboard-inspector-toggle"
-                    aria-label={`State settings for ${state.name}`}
-                    title={`State settings for ${state.name}`}
-                    aria-expanded={selected && uiMemory.inspectorOpen && !selectedEdge}
-                    onClick={() => onUiMemoryChange({
-                      selectedStateId: state.id,
+                <PrototypeCanvasArtboard
+                  scopeId={scopeId}
+                  document={document}
+                  state={activeState}
+                  components={components}
+                  assets={assets}
+                  designTokens={designTokens}
+                  onSelectNode={(nodeId) => onUiMemoryChange({
+                    selectedStateId: activeState.id,
+                    selectedNodeId: nodeId,
+                    selectedEdgeId: null,
+                    inspectorOpen: false,
+                  })}
+                  onMoveNode={(nodeId, position) => {
+                    update({
+                      type: 'override.upsert',
+                      stateId: activeState.id,
+                      nodeId,
+                      properties: position,
+                    }, 'Move layer on prototype artboard');
+                    onUiMemoryChange({
+                      selectedStateId: activeState.id,
+                      selectedNodeId: nodeId,
                       selectedEdgeId: null,
-                      inspectorOpen: !(selected && uiMemory.inspectorOpen && !selectedEdge),
-                    })}
-                  ><span aria-hidden="true">▾</span></button>
-                </header>
-                <div
-                  class="prototype-artboard-surface"
-                  data-testid={`prototype-artboard-surface-${state.id}`}
-                  style={{ width: `${sourceBoard.width}px`, height: `${sourceBoard.height}px` }}
-                >
-                  <PrototypeCanvasArtboard
-                    scopeId={scopeId}
-                    document={document}
-                    state={state}
-                    components={components}
-                    assets={assets}
-                    designTokens={designTokens}
-                    onSelectNode={(nodeId) => {
-                      if (!selected) selectState(state.id);
-                      onUiMemoryChange({ selectedStateId: state.id, selectedNodeId: nodeId, selectedEdgeId: null, inspectorOpen: false });
-                    }}
-                    onMoveNode={(nodeId, position) => {
-                      update({
-                        type: 'override.upsert',
-                        stateId: state.id,
-                        nodeId,
-                        properties: position,
-                      }, 'Move layer on prototype artboard');
-                      onUiMemoryChange({ selectedStateId: state.id, selectedNodeId: nodeId, selectedEdgeId: null, inspectorOpen: false });
-                    }}
-                  />
-                  <div class="prototype-artboard-edge-controls" data-testid={`prototype-artboard-edge-controls-${state.id}`}>
-                    {availableDirectionsByState.get(state.id)?.includes('up') && (
-                      <button type="button" class="prototype-artboard-add prototype-artboard-add-up"
-                        aria-label={`Add canvas above ${state.name}`} data-testid={`prototype-add-state-up-${state.id}`}
-                        onClick={() => createAdjacentState(state.id, 'up')}>+</button>
-                    )}
-                    {availableDirectionsByState.get(state.id)?.includes('left') && (
-                      <button type="button" class="prototype-artboard-add prototype-artboard-add-left"
-                        aria-label={`Add canvas left of ${state.name}`} data-testid={`prototype-add-state-left-${state.id}`}
-                        onClick={() => createAdjacentState(state.id, 'left')}>+</button>
-                    )}
-                    {availableDirectionsByState.get(state.id)?.includes('right') && (
-                      <button type="button" class="prototype-artboard-add prototype-artboard-add-right"
-                        aria-label={`Add canvas right of ${state.name}`} data-testid={`prototype-add-state-right-${state.id}`}
-                        onClick={() => createAdjacentState(state.id, 'right')}>+</button>
-                    )}
-                    {availableDirectionsByState.get(state.id)?.includes('down') && (
-                      <button type="button" class="prototype-artboard-add prototype-artboard-add-down"
-                        aria-label={`Add canvas below ${state.name}`} data-testid={`prototype-add-state-down-${state.id}`}
-                        onClick={() => createAdjacentState(state.id, 'down')}>+</button>
-                    )}
-                  </div>
-                </div>
-      {selected && uiMemory.inspectorOpen && !selectedEdge && activeState?.id === state.id && (
-        <section ref={inspectorRef} class="prototype-state-inspector" data-testid="prototype-state-inspector">
+                      inspectorOpen: false,
+                    });
+                  }}
+                />
+              </div>
+            </article>
+          )}
+          {!sourceBoard && (
+            <div class="prototype-canvas-empty" role="status">
+              <strong>Preparing Prototype Canvas…</strong>
+              <p>The selected state will appear at the active Main or Component Canvas dimensions.</p>
+            </div>
+          )}
+        </>
+      )}
+
+      {scope && sourceBoard && (
+        <Suspense fallback={<div class="prototype-canvas-loading" role="status">Loading State Dock…</div>}>
+          <LazyPrototypeFloatingStateDock
+            scope={scope}
+            states={stateEntries}
+            selectedStateId={activeStateId}
+            snapshots={validSnapshotRecords}
+            parentWidth={document.width}
+            parentHeight={document.height}
+            expanded={uiMemory.dockExpanded}
+            pathStateIds={uiMemory.dockPathStateIds}
+            onExpandedChange={(dockExpanded) => {
+              if (!dockExpanded) {
+                setShowFlowGraph(false);
+                // A lazy snapshot module may still be loading. Clear its pending job
+                // so expanding the dock can schedule the snapshot again.
+                setSnapshotJob(null);
+                onUiMemoryChange({ dockExpanded: false, selectedEdgeId: null, inspectorOpen: false });
+                return;
+              }
+              onUiMemoryChange({ dockExpanded: true });
+            }}
+            onPathChange={(dockPathStateIds) => onUiMemoryChange({ dockPathStateIds })}
+            onSelectState={selectState}
+            onCreateBranch={createDockBranch}
+            onDuplicateState={duplicateDockState}
+            onSetInitialState={setDockInitialState}
+            onDeleteState={deleteDockState}
+            onOpenSettings={openDockSettings}
+            onOpenCustomLogic={openDockCustomLogic}
+            onOpenGraph={() => {
+              if (showFlowGraph) {
+                setShowFlowGraph(false);
+                onUiMemoryChange({ inspectorOpen: false, selectedEdgeId: null });
+                return;
+              }
+              setSnapshotJob(null);
+              setShowFlowGraph(true);
+              onUiMemoryChange({ inspectorOpen: false, selectedEdgeId: null });
+            }}
+            flowGraphOpen={showFlowGraph}
+          />
+        </Suspense>
+      )}
+
+      {snapshotJob && scope && uiMemory.dockExpanded && !showFlowGraph && (() => {
+        const snapshotState = stateEntries.find((state) => state.id === snapshotJob.stateId);
+        if (!snapshotState) return null;
+        return (
+          <Suspense fallback={null}>
+            <LazyPrototypeDockSnapshotCapture
+              scopeId={scopeId}
+              document={document}
+              state={snapshotState}
+              components={components}
+              assets={assets}
+              designTokens={designTokens}
+              viewportHeight={snapshotViewportHeight}
+              cacheKey={snapshotJob.cacheKey}
+              onCaptured={onSnapshotCaptured}
+            />
+          </Suspense>
+        );
+      })()}
+
+            {uiMemory.inspectorOpen && activeState && !selectedEdge && (
+        <section ref={inspectorRef} class="prototype-state-inspector prototype-floating-inspector" data-testid="prototype-state-inspector">
           <div class="prototype-state-title-row">
             <div>
               <span class="prototype-canvas-eyebrow">SELECTED STATE</span>
@@ -764,7 +938,7 @@ export function PrototypeCanvasWorkspace({
                 </select>
               </label>
               <label class="prototype-check-field">
-                <input type="checkbox" checked={overrideVisible} onChange={(event) => saveVisibleOverride(event.currentTarget.checked)} />
+                <input type="checkbox" checked={overrideVisible} onInput={(event) => saveVisibleOverride(event.currentTarget.checked)} />
                 <span>Visible in this state</span>
               </label>
               <div class="prototype-canvas-section-label">POSITION & SIZE</div>
@@ -840,26 +1014,8 @@ export function PrototypeCanvasWorkspace({
         </section>
       )}
 
-              </article>
-            );
-          })}
-          {!sourceBoard && (
-            <div class="prototype-canvas-empty" role="status">
-              <strong>Preparing Prototype artboards…</strong>
-              <p>Prototype artboards are positioned beside the active Canvas and share its viewport.</p>
-            </div>
-          )}
-        </>
-      ))}
-      {!scope && (
-        <div class="prototype-canvas-empty" role="status">
-          <strong>Preparing the first artboard…</strong>
-          <p>The initial design is being mirrored from the active Canvas.</p>
-        </div>
-      )}
-
-      {uiMemory.inspectorOpen && selectedEdge && (
-        <section class="prototype-state-inspector" data-testid="prototype-edge-inspector">
+            {uiMemory.inspectorOpen && selectedEdge && (
+        <section class="prototype-state-inspector prototype-floating-inspector" data-testid="prototype-edge-inspector">
           <div class="prototype-state-title-row">
             <div>
               <span class="prototype-canvas-eyebrow">SELECTED TRANSITION</span>
@@ -867,12 +1023,12 @@ export function PrototypeCanvasWorkspace({
             </div>
             <div class="prototype-inspector-actions">
               <button type="button" class="prototype-delete-state" onClick={deleteSelectedEdge}>Delete edge</button>
-              <button type="button" aria-label="Close transition inspector" data-testid="prototype-edge-inspector-close" onClick={() => onUiMemoryChange({ inspectorOpen: false })}>×</button>
+              <button type="button" aria-label="Close transition inspector" data-testid="prototype-edge-inspector-close" onClick={() => onUiMemoryChange({ inspectorOpen: false, selectedEdgeId: null })}>×</button>
             </div>
           </div>
           <label class="prototype-field">
             <span>Trigger</span>
-            <select value={selectedEdge.trigger.type} onChange={(event) => setSelectedEdgeTrigger(event.currentTarget.value)}>
+            <select value={selectedEdge.trigger.type} onInput={(event) => setSelectedEdgeTrigger(event.currentTarget.value)}>
               <option value="click">Click</option>
               <option value="doubleClick">Double click</option>
               <option value="hover">Hover (reversible)</option>
@@ -996,7 +1152,7 @@ export function PrototypeCanvasWorkspace({
               min="0"
               max="10000"
               value={selectedEdge.motion.durationMs}
-              onChange={(event) => {
+              onInput={(event) => {
                 const durationMs = Number(event.currentTarget.value);
                 if (Number.isFinite(durationMs) && durationMs >= 0 && durationMs <= 10000) {
                   updateSelectedEdge({ motion: { ...selectedEdge.motion, durationMs } });
@@ -1024,10 +1180,6 @@ export function PrototypeCanvasWorkspace({
         </section>
       )}
 
-      <footer class="prototype-canvas-footer">
-        <span>Shares Canvas zoom & pan</span>
-        <span>{scopeKind} scope</span>
-      </footer>
     </div>
   );
 }

@@ -260,14 +260,21 @@ describe('Prototype transition graph and edge-owned Custom Logic', () => {
     }).status).toBe('rejected');
   });
 
-  it('requires exactly one Base State and keeps graph viewport out of the AST', () => {
+  it('requires exactly one Base State while allowing click-trigger targets as Modifiers', () => {
     const f = createFixture();
     expect(f.mutate({
       type: 'state.create',
       state: { id: 'second-base', name: 'Second Base', layer: 'base', propertyOverrides: {}, addedNodeIds: [], graphPosition: { x: 0, y: 240 } },
     }).status).toBe('no-op');
+    expect(f.mutate({
+      type: 'state.create',
+      state: { id: 'click-modifier', name: 'Click Modifier', layer: 'modifier', propertyOverrides: {}, addedNodeIds: [], graphPosition: { x: 440, y: 0 } },
+    }).status).toBe('applied');
+
     const page = f.store.getSnapshot().editorState.project.pages[0];
     expect(page.prototypeScope?.states['closed'].graphPosition).toEqual({ x: 0, y: 0 });
+    expect(page.prototypeScope?.states['click-modifier'].layer).toBe('modifier');
+    expect(Object.values(page.prototypeScope?.states ?? {}).filter((state) => state.layer === 'base')).toHaveLength(1);
     expect(Object.keys(page.prototypeScope ?? {})).toEqual([
       'schemaVersion', 'scopeId', 'scopeKind', 'initialStateId', 'states', 'transitions',
     ]);

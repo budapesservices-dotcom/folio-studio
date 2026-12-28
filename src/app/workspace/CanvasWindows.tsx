@@ -460,6 +460,7 @@ export interface MainCanvasWindowProps {
   onResetPrototypePreview?: () => void;
   onPrototypeEvent?: CanvasProps['onPrototypeEvent'];
   visible: boolean;
+  active?: boolean;
   minimized: boolean;
   closed: boolean;
   floating: boolean;

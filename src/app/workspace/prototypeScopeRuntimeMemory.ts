@@ -53,7 +53,7 @@ export function updatePrototypeScopeRuntimeMemory(
       : typeof patch.editPreviewStateId === 'string' && patch.editPreviewStateId.length <= 128 ? patch.editPreviewStateId : null,
     autoRevealNodeIds: patch.autoRevealNodeIds === undefined ? old.autoRevealNodeIds : cleanIds(patch.autoRevealNodeIds),
   };
-  if (current[scopeId] && old.mode === next.mode && old.editPreviewStateId === next.editPreviewStateId &&
+  if (old.mode === next.mode && old.editPreviewStateId === next.editPreviewStateId &&
       old.autoRevealNodeIds.length === next.autoRevealNodeIds.length &&
       old.autoRevealNodeIds.every((id, i) => id === next.autoRevealNodeIds[i])) return current as Record<string, PrototypeScopeRuntimeMemory>;
   const result = { ...current, [scopeId]: next };

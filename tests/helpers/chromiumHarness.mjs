@@ -440,9 +440,23 @@ async function launchChromiumAttempt(targetUrl, options, attemptNumber) {
       if (!focused) throw new Error(`Browser refused focus for ${selector}`);
     };
 
-    const click = async (selector) => {
+    const click = async (selector, clickOptions = {}) => {
       let point;
-      if (options.waitForStableClick) {
+      if (clickOptions.preserveViewportPosition) {
+        point = await evaluate(
+          '(() => { const element = document.querySelector(' +
+            JSON.stringify(selector) +
+            '); if (!element) throw new Error("Click target missing: " + ' +
+            JSON.stringify(selector) +
+            '); const rect = element.getBoundingClientRect(); ' +
+            'if (rect.left < 0 || rect.top < 0 || rect.right > innerWidth || rect.bottom > innerHeight) ' +
+            'throw new Error("Position-preserving click target is not fully visible: " + ' + JSON.stringify(selector) + '); ' +
+            'const p = { x: rect.left + rect.width / 2, y: rect.top + rect.height / 2 }; ' +
+            'const hit = document.elementFromPoint(p.x, p.y); ' +
+            'if (!hit || !(hit === element || element.contains(hit))) throw new Error("Position-preserving click target is occluded by: " + (hit?.outerHTML?.slice(0, 180) || "nothing")); ' +
+            'return p; })()',
+        );
+      } else if (options.waitForStableClick) {
         const waitForClickPoint = (targetSelector) =>
           new Promise((resolve, reject) => {
             const element = document.querySelector(targetSelector);
@@ -601,15 +615,18 @@ async function launchChromiumAttempt(targetUrl, options, attemptNumber) {
       });
     };
 
-    const drag = async (sourceSelector, targetSelector) => {
+    const drag = async (sourceSelector, targetSelector, dragOptions = {}) => {
       const points = await evaluate(
         '(() => { const source = document.querySelector(' + JSON.stringify(sourceSelector) +
         '), target = document.querySelector(' + JSON.stringify(targetSelector) +
         '); if (!source || !target) throw new Error("Drag source or target is missing"); ' +
-        'target.scrollIntoView({ block: "center", inline: "center", behavior: "instant" }); ' +
+        (dragOptions.preserveViewportPosition ? '' : 'target.scrollIntoView({ block: "center", inline: "center", behavior: "instant" }); ') +
         'const a = source.getBoundingClientRect(), b = target.getBoundingClientRect(); ' +
+        (dragOptions.preserveViewportPosition ? 'if (b.left < 0 || b.top < 0 || b.right > innerWidth || b.bottom > innerHeight) throw new Error("Position-preserving drag target is not fully visible: " + JSON.stringify(b.toJSON())); ' : '') +
         'const start = { x: a.left + a.width / 2, y: a.top + a.height / 2 }; ' +
         'const end = { x: b.left + b.width / 2, y: b.top + b.height / 2 }; ' +
+        'const startHit = document.elementFromPoint(start.x, start.y); ' +
+        'if (!startHit || !(startHit === source || source.contains(startHit))) throw new Error("Drag source is occluded by: " + (startHit?.outerHTML?.slice(0, 180) || "nothing") + "; sourceRect=" + JSON.stringify(a.toJSON()) + "; viewport=" + innerWidth + "x" + innerHeight); ' +
         'const hit = document.elementFromPoint(end.x, end.y); ' +
         'if (!hit || !(hit === target || target.contains(hit))) throw new Error("Drag target is occluded by: " + (hit?.outerHTML?.slice(0, 180) || "nothing") + "; targetRect=" + JSON.stringify(b.toJSON()) + "; viewport=" + innerWidth + "x" + innerHeight); ' +
         'return { start, end }; })()',

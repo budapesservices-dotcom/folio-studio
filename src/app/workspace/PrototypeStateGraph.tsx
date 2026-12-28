@@ -1,4 +1,4 @@
-import { useMemo, useRef, useState } from 'preact/hooks';
+import { useLayoutEffect, useMemo, useRef, useState } from 'preact/hooks';
 import type { JSX } from 'preact';
 import type { PrototypeScopeAST } from '../../core/document/types';
 
@@ -18,6 +18,7 @@ interface PrototypeStateGraphProps {
   onViewportChange: (viewport: PrototypeGraphViewport) => void;
   onMoveState: (stateId: string, position: { x: number; y: number }) => void;
   onConnect: (sourceStateId: string, targetStateId: string) => void;
+  onClose: () => void;
   sharedCamera?: boolean;
 }
 
@@ -34,6 +35,7 @@ export default function PrototypeStateGraph({
   onViewportChange,
   onMoveState,
   onConnect,
+  onClose,
   sharedCamera = false,
 }: PrototypeStateGraphProps) {
   const stageRef = useRef<HTMLDivElement | null>(null);
@@ -53,8 +55,58 @@ export default function PrototypeStateGraph({
     originY: number;
   } | null>(null);
   const connectionSourceRef = useRef<string | null>(null);
+  const onConnectRef = useRef(onConnect);
+  onConnectRef.current = onConnect;
+  const onSelectEdgeRef = useRef(onSelectEdge);
+  onSelectEdgeRef.current = onSelectEdge;
+  const viewportRef = useRef({ viewport, sharedCamera });
+  viewportRef.current = { viewport, sharedCamera };
   const [connectionSourceId, setConnectionSourceId] = useState<string | null>(null);
   const [connectionPointer, setConnectionPointer] = useState<{ x: number; y: number } | null>(null);
+
+  const [sharedGraphLeftInset, setSharedGraphLeftInset] = useState(0);
+
+  useLayoutEffect(() => {
+    if (!sharedCamera) return;
+    const updateSharedGraphInset = () => {
+      const panel = stageRef.current?.closest<HTMLElement>('.prototype-canvas-panel');
+      const layers = document.querySelector<HTMLElement>(
+        '.app-shell:not(.layers-hidden) .layers-panel:not(.is-hidden)',
+      );
+      if (!panel || !layers) {
+        setSharedGraphLeftInset((current) => current === 0 ? current : 0);
+        return;
+      }
+      const panelRect = panel.getBoundingClientRect();
+      const layersRect = layers.getBoundingClientRect();
+      const nextInset = layersRect.width > 0
+        ? Math.max(0, Math.ceil(layersRect.right - panelRect.left + 16))
+        : 0;
+      setSharedGraphLeftInset((current) => current === nextInset ? current : nextInset);
+    };
+
+    updateSharedGraphInset();
+    const panel = stageRef.current?.closest<HTMLElement>('.prototype-canvas-panel');
+    const layers = document.querySelector<HTMLElement>('.layers-panel');
+    const shell = document.querySelector<HTMLElement>('.app-shell');
+    const resizeObserver = typeof ResizeObserver !== 'undefined'
+      ? new ResizeObserver(updateSharedGraphInset)
+      : null;
+    if (panel) resizeObserver?.observe(panel);
+    if (layers) resizeObserver?.observe(layers);
+    const mutationObserver = typeof MutationObserver !== 'undefined'
+      ? new MutationObserver(updateSharedGraphInset)
+      : null;
+    if (shell) mutationObserver?.observe(shell, { attributes: true, attributeFilter: ['class'] });
+    if (layers) mutationObserver?.observe(layers, { attributes: true, attributeFilter: ['class', 'style'] });
+    window.addEventListener('resize', updateSharedGraphInset);
+    return () => {
+      resizeObserver?.disconnect();
+      mutationObserver?.disconnect();
+      window.removeEventListener('resize', updateSharedGraphInset);
+    };
+  }, [sharedCamera]);
+
 
   const states = useMemo(
     () => Object.values(scope.states).sort((a, b) =>
@@ -79,28 +131,19 @@ export default function PrototypeStateGraph({
   const worldPoint = (clientX: number, clientY: number) => {
     const rect = stageRef.current?.getBoundingClientRect();
     if (!rect) return { x: 0, y: 0 };
+    // The shared Canvas stage already applies the document pan to this overlay.
+    // Only the standalone graph owns its own x/y viewport translation.
+    const camera = viewportRef.current;
+    const panX = camera.sharedCamera ? 0 : camera.viewport.x;
+    const panY = camera.sharedCamera ? 0 : camera.viewport.y;
     return {
-      x: (clientX - rect.left - viewport.x) / viewport.zoom,
-      y: (clientY - rect.top - viewport.y) / viewport.zoom,
+      x: (clientX - rect.left - panX) / camera.viewport.zoom,
+      y: (clientY - rect.top - panY) / camera.viewport.zoom,
     };
-  };
-
-  const beginConnection = (stateId: string, event: JSX.TargetedPointerEvent<HTMLDivElement>) => {
-    event.preventDefault();
-    event.stopPropagation();
-    connectionSourceRef.current = stateId;
-    setConnectionSourceId(stateId);
-    setConnectionPointer(worldPoint(event.clientX, event.clientY));
-    try { stageRef.current?.setPointerCapture(event.pointerId); } catch { /* Pointer capture is optional. */ }
   };
 
   const handlePointerDown = (event: JSX.TargetedPointerEvent<HTMLDivElement>) => {
     const target = event.target as HTMLElement;
-    const connectSource = target.closest<HTMLElement>('[data-prototype-connect-source]');
-    if (connectSource?.dataset.prototypeConnectSource) {
-      beginConnection(connectSource.dataset.prototypeConnectSource, event);
-      return;
-    }
     const dragHandle = target.closest<HTMLElement>('[data-prototype-card-drag]');
     if (dragHandle?.dataset.prototypeCardDrag) {
       const stateId = dragHandle.dataset.prototypeCardDrag;
@@ -154,29 +197,156 @@ export default function PrototypeStateGraph({
     }
   };
 
-  const finishPointer = (event: JSX.TargetedPointerEvent<HTMLDivElement>) => {
-    const sourceStateId = connectionSourceRef.current;
-    if (sourceStateId) {
-      const target = document.elementFromPoint(event.clientX, event.clientY)
-        ?.closest<HTMLElement>('[data-prototype-connect-target]');
-      const targetStateId = target?.dataset.prototypeConnectTarget;
-      if (targetStateId && targetStateId !== sourceStateId) {
-        onConnect(sourceStateId, targetStateId);
+  const finishPointer = () => {
+    cardDragRef.current = null;
+    panDragRef.current = null;
+  };
+
+  useLayoutEffect(() => {
+    const stage = stageRef.current;
+    if (!stage) return;
+
+    // Native capture listeners keep Graph interactions independent from the
+    // Preact delegated input path used by the shared Main/Component Canvas.
+    const beginConnection = (event: PointerEvent) => {
+      if (event.button !== 0 || !event.isPrimary || connectionSourceRef.current) return;
+      const pointSource = document.elementFromPoint(event.clientX, event.clientY)
+        ?.closest<HTMLButtonElement>('[data-prototype-connect-source]');
+      const pathSource = event.composedPath().find((entry): entry is HTMLButtonElement =>
+        entry instanceof HTMLButtonElement && entry.hasAttribute('data-prototype-connect-source'),
+      );
+      const source = pointSource ?? pathSource;
+      const sourceStateId = source?.dataset.prototypeConnectSource;
+      recordGraphInput(event, { sourceStateId });
+      if (!sourceStateId) return;
+      connectionSourceRef.current = sourceStateId;
+      setConnectionSourceId(sourceStateId);
+      setConnectionPointer(worldPoint(event.clientX, event.clientY));
+    };
+
+    const moveConnection = (event: PointerEvent) => {
+      if (!connectionSourceRef.current) return;
+      setConnectionPointer(worldPoint(event.clientX, event.clientY));
+    };
+
+    const recordGraphInput = (
+      event: PointerEvent | MouseEvent,
+      matched: { sourceStateId?: string | null; targetStateId?: string | null; edgeId?: string | null },
+    ) => {
+      if (import.meta.env.MODE !== 'test') return;
+      const debugWindow = window as Window & {
+        __folioPrototypeGraphInputTrace?: Array<Readonly<Record<string, unknown>>>;
+      };
+      const target = event.target instanceof Element ? event.target : null;
+      const pointHit = Number.isFinite(event.clientX) && Number.isFinite(event.clientY)
+        ? document.elementFromPoint(event.clientX, event.clientY)
+        : null;
+      const trace = debugWindow.__folioPrototypeGraphInputTrace ??= [];
+      trace.push({
+        type: event.type,
+        button: event.button,
+        detail: 'detail' in event ? event.detail : null,
+        clientX: event.clientX,
+        clientY: event.clientY,
+        target: target?.tagName ?? null,
+        targetClass: target?.getAttribute('class') ?? null,
+        sourceStateId: matched.sourceStateId ?? null,
+        targetStateId: matched.targetStateId ?? null,
+        edgeId: matched.edgeId ?? null,
+        pointHitTag: pointHit?.tagName ?? null,
+        pointHitClass: pointHit?.getAttribute('class') ?? null,
+        pointHitSource: pointHit?.closest<HTMLElement>('[data-prototype-connect-source]')?.dataset.prototypeConnectSource ?? null,
+        pointHitTarget: pointHit?.closest<HTMLElement>('[data-prototype-connect-target]')?.dataset.prototypeConnectTarget ?? null,
+        pointHitEdge: pointHit?.closest<HTMLElement>('.prototype-graph-edge-inspector-trigger')?.dataset.edgeId ?? null,
+      });
+      if (trace.length > 120) trace.splice(0, trace.length - 120);
+    };
+
+    const finishConnection = (event: PointerEvent) => {
+      const sourceStateId = connectionSourceRef.current;
+      if (!sourceStateId) return;
+      // Prefer the physical pointer hit over the event path. Pointer capture
+      // may keep pointerup targeted at the source connector after a drag.
+      const pointTarget = document.elementFromPoint(event.clientX, event.clientY)
+        ?.closest<HTMLButtonElement>('[data-prototype-connect-target]');
+      const pathTarget = event.composedPath().find((entry): entry is HTMLButtonElement =>
+        entry instanceof HTMLButtonElement && entry.hasAttribute('data-prototype-connect-target'),
+      );
+      const target = pointTarget ?? pathTarget;
+      const targetStateId = target?.dataset.prototypeConnectTarget ?? null;
+      recordGraphInput(event, { sourceStateId, targetStateId });
+      if (event.type === 'pointerup' && event.button === 0 && targetStateId && targetStateId !== sourceStateId) {
+        onConnectRef.current(sourceStateId, targetStateId);
       }
       connectionSourceRef.current = null;
       setConnectionSourceId(null);
       setConnectionPointer(null);
-    }
-    cardDragRef.current = null;
-    panDragRef.current = null;
-  };
+    };
+
+    const selectEdge = (event: MouseEvent) => {
+      if (event.button !== 0 && event.detail > 0) return;
+      // Resolve from coordinates first so a captured/retargeted native event
+      // still activates the small midpoint control actually under the cursor.
+      const pointTrigger = Number.isFinite(event.clientX) && Number.isFinite(event.clientY)
+        ? document.elementFromPoint(event.clientX, event.clientY)
+          ?.closest<HTMLButtonElement>('.prototype-graph-edge-inspector-trigger[data-edge-id]')
+        : null;
+      const pathTrigger = event.composedPath().find((entry): entry is HTMLButtonElement =>
+        entry instanceof HTMLButtonElement
+        && entry.classList.contains('prototype-graph-edge-inspector-trigger')
+        && entry.hasAttribute('data-edge-id'),
+      );
+      const trigger = pointTrigger ?? pathTrigger;
+      const edgeId = trigger?.dataset.edgeId ?? null;
+      recordGraphInput(event, { edgeId });
+      if (edgeId) onSelectEdgeRef.current(edgeId);
+    };
+
+    stage.addEventListener('pointerdown', beginConnection, true);
+    stage.addEventListener('pointermove', moveConnection, true);
+    stage.addEventListener('pointerup', finishConnection, true);
+    stage.addEventListener('pointercancel', finishConnection, true);
+    stage.addEventListener('click', selectEdge, true);
+    return () => {
+      stage.removeEventListener('pointerdown', beginConnection, true);
+      stage.removeEventListener('pointermove', moveConnection, true);
+      stage.removeEventListener('pointerup', finishConnection, true);
+      stage.removeEventListener('pointercancel', finishConnection, true);
+      stage.removeEventListener('click', selectEdge, true);
+    };
+  }, []);
+
+  useLayoutEffect(() => {
+    const clearOutsideConnection = () => {
+      connectionSourceRef.current = null;
+      setConnectionSourceId(null);
+      setConnectionPointer(null);
+    };
+    window.addEventListener('pointerup', clearOutsideConnection);
+    window.addEventListener('pointercancel', clearOutsideConnection);
+    return () => {
+      window.removeEventListener('pointerup', clearOutsideConnection);
+      window.removeEventListener('pointercancel', clearOutsideConnection);
+    };
+  }, []);
+
+
 
   const adjustZoom = (delta: number, clientX?: number, clientY?: number) => {
     const nextZoom = Math.max(0.25, Math.min(2.5, viewport.zoom * delta));
     if (nextZoom === viewport.zoom) return;
     const rect = stageRef.current?.getBoundingClientRect();
-    const anchorX = clientX !== undefined && rect ? clientX - rect.left : 0;
-    const anchorY = clientY !== undefined && rect ? clientY - rect.top : 0;
+    // A shared graph lives inside .canvas-stage, which has already translated by
+    // the document pan. Convert screen coordinates back to the unpanned stage
+    // origin before updating that shared camera; standalone graphs own their pan.
+    const sharedPanX = sharedCamera ? viewport.x : 0;
+    const sharedPanY = sharedCamera ? viewport.y : 0;
+    const anchorX = clientX !== undefined && rect
+      ? clientX - rect.left + sharedPanX
+      : (rect?.width ?? 0) / 2 + sharedPanX;
+    const anchorY = clientY !== undefined && rect
+      ? clientY - rect.top + sharedPanY
+      : (rect?.height ?? 0) / 2 + sharedPanY;
     const scale = nextZoom / viewport.zoom;
     onViewportChange({
       x: anchorX - (anchorX - viewport.x) * scale,
@@ -215,12 +385,21 @@ export default function PrototypeStateGraph({
           <span>{Math.round(viewport.zoom * 100)}%</span>
           <button type="button" aria-label="Zoom in prototype graph" onClick={() => adjustZoom(1.1)}>+</button>
           <button type="button" onClick={() => onViewportChange({ x: 24, y: 24, zoom: 1 })}>Fit</button>
+          <button
+            type="button"
+            class="prototype-graph-return-to-dock"
+            data-testid="prototype-flow-toggle"
+            aria-label="Return to Prototype State Dock"
+            aria-pressed={true}
+            onClick={onClose}
+          >Back to States</button>
         </div>
       </div>
       <div
         ref={stageRef}
         class="prototype-graph-stage"
         data-testid="prototype-graph-stage"
+        style={sharedCamera ? { left: sharedGraphLeftInset + 'px' } : undefined}
         onPointerDown={handlePointerDown}
         onPointerMove={handlePointerMove}
         onPointerUp={finishPointer}
@@ -236,7 +415,10 @@ export default function PrototypeStateGraph({
           style={{
             width,
             height,
-            transform: `translate(${viewport.x}px, ${viewport.y}px) scale(${viewport.zoom})`,
+            // The enclosing Canvas applies shared pan; standalone graph owns x/y.
+            transform: sharedCamera
+              ? `scale(${viewport.zoom})`
+              : `translate(${viewport.x}px, ${viewport.y}px) scale(${viewport.zoom})`,
           }}
         >
           <svg class="prototype-graph-wires" width={width} height={height} viewBox={`0 0 ${width} ${height}`} aria-label="Prototype transitions">
@@ -270,10 +452,6 @@ export default function PrototypeStateGraph({
               aria-label={`Open settings for transition ${edge.id}`}
               title="Configure transition"
               style={{ left: midpoint.x, top: midpoint.y }}
-              onClick={(event) => {
-                event.stopPropagation();
-                onSelectEdge(edge.id);
-              }}
             >
               <span aria-hidden="true" />
             </button>
