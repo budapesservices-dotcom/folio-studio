@@ -45,6 +45,51 @@ function resolveActionTarget(
   return null;
 }
 
+export interface PrototypeActiveTargetBindingMatch {
+  readonly binding: NonNullable<PrototypeScopeAST['activeTargetBindings']>[number];
+  readonly fromStateId: string;
+  readonly toStateId: string;
+  readonly trigger: 'click' | 'hover' | 'focus';
+}
+
+/**
+ * Resolves one declarative item binding. Bindings are scope-wide, so every item
+ * remains mapped after state changes without generating pairwise transition edges.
+ */
+export function resolvePrototypeActiveTargetBinding(
+  scope: PrototypeScopeAST | undefined,
+  currentStateId: string,
+  event: PrototypeScopeEvent,
+): PrototypeActiveTargetBindingMatch | null {
+  if (!scope?.states[currentStateId] || !scope.activeTargetBindings?.length) return null;
+  const trigger = event.type === 'click' ? 'click'
+    : event.type === 'pointerEnter' ? 'hover'
+      : event.type === 'focus' ? 'focus' : null;
+  if (!trigger) return null;
+  const nodePath = [...new Set(event.nodePath.filter((id) => typeof id === 'string' && id.length > 0))];
+  const candidates = scope.activeTargetBindings
+    .filter((binding) => (binding.trigger ?? 'click') === trigger &&
+      scope.states[binding.targetStateId] !== undefined)
+    .map((binding) => ({ binding, depth: nodePath.indexOf(binding.itemNodeId) }))
+    .filter((entry) => entry.depth >= 0)
+    .sort((a, b) => a.depth - b.depth ||
+      a.binding.itemNodeId.localeCompare(b.binding.itemNodeId) ||
+      a.binding.targetStateId.localeCompare(b.binding.targetStateId));
+  for (const candidate of candidates) {
+    const targetState = scope.states[candidate.binding.targetStateId];
+    // Hover/focus keep the established reversible base -> modifier contract.
+    if (trigger !== 'click' &&
+        (scope.states[currentStateId].layer !== 'base' || targetState.layer !== 'modifier')) continue;
+    return {
+      binding: candidate.binding,
+      fromStateId: currentStateId,
+      toStateId: candidate.binding.targetStateId,
+      trigger,
+    };
+  }
+  return null;
+}
+
 /**
  * Selects one deterministic state-changing edge for a delegated Canvas event.
  * Node-scoped edges win over scope-wide edges; the deepest matching node wins.
