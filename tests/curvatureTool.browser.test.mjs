@@ -49,10 +49,28 @@ async function waitFor(browser, expression, description, timeout = 15000) {
   );
 }
 
+async function sendDevTools(browser, method, params) {
+  try {
+    return await browser.send(method, params);
+  } catch (error) {
+    throw new Error(
+      `Chromium DevTools ${method} rejected ${JSON.stringify(params)}: ${String(error)}`,
+    );
+  }
+}
+
 async function pressKey(browser, key, code, virtualKeyCode, modifiers = 0) {
-  const payload = { key, code, windowsVirtualKeyCode: virtualKeyCode, nativeVirtualKeyCode: virtualKeyCode, modifiers };
-  await browser.send('Input.dispatchKeyEvent', { type: 'keyDown', ...payload });
-  await browser.send('Input.dispatchKeyEvent', { type: 'keyUp', ...payload });
+  // Mirror the established Chromium harness Tab sequence, adding the modifier
+  // bit only when a test genuinely needs it.
+  const payload = {
+    key,
+    code,
+    windowsVirtualKeyCode: virtualKeyCode,
+    nativeVirtualKeyCode: virtualKeyCode,
+    ...(modifiers === 0 ? {} : { modifiers }),
+  };
+  await sendDevTools(browser, 'Input.dispatchKeyEvent', { type: 'keyDown', ...payload });
+  await sendDevTools(browser, 'Input.dispatchKeyEvent', { type: 'keyUp', ...payload });
 }
 
 async function worldToScreen(browser, workspace, point) {
@@ -70,7 +88,7 @@ async function worldToScreen(browser, workspace, point) {
 
 async function pointerMoveWorld(browser, workspace, point, modifiers = 0) {
   const screen = await worldToScreen(browser, workspace, point);
-  await browser.send('Input.dispatchMouseEvent', {
+  await sendDevTools(browser, 'Input.dispatchMouseEvent', {
     type: 'mouseMoved',
     x: screen.x,
     y: screen.y,
@@ -86,13 +104,13 @@ async function clickWorld(browser, workspace, point, options = {}) {
   const screen = await worldToScreen(browser, workspace, point);
   const modifiers = (options.alt ? 1 : 0) | (options.shift ? 8 : 0);
   const clickCount = options.clickCount ?? 1;
-  await browser.send('Input.dispatchMouseEvent', {
+  await sendDevTools(browser, 'Input.dispatchMouseEvent', {
     type: 'mouseMoved', x: screen.x, y: screen.y, button: 'none', buttons: 0, modifiers,
   });
-  await browser.send('Input.dispatchMouseEvent', {
+  await sendDevTools(browser, 'Input.dispatchMouseEvent', {
     type: 'mousePressed', x: screen.x, y: screen.y, button: 'left', buttons: 1, clickCount, modifiers,
   });
-  await browser.send('Input.dispatchMouseEvent', {
+  await sendDevTools(browser, 'Input.dispatchMouseEvent', {
     type: 'mouseReleased', x: screen.x, y: screen.y, button: 'left', buttons: 0, clickCount, modifiers,
   });
   await delay(60);
