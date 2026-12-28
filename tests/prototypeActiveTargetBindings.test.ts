@@ -97,23 +97,24 @@ describe('Declarative active-target item bindings', () => {
 
   it('keeps hover and focus as reversible base-to-modifier triggers', () => {
     const scope = scopeWithFourItems();
+    scope.states.preview = state('preview', 'modifier');
     scope.activeTargetBindings = [
-      { itemNodeId: 'item-search', targetStateId: 'search', trigger: 'hover' },
+      { itemNodeId: 'item-search', targetStateId: 'preview', trigger: 'hover' },
       { itemNodeId: 'item-profile', targetStateId: 'profile', trigger: 'focus' },
     ];
 
     expect(resolvePrototypeActiveTargetBinding(scope, 'home', {
       type: 'pointerEnter',
       nodePath: ['item-search'],
-    })).toMatchObject({ toStateId: 'search', trigger: 'hover' });
-    expect(resolvePrototypeActiveTargetBinding(scope, 'home', {
-      type: 'focus',
-      nodePath: ['item-profile'],
-    })).toMatchObject({ toStateId: 'profile', trigger: 'focus' });
+    })).toMatchObject({ toStateId: 'preview', trigger: 'hover' });
     expect(resolvePrototypeActiveTargetBinding(scope, 'search', {
       type: 'pointerEnter',
       nodePath: ['item-search'],
-    })).toMatchObject({ fromStateId: 'search', toStateId: 'search', trigger: 'hover' });
+    })).toMatchObject({ fromStateId: 'search', toStateId: 'preview', trigger: 'hover' });
+    expect(resolvePrototypeActiveTargetBinding(scope, 'search', {
+      type: 'focus',
+      nodePath: ['item-profile'],
+    })).toMatchObject({ fromStateId: 'search', toStateId: 'profile', trigger: 'focus' });
     expect(resolvePrototypeActiveTargetBinding(scope, 'home', {
       type: 'click',
       nodePath: ['item-search'],
