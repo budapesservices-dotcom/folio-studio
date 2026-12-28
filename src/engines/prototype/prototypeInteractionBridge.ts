@@ -280,59 +280,64 @@ export function dispatchPrototypeScopeEvent(options: PrototypeScopeEventDispatch
       }
     }
 
-    const bindingMatch = runtime.resolvePrototypeActiveTargetBinding?.(scope, currentStateId, event) ?? null;
-    if (bindingMatch) {
-      let stableFromStateId = bindingMatch.fromStateId;
-      // A click/focus selection supersedes an active reversible hover modifier.
-      if (bindingMatch.trigger === 'click' || bindingMatch.trigger === 'focus') {
-        for (const [key, origin] of hoverMap) {
-          if (origin.kind !== 'hover' || origin.toStateId !== currentStateId) continue;
-          stableFromStateId = origin.fromStateId;
-          hoverMap.delete(key);
-          break;
-        }
-      }
-      const motion = scope.followActiveTarget?.motion ?? { easing: 'ease-out', durationMs: 180 };
-      const bindingTransition: PrototypeTransitionEdge = {
-        id: 'active-target-binding:' + bindingMatch.binding.itemNodeId + ':' + bindingMatch.toStateId,
-        sourceStateId: stableFromStateId,
-        sourceNodeId: bindingMatch.binding.itemNodeId,
-        targetStateId: bindingMatch.toStateId,
-        trigger: bindingMatch.trigger === 'hover'
-          ? { type: 'hover', reversible: true }
-          : bindingMatch.trigger === 'focus'
-            ? { type: 'focus', reversible: true }
-            : { type: 'click' },
-        action: { type: 'setState', targetStateId: bindingMatch.toStateId },
-        motion,
-      };
-      if (bindingMatch.trigger === 'hover' || bindingMatch.trigger === 'focus') {
-        const kind = bindingMatch.trigger;
-        hoverMap.set(kind + ':' + bindingMatch.binding.itemNodeId, {
-          kind,
-          fromStateId: stableFromStateId,
-          toStateId: bindingMatch.toStateId,
-          transition: bindingTransition,
-        });
-      }
-      runScopeTransition(
-        scopeId,
-        scope,
-        document,
-        workspace,
-        ambientOverrides,
-        stableFromStateId,
-        bindingMatch.toStateId,
-        bindingTransition,
-        runtime,
-        event.instancePath,
-        frameDocument,
-        bindingMatch.binding.itemNodeId,
-      );
-      return;
-    }
 
+    // Explicit transitions (especially sourceNodeId-specific edges) win. A declarative
+    // item binding is the scope-wide fallback, not a way to bypass manual edge controls.
     const match = runtime.resolvePrototypeScopeTransition(scope, currentStateId, event);
+    if (!match) {
+      const bindingMatch = runtime.resolvePrototypeActiveTargetBinding?.(scope, currentStateId, event) ?? null;
+      if (bindingMatch) {
+        let stableFromStateId = bindingMatch.fromStateId;
+        // A click/focus selection supersedes an active reversible hover modifier.
+        if (bindingMatch.trigger === 'click' || bindingMatch.trigger === 'focus') {
+          for (const [key, origin] of hoverMap) {
+            if (origin.kind !== 'hover' || origin.toStateId !== currentStateId) continue;
+            stableFromStateId = origin.fromStateId;
+            hoverMap.delete(key);
+            break;
+          }
+        }
+        const motion = scope.followActiveTarget?.motion ?? { easing: 'ease-out', durationMs: 180 };
+        const bindingTransition: PrototypeTransitionEdge = {
+          id: 'active-target-binding:' + bindingMatch.binding.itemNodeId + ':' + bindingMatch.toStateId,
+          sourceStateId: stableFromStateId,
+          sourceNodeId: bindingMatch.binding.itemNodeId,
+          targetStateId: bindingMatch.toStateId,
+          trigger: bindingMatch.trigger === 'hover'
+            ? { type: 'hover', reversible: true }
+            : bindingMatch.trigger === 'focus'
+              ? { type: 'focus', reversible: true }
+              : { type: 'click' },
+          action: { type: 'setState', targetStateId: bindingMatch.toStateId },
+          motion,
+        };
+        if (bindingMatch.trigger === 'hover' || bindingMatch.trigger === 'focus') {
+          const kind = bindingMatch.trigger;
+          hoverMap.set(kind + ':' + bindingMatch.binding.itemNodeId, {
+            kind,
+            fromStateId: stableFromStateId,
+            toStateId: bindingMatch.toStateId,
+            transition: bindingTransition,
+          });
+        }
+        runScopeTransition(
+          scopeId,
+          scope,
+          document,
+          workspace,
+          ambientOverrides,
+          stableFromStateId,
+          bindingMatch.toStateId,
+          bindingTransition,
+          runtime,
+          event.instancePath,
+          frameDocument,
+          bindingMatch.binding.itemNodeId,
+        );
+        return;
+      }
+  
+    }
     recordDebug?.({
       stage: 'resolved',
       scopeId,
