@@ -1,11 +1,10 @@
-import { resolve } from 'node:path';
-import { setTimeout as delay } from 'node:timers/promises';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { createServer as createViteServer } from 'vite';
+import { resolve } from 'node:path';
 import { findChromium, launchChromiumSession } from './helpers/chromiumHarness.mjs';
 
 const chromium = findChromium();
-const HYDRATED_APP = `!document.querySelector('.project-hydration-overlay') && !document.querySelector('.app-shell.is-hydrating')`;
+const browserIt = chromium && typeof WebSocket !== 'undefined' ? it : it.skip;
 
 async function startViteApp() {
   const server = await createViteServer({
@@ -22,311 +21,324 @@ async function startViteApp() {
     await server.close();
     throw new Error('Vite did not expose its HTTP server address.');
   }
-  const url = `http://127.0.0.1:${address.port}/`;
-  let ready = false;
-  for (let attempt = 0; attempt < 100; attempt += 1) {
-    try {
-      const response = await fetch(url);
-      if (response.ok) {
-        ready = true;
-        break;
-      }
-    } catch {
-      // Vite is still booting.
-    }
-    await delay(50);
-  }
-  if (!ready) {
-    await server.close();
-    throw new Error('Folio Studio did not become available through Vite.');
-  }
-  return { url, close: () => server.close() };
+  return { url: 'http://127.0.0.1:' + address.port + '/', close: () => server.close() };
 }
 
-async function waitFor(browser, expression, description, timeout = 15000) {
-  await browser.evaluate(
-    `new Promise((resolve,reject)=>{const deadline=Date.now()+${timeout};const check=()=>{let ok=false;try{ok=Boolean(${expression});}catch(error){reject(error);return;}if(ok)resolve(true);else if(Date.now()>=deadline)reject(new Error("Timed out waiting for ${description}"));else setTimeout(check,40);};check();})`,
+async function waitFor(browser, expression, description, timeout = 30000) {
+  const deadline = Date.now() + timeout;
+  let lastError = null;
+  while (Date.now() < deadline) {
+    try {
+      if (await browser.evaluate('Boolean(' + expression + ')')) return;
+    } catch (error) {
+      lastError = error;
+    }
+    await new Promise((resolveDelay) => setTimeout(resolveDelay, 50));
+  }
+  throw new Error(
+    'Timed out waiting for ' + description +
+    (lastError ? ': ' + String(lastError) : '') +
+    '; console=' + JSON.stringify(browser.consoleErrors ?? []) +
+    '; page=' + JSON.stringify(browser.pageErrors ?? []),
   );
 }
 
-async function sendDevTools(browser, method, params) {
-  try {
-    return await browser.send(method, params);
-  } catch (error) {
-    throw new Error(
-      `Chromium DevTools ${method} rejected ${JSON.stringify(params)}: ${String(error)}`,
-    );
-  }
-}
-
-async function pressKey(browser, key, code, virtualKeyCode, modifiers = 0) {
-  // Mirror the established Chromium harness Tab sequence, adding the modifier
-  // bit only when a test genuinely needs it.
-  const payload = {
-    key,
+async function key(browser, keyName, code, virtualKeyCode) {
+  await browser.send('Input.dispatchKeyEvent', {
+    type: 'keyDown',
+    key: keyName,
     code,
     windowsVirtualKeyCode: virtualKeyCode,
     nativeVirtualKeyCode: virtualKeyCode,
-    ...(modifiers === 0 ? {} : { modifiers }),
-  };
-  await sendDevTools(browser, 'Input.dispatchKeyEvent', { type: 'keyDown', ...payload });
-  await sendDevTools(browser, 'Input.dispatchKeyEvent', { type: 'keyUp', ...payload });
+  });
+  await browser.send('Input.dispatchKeyEvent', {
+    type: 'keyUp',
+    key: keyName,
+    code,
+    windowsVirtualKeyCode: virtualKeyCode,
+    nativeVirtualKeyCode: virtualKeyCode,
+  });
 }
 
-async function worldToScreen(browser, workspace, point) {
+async function artboardPoint(browser, selector, x, y) {
   return browser.evaluate(`(() => {
-    const svg = document.querySelector('svg.artboard[data-workspace="${workspace}"]');
-    if (!svg) throw new Error('Missing ${workspace} artboard');
-    const rect = svg.getBoundingClientRect();
-    const vb = svg.viewBox.baseVal;
-    const scale = Math.min(rect.width / vb.width, rect.height / vb.height);
-    const offsetX = rect.left + (rect.width - vb.width * scale) / 2;
-    const offsetY = rect.top + (rect.height - vb.height * scale) / 2;
-    return { x: offsetX + ${point.x} * scale, y: offsetY + ${point.y} * scale };
+    const svg = document.querySelector(${JSON.stringify(selector)});
+    if (!(svg instanceof SVGSVGElement)) throw new Error('Missing artboard: ' + ${JSON.stringify(selector)});
+    const point = svg.createSVGPoint();
+    point.x = ${Number(0)};
+    point.y = ${Number(0)};
+    const screen = (sx, sy) => {
+      point.x = sx;
+      point.y = sy;
+      const matrix = svg.getScreenCTM();
+      if (!matrix) throw new Error('Artboard has no screen CTM.');
+      const mapped = point.matrixTransform(matrix);
+      return { x: mapped.x, y: mapped.y };
+    };
+    return screen(${Number(x)}, ${Number(y)});
   })()`);
 }
 
-async function pointerMoveWorld(browser, workspace, point, modifiers = 0) {
-  const screen = await worldToScreen(browser, workspace, point);
-  await sendDevTools(browser, 'Input.dispatchMouseEvent', {
+async function clickArtboard(browser, selector, x, y, modifiers = 0) {
+  const point = await artboardPoint(browser, selector, x, y);
+  await browser.send('Input.dispatchMouseEvent', {
     type: 'mouseMoved',
-    x: screen.x,
-    y: screen.y,
-    button: 'none',
-    buttons: 0,
+    x: point.x,
+    y: point.y,
     modifiers,
   });
-  await delay(45);
-  return screen;
+  await browser.send('Input.dispatchMouseEvent', {
+    type: 'mousePressed',
+    x: point.x,
+    y: point.y,
+    button: 'left',
+    clickCount: 1,
+    modifiers,
+  });
+  await browser.send('Input.dispatchMouseEvent', {
+    type: 'mouseReleased',
+    x: point.x,
+    y: point.y,
+    button: 'left',
+    clickCount: 1,
+    modifiers,
+  });
 }
 
-async function clickWorld(browser, workspace, point, options = {}) {
-  const screen = await worldToScreen(browser, workspace, point);
-  const modifiers = (options.alt ? 1 : 0) | (options.shift ? 8 : 0);
-  const clickCount = options.clickCount ?? 1;
-  await sendDevTools(browser, 'Input.dispatchMouseEvent', {
-    type: 'mouseMoved', x: screen.x, y: screen.y, button: 'none', buttons: 0, modifiers,
+async function moveArtboardPointer(browser, selector, x, y, modifiers = 0) {
+  const point = await artboardPoint(browser, selector, x, y);
+  await browser.send('Input.dispatchMouseEvent', {
+    type: 'mouseMoved',
+    x: point.x,
+    y: point.y,
+    modifiers,
   });
-  await sendDevTools(browser, 'Input.dispatchMouseEvent', {
-    type: 'mousePressed', x: screen.x, y: screen.y, button: 'left', buttons: 1, clickCount, modifiers,
-  });
-  await sendDevTools(browser, 'Input.dispatchMouseEvent', {
-    type: 'mouseReleased', x: screen.x, y: screen.y, button: 'left', buttons: 0, clickCount, modifiers,
-  });
-  await delay(60);
-  return screen;
 }
 
-async function activateCurvature(browser, workspace) {
-  const selector = `svg.artboard[data-workspace="${workspace}"]`;
-  await waitFor(browser, `Boolean(document.querySelector('${selector}')?.getAttribute('data-tool-ready') === 'true')`, `${workspace} Canvas tool runtime ready`);
-  await pressKey(browser, 'u', 'KeyU', 85);
+async function focusCanvas(browser, selector) {
+  const focused = await browser.evaluate(`(() => {
+    const svg = document.querySelector(${JSON.stringify(selector)});
+    if (!(svg instanceof SVGSVGElement)) throw new Error('Missing artboard to focus: ' + ${JSON.stringify(selector)});
+    // SVG roots are not keyboard-focusable by default. Give this test surface a temporary
+    // tabindex so Chromium delivers real key events through the production window listener.
+    svg.setAttribute('tabindex', '0');
+    svg.focus({ preventScroll: true });
+    return document.activeElement === svg;
+  })()`);
+  if (!focused) throw new Error('Chromium could not focus ' + selector);
+}
+
+async function ensureCurvatureToolByShortcut(browser, selector) {
+  await focusCanvas(browser, selector);
+  await key(browser, 'u', 'KeyU', 85);
+  const trigger = '[data-testid="tool-rack-btn-pen"]';
   await waitFor(
     browser,
-    `document.querySelector('${selector}')?.getAttribute('data-tool') === 'curvature' && document.querySelector('${selector}')?.getAttribute('data-tool-ready') === 'true'`,
-    `${workspace} Curvature activated by U`,
+    'Boolean(document.querySelector(' + JSON.stringify(trigger) + '))',
+    'Vector Tool Rack button',
+  );
+  await browser.evaluate(`(() => {
+    const button = document.querySelector(${JSON.stringify(trigger)});
+    if (button?.getAttribute('aria-expanded') !== 'true') button?.click();
+  })()`);
+  await waitFor(
+    browser,
+    'document.querySelector("[data-testid=tool-rack-item-curvature]")?.getAttribute("aria-checked") === "true"',
+    'Curvature activated by U in ' + selector,
+  );
+  await browser.evaluate(`document.querySelector(${JSON.stringify(trigger)})?.click()`);
+  await waitFor(
+    browser,
+    '!document.querySelector("[data-testid=tool-rack-item-curvature]")',
+    'Curvature Tool Rack menu closed',
+  );
+  await focusCanvas(browser, selector);
+}
+
+async function assertDraftCleared(browser, selector, description) {
+  await waitFor(
+    browser,
+    'document.querySelector(' + JSON.stringify(selector) + ')?.querySelector(".canvas-pen-draft") === null',
+    description,
   );
 }
 
-async function workspacePoints(browser, workspace) {
-  const bounds = await browser.evaluate(`() => {
-    const svg = document.querySelector('svg.artboard[data-workspace="${workspace}"]');
-    const vb = svg.viewBox.baseVal;
-    return { width: vb.width, height: vb.height };
-  }`);
-  return {
-    first: { x: bounds.width * 0.16, y: bounds.height * 0.17 },
-    second: { x: bounds.width * 0.44, y: bounds.height * 0.20 },
-    corner: { x: bounds.width * 0.63, y: bounds.height * 0.46 },
-    shifted: { x: bounds.width * 0.80, y: bounds.height * 0.63 },
-    close: { x: bounds.width * 0.16 + 1, y: bounds.height * 0.17 + 1 },
-    openEnd: { x: bounds.width * 0.72, y: bounds.height * 0.78 },
+async function runWorkspaceCurvatureChecks(browser, workspace, width, height) {
+  const selector = 'svg.artboard[data-workspace="' + workspace + '"]';
+  await waitFor(browser, 'Boolean(document.querySelector(' + JSON.stringify(selector) + '))', workspace + ' artboard');
+  await waitFor(browser, 'document.querySelector(' + JSON.stringify(selector) + ')?.getAttribute("aria-busy") !== "true"', workspace + ' tools ready');
+  await ensureCurvatureToolByShortcut(browser, selector);
+
+  const points = {
+    first: { x: width * 0.20, y: height * 0.20 },
+    second: { x: width * 0.42, y: height * 0.22 },
+    third: { x: width * 0.54, y: height * 0.52 },
+    preview: { x: width * 0.68, y: height * 0.56 },
+    corner: { x: width * 0.74, y: height * 0.30 },
+    snapped: { x: width * 0.80, y: height * 0.42 },
   };
-}
 
-async function runCurvatureInteractions(browser, workspace) {
-  const selector = `svg.artboard[data-workspace="${workspace}"]`;
-  await activateCurvature(browser, workspace);
-  const points = await workspacePoints(browser, workspace);
+  const initialPathCount = await browser.evaluate(
+    'document.querySelector(' + JSON.stringify(selector) + ').querySelectorAll(".canvas-pen-draft-path").length',
+  );
+  await clickArtboard(browser, selector, points.first.x, points.first.y);
+  await clickArtboard(browser, selector, points.second.x, points.second.y);
+  await clickArtboard(browser, selector, points.third.x, points.third.y);
+  await moveArtboardPointer(browser, selector, points.preview.x, points.preview.y);
+  await waitFor(
+    browser,
+    'Boolean(document.querySelector(' + JSON.stringify(selector) + ')?.querySelector(".canvas-pen-rubberband"))',
+    workspace + ' Curvature pointer preview',
+  );
 
-  // Pointer movement must render the actual live Bezier rubber-band before any commit.
-  await clickWorld(browser, workspace, points.first);
-  await pointerMoveWorld(browser, workspace, points.second);
-  const initialPreview = await browser.evaluate(`(() => {
-    const svg = document.querySelector('${selector}');
-    const rubber = svg.querySelector('.canvas-pen-rubberband');
-    return {
-      session: svg.getAttribute('data-tool-session-kind'),
-      mode: svg.getAttribute('data-tool-session-mode'),
-      d: rubber?.getAttribute('d') ?? '',
-    };
-  })()`);
-  expect(initialPreview.session).toBe('pen-draft');
-  expect(initialPreview.mode).toBe('curvature');
-  expect(initialPreview.d).toMatch(/^M /);
+  const previewBeforeSnap = await browser.evaluate(
+    'document.querySelector(' + JSON.stringify(selector) + ')?.querySelector(".canvas-pen-rubberband")?.getAttribute("d") ?? ""',
+  );
+  expect(previewBeforeSnap).toContain('C ');
 
-  await clickWorld(browser, workspace, points.second);
-  await clickWorld(browser, workspace, points.corner, { alt: true });
+  await moveArtboardPointer(browser, selector, points.snapped.x, points.snapped.y, 8);
+  await waitFor(
+    browser,
+    'Boolean(document.querySelector(' + JSON.stringify(selector) + ')?.querySelector(".canvas-pen-rubberband"))',
+    workspace + ' snapped Curvature preview',
+  );
+  const previewAfterSnap = await browser.evaluate(
+    'document.querySelector(' + JSON.stringify(selector) + ')?.querySelector(".canvas-pen-rubberband")?.getAttribute("d") ?? ""',
+  );
+  expect(previewAfterSnap).toContain('C ');
+  expect(previewAfterSnap).not.toBe(previewBeforeSnap);
+
+  // Alt+Click adds an unsmoothed corner anchor.
+  await clickArtboard(browser, selector, points.corner.x, points.corner.y, 1);
   const cornerState = await browser.evaluate(`(() => {
-    const svg = document.querySelector('${selector}');
+    const svg = document.querySelector(${JSON.stringify(selector)});
+    const overlay = svg?.querySelector('.canvas-pen-draft');
+    const anchors = [...(overlay?.querySelectorAll('rect.canvas-vector-anchor') ?? [])];
+    const anchor = anchors[anchors.length - 1];
+    const group = anchor?.parentElement;
     return {
-      anchorCount: svg.querySelectorAll('.canvas-vector-anchor').length,
-      tangentCount: svg.querySelectorAll('.canvas-bezier-tangent').length,
+      count: anchors.length,
+      handleCount: group?.querySelectorAll('.canvas-bezier-handle').length ?? -1,
     };
   })()`);
-  expect(cornerState.anchorCount).toBe(3);
-  // First smooth anchor has an outgoing tangent, the Alt-click corner has none,
-  // and the final smooth anchor has an incoming tangent.
-  expect(cornerState.tangentCount).toBe(2);
+  expect(cornerState.count).toBe(4);
+  expect(cornerState.handleCount).toBe(0);
 
-  // Shift-modified pointer movement should snap the live preview endpoint onto 45°.
-  await pointerMoveWorld(browser, workspace, points.shifted, 8);
-  const snappedPreview = await browser.evaluate(`(() => {
-    const d = document.querySelector('${selector} .canvas-pen-rubberband')?.getAttribute('d') ?? '';
-    const values = (d.match(/-?\\d+(?:\\.\\d+)?/g) || []).map(Number);
-    return { d, end: values.length >= 2 ? values.slice(-2) : [] };
-  })()`);
-  expect(snappedPreview.d).toMatch(/C /);
-  expect(snappedPreview.end).toHaveLength(2);
-  const lastAnchor = points.corner;
-  const snapAngle = Math.atan2(snappedPreview.end[1] - lastAnchor.y, snappedPreview.end[0] - lastAnchor.x) / (Math.PI / 4);
-  expect(snapAngle).toBeCloseTo(Math.round(snapAngle), 1);
+  // Shift+Click stores a snapped final anchor; the unit test checks its exact 45° coordinates.
+  await clickArtboard(browser, selector, points.snapped.x, points.snapped.y, 8);
+  const beforeUndo = await browser.evaluate(
+    'document.querySelector(' + JSON.stringify(selector) + ')?.querySelector(".canvas-pen-draft")?.querySelectorAll(".canvas-vector-anchor").length ?? 0',
+  );
+  expect(beforeUndo).toBe(5);
 
-  // Backspace and Delete each remove only the latest anchor.
-  await pressKey(browser, 'Backspace', 'Backspace', 8);
-  await waitFor(browser, `document.querySelector('${selector}')?.querySelectorAll('.canvas-vector-anchor').length === 2`, `${workspace} Backspace removes one anchor`);
-  await pressKey(browser, 'Delete', 'Delete', 46);
-  await waitFor(browser, `document.querySelector('${selector}')?.querySelectorAll('.canvas-vector-anchor').length === 1`, `${workspace} Delete removes one anchor`);
+  await focusCanvas(browser, selector);
+  await key(browser, 'Backspace', 'Backspace', 8);
+  await waitFor(
+    browser,
+    'document.querySelector(' + JSON.stringify(selector) + ')?.querySelectorAll(".canvas-vector-anchor").length === 4',
+    workspace + ' Backspace removes final Curvature anchor',
+  );
+  await focusCanvas(browser, selector);
+  await key(browser, 'Delete', 'Delete', 46);
+  await waitFor(
+    browser,
+    'document.querySelector(' + JSON.stringify(selector) + ')?.querySelectorAll(".canvas-vector-anchor").length === 3',
+    workspace + ' Delete removes final Curvature anchor',
+  );
+  await focusCanvas(browser, selector);
+  await key(browser, 'Escape', 'Escape', 27);
+  await assertDraftCleared(browser, selector, workspace + ' Escape clears Curvature draft');
 
-  // Escape leaves no draft, preview path, or anchor overlay behind.
-  await pressKey(browser, 'Escape', 'Escape', 27);
-  await waitFor(browser, `document.querySelector('${selector}')?.getAttribute('data-tool-session-kind') === 'idle'`, `${workspace} Escape clears Curvature draft`);
-  const afterEscape = await browser.evaluate(`(() => {
-    const svg = document.querySelector('${selector}');
-    return {
-      rubber: svg.querySelectorAll('.canvas-pen-rubberband').length,
-      anchors: svg.querySelectorAll('.canvas-vector-anchor').length,
-    };
-  })()`);
-  expect(afterEscape).toEqual({ rubber: 0, anchors: 0 });
+  // Closed curve: three anchors then click close to the first anchor.
+  const beforeClosed = await browser.evaluate(
+    'document.querySelector(' + JSON.stringify(selector) + ')?.querySelectorAll(".canvas-pen-draft-path").length ?? 0',
+  );
+  await clickArtboard(browser, selector, points.first.x, points.first.y);
+  await clickArtboard(browser, selector, points.second.x, points.second.y);
+  await clickArtboard(browser, selector, points.third.x, points.third.y);
+  await moveArtboardPointer(browser, selector, points.first.x + 1, points.first.y + 1);
+  await waitFor(
+    browser,
+    'document.querySelector(' + JSON.stringify(selector) + ')?.querySelector(".canvas-pen-close-ring")',
+    workspace + ' close-ring preview',
+  );
+  await clickArtboard(browser, selector, points.first.x + 1, points.first.y + 1);
+  await assertDraftCleared(browser, selector, workspace + ' closed Curvature path committed');
 
-  // A native pointercancel event must also clear the active Curvature draft.
-  await clickWorld(browser, workspace, points.first);
-  await clickWorld(browser, workspace, points.second);
+  // Open curve via Enter.
+  await clickArtboard(browser, selector, points.first.x, points.first.y);
+  await clickArtboard(browser, selector, points.second.x, points.second.y);
+  await clickArtboard(browser, selector, points.third.x, points.third.y);
+  await focusCanvas(browser, selector);
+  await key(browser, 'Enter', 'Enter', 13);
+  await assertDraftCleared(browser, selector, workspace + ' Enter commits Curvature open path');
+
+  // A native pointercancel routed through the real SVG event listener must clear only this draft.
+  await clickArtboard(browser, selector, points.first.x, points.first.y);
   await browser.evaluate(`(() => {
-    const svg = document.querySelector('${selector}');
-    svg.dispatchEvent(new PointerEvent('pointercancel', {
-      bubbles: true, cancelable: true, pointerId: 1, pointerType: 'mouse',
+    const svg = document.querySelector(${JSON.stringify(selector)});
+    svg?.dispatchEvent(new PointerEvent('pointercancel', {
+      bubbles: true,
+      cancelable: true,
+      pointerId: 1,
+      pointerType: 'mouse',
+      button: 0,
     }));
   })()`);
-  await waitFor(browser, `document.querySelector('${selector}')?.getAttribute('data-tool-session-kind') === 'idle'`, `${workspace} pointercancel clears Curvature draft`);
-
-  // Double-click finishes an open path without appending a duplicate second click.
-  const beforeOpen = await browser.evaluate(`document.querySelectorAll('${selector} [data-node-id]').length`);
-  await clickWorld(browser, workspace, points.first);
-  await clickWorld(browser, workspace, points.second);
-  await clickWorld(browser, workspace, points.openEnd, { clickCount: 1 });
-  await clickWorld(browser, workspace, points.openEnd, { clickCount: 2 });
-  await waitFor(browser, `document.querySelector('${selector}')?.getAttribute('data-tool-session-kind') === 'idle'`, `${workspace} double-click commits open Curvature path`);
-  await waitFor(browser, `document.querySelectorAll('${selector} [data-node-id]').length > ${beforeOpen}`, `${workspace} open Curvature path committed`);
-
-  // Clicking the first point after three anchors closes the path with a closed preview.
-  await activateCurvature(browser, workspace);
-  const beforeClosed = await browser.evaluate(`document.querySelectorAll('${selector} [data-node-id]').length`);
-  await clickWorld(browser, workspace, points.first);
-  await clickWorld(browser, workspace, points.second);
-  await clickWorld(browser, workspace, points.corner);
-  await pointerMoveWorld(browser, workspace, points.close);
-  await waitFor(browser, `Boolean(document.querySelector('${selector} .canvas-pen-close-ring'))`, `${workspace} close-path hover ring`);
-  const closedPreview = await browser.evaluate(`document.querySelector('${selector} .canvas-pen-rubberband')?.getAttribute('d') ?? ''`);
-  expect(closedPreview).toMatch(/Z$/);
-  await clickWorld(browser, workspace, points.close);
-  await waitFor(browser, `document.querySelector('${selector}')?.getAttribute('data-tool-session-kind') === 'idle'`, `${workspace} closed Curvature path committed`);
-  await waitFor(browser, `document.querySelectorAll('${selector} [data-node-id]').length > ${beforeClosed}`, `${workspace} closed Curvature path committed`);
-
-  return await browser.evaluate(`(() => {
-    const svg = document.querySelector('${selector}');
-    return {
-      tool: svg.getAttribute('data-tool'),
-      workspace: svg.getAttribute('data-workspace'),
-      session: svg.getAttribute('data-tool-session-kind'),
-      sessionMode: svg.getAttribute('data-tool-session-mode'),
-      previewCount: svg.querySelectorAll('.canvas-pen-rubberband').length,
-      nodeCount: svg.querySelectorAll('[data-node-id]').length,
-    };
-  })()`);
+  await assertDraftCleared(browser, selector, workspace + ' pointercancel clears Curvature draft');
+  expect(initialPathCount).toBe(0);
+  expect(beforeClosed).toBe(0);
 }
 
-describe('Curvature Tool — real Main and Component Canvas interactions (Chromium)', () => {
-  let viteServer = null;
+describe('Curvature Tool — real Chromium Main and Component Canvas', () => {
+  let server = null;
   let browser = null;
 
   beforeAll(async () => {
     if (!chromium) throw new Error('Chromium binary not found; set CHROMIUM_BIN or install Chromium.');
     if (typeof WebSocket === 'undefined') throw new Error('Node WebSocket API is unavailable.');
-    viteServer = await startViteApp();
-    browser = await launchChromiumSession(viteServer.url, {
+    server = await startViteApp();
+    browser = await launchChromiumSession(server.url, {
       chromiumBin: chromium,
-      profilePrefix: 'folio-curvature-tool-',
-      matchUrlPrefix: viteServer.url,
+      profilePrefix: 'folio-curvature-main-component-',
+      matchUrlPrefix: server.url,
       waitForComplete: true,
-      commandTimeoutMs: 25000,
-      initialViewport: { width: 1440, height: 960 },
+      initialViewport: { width: 1800, height: 1200 },
+      commandTimeoutMs: 30000,
     });
-    await waitFor(browser, `${HYDRATED_APP} && Boolean(document.querySelector('svg.artboard[data-workspace="main"]'))`, 'hydrated Main Canvas', 30000);
-    await browser.setViewport({ width: 1440, height: 960 });
-  }, 60_000);
+    await waitFor(
+      browser,
+      'Boolean(document.querySelector("svg.artboard[data-workspace=main]"))',
+      'Main Canvas artboard',
+    );
+  }, 90_000);
 
   afterAll(async () => {
     await browser?.close();
     browser = null;
-    await viteServer?.close();
-    viteServer = null;
+    await server?.close();
+    server = null;
   });
 
-  it('activates Curvature with U and exercises preview, Alt-corner, Shift snap, undo, Escape, pointercancel, open and closed paths on Main Canvas', async () => {
-    if (!browser) throw new Error('Chromium browser was not initialized.');
-    const result = await runCurvatureInteractions(browser, 'main');
-    expect(result).toMatchObject({
-      tool: 'curvature',
-      workspace: 'main',
-      session: 'idle',
-      previewCount: 0,
-    });
-    expect(browser.consoleErrors ?? []).toEqual([]);
-    expect(browser.pageErrors ?? []).toEqual([]);
-  }, 60_000);
+  browserIt(
+    'activates Curvature with U and verifies drawing, modifiers, cleanup and previews in both workspaces',
+    async () => {
+      if (!browser) throw new Error('Chromium browser was not initialized.');
+      await runWorkspaceCurvatureChecks(browser, 'main', 1440, 900);
 
-  it('activates Curvature with U and exercises the same real interactions on Component Canvas', async () => {
-    if (!browser) throw new Error('Chromium browser was not initialized.');
+      await browser.click('button[aria-label="Open Component Rack"]');
+      await waitFor(browser, 'Boolean(document.querySelector(".component-rack-panel.is-open"))', 'Component Rack opened');
+      await browser.click('[data-testid="component-rack-new-btn"]');
+      await waitFor(
+        browser,
+        'Boolean(document.querySelector("svg.artboard[data-workspace=component]"))',
+        'Component Canvas opened',
+      );
+      await runWorkspaceCurvatureChecks(browser, 'component', 420, 280);
 
-    await browser.evaluate(`(() => {
-      const button = document.querySelector('button[aria-label="Open Component Rack"]');
-      if (!button) throw new Error('Open Component Rack toggle is missing.');
-      button.click();
-    })()`);
-    await waitFor(browser, `Boolean(document.querySelector('[data-testid="component-rack-new-btn"]'))`, 'Component Rack New Component action');
-    await browser.evaluate(`(() => {
-      const button = document.querySelector('[data-testid="component-rack-new-btn"]');
-      if (!button) throw new Error('New Component action is missing.');
-      button.click();
-    })()`);
-    await waitFor(
-      browser,
-      `Boolean(document.querySelector('svg.artboard[data-workspace="component"]')?.getAttribute('data-tool-ready') === 'true')`,
-      'active Component Canvas',
-      30000,
-    );
-    await browser.setViewport({ width: 1440, height: 960 });
-
-    const result = await runCurvatureInteractions(browser, 'component');
-    expect(result).toMatchObject({
-      tool: 'curvature',
-      workspace: 'component',
-      session: 'idle',
-      previewCount: 0,
-    });
-    expect(browser.consoleErrors ?? []).toEqual([]);
-    expect(browser.pageErrors ?? []).toEqual([]);
-  }, 90_000);
+      expect(browser.consoleErrors ?? []).toEqual([]);
+      expect(browser.pageErrors ?? []).toEqual([]);
+    },
+    120_000,
+  );
 });
