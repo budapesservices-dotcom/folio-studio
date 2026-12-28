@@ -11,6 +11,12 @@ export interface PrototypeDockSnapshot {
   mode: PrototypeDockSnapshotMode;
 }
 
+export interface PrototypeDockViewportPosition {
+  centerX: number;
+  bottom: number;
+  width: number;
+}
+
 interface PrototypeFloatingStateDockProps {
   scope: PrototypeScopeAST;
   states: readonly PrototypeStateDef[];
@@ -31,6 +37,8 @@ interface PrototypeFloatingStateDockProps {
   onOpenCustomLogic: (stateId: string) => void;
   onOpenGraph: () => void;
   flowGraphOpen: boolean;
+  viewportPosition: PrototypeDockViewportPosition | null;
+  interactionDisabled: boolean;
 }
 
 const triggerName = (type: string | undefined): string => {
@@ -63,6 +71,8 @@ export function PrototypeFloatingStateDock({
   onOpenCustomLogic,
   onOpenGraph,
   flowGraphOpen,
+  viewportPosition,
+  interactionDisabled,
 }: PrototypeFloatingStateDockProps) {
   const [quickAddOpen, setQuickAddOpen] = useState(false);
   const [contextStateId, setContextStateId] = useState<string | null>(null);
@@ -102,6 +112,12 @@ export function PrototypeFloatingStateDock({
       .filter((state): state is PrototypeStateDef => Boolean(state));
   }, [childrenByState, parentStateId, stateById, states]);
   const activeState = selectedStateId ? stateById.get(selectedStateId) : undefined;
+  const dockClassName = 'prototype-floating-dock' + (interactionDisabled ? ' is-interaction-locked' : '');
+  const dockPositionStyle = viewportPosition ? {
+    left: viewportPosition.centerX + 'px',
+    bottom: viewportPosition.bottom + 'px',
+    ...(expanded && viewportPosition.width > 0 ? { width: viewportPosition.width + 'px' } : {}),
+  } : undefined;
   // Quick-add follows the selected card only when it belongs to the current
   // dock level; otherwise it branches from the breadcrumb's parent anchor.
   const quickAddSourceStateId = selectedStateId && (
@@ -242,8 +258,8 @@ export function PrototypeFloatingStateDock({
   };
 
   if (!expanded) {
-    return (
-      <div class="prototype-floating-dock is-resting-pill" data-testid="prototype-floating-dock" data-dock-state="resting">
+    const restingDock = (
+      <div class={dockClassName + ' is-resting-pill'} style={dockPositionStyle} data-testid="prototype-floating-dock" data-dock-state="resting">
         <button
           type="button"
           class="prototype-dock-resting-pill"
@@ -265,6 +281,7 @@ export function PrototypeFloatingStateDock({
         </button>
       </div>
     );
+    return typeof document !== 'undefined' ? createPortal(restingDock, document.body) : restingDock;
   }
 
   const contextMenuState = contextStateId ? stateById.get(contextStateId) : undefined;
@@ -272,9 +289,9 @@ export function PrototypeFloatingStateDock({
     ? logicEdges(contextMenuState.id).length > 0
     : false;
 
-  return (
+  const expandedDock = (
     <>
-      <section class={'prototype-floating-dock is-expanded' + (flowGraphOpen ? ' is-graph-open' : '')} data-testid="prototype-floating-dock" data-dock-state="expanded" aria-label="Prototype State Dock"
+      <section class={dockClassName + ' is-expanded' + (flowGraphOpen ? ' is-graph-open' : '')} style={dockPositionStyle} data-testid="prototype-floating-dock" data-dock-state="expanded" aria-label="Prototype State Dock"
         onKeyDownCapture={(event) => handleDockKeyDown(event as unknown as KeyboardEvent)}>
       {safePath.length > 0 && (
         <nav class="prototype-dock-breadcrumb" aria-label="Prototype state path">
@@ -327,7 +344,7 @@ export function PrototypeFloatingStateDock({
         </div>
       </div>
       </section>
-      {contextMenuState && typeof document !== 'undefined' && createPortal(
+      {contextMenuState && (
         <div
           class="prototype-dock-context-menu"
           role="menu"
@@ -339,9 +356,9 @@ export function PrototypeFloatingStateDock({
           <button type="button" role="menuitem" disabled={scope.initialStateId === contextMenuState.id} onClick={() => { setContextStateId(null); onSetInitialState(contextMenuState.id); }}>Jadikan Initial State</button>
           {contextMenuHasLogic && <button type="button" role="menuitem" onClick={() => { setContextStateId(null); onOpenCustomLogic(contextMenuState.id); }}>Buka X-Ray Logic</button>}
           <button type="button" role="menuitem" disabled={states.length <= 1} onClick={() => { setContextStateId(null); onDeleteState(contextMenuState.id); }}>Hapus</button>
-        </div>,
-        document.body,
+        </div>
       )}
     </>
   );
+  return typeof document !== 'undefined' ? createPortal(expandedDock, document.body) : expandedDock;
 }
