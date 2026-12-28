@@ -321,7 +321,7 @@ export function PrototypeFloatingStateDock({
           <div class="prototype-dock-add-wrap">
             <button
               type="button"
-              class="prototype-dock-action-button prototype-dock-add-button"
+              class="prototype-dock-add-button"
               data-testid="prototype-dock-add"
               aria-label="Add prototype state or branch"
               aria-expanded={quickAddOpen}
