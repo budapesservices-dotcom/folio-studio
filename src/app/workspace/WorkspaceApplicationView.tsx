@@ -10,7 +10,6 @@ import { LayersPanel } from './LayersPanel';
 import { MainCanvasWindow } from './CanvasWindows';
 import { PagesRackPanel } from './PagesRackPanel';
 import { MemoComponentRackPanel } from './ComponentRackPanel';
-import { StatusBar } from './StatusBar';
 import { WorkspaceInspectorHost } from './WorkspaceInspectorHost';
 import { WorkspaceSecondaryWindowsHost } from './WorkspaceSecondaryWindowsHost';
 import { WorkspaceShellOverlays } from './WorkspaceShellOverlays';
@@ -570,19 +569,6 @@ export function WorkspaceApplicationView({ workspace }: WorkspaceApplicationView
         onCancelRename={() => componentMaster.setRenamingComponentId(null)} onDuplicateComponent={componentMaster.duplicateComponent}
         onDeleteComponent={(component) => { void componentMaster.deleteComponent(component); }}
         onToggleNodeLogic={(component) => designSystem.toggleComponentNodeLogic(component)}
-      />
-
-      <StatusBar
-        layerCount={activeDocument.nodes.length}
-        documentWidth={activeDocument.width}
-        documentHeight={activeDocument.height}
-        isHydrating={isHydrating}
-        saveStatus={fileLifecycle.saveStatus}
-        componentSaveStatus={componentMaster.componentSaveStatus}
-        componentSaveError={componentMaster.componentSaveError}
-        componentCleanupPending={componentMaster.componentCleanupPending}
-        onRetryComponentSave={componentMaster.retryComponentCanvasSave}
-        onRetryComponentCleanup={() => { void componentMaster.retryComponentBufferCleanup(); }}
       />
 
       <WorkspaceShellOverlays
