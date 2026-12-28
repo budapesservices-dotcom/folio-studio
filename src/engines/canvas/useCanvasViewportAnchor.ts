@@ -5,7 +5,6 @@ interface UseCanvasViewportAnchorOptions {
   workspace: string;
   documentId: string;
   docWidth: number;
-  docHeight: number;
   zoom: number;
   pan: { x: number; y: number };
   scrollAreaRef: RefObject<HTMLDivElement>;
@@ -20,7 +19,6 @@ interface ViewportAnchorSnapshot {
   panY: number;
   documentId: string;
   docWidth: number;
-  docHeight: number;
   zoom: number;
 }
 
@@ -41,7 +39,6 @@ export function useCanvasViewportAnchor({
   workspace,
   documentId,
   docWidth,
-  docHeight,
   zoom,
   pan,
   scrollAreaRef,
@@ -71,7 +68,6 @@ export function useCanvasViewportAnchor({
       !previous ||
       previous.documentId !== documentId ||
       previous.docWidth !== docWidth ||
-      previous.docHeight !== docHeight ||
       previous.zoom !== zoom
     ) {
       anchorRef.current = {
@@ -81,7 +77,6 @@ export function useCanvasViewportAnchor({
         panY: pan.y,
         documentId,
         docWidth,
-        docHeight,
         zoom,
       };
       return;
@@ -94,7 +89,7 @@ export function useCanvasViewportAnchor({
       panX: pan.x,
       panY: pan.y,
     };
-  }, [isCanvasWorkspace, documentId, docWidth, docHeight, zoom, pan.x, pan.y]);
+  }, [isCanvasWorkspace, documentId, docWidth, zoom, pan.x, pan.y]);
 
   useLayoutEffect(() => {
     if (!isCanvasWorkspace || !onPanChangeRef.current) return;
@@ -126,7 +121,6 @@ export function useCanvasViewportAnchor({
             panY: panRef.current.y,
             documentId,
             docWidth,
-            docHeight,
             zoom,
           };
           return;
@@ -181,7 +175,7 @@ export function useCanvasViewportAnchor({
       if (releaseFrame) window.cancelAnimationFrame(releaseFrame);
       if (settleFrame) window.cancelAnimationFrame(settleFrame);
     };
-  }, [isCanvasWorkspace, documentId, docWidth, docHeight, zoom, scrollAreaRef, svgRef]);
+  }, [isCanvasWorkspace, documentId, docWidth, zoom, scrollAreaRef, svgRef]);
 
   return isAdjusting;
 }

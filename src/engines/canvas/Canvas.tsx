@@ -637,7 +637,6 @@ export function Canvas({
     workspace,
     documentId: document.id,
     docWidth: effectiveDocWidth,
-    docHeight: effectiveDocHeight,
     zoom,
     pan,
     scrollAreaRef,
