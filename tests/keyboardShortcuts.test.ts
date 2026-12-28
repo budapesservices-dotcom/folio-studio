@@ -64,8 +64,15 @@ describe('keyboardShortcuts catalog and logic', () => {
     const section = STUDIO_KEYBOARD_SHORTCUTS.find((s) => s.workspace === 'main' && s.toolId === 'section');
     expect(section?.scopeNote).toBe('Page studio only');
 
-    const curvature = STUDIO_KEYBOARD_SHORTCUTS.find((s) => s.workspace === 'component' && s.toolId === 'curvature');
-    expect(curvature?.scopeNote).toBe('Vector studio only');
+    const curvatureMain = STUDIO_KEYBOARD_SHORTCUTS.find((s) => s.workspace === 'main' && s.toolId === 'curvature');
+    const curvatureComponent = STUDIO_KEYBOARD_SHORTCUTS.find((s) => s.workspace === 'component' && s.toolId === 'curvature');
+    expect(curvatureMain).toBeDefined();
+    expect(curvatureComponent).toBeDefined();
+    expect(curvatureMain?.scopeNote).toBeUndefined();
+    expect(curvatureComponent?.scopeNote).toBeUndefined();
+
+    const anchorPoint = STUDIO_KEYBOARD_SHORTCUTS.find((s) => s.workspace === 'component' && s.toolId === 'anchor-point');
+    expect(anchorPoint?.scopeNote).toBe('Vector studio only');
 
     const penMain = STUDIO_KEYBOARD_SHORTCUTS.find((s) => s.workspace === 'main' && s.toolId === 'pen');
     expect(penMain?.scopeNote).toBeUndefined();
