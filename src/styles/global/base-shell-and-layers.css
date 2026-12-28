@@ -103,11 +103,10 @@ button:focus-visible, input:focus-visible, textarea:focus-visible { outline: 2px
   height: 100%;
   min-height: 560px;
   grid-template-columns: 58px var(--layers-panel-width) minmax(320px, 1fr) var(--inspector-panel-width);
-  grid-template-rows: 56px minmax(0, 1fr) 27px;
+  grid-template-rows: 56px minmax(0, 1fr);
   grid-template-areas:
     "toolbar toolbar toolbar toolbar"
-    "tools layers workspace inspector"
-    "footer footer footer footer";
+    "tools layers workspace inspector";
   background: var(--chrome-deep);
 }
 .app-shell.is-resizing-panel {
