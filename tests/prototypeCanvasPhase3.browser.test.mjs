@@ -272,6 +272,7 @@ async function mountBoundActiveTargetScene(browser, settings) {
     maskBackground.setAttribute('fill', '#ffffff');
     const maskIndicator = document.createElementNS(ns, 'g');
     maskIndicator.setAttribute('data-mask-base-id', options.indicator.id);
+    maskIndicator.setAttribute('data-folio-mask-base-shape', 'true');
     const maskCircle = document.createElementNS(ns, 'circle');
     maskCircle.setAttribute('cx', String(options.indicator.x + options.indicator.width / 2));
     maskCircle.setAttribute('cy', String(options.indicator.y + options.indicator.height / 2));
