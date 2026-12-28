@@ -219,7 +219,7 @@ export const penTool: CanvasToolHandler = {
   },
   onPointerUp(event, context): CanvasToolTransition {
     const session = context.session;
-    if (!session || session.kind !== 'pen-draft' || session.mode !== 'pen') return {};
+    if (!isPenDraftSession(session, 'pen')) return {};
     if (session.pointerId !== event.pointerId) return {};
     return {
       session: { ...session, draggingHandle: false, pointerId: null, cursor: event.point },
@@ -233,7 +233,7 @@ export const penTool: CanvasToolHandler = {
   },
   onKeyDown(event, context): CanvasToolTransition {
     const session = context.session;
-    if (!session || session.kind !== 'pen-draft' || session.mode !== 'pen') return {};
+    if (!isPenDraftSession(session, 'pen')) return {};
     if (event.key === 'Enter') {
       return finalizePenDraft(session, false, context);
     }
@@ -349,7 +349,7 @@ export const curvatureTool: CanvasToolHandler = {
   },
   onKeyDown(event, context): CanvasToolTransition {
     const session = context.session;
-    if (!session || session.kind !== 'pen-draft' || session.mode !== 'curvature') return {};
+    if (!isPenDraftSession(session, 'curvature')) return {};
     if (event.key === 'Enter') {
       return session.points.length >= 2 ? finalizePenDraft(session, false, context) : { session: null, preventDefault: true };
     }
