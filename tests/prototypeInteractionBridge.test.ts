@@ -220,7 +220,7 @@ describe('Prototype Active Target binding interaction dispatch', () => {
       initialStateId: 'base',
       states: {
         base: { id: 'base', name: 'Base', layer: 'base', propertyOverrides: {}, addedNodeIds: [], graphPosition: { x: 0, y: 0 } },
-        manual: { id: 'Manual edge target', name: 'Manual', layer: 'modifier', propertyOverrides: {}, addedNodeIds: [], graphPosition: { x: 180, y: 0 } },
+        manual: { id: 'manual', name: 'Manual', layer: 'modifier', propertyOverrides: {}, addedNodeIds: [], graphPosition: { x: 180, y: 0 } },
         automatic: { id: 'automatic', name: 'Automatic', layer: 'modifier', propertyOverrides: {}, addedNodeIds: [], graphPosition: { x: 360, y: 0 } },
       },
       transitions: {
