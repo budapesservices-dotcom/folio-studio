@@ -297,6 +297,13 @@ function applyPrototypeScopeMutation(
     else delete next.followActiveTarget;
     return next;
   }
+  if (mutation.type === 'scope.active-target-bindings.set') {
+    if (mutation.bindings && mutation.bindings.some((binding) => !current.states[binding.targetStateId])) return null;
+    const next = { ...current };
+    if (mutation.bindings && mutation.bindings.length > 0) next.activeTargetBindings = mutation.bindings;
+    else delete next.activeTargetBindings;
+    return next;
+  }
   if (mutation.type === 'scope.mouse-tracking.set') {
     const next = { ...current };
     if (mutation.config) next.mouseTracking = mutation.config;
@@ -394,14 +401,19 @@ function applyPrototypeScopeMutation(
       const animationBindings = Object.fromEntries(
         Object.entries(current.animationBindings ?? {}).filter(([, binding]) => binding.stateId !== mutation.stateId),
       );
+      const activeTargetBindings = (current.activeTargetBindings ?? [])
+        .filter((binding) => binding.targetStateId !== mutation.stateId);
       let parentInheritance = current.parentInheritance;
       if (parentInheritance?.stateMap) {
         const stateMap = Object.fromEntries(Object.entries(parentInheritance.stateMap)
           .filter(([, childStateId]) => childStateId !== mutation.stateId));
         parentInheritance = { ...parentInheritance, stateMap };
       }
-      return { ...current, states, transitions, animationBindings, parentInheritance,
+      const next = { ...current, states, transitions, animationBindings, parentInheritance,
         initialStateId: current.initialStateId === mutation.stateId ? Object.keys(states)[0] : current.initialStateId };
+      if (activeTargetBindings.length > 0) next.activeTargetBindings = activeTargetBindings;
+      else delete next.activeTargetBindings;
+      return next;
     }
     case 'initial.set':
       return existing.layer === 'base' ? { ...current, initialStateId: mutation.stateId } : null;
