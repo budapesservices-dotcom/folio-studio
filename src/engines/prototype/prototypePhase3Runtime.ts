@@ -421,7 +421,7 @@ export function attachPrototypePhase3Runtime(
   const updateObservedTarget = () => {
     if (!indicatorNodeId || !resizeObserver) return;
     const ids = collectScopeNodeIds(root, componentInstancePath);
-    const nextTargetId = resolvePrototypeActiveTargetNodeId(scope, activeStateId, ids);
+    const nextTargetId = resolvePrototypeActiveTargetNodeId(scope, activeStateId, ids, activeTargetNodeOverride);
     const next = nextTargetId ? findNodeElement(root, nextTargetId, componentInstancePath) : null;
     if (observedTarget === next) return;
     if (observedTarget) resizeObserver.unobserve(observedTarget);
