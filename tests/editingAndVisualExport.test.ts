@@ -389,8 +389,13 @@ describe('editing bug fixes, Frame clipContent, atomic undo, and visual SVG expo
       },
     );
 
-    // Exercise the same geometry scaler used by resize interactions, then carry
-    // the resulting node through move and rotation fields used by Canvas transforms.
+    // Exercise the actual MainCanvasCommandClient transforms: one geometry-aware
+    // resize, then a native move + rotate transaction on the same PathNode.
+    const project = createInitialProject('Curvature Export Round Trip');
+    const store = createCanonicalEditorStore(createEditorState(project));
+    const client = createMainCanvasCommandClient(store);
+    expect(client.createNodes([initial], 'Create Curvature path').status).toBe('applied');
+
     const scaled = scalePathNodeGeometry(
       initial,
       initial.x + 12,
@@ -399,12 +404,19 @@ describe('editing bug fixes, Frame clipContent, atomic undo, and visual SVG expo
       initial.height * 1.5,
       1.5,
     );
-    const transformed: PathNode = {
+    expect(client.transformNodes([scaled], 'Scale Curvature path').status).toBe('applied');
+    const movedAndRotated: PathNode = {
       ...scaled,
       x: scaled.x + 26,
       y: scaled.y + 14,
       rotation: 27,
     };
+    expect(client.transformNodes([movedAndRotated], 'Move and rotate Curvature path').status).toBe('applied');
+
+    const exportProject = store.getSnapshot().editorState.project;
+    const page = exportProject.pages[0];
+    const document = page.document;
+    const transformed = document.nodes.find((node) => node.id === initial.id) as PathNode;
     const pathD = serializePathPointsToSvgD(transformed.points, transformed.closed);
 
     expect(transformed.pathKind).toBe('curvature');
@@ -412,16 +424,6 @@ describe('editing bug fixes, Frame clipContent, atomic undo, and visual SVG expo
     expect(transformed.y).toBeGreaterThan(initial.y);
     expect(transformed.rotation).toBe(27);
     expect(transformed.points.some((point) => point.handleIn || point.handleOut)).toBe(true);
-
-    const project = createInitialProject('Curvature Export Round Trip');
-    const page = project.pages[0];
-    const document = { ...page.document, nodes: [transformed] };
-    const exportProject = {
-      ...project,
-      pages: project.pages.map((candidate) =>
-        candidate.id === page.id ? { ...candidate, document } : candidate,
-      ),
-    };
 
     const svg = serializeDocumentToSvgString(document, exportProject.components);
     expect(svg).toContain(pathD);
