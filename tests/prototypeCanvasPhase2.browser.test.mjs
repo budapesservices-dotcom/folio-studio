@@ -437,6 +437,31 @@ describe('Prototype Canvas Phase 2 — real Chromium end-to-end', () => {
       await openSeededApp(browser, vite);
       await browser.click('[data-testid="prototype-canvas-toggle"]');
       await waitFor(browser, '!!document.querySelector("[data-testid=prototype-flow-toggle]")', 'lazy Prototype Canvas toolbar controls');
+      await waitFor(browser, 'getComputedStyle(document.querySelector("[data-testid=prototype-floating-dock]")).position === "fixed"', 'Prototype State Dock pinned to workspace viewport');
+      const dockViewportEvidence = await browser.evaluate('() => {
+        const dock = document.querySelector("[data-testid=prototype-floating-dock]");
+        const scrollArea = document.querySelector(".canvas-scroll-area.has-workspace-overlay");
+        if (!dock || !scrollArea) return null;
+        const dockRect = dock.getBoundingClientRect();
+        const viewportRect = scrollArea.getBoundingClientRect();
+        const visibleLeft = Math.max(0, viewportRect.left);
+        const visibleRight = Math.min(window.innerWidth, viewportRect.right);
+        const visibleBottom = Math.min(window.innerHeight, viewportRect.bottom);
+        return {
+          position: getComputedStyle(dock).position,
+          leftMargin: dockRect.left - visibleLeft,
+          rightMargin: visibleRight - dockRect.right,
+          bottomGap: visibleBottom - dockRect.bottom,
+        };
+      }');
+      if (!dockViewportEvidence
+        || dockViewportEvidence.position !== 'fixed'
+        || dockViewportEvidence.leftMargin < 22
+        || dockViewportEvidence.rightMargin < 22
+        || Math.abs(dockViewportEvidence.bottomGap - 10) > 1) {
+        throw new Error('Prototype State Dock must stay pinned inside the visible workspace with side margins: ' + JSON.stringify(dockViewportEvidence));
+      }
+      console.info('[Prototype Dock viewport anchor] ' + JSON.stringify(dockViewportEvidence));
       await browser.evaluate(`(() => {
         const target = document.querySelector('[data-testid="prototype-flow-toggle"]');
         window.__prototypeFlowInputTrace = [];
@@ -465,7 +490,7 @@ describe('Prototype Canvas Phase 2 — real Chromium end-to-end', () => {
       console.info('[PRECLICK] ' + JSON.stringify(await browser.evaluate(`(() => {
         const button = document.querySelector('[data-testid="prototype-flow-toggle"]');
         const dock = button?.closest('.prototype-floating-dock');
-        const panel = button?.closest('.prototype-canvas-panel');
+        const panel = document.querySelector('.prototype-canvas-panel');
         const artboard = panel?.querySelector('.prototype-dock-active-artboard');
         const rect = button?.getBoundingClientRect();
         const point = rect ? { x: rect.left + rect.width / 2, y: rect.top + rect.height / 2 } : null;
