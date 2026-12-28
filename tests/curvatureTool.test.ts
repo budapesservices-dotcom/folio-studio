@@ -153,20 +153,28 @@ describe('Curvature Tool — draft isolation and interaction contract', () => {
       makePointer({ point: { x: 120, y: 140 }, detail: 2 }),
       makeContext(penDraft),
     );
-    expect(penDoubleClick.createNodes).toBeUndefined();
-    expect(asDraft(penDoubleClick.session ?? null).mode).toBe('pen');
-    expect(curvatureDoubleClick.createNodes).toBeUndefined();
-    expect(asDraft(curvatureDoubleClick.session ?? null).mode).toBe('curvature');
+    // Pointer-down from another tool must not replace or finalize the foreign draft.
+    expect(penDoubleClick).toEqual({});
+    expect(curvatureDoubleClick).toEqual({});
+    expect(penDraft.mode).toBe('pen');
+    expect(penDraft.points).toHaveLength(1);
+    expect(curvatureDraft.mode).toBe('curvature');
+    expect(curvatureDraft.rawCurvaturePoints).toHaveLength(1);
 
-    // Starting the other tool starts a fresh draft, never appends to the foreign one.
-    expect(asDraft(curvature.onPointerDown(
+    // Starting another tool while a draft is active is a no-op; ownership stays
+    // with the tool that created the draft until it commits or cancels it.
+    expect(curvature.onPointerDown(
       makePointer({ point: { x: 300, y: 300 } }),
       makeContext(penDraft),
-    ).session ?? null).rawCurvaturePoints).toHaveLength(1);
-    expect(asDraft(pen.onPointerDown(
+    )).toEqual({});
+    expect(penDraft.mode).toBe('pen');
+    expect(penDraft.points).toHaveLength(1);
+    expect(pen.onPointerDown(
       makePointer({ point: { x: 300, y: 300 } }),
       makeContext(curvatureDraft),
-    ).session ?? null).points).toHaveLength(1);
+    )).toEqual({});
+    expect(curvatureDraft.mode).toBe('curvature');
+    expect(curvatureDraft.rawCurvaturePoints).toHaveLength(1);
 
     const penCancel = pen.onPointerCancel(makePointer(), makeContext(penDraft));
     const curvatureCancel = curvature.onPointerCancel(makePointer(), makeContext(curvatureDraft));
