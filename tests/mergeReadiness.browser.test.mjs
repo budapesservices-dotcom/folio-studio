@@ -2297,7 +2297,7 @@ describe('Folio Merge Readiness browser QA regressions (WEB-01..WEB-14 + SVG)', 
         await waitForStudioHydrated(browser, '.app-shell');
         await waitUntil(
           'initial project autosave',
-          () => browser.evaluate(`Boolean(document.querySelector('.app-shell')?.getAttribute('data-test-save-status')==='saved')`),
+          () => browser.evaluate(`Boolean(document.querySelector('.app-shell')?.getAttribute('data-save-status')==='saved')`),
           Boolean,
         );
 
