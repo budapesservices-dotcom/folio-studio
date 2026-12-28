@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
-import { createInitialProject } from '../src/core/document/factory';
-import type { AssetReference, FolioProject } from '../src/core/document/types';
+import { createInitialProject, createVectorPathNode } from '../src/core/document/factory';
+import type { AssetReference, FolioProject, PathNode } from '../src/core/document/types';
 import { openProjectFile } from '../src/app/projectFileActions';
 import {
   assertAssetMagicBytes,
@@ -112,6 +112,62 @@ describe('FOLIO Safe Archive — ZIP header and allowlist enforcement', () => {
     expect(imported.metadata.id).toBe(fixture.project.metadata.id);
     expect(imported.assets[0].sha256).toBe(fixture.assetHash);
     expect(imported.assets[0].source).toMatch(/^data:image\/png;base64,/);
+  });
+
+  it('round-trips Curvature path kind, cubic handles, closure, and fill through a .flop archive', async () => {
+    const project = createInitialProject('Curvature .flop Round Trip');
+    const curvaturePath = createVectorPathNode(
+      [
+        {
+          id: 'curvature-anchor-1',
+          x: 0,
+          y: 20,
+          pointType: 'smooth',
+          handleOut: { x: 24, y: 8 },
+        },
+        {
+          id: 'curvature-anchor-2',
+          x: 80,
+          y: 20,
+          pointType: 'corner',
+          handleIn: { x: 62, y: 12 },
+        },
+        {
+          id: 'curvature-anchor-3',
+          x: 42,
+          y: 90,
+          pointType: 'smooth',
+          handleIn: { x: 48, y: 68 },
+          handleOut: { x: 34, y: 108 },
+        },
+      ],
+      {
+        id: 'curvature-flop-round-trip',
+        name: 'Curvature Round Trip',
+        closed: true,
+        pathKind: 'curvature',
+        fill: '#14B8A6',
+        stroke: '#0F172A',
+        strokeWidth: 2.5,
+      },
+    );
+    project.pages[0].document.nodes.push(curvaturePath);
+
+    const bytes = await serializeProjectToFlopZip(project);
+    const restored = await parseFlopZipArchive(bytes);
+    const restoredNode = restored.pages[0].document.nodes.find(
+      (node) => node.id === curvaturePath.id,
+    ) as PathNode | undefined;
+
+    expect(restoredNode).toBeDefined();
+    expect(restoredNode?.pathKind).toBe('curvature');
+    expect(restoredNode?.closed).toBe(true);
+    expect(restoredNode?.style.fill).toBe('#14B8A6');
+    expect(restoredNode?.style.stroke).toBe('#0F172A');
+    expect(restoredNode?.style.strokeWidth).toBe(2.5);
+    expect(restoredNode?.points).toEqual(curvaturePath.points);
+    expect(restoredNode?.points[0].handleOut).toEqual({ x: 24, y: 8 });
+    expect(restoredNode?.points[1].handleIn).toEqual({ x: 62, y: 12 });
   });
 
   it.each([
