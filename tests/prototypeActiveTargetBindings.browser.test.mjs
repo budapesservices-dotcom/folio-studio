@@ -159,25 +159,44 @@ describe('Prototype Active Target Inspector — real Chromium', () => {
       await waitFor(browser, '!!document.querySelector("[data-testid=prototype-state-inspector]")', 'State Inspector mount');
 
       await browser.evaluate(`(() => {
+        const activeTarget = document.querySelector('[data-testid="prototype-active-target-node"]');
+        activeTarget.value = 'nav-item-search';
+        activeTarget.dispatchEvent(new Event('change', { bubbles: true }));
+      })()`);
+      await browser.click('[data-testid="prototype-follow-enabled"]');
+      await waitFor(browser,
+        'document.querySelector("[data-testid=prototype-follow-enabled]")?.checked === false',
+        'switch to pill-less mode');
+      await browser.click('[data-testid="prototype-follow-enabled"]');
+      await waitFor(browser,
+        'document.querySelector("[data-testid=prototype-follow-enabled]")?.checked === true',
+        're-enable Follow Active Target');
+
+      await browser.evaluate(`(() => {
         const setSelect = (selector, value) => {
           const element = document.querySelector(selector);
           if (!element) throw new Error('Missing Inspector field: ' + selector);
           element.value = value;
           element.dispatchEvent(new Event('change', { bubbles: true }));
         };
-        const activeTarget = document.querySelector('[data-testid="prototype-active-target-node"]');
-        activeTarget.value = 'nav-item-search';
-        activeTarget.dispatchEvent(new Event('change', { bubbles: true }));
-        const followToggle = document.querySelector('[data-testid="prototype-follow-enabled"]');
-        followToggle.click();
-        followToggle.click();
         setSelect('[data-testid="prototype-follow-indicator"]', 'nav-indicator-b');
-        document.querySelector('[data-testid="prototype-follow-preset-underline"]').click();
+      })()`);
+      await browser.click('[data-testid="prototype-follow-preset-underline"]');
+      await waitFor(browser,
+        'document.querySelector("[data-testid=prototype-follow-axis]")?.value === "x"',
+        'apply Underline preset');
+      await browser.evaluate(`() => {
+        const setSelect = (selector, value) => {
+          const element = document.querySelector(selector);
+          if (!element) throw new Error('Missing Inspector field: ' + selector);
+          element.value = value;
+          element.dispatchEvent(new Event('change', { bubbles: true }));
+        };
         setSelect('[data-testid="prototype-active-binding-item"]', 'nav-item-saved');
         setSelect('[data-testid="prototype-active-binding-state"]', 'gamma');
         setSelect('[data-testid="prototype-active-binding-trigger"]', 'click');
         document.querySelector('[data-testid="prototype-active-binding-add"]').click();
-      })()`);
+      })()`;
       await waitFor(browser,
         'document.querySelector("[data-testid=prototype-follow-axis]")?.value === "x" && document.querySelector("[data-testid=prototype-follow-enabled]")?.checked === true',
         'Underline preset is saved in Follow Active Target Inspector');
