@@ -427,13 +427,13 @@ describe('Prototype Canvas Phase 3 runtime (real Chromium)', () => {
     try {
       await installPreactRenderCounter(fixture.browser);
       const result = await mountBoundActiveTargetScene(fixture.browser, {
-        indicator: { id: 'nav-indicator', x: 40, y: 180, width: 24, height: 24 },
+        indicator: { id: 'nav-indicator', x: 40, y: 180, width: 24, height: 24, radius: 12 },
         nodes: [
           { id: 'nav-home', x: 50, y: 80, width: 100, height: 50, fill: '#555555' },
           { id: 'nav-search', x: 220, y: 80, width: 130, height: 50, fill: '#555555' },
           { id: 'nav-saved', x: 390, y: 80, width: 100, height: 50, fill: '#555555' },
           { id: 'nav-profile', x: 560, y: 80, width: 100, height: 50, fill: '#555555' },
-          { id: 'nav-indicator', x: 40, y: 180, width: 24, height: 24, fill: '#ff6b35' },
+          { id: 'nav-indicator', x: 40, y: 180, width: 24, height: 24, radius: 12, fill: '#ff6b35' },
         ],
         initialStateId: 'home',
         states: [
@@ -526,6 +526,7 @@ describe('Prototype Canvas Phase 3 runtime (real Chromium)', () => {
           search: { top: search.group.getBoundingClientRect().top, fill: search.rect.getAttribute('fill') },
           maskTransform: scene.maskIndicator.getAttribute('transform'),
           indicatorTransform: scene.indicator.group.getAttribute('transform'),
+          maskRadius: scene.maskIndicator.querySelector('[data-folio-mask-radius-target]')?.getAttribute('rx') ?? null,
           renderCount: window.__folioPhase3PreactRenderCount,
         };
       })()`);
@@ -543,6 +544,7 @@ describe('Prototype Canvas Phase 3 runtime (real Chromium)', () => {
       expect(evidence.home.fill).toBe('#555555');
       expect(evidence.search.fill).toBe('#ff6b35');
       expect(evidence.maskTransform).toBe(evidence.indicatorTransform);
+      expect(evidence.maskRadius).toBe('12');
       expect(evidence.renderCount).toBe(renderCountBeforeClick);
     } finally {
       await fixture.browser.evaluate('window.__folioActiveTargetScene && window.__folioActiveTargetScene.dispose()').catch(() => undefined);
