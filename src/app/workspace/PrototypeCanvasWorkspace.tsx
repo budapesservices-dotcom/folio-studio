@@ -342,9 +342,10 @@ export function PrototypeCanvasWorkspace({
     setSnapshotJob((current) => current?.stateId === stateId ? null : current);
   }, []);
 
+  const hasSourceBoard = Boolean(sourceBoard);
   const activeSnapshotCacheKey = activeStateId ? snapshotCacheKeys.get(activeStateId) : undefined;
   useEffect(() => {
-    if (!sourceBoard || showFlowGraph || !activeState || !activeSnapshotCacheKey) return;
+    if (!hasSourceBoard || showFlowGraph || !activeState || !activeSnapshotCacheKey) return;
     const liveSvg = Array.from(
       panelRef.current?.querySelectorAll<SVGSVGElement>('.prototype-canvas-artboard-svg') ?? [],
     ).find((svg) => svg.closest<HTMLElement>('[data-state-id]')?.dataset.stateId === activeStateId);
@@ -379,7 +380,7 @@ export function PrototypeCanvasWorkspace({
       onSnapshotCaptured(activeStateId, activeSnapshotCacheKey, null, geometry.mode, null);
     }
   }, [
-    sourceBoard,
+    hasSourceBoard,
     showFlowGraph,
     activeState,
     activeStateId,
@@ -390,7 +391,7 @@ export function PrototypeCanvasWorkspace({
   ]);
 
   useEffect(() => {
-    if (snapshotJob || !sourceBoard || showFlowGraph) return;
+    if (snapshotJob || !hasSourceBoard || showFlowGraph) return;
     const nextState = stateEntries.find((state) => {
       if (state.id === activeStateId) return false;
       const cacheKey = snapshotCacheKeys.get(state.id);
@@ -420,7 +421,7 @@ export function PrototypeCanvasWorkspace({
       cancelled = true;
       window.clearTimeout(handle);
     };
-  }, [uiMemory.dockExpanded, snapshotJob, sourceBoard, activeStateId, stateEntries, snapshotRecords, snapshotCacheKeys, showFlowGraph]);
+  }, [uiMemory.dockExpanded, snapshotJob, hasSourceBoard, activeStateId, stateEntries, snapshotRecords, snapshotCacheKeys, showFlowGraph]);
 
   useEffect(() => {
     if (snapshotJob && !stateEntries.some((state) => state.id === snapshotJob.stateId)) {
