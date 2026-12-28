@@ -55,6 +55,10 @@ export default function PrototypeStateGraph({
     originY: number;
   } | null>(null);
   const connectionSourceRef = useRef<string | null>(null);
+  const onConnectRef = useRef(onConnect);
+  onConnectRef.current = onConnect;
+  const onSelectEdgeRef = useRef(onSelectEdge);
+  onSelectEdgeRef.current = onSelectEdge;
   const viewportRef = useRef({ viewport, sharedCamera });
   viewportRef.current = { viewport, sharedCamera };
   const [connectionSourceId, setConnectionSourceId] = useState<string | null>(null);
@@ -198,42 +202,75 @@ export default function PrototypeStateGraph({
     panDragRef.current = null;
   };
 
-  const beginConnection = (
-    event: JSX.TargetedPointerEvent<HTMLButtonElement>,
-    sourceStateId: string,
-  ) => {
-    if (event.button !== 0 || !event.isPrimary || connectionSourceRef.current) return;
-    // The source button owns the gesture start. Stop it here so the shared
-    // Canvas cannot interpret the same press as a canvas selection or pan.
-    event.stopPropagation();
-    connectionSourceRef.current = sourceStateId;
-    setConnectionSourceId(sourceStateId);
-    setConnectionPointer(worldPoint(event.clientX, event.clientY));
-  };
+  useLayoutEffect(() => {
+    const stage = stageRef.current;
+    if (!stage) return;
 
-  const clearConnection = () => {
-    connectionSourceRef.current = null;
-    setConnectionSourceId(null);
-    setConnectionPointer(null);
-  };
+    // Native capture listeners keep Graph interactions independent from the
+    // Preact delegated input path used by the shared Main/Component Canvas.
+    const beginConnection = (event: PointerEvent) => {
+      if (event.button !== 0 || !event.isPrimary || connectionSourceRef.current) return;
+      const source = event.composedPath().find((entry): entry is HTMLButtonElement =>
+        entry instanceof HTMLButtonElement && entry.hasAttribute('data-prototype-connect-source'),
+      );
+      const sourceStateId = source?.dataset.prototypeConnectSource;
+      if (!sourceStateId) return;
+      connectionSourceRef.current = sourceStateId;
+      setConnectionSourceId(sourceStateId);
+      setConnectionPointer(worldPoint(event.clientX, event.clientY));
+    };
 
-  const finishConnection = (event: JSX.TargetedPointerEvent<HTMLDivElement>) => {
-    const sourceStateId = connectionSourceRef.current;
-    if (!sourceStateId) return;
-    const target = event.target instanceof Element
-      ? event.target.closest<HTMLButtonElement>('[data-prototype-connect-target]')
-      : null;
-    const targetStateId = target?.dataset.prototypeConnectTarget;
-    if (event.button === 0 && targetStateId && targetStateId !== sourceStateId) {
-      onConnect(sourceStateId, targetStateId);
-    }
-    clearConnection();
-  };
+    const moveConnection = (event: PointerEvent) => {
+      if (!connectionSourceRef.current) return;
+      setConnectionPointer(worldPoint(event.clientX, event.clientY));
+    };
+
+    const finishConnection = (event: PointerEvent) => {
+      const sourceStateId = connectionSourceRef.current;
+      if (!sourceStateId) return;
+      const target = event.composedPath().find((entry): entry is HTMLButtonElement =>
+        entry instanceof HTMLButtonElement && entry.hasAttribute('data-prototype-connect-target'),
+      );
+      const targetStateId = target?.dataset.prototypeConnectTarget;
+      if (event.type === 'pointerup' && event.button === 0 && targetStateId && targetStateId !== sourceStateId) {
+        onConnectRef.current(sourceStateId, targetStateId);
+      }
+      connectionSourceRef.current = null;
+      setConnectionSourceId(null);
+      setConnectionPointer(null);
+    };
+
+    const selectEdge = (event: MouseEvent) => {
+      if (event.button !== 0 && event.detail > 0) return;
+      const trigger = event.composedPath().find((entry): entry is HTMLButtonElement =>
+        entry instanceof HTMLButtonElement
+        && entry.classList.contains('prototype-graph-edge-inspector-trigger')
+        && entry.hasAttribute('data-edge-id'),
+      );
+      const edgeId = trigger?.dataset.edgeId;
+      if (edgeId) onSelectEdgeRef.current(edgeId);
+    };
+
+    stage.addEventListener('pointerdown', beginConnection, true);
+    stage.addEventListener('pointermove', moveConnection, true);
+    stage.addEventListener('pointerup', finishConnection, true);
+    stage.addEventListener('pointercancel', finishConnection, true);
+    stage.addEventListener('click', selectEdge, true);
+    return () => {
+      stage.removeEventListener('pointerdown', beginConnection, true);
+      stage.removeEventListener('pointermove', moveConnection, true);
+      stage.removeEventListener('pointerup', finishConnection, true);
+      stage.removeEventListener('pointercancel', finishConnection, true);
+      stage.removeEventListener('click', selectEdge, true);
+    };
+  }, []);
 
   useLayoutEffect(() => {
-    // If the pointer is released outside the graph stage, clear the transient
-    // connection gesture without swallowing the native Canvas event sequence.
-    const clearOutsideConnection = () => clearConnection();
+    const clearOutsideConnection = () => {
+      connectionSourceRef.current = null;
+      setConnectionSourceId(null);
+      setConnectionPointer(null);
+    };
     window.addEventListener('pointerup', clearOutsideConnection);
     window.addEventListener('pointercancel', clearOutsideConnection);
     return () => {
@@ -241,6 +278,7 @@ export default function PrototypeStateGraph({
       window.removeEventListener('pointercancel', clearOutsideConnection);
     };
   }, []);
+
 
 
   const adjustZoom = (delta: number, clientX?: number, clientY?: number) => {
@@ -313,14 +351,8 @@ export default function PrototypeStateGraph({
         style={sharedCamera ? { left: sharedGraphLeftInset + 'px' } : undefined}
         onPointerDown={handlePointerDown}
         onPointerMove={handlePointerMove}
-        onPointerUp={(event) => {
-          finishConnection(event);
-          finishPointer();
-        }}
-        onPointerCancel={() => {
-          clearConnection();
-          finishPointer();
-        }}
+        onPointerUp={finishPointer}
+        onPointerCancel={finishPointer}
         onWheel={(event) => {
           if (sharedCamera || (!event.ctrlKey && !event.metaKey)) return;
           event.preventDefault();
@@ -369,7 +401,6 @@ export default function PrototypeStateGraph({
               aria-label={`Open settings for transition ${edge.id}`}
               title="Configure transition"
               style={{ left: midpoint.x, top: midpoint.y }}
-              onClick={() => onSelectEdge(edge.id)}
             >
               <span aria-hidden="true" />
             </button>
@@ -414,7 +445,6 @@ export default function PrototypeStateGraph({
                   data-prototype-connect-source={state.id}
                   aria-label={`Create transition from ${state.name}`}
                   title="Drag to another state"
-                  onPointerDown={(event) => beginConnection(event, state.id)}
                 />
               </div>
             );
