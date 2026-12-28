@@ -413,9 +413,9 @@ export const MAIN_CANVAS_TOOL_GROUPS: readonly StudioToolGroup[] = [
   {
     id: 'vector',
     label: 'Vector',
-    description: 'Draw Bezier paths (Pen), Vector Brush (B), Vector Eraser (E), Paint Bucket (J), Pencil (N), or Shape Builder (Shift+M).',
+    description: 'Draw Bezier paths with Pen (P), Curvature (U), Pencil (N), Vector Brush (B), Vector Eraser (E), Paint Bucket (J), or Shape Builder (Shift+M).',
     icon: 'pen',
-    tools: ['pen', 'pencil', 'brush', 'eraser', 'paint-bucket', 'shape-builder'],
+    tools: ['pen', 'pencil', 'curvature', 'brush', 'eraser', 'paint-bucket', 'shape-builder'],
     workspaces: ['main'],
   },
   {
