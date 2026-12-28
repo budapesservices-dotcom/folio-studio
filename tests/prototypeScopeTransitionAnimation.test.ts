@@ -67,6 +67,27 @@ describe('Prototype Scope imperative transition samples', () => {
     expect(sample.text).toBeUndefined();
   });
 
+  it('animates the previous and next active items together in one sample frame', () => {
+    const home = { ...node(), id: 'nav-home', x: 0, y: 20 };
+    const search = { ...node(), id: 'nav-search', x: 100, y: 20 };
+    const saved = { ...node(), id: 'nav-saved', x: 200, y: 20 };
+    const profile = { ...node(), id: 'nav-profile', x: 300, y: 20 };
+    const document = { id: 'doc', width: 500, height: 300, nodes: [home, search, saved, profile] } as FolioDocument;
+    const from = state('home', {
+      'nav-home': { y: 8, fill: '#ff0000' },
+    });
+    const to = state('search', {
+      'nav-search': { y: 8, fill: '#ff0000' },
+    });
+    const tracks = createPrototypeScopeAnimationTracks(document, from, to);
+    expect(tracks.map((track) => track.nodeId).sort()).toEqual(['nav-home', 'nav-search']);
+    const sample = samplePrototypeScopeAnimationTracks(tracks, 0.5, 0.5);
+    expect(sample['nav-home'].transformChannels?.translateY).toBeCloseTo(-6);
+    expect(sample['nav-search'].transformChannels?.translateY).toBeCloseTo(-6);
+    expect(sample['nav-home'].fill).toBe('#800000');
+    expect(sample['nav-search'].fill).toBe('#800000');
+  });
+
   it('does not allocate override entries for unchanged nodes', () => {
     const a = node();
     const b = { ...node(), id: 'untouched', x: 200 };
