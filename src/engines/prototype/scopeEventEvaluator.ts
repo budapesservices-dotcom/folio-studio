@@ -77,9 +77,10 @@ export function resolvePrototypeActiveTargetBinding(
       a.binding.targetStateId.localeCompare(b.binding.targetStateId));
   for (const candidate of candidates) {
     const targetState = scope.states[candidate.binding.targetStateId];
-    // Hover/focus keep the established reversible base -> modifier contract.
-    if (trigger !== 'click' &&
-        (scope.states[currentStateId].layer !== 'base' || targetState.layer !== 'modifier')) continue;
+    // Hover/focus are temporary modifiers of the current state. The dispatcher
+    // stores the exact origin state and restores it on pointerLeave/blur, so this
+    // remains reversible even when the committed selection is already a modifier.
+    if (trigger !== 'click' && targetState.layer !== 'modifier') continue;
     return {
       binding: candidate.binding,
       fromStateId: currentStateId,
