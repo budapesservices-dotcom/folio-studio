@@ -57,8 +57,6 @@ export default function PrototypeStateGraph({
   const connectionSourceRef = useRef<string | null>(null);
   const onConnectRef = useRef(onConnect);
   onConnectRef.current = onConnect;
-  const onSelectEdgeRef = useRef(onSelectEdge);
-  onSelectEdgeRef.current = onSelectEdge;
   const viewportRef = useRef({ viewport, sharedCamera });
   viewportRef.current = { viewport, sharedCamera };
   const [connectionSourceId, setConnectionSourceId] = useState<string | null>(null);
@@ -283,36 +281,15 @@ export default function PrototypeStateGraph({
       setConnectionPointer(null);
     };
 
-    const selectEdge = (event: MouseEvent) => {
-      if (event.button !== 0 && event.detail > 0) return;
-      // Resolve from coordinates first so a captured/retargeted native event
-      // still activates the small midpoint control actually under the cursor.
-      const pointTrigger = Number.isFinite(event.clientX) && Number.isFinite(event.clientY)
-        ? document.elementFromPoint(event.clientX, event.clientY)
-          ?.closest<HTMLButtonElement>('.prototype-graph-edge-inspector-trigger[data-edge-id]')
-        : null;
-      const pathTrigger = event.composedPath().find((entry): entry is HTMLButtonElement =>
-        entry instanceof HTMLButtonElement
-        && entry.classList.contains('prototype-graph-edge-inspector-trigger')
-        && entry.hasAttribute('data-edge-id'),
-      );
-      const trigger = pointTrigger ?? pathTrigger;
-      const edgeId = trigger?.dataset.edgeId ?? null;
-      recordGraphInput(event, { edgeId });
-      if (edgeId) onSelectEdgeRef.current(edgeId);
-    };
-
     stage.addEventListener('pointerdown', beginConnection, true);
     stage.addEventListener('pointermove', moveConnection, true);
     stage.addEventListener('pointerup', finishConnection, true);
     stage.addEventListener('pointercancel', finishConnection, true);
-    stage.addEventListener('click', selectEdge, true);
     return () => {
       stage.removeEventListener('pointerdown', beginConnection, true);
       stage.removeEventListener('pointermove', moveConnection, true);
       stage.removeEventListener('pointerup', finishConnection, true);
       stage.removeEventListener('pointercancel', finishConnection, true);
-      stage.removeEventListener('click', selectEdge, true);
     };
   }, []);
 
@@ -452,6 +429,10 @@ export default function PrototypeStateGraph({
               aria-label={`Open settings for transition ${edge.id}`}
               title="Configure transition"
               style={{ left: midpoint.x, top: midpoint.y }}
+              onClick={(event) => {
+                event.stopPropagation();
+                onSelectEdge(edge.id);
+              }}
             >
               <span aria-hidden="true" />
             </button>
