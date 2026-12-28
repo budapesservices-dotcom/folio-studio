@@ -844,7 +844,7 @@ describe('Prototype Phase 3 universal Active Target integration (real Chromium)'
         const indicator = stage.wrappers.get('indicator');
         const bounds = indicator.getBoundingClientRect();
         const visibleTransform = indicator.querySelector('.canvas-node').getAttribute('transform');
-        const maskTransform = stage.root.querySelector('[data-mask-base-id="indicator"]').getAttribute('transform');
+        const maskTransform = stage.root.querySelector('mask [data-mask-base-id="indicator"]')?.getAttribute('transform') ?? null;
         const sample = stage.frameRecords.find((frame) =>
           frame['nav-1']?.transformChannels && frame['nav-2']?.transformChannels &&
           frame['nav-1']?.fill && frame['nav-2']?.fill
@@ -910,7 +910,7 @@ describe('Prototype Phase 3 universal Active Target integration (real Chromium)'
         const indicator = stage.wrappers.get('indicator');
         const bounds = indicator.getBoundingClientRect();
         const visibleRadius = indicator.querySelector('[data-folio-anim-radius-target="true"]')?.getAttribute('rx');
-        const maskRadius = stage.root.querySelector('[data-mask-base-id="indicator"] [data-folio-anim-radius-target="true"]')?.getAttribute('rx');
+        const maskRadius = stage.root.querySelector('mask [data-mask-base-id="indicator"] [data-folio-anim-radius-target="true"]')?.getAttribute('rx');
         const maskTransform = stage.root.querySelector('[data-mask-base-id="indicator"]')?.getAttribute('transform');
         const visibleTransform = indicator.querySelector('.canvas-node')?.getAttribute('transform');
         return {
