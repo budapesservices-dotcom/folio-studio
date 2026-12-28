@@ -78,13 +78,21 @@ export function validatePrototypeScopeUpdatePayload(
       return invalid('INVALID_PAYLOAD', 'The Follow Active Target configuration is malformed.');
     }
   } else if (kind === 'scope.active-target-bindings.set') {
-    if (!hasOnlyKeys(mutation, ['type', 'bindings']) ||
-        !(mutation.bindings === null || (
-          Array.isArray(mutation.bindings) &&
-          mutation.bindings.length <= 128 &&
-          mutation.bindings.every(isPrototypeActiveTargetBinding)
-        ))) {
-      return invalid('INVALID_PAYLOAD', 'Active target bindings must be null or a bounded list of valid item-to-state mappings.');
+    const bindings = mutation.bindings;
+    const seenBindingKeys = new Set<string>();
+    const bindingsValid = bindings === null || (
+      Array.isArray(bindings) &&
+      bindings.length <= 128 &&
+      bindings.every((binding) => {
+        if (!isPrototypeActiveTargetBinding(binding)) return false;
+        const key = binding.itemNodeId + '\\0' + (binding.trigger ?? 'click');
+        if (seenBindingKeys.has(key)) return false;
+        seenBindingKeys.add(key);
+        return true;
+      })
+    );
+    if (!hasOnlyKeys(mutation, ['type', 'bindings']) || !bindingsValid) {
+      return invalid('INVALID_PAYLOAD', 'Active target bindings must be null or a bounded list of unique item-to-state mappings.');
     }
   } else if (kind === 'scope.mouse-tracking.set') {
     if (!hasOnlyKeys(mutation, ['type', 'config']) ||
