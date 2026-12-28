@@ -25,6 +25,11 @@ import type { PrototypeScopeUiMemory } from './prototypeScopeUiMemory';
 import type { MainCanvasCommandClient } from '../mainCanvasCommandClient';
 import type { PrototypeDockCreateTrigger, PrototypeDockSnapshot } from './PrototypeFloatingStateDock';
 import { PrototypeCanvasArtboard } from './PrototypeCanvasArtboard';
+import {
+  getPrototypeDockSnapshotGeometry,
+  getPrototypeDockStateFocusBounds,
+  serializePrototypeArtboardSvg,
+} from './prototypeDockSnapshot';
 import './PrototypeCanvasWorkspace.css';
 
 const LazyPrototypeStateGraph = lazy(() => import('./PrototypeStateGraph'));
@@ -322,16 +327,76 @@ export function PrototypeCanvasWorkspace({
     cacheKey: string,
     dataUrl: string | null,
     mode: PrototypeDockSnapshot['mode'],
+    artboardDataUrl: string | null = null,
   ) => {
-    setSnapshotRecords((current) => ({ ...current, [stateId]: { cacheKey, dataUrl, mode } }));
+    setSnapshotRecords((current) => {
+      const previous = current[stateId];
+      if (
+        previous?.cacheKey === cacheKey
+        && previous.dataUrl === dataUrl
+        && previous.artboardDataUrl === artboardDataUrl
+        && previous.mode === mode
+      ) return current;
+      return { ...current, [stateId]: { cacheKey, dataUrl, artboardDataUrl, mode } };
+    });
     setSnapshotJob((current) => current?.stateId === stateId ? null : current);
   }, []);
 
+  const activeSnapshotCacheKey = activeStateId ? snapshotCacheKeys.get(activeStateId) : undefined;
   useEffect(() => {
-    if (!uiMemory.dockExpanded || snapshotJob || !sourceBoard || showFlowGraph) return;
-    const nextState = stateEntries.find((state) =>
-      snapshotRecords[state.id]?.cacheKey !== snapshotCacheKeys.get(state.id),
-    );
+    if (!sourceBoard || showFlowGraph || !activeState || !activeSnapshotCacheKey) return;
+    const liveSvg = Array.from(
+      panelRef.current?.querySelectorAll<SVGSVGElement>('.prototype-canvas-artboard-svg') ?? [],
+    ).find((svg) => svg.closest<HTMLElement>('[data-state-id]')?.dataset.stateId === activeStateId);
+    if (!liveSvg) return;
+
+    const geometry = getPrototypeDockSnapshotGeometry({
+      width: document.width,
+      height: document.height,
+      viewportHeight: snapshotViewportHeight,
+      focusBounds: getPrototypeDockStateFocusBounds(document, activeState),
+    });
+    try {
+      const dataUrl = serializePrototypeArtboardSvg(liveSvg, {
+        width: 88,
+        height: 56,
+        viewBox: [
+          geometry.viewBox.x,
+          geometry.viewBox.y,
+          geometry.viewBox.width,
+          geometry.viewBox.height,
+        ].join(' '),
+        preserveAspectRatio: 'xMidYMid meet',
+      });
+      const artboardDataUrl = serializePrototypeArtboardSvg(liveSvg, {
+        width: document.width,
+        height: document.height,
+        viewBox: '0 0 ' + document.width + ' ' + document.height,
+        preserveAspectRatio: 'none',
+      });
+      onSnapshotCaptured(activeStateId, activeSnapshotCacheKey, dataUrl, geometry.mode, artboardDataUrl);
+    } catch {
+      onSnapshotCaptured(activeStateId, activeSnapshotCacheKey, null, geometry.mode, null);
+    }
+  }, [
+    sourceBoard,
+    showFlowGraph,
+    activeState,
+    activeStateId,
+    activeSnapshotCacheKey,
+    document,
+    snapshotViewportHeight,
+    onSnapshotCaptured,
+  ]);
+
+  useEffect(() => {
+    if (snapshotJob || !sourceBoard || showFlowGraph) return;
+    const nextState = stateEntries.find((state) => {
+      if (state.id === activeStateId) return false;
+      const cacheKey = snapshotCacheKeys.get(state.id);
+      const record = snapshotRecords[state.id];
+      return Boolean(cacheKey) && (!record || record.cacheKey !== cacheKey);
+    });
     if (!nextState) return;
     const cacheKey = snapshotCacheKeys.get(nextState.id);
     if (!cacheKey) return;
@@ -355,7 +420,7 @@ export function PrototypeCanvasWorkspace({
       cancelled = true;
       window.clearTimeout(handle);
     };
-  }, [uiMemory.dockExpanded, snapshotJob, sourceBoard, stateEntries, snapshotRecords, snapshotCacheKeys, showFlowGraph]);
+  }, [uiMemory.dockExpanded, snapshotJob, sourceBoard, activeStateId, stateEntries, snapshotRecords, snapshotCacheKeys, showFlowGraph]);
 
   useEffect(() => {
     if (snapshotJob && !stateEntries.some((state) => state.id === snapshotJob.stateId)) {
@@ -947,6 +1012,8 @@ export function PrototypeCanvasWorkspace({
               && Boolean(edge.customLogicPatch),
             );
             const availableDirections = getAvailablePrototypeArtboardDirections(scope.states, state.id);
+            const artboardSnapshot = validSnapshotRecords[state.id]?.artboardDataUrl ?? null;
+            const renderMode = isSelected ? 'live' : artboardSnapshot ? 'snapshot' : 'snapshot-pending';
             return (
               <article
                 key={state.id}
@@ -958,6 +1025,7 @@ export function PrototypeCanvasWorkspace({
                 data-testid={'prototype-artboard-board-' + state.id}
                 data-state-id={state.id}
                 data-state-layer={state.layer}
+                data-render-mode={renderMode}
                 data-parent-width={document.width}
                 data-parent-height={document.height}
                 style={{
@@ -995,34 +1063,56 @@ export function PrototypeCanvasWorkspace({
                     height: sourceBoard.height + 'px',
                   }}
                 >
-                  <PrototypeCanvasArtboard
-                    scopeId={scopeId}
-                    document={document}
-                    state={state}
-                    components={components}
-                    assets={assets}
-                    designTokens={designTokens}
-                    onSelectNode={(nodeId) => onUiMemoryChange({
-                      selectedStateId: state.id,
-                      selectedNodeId: nodeId,
-                      selectedEdgeId: null,
-                      inspectorOpen: false,
-                    })}
-                    onMoveNode={(nodeId, position) => {
-                      update({
-                        type: 'override.upsert',
-                        stateId: state.id,
-                        nodeId,
-                        properties: position,
-                      }, 'Move layer on prototype artboard');
-                      onUiMemoryChange({
+                  {isSelected ? (
+                    <PrototypeCanvasArtboard
+                      scopeId={scopeId}
+                      document={document}
+                      state={state}
+                      components={components}
+                      assets={assets}
+                      designTokens={designTokens}
+                      onSelectNode={(nodeId) => onUiMemoryChange({
                         selectedStateId: state.id,
                         selectedNodeId: nodeId,
                         selectedEdgeId: null,
                         inspectorOpen: false,
-                      });
-                    }}
-                  />
+                      })}
+                      onMoveNode={(nodeId, position) => {
+                        update({
+                          type: 'override.upsert',
+                          stateId: state.id,
+                          nodeId,
+                          properties: position,
+                        }, 'Move layer on prototype artboard');
+                        onUiMemoryChange({
+                          selectedStateId: state.id,
+                          selectedNodeId: nodeId,
+                          selectedEdgeId: null,
+                          inspectorOpen: false,
+                        });
+                      }}
+                    />
+                  ) : (
+                    <button
+                      type="button"
+                      class="prototype-artboard-snapshot-trigger"
+                      data-testid={'prototype-artboard-snapshot-' + state.id}
+                      aria-label={'Select ' + state.name + ' snapshot'}
+                      onClick={() => selectState(state.id)}
+                    >
+                      {artboardSnapshot ? (
+                        <img
+                          class="prototype-artboard-snapshot"
+                          data-testid={'prototype-artboard-snapshot-image-' + state.id}
+                          src={artboardSnapshot}
+                          alt=""
+                          draggable={false}
+                        />
+                      ) : (
+                        <span class="prototype-artboard-snapshot-placeholder" role="img" aria-label="Snapshot is being prepared" />
+                      )}
+                    </button>
+                  )}
                 </div>
                 <div class="prototype-artboard-edge-controls" aria-label={'Add a state next to ' + state.name}>
                   {availableDirections.map((direction) => (
@@ -1098,7 +1188,7 @@ export function PrototypeCanvasWorkspace({
         </Suspense>
       )}
 
-      {snapshotJob && scope && uiMemory.dockExpanded && !showFlowGraph && (() => {
+      {snapshotJob && scope && !showFlowGraph && (() => {
         const snapshotState = stateEntries.find((state) => state.id === snapshotJob.stateId);
         if (!snapshotState) return null;
         return (

@@ -130,3 +130,61 @@ export function getPrototypeDockStateFocusBounds(
   const maxY = Math.max(...changed.map((node) => node.y + node.height));
   return { x: minX, y: minY, width: Math.max(1, maxX - minX), height: Math.max(1, maxY - minY) };
 }
+
+
+export interface PrototypeArtboardSvgSnapshotOptions {
+  width: number;
+  height: number;
+  viewBox: string;
+  preserveAspectRatio?: string;
+}
+
+/**
+ * Serializes a rendered artboard into a self-contained SVG image.
+ * Presentation styles are inlined before detaching the SVG from the editor DOM,
+ * so snapshots do not depend on the workspace stylesheet or live renderer.
+ */
+export function serializePrototypeArtboardSvg(
+  source: SVGSVGElement,
+  options: PrototypeArtboardSvgSnapshotOptions,
+): string {
+  const width = finitePositive(options.width, 1);
+  const height = finitePositive(options.height, 1);
+  const clone = source.cloneNode(true) as SVGSVGElement;
+  clone.setAttribute('xmlns', 'http://www.w3.org/2000/svg');
+  clone.setAttribute('width', String(width));
+  clone.setAttribute('height', String(height));
+  clone.setAttribute('viewBox', options.viewBox);
+  clone.setAttribute('preserveAspectRatio', options.preserveAspectRatio ?? 'none');
+
+  const sourceElements: Element[] = [source, ...Array.from(source.querySelectorAll('*'))];
+  const cloneElements: Element[] = [clone, ...Array.from(clone.querySelectorAll('*'))];
+  const styleProperties = [
+    'color', 'fill', 'fill-opacity', 'fill-rule', 'stroke', 'stroke-width',
+    'stroke-opacity', 'stroke-linecap', 'stroke-linejoin', 'stroke-dasharray',
+    'stroke-dashoffset', 'paint-order', 'vector-effect', 'opacity', 'font-family',
+    'font-size', 'font-style', 'font-weight', 'font-stretch', 'font-kerning',
+    'letter-spacing', 'word-spacing', 'text-anchor', 'dominant-baseline',
+    'alignment-baseline', 'white-space', 'visibility', 'display', 'filter',
+    'clip-path', 'mask', 'mix-blend-mode', 'stop-color', 'stop-opacity',
+    'flood-color', 'flood-opacity', 'marker-start', 'marker-mid', 'marker-end',
+    'transform', 'transform-origin', 'shape-rendering', 'text-rendering',
+  ];
+
+  for (let index = 0; index < Math.min(sourceElements.length, cloneElements.length); index += 1) {
+    const computed = window.getComputedStyle(sourceElements[index]);
+    const declarations = styleProperties
+      .map((property) => property + ':' + computed.getPropertyValue(property))
+      .filter((entry) => !entry.endsWith(':'));
+    const existingStyle = cloneElements[index].getAttribute('style') ?? '';
+    if (declarations.length > 0) {
+      cloneElements[index].setAttribute(
+        'style',
+        [existingStyle, declarations.join(';')].filter(Boolean).join(';'),
+      );
+    }
+  }
+
+  const markup = new XMLSerializer().serializeToString(clone);
+  return 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(markup);
+}

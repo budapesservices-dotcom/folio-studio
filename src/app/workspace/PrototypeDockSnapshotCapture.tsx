@@ -1,7 +1,12 @@
 import { useLayoutEffect, useRef } from 'preact/hooks';
 import type { AssetReference, ComponentDefinition, DesignTokenCollection, FolioDocument, PrototypeStateDef } from '../../core/document/types';
 import { PrototypeCanvasArtboard } from './PrototypeCanvasArtboard';
-import { getPrototypeDockSnapshotGeometry, getPrototypeDockStateFocusBounds, type PrototypeDockSnapshotMode } from './prototypeDockSnapshot';
+import {
+  getPrototypeDockSnapshotGeometry,
+  getPrototypeDockStateFocusBounds,
+  serializePrototypeArtboardSvg,
+  type PrototypeDockSnapshotMode,
+} from './prototypeDockSnapshot';
 
 interface PrototypeDockSnapshotCaptureProps {
   scopeId: string;
@@ -12,7 +17,13 @@ interface PrototypeDockSnapshotCaptureProps {
   designTokens?: DesignTokenCollection;
   viewportHeight: number;
   cacheKey: string;
-  onCaptured: (stateId: string, cacheKey: string, dataUrl: string | null, mode: PrototypeDockSnapshotMode) => void;
+  onCaptured: (
+    stateId: string,
+    cacheKey: string,
+    dataUrl: string | null,
+    mode: PrototypeDockSnapshotMode,
+    artboardDataUrl: string | null,
+  ) => void;
 }
 
 /** Mounts one offscreen artboard at a time, serializes it, then unmounts it from the dock. */
@@ -38,48 +49,30 @@ export function PrototypeDockSnapshotCapture({
   useLayoutEffect(() => {
     const source = hostRef.current?.querySelector('svg.prototype-canvas-artboard-svg');
     if (!(source instanceof SVGSVGElement)) {
-      onCaptured(state.id, cacheKey, null, geometry.mode);
+      onCaptured(state.id, cacheKey, null, geometry.mode, null);
       return;
     }
     try {
-      const clone = source.cloneNode(true) as SVGSVGElement;
-      clone.setAttribute('xmlns', 'http://www.w3.org/2000/svg');
-      clone.setAttribute('width', '88');
-      clone.setAttribute('height', '56');
-      clone.setAttribute('viewBox', [
-        geometry.viewBox.x,
-        geometry.viewBox.y,
-        geometry.viewBox.width,
-        geometry.viewBox.height,
-      ].join(' '));
-      clone.setAttribute('preserveAspectRatio', 'xMidYMid meet');
-      clone.setAttribute('style', 'display:block;width:88px;height:56px;background:transparent;');
-
-      // Inline the SVG presentation styles so the data-URL snapshot does not rely
-      // on the editor stylesheet after it has been detached from the live DOM.
-      const sourceElements = [source, ...Array.from(source.querySelectorAll('*'))];
-      const cloneElements = [clone, ...Array.from(clone.querySelectorAll('*'))];
-      const styleProperties = [
-        'fill', 'fill-opacity', 'stroke', 'stroke-width', 'stroke-linecap',
-        'stroke-linejoin', 'stroke-dasharray', 'opacity', 'font-family',
-        'font-size', 'font-weight', 'text-anchor', 'dominant-baseline',
-        'visibility', 'display', 'filter', 'clip-path',
-      ];
-      for (let index = 0; index < Math.min(sourceElements.length, cloneElements.length); index += 1) {
-        const computed = window.getComputedStyle(sourceElements[index]);
-        const declarations = styleProperties
-          .map((property) => property + ':' + computed.getPropertyValue(property))
-          .filter((entry) => !entry.endsWith(':'));
-        if (declarations.length > 0) cloneElements[index].setAttribute(
-          'style',
-          (cloneElements[index].getAttribute('style') ?? '') + ';' + declarations.join(';'),
-        );
-      }
-      const markup = new XMLSerializer().serializeToString(clone);
-      const dataUrl = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(markup);
-      onCaptured(state.id, cacheKey, dataUrl, geometry.mode);
+      const dataUrl = serializePrototypeArtboardSvg(source, {
+        width: 88,
+        height: 56,
+        viewBox: [
+          geometry.viewBox.x,
+          geometry.viewBox.y,
+          geometry.viewBox.width,
+          geometry.viewBox.height,
+        ].join(' '),
+        preserveAspectRatio: 'xMidYMid meet',
+      });
+      const artboardDataUrl = serializePrototypeArtboardSvg(source, {
+        width: document.width,
+        height: document.height,
+        viewBox: '0 0 ' + document.width + ' ' + document.height,
+        preserveAspectRatio: 'none',
+      });
+      onCaptured(state.id, cacheKey, dataUrl, geometry.mode, artboardDataUrl);
     } catch {
-      onCaptured(state.id, cacheKey, null, geometry.mode);
+      onCaptured(state.id, cacheKey, null, geometry.mode, null);
     }
   }, [cacheKey, geometry.mode, geometry.viewBox.height, geometry.viewBox.y, geometry.viewBox.width, onCaptured, state.id]);
 

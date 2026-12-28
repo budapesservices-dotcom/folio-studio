@@ -1900,6 +1900,14 @@ describe('Prototype Canvas Phase 1 render gate and state freeze (Chromium)', () 
 
       await browser.click('[data-testid="prototype-artboard-add-up-' + first.stateId + '"]', { preserveViewportPosition: true });
       await waitFor(browser, 'document.querySelectorAll(".prototype-canvas-artboard[data-state-id]").length === 2', 'adjacent state artboard creation');
+      await waitFor(browser, `(() => {
+        const boards = Array.from(document.querySelectorAll('.prototype-canvas-artboard[data-state-id]'));
+        return boards.length === 2
+          && boards.filter((board) => board.getAttribute('data-render-mode') === 'live'
+            && !!board.querySelector('.prototype-canvas-artboard-svg')).length === 1
+          && boards.filter((board) => board.getAttribute('data-render-mode') === 'snapshot'
+            && !!board.querySelector('img.prototype-artboard-snapshot')).length === 1;
+      })()`, 'one live artboard and one lightweight SVG snapshot');
       const after = await browser.evaluate(`(() => {
         const panel = document.querySelector('[data-testid="prototype-canvas-panel"]');
         const source = document.querySelector('.canvas-stage svg.artboard[data-workspace="main"]');
@@ -1911,6 +1919,13 @@ describe('Prototype Canvas Phase 1 render gate and state freeze (Chromium)', () 
         const rect = newBoard?.getBoundingClientRect();
         return {
           stateCount: panel?.querySelectorAll('.prototype-canvas-artboard[data-state-id]').length ?? 0,
+          renderModes: Array.from(panel?.querySelectorAll('.prototype-canvas-artboard[data-state-id]') ?? []).map((board) => ({
+            id: board.getAttribute('data-state-id'),
+            mode: board.getAttribute('data-render-mode'),
+            liveRendererCount: board.querySelectorAll('.prototype-canvas-artboard-svg').length,
+            snapshotCount: board.querySelectorAll('img.prototype-artboard-snapshot').length,
+          })),
+          liveSurfaceRendererCount: panel?.querySelectorAll('.prototype-artboard-surface > .prototype-canvas-artboard-svg').length ?? 0,
           source: sourceRect?.toJSON() ?? null,
           firstBoard: firstBoard?.getBoundingClientRect().toJSON() ?? null,
           newBoard: rect?.toJSON() ?? null,
@@ -1920,6 +1935,11 @@ describe('Prototype Canvas Phase 1 render gate and state freeze (Chromium)', () 
         };
       })()`);
       expect(after.stateCount).toBe(2);
+      expect(after.renderModes.filter((item) => item.mode === 'live')).toHaveLength(1);
+      expect(after.renderModes.filter((item) => item.mode === 'snapshot')).toHaveLength(1);
+      expect(after.renderModes.reduce((total, item) => total + item.liveRendererCount, 0)).toBe(1);
+      expect(after.renderModes.reduce((total, item) => total + item.snapshotCount, 0)).toBe(1);
+      expect(after.liveSurfaceRendererCount).toBe(1);
       expect(after.layer).toBe('modifier');
       expect(after.dockExpanded).toBe('expanded');
       expect(after.newBoard.top + after.newBoard.height).toBeLessThanOrEqual(after.firstBoard.top + 1);
@@ -1928,6 +1948,37 @@ describe('Prototype Canvas Phase 1 render gate and state freeze (Chromium)', () 
       expect(after.source.width).toBeCloseTo(first.source.width, 0);
       expect(after.source.height).toBeCloseTo(first.source.height, 0);
       expect(after.scroll).toEqual(first.scroll);
+
+      await browser.click('[data-dock-testid="prototype-dock-state-' + first.stateId + '"]', { preserveViewportPosition: true });
+      await waitFor(browser, `(() => {
+        const boards = Array.from(document.querySelectorAll('.prototype-canvas-artboard[data-state-id]'));
+        const live = boards.filter((board) => board.getAttribute('data-render-mode') === 'live');
+        const snapshots = boards.filter((board) => board.getAttribute('data-render-mode') === 'snapshot');
+        return live.length === 1
+          && live[0].getAttribute('data-state-id') === window.__prototypeInitialStateId
+          && live[0].querySelector('.prototype-canvas-artboard-svg')
+          && snapshots.length === 1
+          && snapshots[0].querySelector('img.prototype-artboard-snapshot');
+      })()`, 'snapshot state promoted to the only live editable artboard');
+      const afterPromotion = await browser.evaluate(`() => {
+        const source = document.querySelector('.canvas-stage svg.artboard[data-workspace="main"]');
+        const area = source?.closest('.canvas-scroll-area');
+        const rect = source?.getBoundingClientRect();
+        const live = document.querySelector('.prototype-canvas-artboard[data-render-mode="live"]');
+        return {
+          activeStateId: live?.getAttribute('data-state-id') ?? null,
+          source: rect ? { left: rect.left, top: rect.top, width: rect.width, height: rect.height } : null,
+          scroll: area ? { left: area.scrollLeft, top: area.scrollTop, width: area.clientWidth, height: area.clientHeight } : null,
+          liveSurfaceRendererCount: document.querySelectorAll('.prototype-artboard-surface > .prototype-canvas-artboard-svg').length,
+        };
+      }`);
+      expect(afterPromotion.activeStateId).toBe(first.stateId);
+      expect(afterPromotion.liveSurfaceRendererCount).toBe(1);
+      expect(afterPromotion.source.left).toBeCloseTo(first.source.left, 0);
+      expect(afterPromotion.source.top).toBeCloseTo(first.source.top, 0);
+      expect(afterPromotion.source.width).toBeCloseTo(first.source.width, 0);
+      expect(afterPromotion.source.height).toBeCloseTo(first.source.height, 0);
+      expect(afterPromotion.scroll).toEqual(first.scroll);
     } finally {
       await browser?.close();
       await vite.close();

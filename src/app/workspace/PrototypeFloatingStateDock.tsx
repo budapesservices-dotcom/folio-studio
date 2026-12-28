@@ -13,6 +13,7 @@ export interface PrototypeDockLayout {
 export interface PrototypeDockSnapshot {
   cacheKey: string;
   dataUrl: string | null;
+  artboardDataUrl?: string | null;
   mode: PrototypeDockSnapshotMode;
 }
 
