@@ -271,7 +271,6 @@ export const curvatureTool: CanvasToolHandler = {
   shortcut: 'U',
   group: 'vector',
   icon: 'curvature',
-  workspaces: ['component'],
   description: 'Illustrator Curvature tool: click for smooth curves, Alt+click for sharp corners, Enter commits, Esc discards.',
   onPointerDown(event, context): CanvasToolTransition {
     if (event.button !== 0) return {};

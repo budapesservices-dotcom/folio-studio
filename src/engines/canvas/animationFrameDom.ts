@@ -12,6 +12,7 @@ import {
   resolveNodeRuntimeSvgTransform,
 } from './transformUtils';
 import type { PrototypeNodeOverride } from '../prototype/runtime';
+import { applyPrototypeOverrideToNode } from '../prototype/overrideResolution';
 import type { CanvasAnimationFrame } from './animationFrameBridge';
 type ComponentAnimationFramesModule = typeof import('./componentAnimationFrames');
 type CanvasComponentAnimationFrameTarget = import('./componentAnimationFrames').CanvasComponentAnimationFrameTarget;
@@ -100,6 +101,8 @@ interface BoneDomTargets {
 interface CanvasAnimationDomCache {
   dirty: boolean;
   nodeWrappers: Map<string, SVGGElement>;
+  /** SVG mask-definition copies of a node, keyed by the same scoped node ID. */
+  maskBaseWrappersById: Map<string, SVGGElement[]>;
   componentNodeWrappers: Map<string, SVGGElement>;
   baseComponentNodesByPath: Map<string, readonly DesignNode[]>;
   componentNodeMapsByPath: Map<string, ComponentNodeMapsCache>;
@@ -130,6 +133,7 @@ function createDomCache(svg: SVGSVGElement): CanvasAnimationDomCache {
   const cache: CanvasAnimationDomCache = {
     dirty: true,
     nodeWrappers: new Map(),
+    maskBaseWrappersById: new Map(),
     componentNodeWrappers: new Map(),
     baseComponentNodesByPath: new Map(),
     componentNodeMapsByPath: new Map(),
@@ -165,6 +169,7 @@ function refreshDomCache(svg: SVGSVGElement, cache: CanvasAnimationDomCache): vo
   cache.dirty = false;
   cache.nodeTargetsByWrapper = new WeakMap();
   cache.nodeWrappers.clear();
+  cache.maskBaseWrappersById.clear();
   cache.componentNodeWrappers.clear();
   cache.boneTargets.clear();
   cache.boneConnectors.clear();
@@ -183,6 +188,16 @@ function refreshDomCache(svg: SVGSVGElement, cache: CanvasAnimationDomCache): vo
   svg.querySelectorAll<SVGGElement>('[data-node-id]').forEach((element) => {
     const id = element.getAttribute('data-node-id');
     if (id) cache.nodeWrappers.set(id, element);
+  });
+  // DocumentMaskDefs contains a second SVG subtree for each mask base. It is
+  // not Preact-rendered during RAF; patch its transform in the same imperative
+  // frame as the visible node so outside cut-outs never lag behind followers.
+  svg.querySelectorAll<SVGGElement>('[data-mask-base-id]').forEach((element) => {
+    const id = element.getAttribute('data-mask-base-id');
+    if (!id) return;
+    const targets = cache.maskBaseWrappersById.get(id) ?? [];
+    targets.push(element);
+    cache.maskBaseWrappersById.set(id, targets);
   });
   svg.querySelectorAll<SVGGElement>('[data-folio-instance-path][data-folio-instance-node-id]').forEach((element) => {
     const instancePath = element.getAttribute('data-folio-instance-path');
@@ -451,12 +466,19 @@ function updateNodeFrame(
 ): void {
   if (baseNode.type !== nextNode.type) return;
   const runtimeOverride = nodeOverrides?.[`${overrideIdPrefix}${baseNode.id}`];
+  const effectiveNextNode = runtimeOverride
+    ? applyPrototypeOverrideToNode(nextNode, runtimeOverride)
+    : nextNode;
   const targets = getNodeDomTargets(cache, wrapper);
-  if (baseNode === nextNode && !runtimeOverride && !targets.hasPatchedEffects) return;
+  if (baseNode === effectiveNextNode && !runtimeOverride && !targets.hasPatchedEffects) return;
   const visual = targets.visual;
   if (!visual) return;
 
-  const nodeGeometryChanged = baseNode !== nextNode;
+  const geometryOverrideChanged = runtimeOverride?.x !== undefined ||
+    runtimeOverride?.y !== undefined ||
+    runtimeOverride?.width !== undefined ||
+    runtimeOverride?.height !== undefined;
+  const nodeGeometryChanged = baseNode !== nextNode || geometryOverrideChanged;
   const transformOverrideChanged =
     runtimeOverride?.transform !== undefined ||
     runtimeOverride?.transformChannels !== undefined ||
@@ -466,28 +488,35 @@ function updateNodeFrame(
     transformOverrideChanged ||
     targets.hasPatchedTransform;
 
-  // Most Node Logic actions touch only opacity or color. Preserve the already
-  // rendered SVG transform instead of rebuilding hierarchy matrices for them.
+  // Numeric follower bounds are canonical node geometry overrides. Apply them
+  // through the same matrix path as authored geometry changes, but keep the
+  // frame imperative: no per-frame Preact render or VDOM reconciliation.
   if (shouldUpdateTransform) {
-    const tilt = nextNode.surface3d
+    const tilt = effectiveNextNode.surface3d
       ? computeCanvasTiltTransformProps(
-          nextNode.surface3d,
-          nextNode.x + nextNode.width / 2,
-          nextNode.y + nextNode.height / 2,
+          effectiveNextNode.surface3d,
+          effectiveNextNode.x + effectiveNextNode.width / 2,
+          effectiveNextNode.y + effectiveNextNode.height / 2,
         )?.svgTransform
       : undefined;
     const effective = resolveNodeEffectiveSvgTransform(
-      nextNode,
+      effectiveNextNode,
       nodeOverrides,
       overrideIdPrefix,
       evaluatedNodesById,
     ).svgTransform;
-    const geometryAdjustment = getGeometryAdjustment(baseNode, nextNode);
+    const geometryAdjustment = getGeometryAdjustment(baseNode, effectiveNextNode);
     let transform = tilt ?? '';
     if (effective) transform = transform ? `${transform} ${effective}` : effective;
     if (geometryAdjustment) transform = transform ? `${transform} ${geometryAdjustment}` : geometryAdjustment;
     setAttributeIfChanged(visual, 'transform', transform || null);
     targets.hasPatchedTransform = nodeGeometryChanged || transformOverrideChanged;
+
+    const maskTransform = [effective, geometryAdjustment].filter(Boolean).join(' ') || null;
+    const scopedNodeId = `${overrideIdPrefix}${baseNode.id}`;
+    for (const maskBase of cache.maskBaseWrappersById.get(scopedNodeId) ?? []) {
+      setAttributeIfChanged(maskBase, 'transform', maskTransform);
+    }
   }
 
   const opacityOverrideChanged = typeof runtimeOverride?.opacity === 'number';
@@ -516,25 +545,25 @@ function updateNodeFrame(
     typeof runtimeOverride?.fill === 'string' ||
     typeof runtimeOverride?.stroke === 'string';
   if (styleObjectChanged || styleOverrideChanged || targets.hasPatchedStyles) {
-    updateNodeStyleTargets(cache, wrapper, nextNode, runtimeOverride);
+    updateNodeStyleTargets(cache, wrapper, effectiveNextNode, runtimeOverride);
     targets.hasPatchedStyles = styleObjectChanged || styleOverrideChanged;
   }
 
-  const effectsChanged = baseNode.effects !== nextNode.effects;
+  const effectsChanged = baseNode.effects !== effectiveNextNode.effects;
   if (effectsChanged || targets.hasPatchedEffects) {
-    updateNodeLayerBlurTargets(cache, visual, nextNode);
+    updateNodeLayerBlurTargets(cache, visual, effectiveNextNode);
     targets.hasPatchedEffects = effectsChanged;
   }
 
   if (
     baseNode.type === 'path' &&
-    nextNode.type === 'path' &&
-    isSimplePathGeometryUpdate(baseNode, nextNode) &&
-    (baseNode.points !== nextNode.points ||
-      baseNode.subpaths !== nextNode.subpaths ||
-      baseNode.closed !== nextNode.closed)
+    effectiveNextNode.type === 'path' &&
+    isSimplePathGeometryUpdate(baseNode, effectiveNextNode) &&
+    (baseNode.points !== effectiveNextNode.points ||
+      baseNode.subpaths !== effectiveNextNode.subpaths ||
+      baseNode.closed !== effectiveNextNode.closed)
   ) {
-    updatePathTargets(cache, wrapper, nextNode);
+    updatePathTargets(cache, wrapper, effectiveNextNode);
   }
 }
 

@@ -3,6 +3,7 @@ import type { PrototypeMouseTrackingConfig, PrototypeScopeAST } from '../src/cor
 import {
   normalizePrototypePointer,
   resolvePrototypeActiveTargetNodeId,
+  resolvePrototypeFollowerBounds,
   updatePrototypeHysteresisZone,
 } from '../src/engines/prototype/prototypePhase3Runtime';
 
@@ -88,5 +89,63 @@ describe('Prototype Phase 3 unit normalization', () => {
     expect(channels['pointer.nx']).toBe(0.5);
     expect(channels['pointer.ny']).toBe(0.5);
     expect(channels['pointer.distance']).toBe(0);
+  });
+});
+
+
+describe('Prototype Phase 3 universal follower geometry', () => {
+  const target = { x: 100, y: 200, width: 130, height: 50 };
+  const indicator = { x: 20, y: 30, width: 24, height: 24 };
+
+  it('covers every axis, anchor, and match/fixed size combination with offsets', () => {
+    const axes = ['xy', 'x', 'y'] as const;
+    const anchors = ['start', 'center', 'end'] as const;
+    const modes = ['match', 'fixed'] as const;
+    for (const followAxis of axes) {
+      for (const anchorX of anchors) {
+        for (const anchorY of anchors) {
+          for (const widthMode of modes) {
+            for (const heightMode of modes) {
+              const result = resolvePrototypeFollowerBounds(target, indicator, {
+                followAxis, anchorX, anchorY, widthMode, heightMode,
+                fixedWidth: 24, fixedHeight: 18, offsetX: 3, offsetY: -4,
+              });
+              const expectedWidth = widthMode === 'fixed' ? 24 : target.width;
+              const expectedHeight = heightMode === 'fixed' ? 18 : target.height;
+              const xFraction = anchorX === 'start' ? 0 : anchorX === 'end' ? 1 : 0.5;
+              const yFraction = anchorY === 'start' ? 0 : anchorY === 'end' ? 1 : 0.5;
+              const expectedX = widthMode === 'fixed'
+                ? target.x + (target.width - expectedWidth) * xFraction + 3
+                : target.x + 3;
+              const expectedY = heightMode === 'fixed'
+                ? target.y + (target.height - expectedHeight) * yFraction - 4
+                : target.y - 4;
+              expect(result.width).toBe(expectedWidth);
+              expect(result.height).toBe(expectedHeight);
+              expect(result.x).toBe(followAxis === 'y' ? indicator.x + 3 : expectedX);
+              expect(result.y).toBe(followAxis === 'x' ? indicator.y - 4 : expectedY);
+            }
+          }
+        }
+      }
+    }
+  });
+
+  it('keeps the indicator authored dimensions when fixed sizes are omitted', () => {
+    expect(resolvePrototypeFollowerBounds(target, indicator, {
+      followAxis: 'x',
+      widthMode: 'fixed',
+      heightMode: 'fixed',
+      anchorX: 'center',
+    })).toEqual({
+      x: target.x + (target.width - indicator.width) / 2,
+      y: indicator.y,
+      width: indicator.width,
+      height: indicator.height,
+    });
+  });
+
+  it('preserves legacy matchBounds behavior when all new fields are omitted', () => {
+    expect(resolvePrototypeFollowerBounds(target, indicator, {})).toEqual(target);
   });
 });

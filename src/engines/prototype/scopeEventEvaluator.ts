@@ -1,6 +1,7 @@
 import type {
   PrototypeScopeAST,
   PrototypeTransitionEdge,
+  PrototypeActiveTargetBinding,
 } from '../../core/document/types';
 
 export type PrototypeScopeEventType =
@@ -31,6 +32,50 @@ function triggerForEvent(type: PrototypeScopeEventType): 'click' | 'doubleClick'
 const TRIGGER_PRIORITY: Record<'pointerDown' | 'focus' | 'hover' | 'click' | 'doubleClick', number> = {
   pointerDown: 500, focus: 400, hover: 300, doubleClick: 200, click: 100,
 };
+
+function bindingTriggerForEvent(
+  binding: PrototypeActiveTargetBinding,
+  eventTrigger: ReturnType<typeof triggerForEvent>,
+): boolean {
+  return (binding.trigger ?? 'click') === eventTrigger;
+}
+
+function createActiveTargetBindingTransition(
+  binding: PrototypeActiveTargetBinding,
+  currentStateId: string,
+): PrototypeTransitionEdge {
+  const trigger = binding.trigger ?? 'click';
+  return {
+    id: `active-target-binding:${binding.itemNodeId}:${binding.targetStateId}:${trigger}`,
+    sourceStateId: currentStateId,
+    sourceNodeId: binding.itemNodeId,
+    targetStateId: binding.targetStateId,
+    trigger: trigger === 'hover'
+      ? { type: 'hover', reversible: true }
+      : trigger === 'focus'
+        ? { type: 'focus', reversible: true }
+        : { type: 'click' },
+    action: { type: 'setState', targetStateId: binding.targetStateId },
+    motion: { easing: 'ease-out', durationMs: 180 },
+  };
+}
+
+function resolveActiveTargetBinding(
+  scope: PrototypeScopeAST,
+  currentStateId: string,
+  triggerType: ReturnType<typeof triggerForEvent>,
+  nodePath: readonly string[],
+): PrototypeScopeTransitionMatch | null {
+  if (!triggerType || triggerType === 'doubleClick' || triggerType === 'pointerDown') return null;
+  for (const nodeId of nodePath) {
+    const binding = scope.activeTargetBindings?.find((item) =>
+      item.itemNodeId === nodeId && bindingTriggerForEvent(item, triggerType));
+    if (!binding || !scope.states[binding.targetStateId] || binding.targetStateId === currentStateId) continue;
+    const transition = createActiveTargetBindingTransition(binding, currentStateId);
+    return { transition, fromStateId: currentStateId, toStateId: binding.targetStateId };
+  }
+  return null;
+}
 
 function resolveActionTarget(
   transition: PrototypeTransitionEdge,
@@ -76,7 +121,28 @@ export function resolvePrototypeScopeTransition(
       a.transition.id.localeCompare(b.transition.id),
     );
 
-  for (const candidate of candidates) {
+  // Explicit node-scoped edges keep priority. Declarative item bindings then
+  // route any matching item from every current state without persisted N×(N−1) edges.
+  for (const candidate of candidates.filter((entry) => Number.isFinite(entry.depth))) {
+    const toStateId = resolveActionTarget(candidate.transition, currentStateId);
+    if (!toStateId || !scope.states[toStateId]) continue;
+    const sourceLayer = scope.states[currentStateId]?.layer;
+    const targetLayer = scope.states[toStateId]?.layer;
+    const isActiveTargetBinding = candidate.transition.id.startsWith('active-target-binding:');
+    if (
+      !isActiveTargetBinding &&
+      (candidate.transition.trigger.type === 'hover' ||
+        candidate.transition.trigger.type === 'focus' ||
+        (candidate.transition.trigger.type === 'pointerDown' && candidate.transition.trigger.reversible)) &&
+      (sourceLayer !== 'base' || targetLayer !== 'modifier')
+    ) continue;
+    return { transition: candidate.transition, fromStateId: currentStateId, toStateId };
+  }
+
+  const bindingMatch = resolveActiveTargetBinding(scope, currentStateId, triggerType, nodePath);
+  if (bindingMatch) return bindingMatch;
+
+  for (const candidate of candidates.filter((entry) => !Number.isFinite(entry.depth))) {
     const toStateId = resolveActionTarget(candidate.transition, currentStateId);
     if (!toStateId || !scope.states[toStateId]) continue;
     const sourceLayer = scope.states[currentStateId]?.layer;
@@ -87,11 +153,7 @@ export function resolvePrototypeScopeTransition(
         (candidate.transition.trigger.type === 'pointerDown' && candidate.transition.trigger.reversible)) &&
       (sourceLayer !== 'base' || targetLayer !== 'modifier')
     ) continue;
-    return {
-      transition: candidate.transition,
-      fromStateId: currentStateId,
-      toStateId,
-    };
+    return { transition: candidate.transition, fromStateId: currentStateId, toStateId };
   }
   return null;
 }

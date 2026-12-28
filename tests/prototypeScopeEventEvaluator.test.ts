@@ -192,3 +192,94 @@ describe('Prototype action arbitration and Scroll Experience bridge', () => {
       .toBeNull();
   });
 });
+
+
+describe('Prototype Active Target Group bindings', () => {
+  function boundScope() {
+    const scope = fixture();
+    scope.transitions = {};
+    scope.states = {
+      ...scope.states,
+      third: { ...scope.states.open, id: 'third', name: 'Third' },
+      fourth: { ...scope.states.open, id: 'fourth', name: 'Fourth' },
+      fifth: { ...scope.states.open, id: 'fifth', name: 'Fifth' },
+    };
+    scope.activeTargetBindings = [
+      { itemNodeId: 'nav-1', targetStateId: 'closed', trigger: 'click' },
+      { itemNodeId: 'nav-2', targetStateId: 'open', trigger: 'click' },
+      { itemNodeId: 'nav-3', targetStateId: 'selected', trigger: 'click' },
+      { itemNodeId: 'nav-4', targetStateId: 'third', trigger: 'click' },
+    ];
+    return scope;
+  }
+
+  it('routes four items from every current state without persisting transition edges', () => {
+    const scope = boundScope();
+    expect(Object.keys(scope.transitions)).toHaveLength(0);
+    const routes = [
+      ['nav-1', 'closed'], ['nav-2', 'open'], ['nav-3', 'selected'], ['nav-4', 'third'],
+    ] as const;
+    for (const currentStateId of Object.keys(scope.states)) {
+      for (const [itemNodeId, targetStateId] of routes) {
+        const match = resolvePrototypeScopeTransition(scope, currentStateId, {
+          type: 'click',
+          nodePath: [itemNodeId],
+        });
+        if (currentStateId === targetStateId) {
+          expect(match).toBeNull();
+        } else {
+          expect(match).toMatchObject({
+            fromStateId: currentStateId,
+            toStateId: targetStateId,
+            transition: {
+              sourceNodeId: itemNodeId,
+              action: { type: 'setState', targetStateId },
+            },
+          });
+        }
+      }
+    }
+  });
+
+  it('supports adding a fifth item without changing existing bindings or adding edges', () => {
+    const scope = boundScope();
+    const before = scope.activeTargetBindings!.slice();
+    scope.activeTargetBindings = [...before, {
+      itemNodeId: 'nav-5',
+      targetStateId: 'fifth',
+      trigger: 'click',
+    }];
+    const match = resolvePrototypeScopeTransition(scope, 'selected', {
+      type: 'click',
+      nodePath: ['nav-5'],
+    });
+    expect(match?.toStateId).toBe('fifth');
+    expect(scope.activeTargetBindings?.slice(0, 4)).toEqual(before);
+    expect(Object.keys(scope.transitions)).toHaveLength(0);
+  });
+
+  it('works pill-less and gives reversible hover/focus bindings their existing modifier semantics', () => {
+    const scope = boundScope();
+    delete scope.followActiveTarget;
+    scope.activeTargetBindings = [
+      { itemNodeId: 'nav-hover', targetStateId: 'open', trigger: 'hover' },
+      { itemNodeId: 'nav-focus', targetStateId: 'selected', trigger: 'focus' },
+    ];
+    const hover = resolvePrototypeScopeTransition(scope, 'closed', {
+      type: 'pointerEnter',
+      nodePath: ['nav-hover'],
+    });
+    expect(hover?.transition.trigger).toEqual({ type: 'hover', reversible: true });
+    expect(hover?.toStateId).toBe('open');
+    const focus = resolvePrototypeScopeTransition(scope, 'third', {
+      type: 'focus',
+      nodePath: ['nav-focus'],
+    });
+    expect(focus?.transition.trigger).toEqual({ type: 'focus', reversible: true });
+    expect(focus?.toStateId).toBe('selected');
+    expect(resolvePrototypeScopeTransition(scope, 'open', {
+      type: 'pointerLeave',
+      nodePath: ['nav-hover'],
+    })).toBeNull();
+  });
+});

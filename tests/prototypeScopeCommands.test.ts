@@ -5,6 +5,7 @@ import type { NativeCommandContext } from '../src/core/commands/types';
 import { createCanonicalEditorStore } from '../src/app/editorStore';
 import { executeNativeCommand } from '../src/app/nativeCommandExecutor';
 import { createEditorState } from '../src/app/editorReducer';
+import { cleanupPrototypeScopeNodeReferences } from '../src/core/document/nodeReferenceCleanup';
 
 let sequence = 1;
 function id(): string {
@@ -381,5 +382,152 @@ describe('Prototype Canvas Phase 3 Native Command mutations', () => {
     expect(scope.followActiveTarget).toBeUndefined();
     expect(scope.states.open.activeTargetNodeId).toBeUndefined();
     expect(f.store.getSnapshot().editorState.project.pages[0].document.nodes).toHaveLength(1);
+  });
+});
+
+
+describe('Prototype Active Target bindings Native Command mutations', () => {
+  it('persists one item-to-state binding and follower geometry through Undo / Redo', () => {
+    const f = createFixture();
+    const config = {
+      indicatorNodeId: 'page-menu-layer',
+      followAxis: 'x' as const,
+      widthMode: 'fixed' as const,
+      heightMode: 'fixed' as const,
+      anchorX: 'center' as const,
+      fixedWidth: 24,
+      fixedHeight: 24,
+      offsetY: -4,
+      matchBorderRadius: false,
+      motion: { easing: 'ease-out', durationMs: 180 },
+    };
+    expect(f.mutate({
+      type: 'scope.active-target-bindings.set',
+      bindings: [{ itemNodeId: 'page-menu-layer', targetStateId: 'open', trigger: 'click' }],
+    }).status).toBe('applied');
+    expect(f.mutate({ type: 'scope.follow-active-target.set', config }).status).toBe('applied');
+
+    let scope = f.store.getSnapshot().editorState.project.pages[0].prototypeScope!;
+    expect(scope.activeTargetBindings).toEqual([
+      { itemNodeId: 'page-menu-layer', targetStateId: 'open', trigger: 'click' },
+    ]);
+    expect(scope.states.open.activeTargetNodeId).toBe('page-menu-layer');
+    expect(scope.followActiveTarget).toEqual(config);
+
+    expect(executeNativeCommand(f.store, f.projectCommand('history.undo', {}), f.context).status).toBe('applied');
+    expect(f.store.getSnapshot().editorState.project.pages[0].prototypeScope?.followActiveTarget).toBeUndefined();
+    expect(executeNativeCommand(f.store, f.projectCommand('history.undo', {}), f.context).status).toBe('applied');
+    scope = f.store.getSnapshot().editorState.project.pages[0].prototypeScope!;
+    expect(scope.activeTargetBindings).toBeUndefined();
+    expect(scope.states.open.activeTargetNodeId).toBeUndefined();
+
+    expect(executeNativeCommand(f.store, f.projectCommand('history.redo', {}), f.context).status).toBe('applied');
+    expect(executeNativeCommand(f.store, f.projectCommand('history.redo', {}), f.context).status).toBe('applied');
+    scope = f.store.getSnapshot().editorState.project.pages[0].prototypeScope!;
+    expect(scope.activeTargetBindings).toHaveLength(1);
+    expect(scope.states.open.activeTargetNodeId).toBe('page-menu-layer');
+    expect(scope.followActiveTarget).toEqual(config);
+  });
+
+  it('rejects duplicate item/state bindings and removes bindings when target state is deleted', () => {
+    const f = createFixture();
+    expect(f.mutate({
+      type: 'scope.active-target-bindings.set',
+      bindings: [
+        { itemNodeId: 'page-menu-layer', targetStateId: 'open' },
+        { itemNodeId: 'page-menu-layer', targetStateId: 'closed' },
+      ],
+    }).status).toBe('rejected');
+    expect(f.mutate({
+      type: 'scope.active-target-bindings.set',
+      bindings: [{ itemNodeId: 'page-menu-layer', targetStateId: 'open' }],
+    }).status).toBe('applied');
+    expect(f.mutate({ type: 'state.delete', stateId: 'open' }).status).toBe('applied');
+    const scope = f.store.getSnapshot().editorState.project.pages[0].prototypeScope!;
+    expect(scope.states.open).toBeUndefined();
+    expect(scope.activeTargetBindings).toBeUndefined();
+  });
+
+  it('supports assigning and clearing a transition sourceNodeId in one targeted patch', () => {
+    const f = createFixture();
+    expect(f.mutate({
+      type: 'transition.create',
+      edge: {
+        id: 'node-scoped',
+        sourceStateId: 'closed',
+        sourceNodeId: 'page-menu-layer',
+        targetStateId: 'open',
+        trigger: { type: 'click' },
+        action: { type: 'setState', targetStateId: 'open' },
+        motion: { easing: 'ease-out', durationMs: 180 },
+      },
+    }).status).toBe('applied');
+    expect(f.store.getSnapshot().editorState.project.pages[0].prototypeScope?.transitions['node-scoped'].sourceNodeId)
+      .toBe('page-menu-layer');
+    expect(f.mutate({
+      type: 'transition.update',
+      transitionId: 'node-scoped',
+      patch: { sourceNodeId: null },
+    }).status).toBe('applied');
+    expect(f.store.getSnapshot().editorState.project.pages[0].prototypeScope?.transitions['node-scoped'].sourceNodeId)
+      .toBeUndefined();
+  });
+});
+
+
+describe('Prototype Active Target reference cleanup', () => {
+  it('keeps follower, state targets, and item bindings valid after deleting their node', () => {
+    const f = createFixture();
+    const config = {
+      indicatorNodeId: 'page-menu-layer',
+      fallbackTargetNodeId: 'page-menu-layer',
+      followAxis: 'x' as const,
+      widthMode: 'fixed' as const,
+      fixedWidth: 24,
+      motion: { easing: 'linear', durationMs: 120 },
+    };
+    f.mutate({
+      type: 'state.active-target.set',
+      stateId: 'open',
+      nodeId: 'page-menu-layer',
+    });
+    f.mutate({
+      type: 'scope.follow-active-target.set',
+      config,
+    });
+    f.mutate({
+      type: 'scope.active-target-bindings.set',
+      bindings: [{ itemNodeId: 'page-menu-layer', targetStateId: 'open', trigger: 'click' }],
+    });
+
+    const scope = f.store.getSnapshot().editorState.project.pages[0].prototypeScope!;
+    const cleaned = cleanupPrototypeScopeNodeReferences(scope, new Set(['page-menu-layer']));
+    expect(cleaned).not.toBe(scope);
+    expect(cleaned.states.open.activeTargetNodeId).toBeUndefined();
+    expect(cleaned.activeTargetBindings).toBeUndefined();
+    expect(cleaned.followActiveTarget).toEqual({
+      followAxis: 'x',
+      widthMode: 'fixed',
+      fixedWidth: 24,
+      motion: { easing: 'linear', durationMs: 120 },
+    });
+    expect(cleaned.initialStateId).toBe(scope.initialStateId);
+    expect(cleanupPrototypeScopeNodeReferences(cleaned, new Set(['unrelated-node']))).toBe(cleaned);
+  });
+
+  it('updates the existing item binding when a designer changes its per-state target directly', () => {
+    const f = createFixture();
+    expect(f.mutate({
+      type: 'scope.active-target-bindings.set',
+      bindings: [{ itemNodeId: 'page-menu-layer', targetStateId: 'open', trigger: 'click' }],
+    }).status).toBe('applied');
+    expect(f.mutate({
+      type: 'state.active-target.set',
+      stateId: 'open',
+      nodeId: null,
+    }).status).toBe('applied');
+    const scope = f.store.getSnapshot().editorState.project.pages[0].prototypeScope!;
+    expect(scope.states.open.activeTargetNodeId).toBeUndefined();
+    expect(scope.activeTargetBindings).toBeUndefined();
   });
 });

@@ -79,3 +79,27 @@ describe('Prototype Scope imperative transition samples', () => {
     expect(tracks.map((track) => track.nodeId)).toEqual(['drawer']);
   });
 });
+
+
+describe('Prototype Scope multi-node active item animation', () => {
+  it('animates the old and new active items in the same sampled frame', () => {
+    const home = { ...node(), id: 'nav-home' };
+    const search = { ...node(), id: 'nav-search' };
+    const document = { id: 'doc', width: 400, height: 300, nodes: [home, search] } as FolioDocument;
+    const from = state('home', {
+      'nav-home': { visualOffset: { x: 0, y: -8 }, fill: '#ff0000' },
+      'nav-search': { visualOffset: { x: 0, y: 0 }, fill: '#000000' },
+    });
+    const to = state('search', {
+      'nav-home': { visualOffset: { x: 0, y: 0 }, fill: '#000000' },
+      'nav-search': { visualOffset: { x: 0, y: -8 }, fill: '#ff0000' },
+    });
+    const tracks = createPrototypeScopeAnimationTracks(document, from, to);
+    expect(tracks.map((track) => track.nodeId).sort()).toEqual(['nav-home', 'nav-search']);
+    const sample = samplePrototypeScopeAnimationTracks(tracks, 0.5, 0.5);
+    expect(sample['nav-home'].transformChannels?.translateY).toBeCloseTo(-4);
+    expect(sample['nav-search'].transformChannels?.translateY).toBeCloseTo(-4);
+    expect(sample['nav-home'].fill).toBe('#800000');
+    expect(sample['nav-search'].fill).toBe('#800000');
+  });
+});

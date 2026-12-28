@@ -32,13 +32,38 @@ export interface PrototypeMotionConfig {
   spring?: { stiffness: number; damping: number; mass?: number };
 }
 
+export type PrototypeFollowAxis = 'xy' | 'x' | 'y';
+export type PrototypeFollowAnchor = 'start' | 'center' | 'end';
+export type PrototypeFollowSizeMode = 'match' | 'fixed';
+
 /** Optional visual follower. Omitting indicatorNodeId explicitly enables pill-less groups. */
 export interface PrototypeFollowActiveTargetConfig {
   indicatorNodeId?: string;
   fallbackTargetNodeId?: string;
+  /** Axes whose position follows the target. Omitted keeps legacy XY behaviour. */
+  followAxis?: PrototypeFollowAxis;
+  /** Alignment used when the matching dimension is fixed. */
+  anchorX?: PrototypeFollowAnchor;
+  anchorY?: PrototypeFollowAnchor;
+  widthMode?: PrototypeFollowSizeMode;
+  heightMode?: PrototypeFollowSizeMode;
+  /** Fixed size; omitted preserves the indicator's own base dimension. */
+  fixedWidth?: number;
+  fixedHeight?: number;
+  /** Fine alignment offsets in canvas units. */
+  offsetX?: number;
+  offsetY?: number;
   /** Copy computed corner radius from target to the indicator when enabled. */
   matchBorderRadius?: boolean;
   motion: PrototypeMotionConfig;
+}
+
+/** Declarative item -> state routing. One binding replaces N × (N - 1) transition edges. */
+export interface PrototypeActiveTargetBinding {
+  itemNodeId: string;
+  targetStateId: string;
+  /** Omitted means click. Hover and focus are reversible modifiers. */
+  trigger?: 'click' | 'hover' | 'focus';
 }
 
 /** Normalized pointer channels are sampled imperatively; values never enter Preact state. */
@@ -164,6 +189,8 @@ export interface PrototypeScopeAST {
   transitions: Record<string, PrototypeTransitionEdge>;
   /** Optional active-target follower. No indicator node is required for pill-less navigation. */
   followActiveTarget?: PrototypeFollowActiveTargetConfig;
+  /** One declarative item -> state binding per menu item; works with or without a follower. */
+  activeTargetBindings?: PrototypeActiveTargetBinding[];
   /** Optional numeric pointer channel source; active only behind the Interact Mode render gate. */
   mouseTracking?: PrototypeMouseTrackingConfig;
   /** Explicit inheritance from the immediate runtime parent, isolated per instance path. */
@@ -178,6 +205,7 @@ export type PrototypeScopeMutation =
   | { type: 'state.rename'; stateId: string; name: string }
   | { type: 'state.active-target.set'; stateId: string; nodeId: string | null }
   | { type: 'scope.follow-active-target.set'; config: PrototypeFollowActiveTargetConfig | null }
+  | { type: 'scope.active-target-bindings.set'; bindings: PrototypeActiveTargetBinding[] }
   | { type: 'scope.mouse-tracking.set'; config: PrototypeMouseTrackingConfig | null }
   | { type: 'scope.parent-inheritance.set'; config: PrototypeParentScopeInheritance | null }
   | { type: 'scope.animation-binding.upsert'; binding: PrototypeAnimationBinding }
@@ -192,7 +220,7 @@ export type PrototypeScopeMutation =
       type: 'transition.update';
       transitionId: string;
       /** Targeted edge fields only. customLogicPatch is intentionally excluded. */
-      patch: Partial<Pick<PrototypeTransitionEdge, 'sourceStateId' | 'sourceNodeId' | 'targetStateId' | 'trigger' | 'action' | 'motion'>>;
+      patch: Partial<Omit<Pick<PrototypeTransitionEdge, 'sourceStateId' | 'sourceNodeId' | 'targetStateId' | 'trigger' | 'action' | 'motion'>, 'sourceNodeId'>> & { sourceNodeId?: string | null };
     }
   | { type: 'transition.delete'; transitionId: string }
   | { type: 'transition.custom-logic.attach'; transitionId: string; customLogicPatch: PrototypeCustomLogicPatch }

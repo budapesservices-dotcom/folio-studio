@@ -581,3 +581,600 @@ describe('Prototype Canvas Phase 3 runtime (real Chromium)', () => {
     }
   }, 30_000);
 });
+
+
+async function mountUniversalActiveTargetHarness(browser, settings = {}) {
+  const encoded = JSON.stringify(settings);
+  return browser.evaluate(`(async () => {
+    const settings = ${encoded};
+    const ns = 'http://www.w3.org/2000/svg';
+    const root = document.createElementNS(ns, 'svg');
+    root.setAttribute('viewBox', '0 0 640 360');
+    root.setAttribute('width', '640');
+    root.setAttribute('height', '360');
+    root.setAttribute('data-workspace', 'main');
+    Object.assign(root.style, {
+      position: 'fixed', left: '0', top: '0', width: '640px', height: '360px',
+      overflow: 'visible', zIndex: '99999', pointerEvents: 'auto',
+    });
+    const nodeDefs = [
+      { id: 'bar', x: 0, y: 80, width: 640, height: 60 },
+      { id: 'nav-1', x: 40, y: 80, width: 64, height: 32 },
+      { id: 'nav-2', x: 200, y: settings.vertical ? 180 : 80, width: 130, height: settings.vertical ? 60 : 32 },
+      { id: 'nav-3', x: 360, y: 80, width: 72, height: 32 },
+      { id: 'nav-4', x: 500, y: 150, width: 80, height: 32 },
+      {
+        id: 'indicator',
+        x: 40,
+        y: settings.vertical ? 100 : 110,
+        width: settings.vertical ? 20 : 24,
+        height: settings.vertical ? 20 : 24,
+      },
+    ];
+    const makeNode = (item) => ({
+      id: item.id,
+      name: item.id,
+      type: 'rect',
+      x: item.x,
+      y: item.y,
+      width: item.width,
+      height: item.height,
+      rotation: 0,
+      opacity: 1,
+      visible: true,
+      locked: false,
+      style: {
+        fill: item.id === 'indicator' ? '#ffbb22' : item.id === 'bar' ? '#222222' : '#333333',
+        stroke: '#00000000',
+        strokeWidth: 0,
+        radius: item.id === 'indicator' ? 12 : 0,
+        strokeLinecap: 'round',
+        strokeLinejoin: 'round',
+        fillRule: 'nonzero',
+      },
+      ...(item.id === 'bar'
+        ? { clipMaskBaseId: 'indicator', clipMaskMode: 'outside' }
+        : {}),
+    });
+
+    document.body.appendChild(root);
+    const { createEmptyDocument } = await import('/src/core/document/factory.ts');
+    const doc = createEmptyDocument('Universal Active Target Browser');
+    doc.id = settings.vertical ? 'vertical-active-target-document' : 'horizontal-active-target-document';
+    doc.width = 640;
+    doc.height = 360;
+    doc.nodes = nodeDefs.map(makeNode);
+    const resourceUrls = performance.getEntriesByType('resource').map((entry) => entry.name);
+    const preactUrl = resourceUrls.find((url) => /\\/node_modules\\/\.vite\\/deps\\/preact\\.js(?:\\?|$)/.test(url));
+    if (!preactUrl) throw new Error('The Vite-prebundled Preact module was not observed.');
+    const preact = await import(preactUrl);
+    const { DocumentArtworkContent } = await import('/src/engines/canvas/artwork.tsx');
+    preact.render(preact.h(DocumentArtworkContent, {
+      document: doc,
+      components: [],
+      assets: [],
+      maskPrefix: 'universal-active-target-mask',
+      includeOffCanvasNodes: true,
+    }), root);
+    window.__folioUniversalMountRenderCount = window.__folioPhase3PreactRenderCount;
+    const wrappers = new Map(nodeDefs.map((item) => {
+      const wrapper = root.querySelector('[data-node-id="' + item.id + '"]');
+      if (wrapper) wrapper.id = item.id + '-wrapper';
+      return [item.id, wrapper];
+    }));
+    const outsideMask = Array.from(root.querySelectorAll('[mask]'))
+      .find((element) => (element.getAttribute('mask') ?? '').includes('outside'));
+    if (!outsideMask) throw new Error('DocumentArtworkContent did not emit an outside SVG mask.');
+    const scopeId = settings.vertical ? 'page:vertical-active-target' : 'page:horizontal-active-target';
+    const state = (id, layer, targetNodeId, propertyOverrides = {}) => ({
+      id, name: id, layer, activeTargetNodeId: targetNodeId,
+      propertyOverrides, addedNodeIds: [], graphPosition: { x: 0, y: 0 },
+    });
+    const scope = {
+      schemaVersion: 1,
+      scopeId,
+      scopeKind: 'page',
+      initialStateId: 'home',
+      states: {
+        home: state('home', 'base', 'nav-1', {
+          'nav-1': { visualOffset: { x: 0, y: -8 }, fill: '#ff3366' },
+        }),
+        about: state('about', 'modifier', 'nav-2', {
+          'nav-1': { visualOffset: { x: 0, y: 0 }, fill: '#333333' },
+          'nav-2': { visualOffset: { x: 0, y: -8 }, fill: '#ff3366' },
+        }),
+        services: state('services', 'modifier', 'nav-3', {
+          'nav-2': { visualOffset: { x: 0, y: 0 }, fill: '#333333' },
+          'nav-3': { visualOffset: { x: 0, y: -8 }, fill: '#ff3366' },
+        }),
+        contact: state('contact', 'modifier', 'nav-4', {
+          'nav-3': { visualOffset: { x: 0, y: 0 }, fill: '#333333' },
+          'nav-4': { visualOffset: { x: 0, y: -8 }, fill: '#ff3366' },
+        }),
+      },
+      transitions: {},
+      activeTargetBindings: [
+        { itemNodeId: 'nav-1', targetStateId: 'home', trigger: 'click' },
+        { itemNodeId: 'nav-2', targetStateId: 'about', trigger: 'click' },
+        { itemNodeId: 'nav-3', targetStateId: 'services', trigger: 'click' },
+        { itemNodeId: 'nav-4', targetStateId: 'contact', trigger: 'click' },
+      ],
+      followActiveTarget: settings.follow ?? {
+        indicatorNodeId: 'indicator',
+        fallbackTargetNodeId: 'nav-1',
+        followAxis: 'x',
+        widthMode: 'fixed',
+        heightMode: 'fixed',
+        fixedWidth: 24,
+        fixedHeight: 24,
+        anchorX: 'center',
+        matchBorderRadius: false,
+        motion: { easing: 'linear', durationMs: 0 },
+      },
+    };
+    const {
+      attachPrototypePhase3Runtime,
+    } = await import('/src/engines/prototype/prototypePhase3Runtime.ts');
+    const {
+      getCanvasAnimationFrameScopeKey,
+      subscribeCanvasAnimationFrame,
+    } = await import('/src/engines/canvas/animationFrameBridge.ts');
+    const { applyCanvasAnimationFrameToSvg } =
+      await import('/src/engines/canvas/animationFrameDom.ts');
+    const [eventEvaluator, transitionAnimation, layerTransition, interactionBridge] = await Promise.all([
+      import('/src/engines/prototype/scopeEventEvaluator.ts'),
+      import('/src/engines/prototype/scopeTransitionAnimation.ts'),
+      import('/src/engines/prototype/layerTransition.ts'),
+      import('/src/engines/prototype/prototypeInteractionBridge.ts'),
+    ]);
+    const frameScopeKey = getCanvasAnimationFrameScopeKey('main', doc.id);
+    const frameRecords = [];
+    let lastPatch = Promise.resolve();
+    const unsubscribe = subscribeCanvasAnimationFrame(frameScopeKey, (frame) => {
+      if (!frame?.nodeOverrides) return;
+      frameRecords.push({ ...frame.nodeOverrides });
+      lastPatch = applyCanvasAnimationFrameToSvg(root, doc, frame);
+      void lastPatch.catch((error) => { window.__folioUniversalPatchError = String(error); });
+    });
+    const handle = attachPrototypePhase3Runtime({
+      scopeId,
+      scope,
+      document: doc,
+      workspace: 'main',
+      root,
+    });
+    const memory = { mode: 'interact', editPreviewStateId: null, autoRevealNodeIds: [] };
+    const currentStateByScopeRef = { current: new Map([[scopeId, 'home']]) };
+    const animationFrameIdsByScopeRef = { current: new Map() };
+    const hoverOriginsByScopeRef = { current: new Map() };
+    const runtime = {
+      resolvePrototypeScopeTransition: eventEvaluator.resolvePrototypeScopeTransition,
+      resolvePrototypeScopeAction: eventEvaluator.resolvePrototypeScopeAction,
+      resolvePrototypeScrollTransition: eventEvaluator.resolvePrototypeScrollTransition,
+      createPrototypeScopeAnimationTracks: transitionAnimation.createPrototypeScopeAnimationTracks,
+      samplePrototypeScopeAnimationTracks: transitionAnimation.samplePrototypeScopeAnimationTracks,
+      evaluateLayerTransitionProgress: layerTransition.evaluateLayerTransitionProgress,
+    };
+    const runnerOptions = {
+      currentStateByScopeRef,
+      animationFrameIdsByScopeRef,
+      getMemory: () => memory,
+      resolveStateOverrides: (activeScope, stateId) => activeScope.states[stateId].propertyOverrides,
+      mergeNodeOverrides: (...sources) => Object.assign({}, ...sources.filter(Boolean)),
+      cancelScopeAnimation: (id) => {
+        const current = animationFrameIdsByScopeRef.current.get(id);
+        if (current !== undefined) cancelAnimationFrame(current);
+        animationFrameIdsByScopeRef.current.delete(id);
+      },
+      commitPreviewState: (id, stateId) => currentStateByScopeRef.current.set(id, stateId),
+      setScopeAnimationVisibilityOverrides: () => {},
+      setScopeRuntimeStateOverrides: () => {},
+    };
+    const runScopeTransition = (
+      id, activeScope, activeDocument, workspace, ambientOverrides,
+      fromStateId, toStateId, transition, transitionRuntime, instancePath, frameDocument,
+    ) => {
+      handle.setActiveStateId(toStateId);
+      interactionBridge.runPrototypeScopeTransition(runnerOptions, {
+        scopeId: id, scope: activeScope, document: activeDocument, workspace,
+        ambientOverrides, fromStateId, toStateId, transition, runtime: transitionRuntime,
+        ...(instancePath ? { instancePath } : {}),
+        ...(frameDocument ? { frameDocument } : {}),
+      });
+    };
+    const dispatch = (nodeId) => interactionBridge.dispatchPrototypeScopeEvent({
+      scopeId,
+      scope,
+      document: doc,
+      workspace: 'main',
+      ambientOverrides: {},
+      event: { type: 'click', nodePath: [nodeId] },
+      components: [],
+      getMemory: () => memory,
+      hoverOriginsByScopeRef,
+      loadRuntime: () => Promise.resolve(runtime),
+      currentStateForScope: (id) => currentStateByScopeRef.current.get(id) ?? 'home',
+      runScopeTransition,
+      setOverlayVisibility: () => {},
+      closeOverlayVisibility: () => {},
+    });
+    for (const nodeId of ['nav-1', 'nav-2', 'nav-3', 'nav-4']) {
+      wrappers.get(nodeId).addEventListener('click', () => dispatch(nodeId));
+    }
+    window.__folioUniversal = {
+      root, doc, scope, handle, wrappers, frameRecords, dispatch, outsideMask,
+      currentStateByScopeRef, unsubscribe,
+      get lastPatch() { return lastPatch; },
+    };
+    await lastPatch;
+    return {
+      scopeId,
+      activeTargetBindings: scope.activeTargetBindings.length,
+      followerBounds: wrappers.get('indicator').getBoundingClientRect().toJSON(),
+    };
+  })()`);
+}
+
+describe('Prototype Phase 3 universal Active Target integration (real Chromium)', () => {
+  browserIt('routes four horizontal navigation items, animates both icons, and moves the real outside mask with a fixed-size follower', async () => {
+    const fixture = await createFixture('folio-universal-active-target-horizontal-');
+    try {
+      await installPreactRenderCounter(fixture.browser);
+      await mountUniversalActiveTargetHarness(fixture.browser);
+      await fixture.browser.evaluate('document.querySelector('[data-node-id="nav-2"]').dispatchEvent(new MouseEvent('click', { bubbles: true }))');
+      await waitFor(
+        fixture.browser,
+        'window.__folioUniversal.currentStateByScopeRef.current.get("page:horizontal-active-target") === "about"',
+        'active item binding selects the About state',
+      );
+      await waitFor(
+        fixture.browser,
+        'Math.abs(document.getElementById("indicator-wrapper").getBoundingClientRect().left - 253) < 1',
+        'fixed indicator is horizontally centered on the 130px About item',
+      );
+      await waitFor(
+        fixture.browser,
+        'window.__folioUniversal.frameRecords.some((frame) => frame["nav-1"]?.transformChannels && frame["nav-2"]?.transformChannels && frame["nav-1"]?.fill && frame["nav-2"]?.fill)',
+        'one animation frame contains old and new active icon tracks',
+      );
+      const result = await fixture.browser.evaluate(`(() => {
+        const stage = window.__folioUniversal;
+        const indicator = stage.wrappers.get('indicator');
+        const bounds = indicator.getBoundingClientRect();
+        const visibleTransform = indicator.querySelector('.canvas-node').getAttribute('transform');
+        const maskTransform = stage.root.querySelector('[data-mask-base-id="indicator"]').getAttribute('transform');
+        const sample = stage.frameRecords.find((frame) =>
+          frame['nav-1']?.transformChannels && frame['nav-2']?.transformChannels &&
+          frame['nav-1']?.fill && frame['nav-2']?.fill
+        );
+        return {
+          bounds: { x: bounds.x, y: bounds.y, width: bounds.width, height: bounds.height },
+          indicatorRadius: indicator.querySelector('[data-folio-anim-radius-target="true"]')?.getAttribute('rx') ?? null,
+          visibleTransform,
+          maskTransform,
+          barMask: stage.outsideMask?.getAttribute('mask'),
+          simultaneous: {
+            old: sample?.['nav-1']?.transformChannels?.translateY,
+            next: sample?.['nav-2']?.transformChannels?.translateY,
+            oldFill: sample?.['nav-1']?.fill,
+            nextFill: sample?.['nav-2']?.fill,
+          },
+          preactRenders: window.__folioPhase3PreactRenderCount,
+          patchError: window.__folioUniversalPatchError ?? null,
+        };
+      })()`);
+      expect(result.bounds.x).toBeCloseTo(253, 0);
+      expect(result.bounds.y).toBeCloseTo(110, 0);
+      expect(result.bounds.width).toBeCloseTo(24, 0);
+      expect(result.bounds.height).toBeCloseTo(24, 0);
+      expect(result.indicatorRadius).toBe('12');
+      expect(result.visibleTransform).toBe(result.maskTransform);
+      expect(result.barMask).toContain('outside');
+      expect(result.simultaneous.old).toBeDefined();
+      expect(result.simultaneous.next).toBeDefined();
+      expect(result.simultaneous.oldFill).toBeDefined();
+      expect(result.simultaneous.nextFill).toBeDefined();
+      expect(result.patchError).toBeNull();
+      expect(result.preactRenders).toBe(result.mountRenderCount);
+    } finally {
+      await fixture.browser.evaluate('window.__folioUniversal?.handle.dispose(); window.__folioUniversal?.unsubscribe();').catch(() => {});
+      await closeFixture(fixture);
+    }
+  }, 30000);
+
+  browserIt('locks the X axis and fixed width for a vertical sidebar while height follows the stacked target', async () => {
+    const fixture = await createFixture('folio-universal-active-target-vertical-');
+    try {
+      const config = {
+        indicatorNodeId: 'indicator',
+        fallbackTargetNodeId: 'nav-1',
+        followAxis: 'y',
+        widthMode: 'fixed',
+        heightMode: 'match',
+        fixedWidth: 20,
+        anchorX: 'start',
+        motion: { easing: 'linear', durationMs: 0 },
+      };
+      await mountUniversalActiveTargetHarness(fixture.browser, { vertical: true, follow: config });
+      await fixture.browser.evaluate('window.__folioUniversal.handle.setActiveStateId("about")');
+      await waitFor(
+        fixture.browser,
+        'Math.abs(document.getElementById("indicator-wrapper").getBoundingClientRect().top - 180) < 1',
+        'sidebar follower reaches the About row on the Y axis',
+      );
+      const result = await fixture.browser.evaluate(`(() => {
+        const bounds = window.__folioUniversal.wrappers.get('indicator').getBoundingClientRect();
+        return { x: bounds.x, y: bounds.y, width: bounds.width, height: bounds.height };
+      })()`);
+      expect(result.x).toBeCloseTo(40, 0);
+      expect(result.y).toBeCloseTo(180, 0);
+      expect(result.width).toBeCloseTo(20, 0);
+      expect(result.height).toBeCloseTo(60, 0);
+    } finally {
+      await fixture.browser.evaluate('window.__folioUniversal?.handle.dispose(); window.__folioUniversal?.unsubscribe();').catch(() => {});
+      await closeFixture(fixture);
+    }
+  }, 30000);
+});
+
+describe('Prototype Workspace active-target Inspector (real Chromium)', () => {
+  browserIt('edits active target, follower preset, indicator, item bindings, and transition sourceNodeId from the actual Inspector', async () => {
+    const fixture = await createFixture('folio-universal-active-target-inspector-');
+    try {
+      const renderAudit = await installPreactRenderCounter(fixture.browser);
+      await fixture.browser.evaluate(`(async () => {
+        const urls = performance.getEntriesByType('resource').map((entry) => entry.name);
+        const preactUrl = urls.find((url) => /\\/node_modules\\/\.vite\\/deps\\/preact\\.js(?:\\?|$)/.test(url));
+        if (!preactUrl) throw new Error('The Vite-prebundled Preact module was not observed.');
+        const preact = await import(preactUrl);
+        const workspaceModule = await import('/src/app/workspace/PrototypeCanvasWorkspace.tsx');
+        const { createEmptyDocument } = await import('/src/core/document/factory.ts');
+        const { DEFAULT_PROTOTYPE_SCOPE_UI_MEMORY } = await import('/src/app/workspace/prototypeScopeUiMemory.ts');
+        const host = document.createElement('div');
+        host.id = 'folio-universal-inspector-test-host';
+        document.querySelector('.app-shell')?.appendChild(host);
+
+        const node = (id, x, y) => ({
+          id, name: id, type: 'rect', x, y, width: 48, height: 32, rotation: 0,
+          opacity: 1, visible: true, locked: false,
+          style: { fill: '#333333', stroke: 'none', strokeWidth: 0, radius: 0 },
+        });
+        const doc = createEmptyDocument('Inspector smoke');
+        doc.id = 'inspector-smoke-document';
+        doc.nodes = [
+          node('nav-1', 20, 20),
+          node('nav-2', 100, 20),
+          node('indicator', 20, 60),
+        ];
+        const makeState = (id, layer) => ({
+          id, name: id, layer, propertyOverrides: {}, addedNodeIds: [],
+          graphPosition: { x: 0, y: 0 },
+        });
+        let scope = {
+          schemaVersion: 1,
+          scopeId: 'page:inspector-smoke',
+          scopeKind: 'page',
+          initialStateId: 'home',
+          states: {
+            home: makeState('home', 'base'),
+            about: makeState('about', 'modifier'),
+          },
+          transitions: {
+            edge: {
+              id: 'edge',
+              sourceStateId: 'home',
+              sourceNodeId: 'nav-1',
+              targetStateId: 'about',
+              trigger: { type: 'click' },
+              action: { type: 'setState', targetStateId: 'about' },
+              motion: { easing: 'ease-out', durationMs: 180 },
+            },
+          },
+        };
+        let memory = {
+          ...DEFAULT_PROTOTYPE_SCOPE_UI_MEMORY,
+          selectedStateId: 'about',
+          selectedEdgeId: 'edge',
+          inspectorOpen: true,
+          dockExpanded: false,
+        };
+        const mutationLog = [];
+        const applyMutation = (mutation) => {
+          if (mutation.type === 'state.active-target.set') {
+            const current = scope.states[mutation.stateId];
+            const nextState = { ...current };
+            if (mutation.nodeId === null) delete nextState.activeTargetNodeId;
+            else nextState.activeTargetNodeId = mutation.nodeId;
+            scope = { ...scope, states: { ...scope.states, [mutation.stateId]: nextState } };
+          } else if (mutation.type === 'scope.follow-active-target.set') {
+            const next = { ...scope };
+            if (mutation.config) next.followActiveTarget = mutation.config;
+            else delete next.followActiveTarget;
+            scope = next;
+          } else if (mutation.type === 'scope.active-target-bindings.set') {
+            const states = { ...scope.states };
+            for (const previous of scope.activeTargetBindings ?? []) {
+              const state = states[previous.targetStateId];
+              if (state?.activeTargetNodeId === previous.itemNodeId &&
+                  !mutation.bindings.some((binding) => binding.targetStateId === previous.targetStateId)) {
+                const cleaned = { ...state };
+                delete cleaned.activeTargetNodeId;
+                states[previous.targetStateId] = cleaned;
+              }
+            }
+            for (const binding of mutation.bindings) {
+              states[binding.targetStateId] = {
+                ...states[binding.targetStateId],
+                activeTargetNodeId: binding.itemNodeId,
+              };
+            }
+            const next = { ...scope, states };
+            if (mutation.bindings.length) next.activeTargetBindings = mutation.bindings;
+            else delete next.activeTargetBindings;
+            scope = next;
+          } else if (mutation.type === 'transition.update') {
+            scope = {
+              ...scope,
+              transitions: {
+                ...scope.transitions,
+                [mutation.transitionId]: { ...scope.transitions[mutation.transitionId], ...mutation.patch },
+              },
+            };
+          }
+        };
+        const commandClient = {
+          updatePrototypeScope: (_kind, _ownerId, mutation, description) => {
+            mutationLog.push({ mutation, description });
+            applyMutation(mutation);
+            window.__folioInspectorHarness.render();
+            return { status: 'applied' };
+          },
+        };
+        const pages = [{ id: 'inspector-smoke-page', name: 'Home' }];
+        const nodes = doc.nodes.map((item) => ({
+          id: item.id, name: item.name, type: item.type,
+          x: item.x, y: item.y, width: item.width, height: item.height,
+          rotation: item.rotation, opacity: item.opacity,
+          supportsFill: true, overlay: false,
+        }));
+        const props = () => ({
+          scopeId: scope.scopeId,
+          scopeKind: 'page',
+          ownerId: 'inspector-smoke-page',
+          activePageId: 'inspector-smoke-page',
+          pages,
+          document: doc,
+          workspace: 'main',
+          components: [],
+          assets: [],
+          scope,
+          sharedViewport: { x: 0, y: 0, zoom: 1 },
+          onSharedViewportChange: () => {},
+          uiMemory: memory,
+          onUiMemoryChange: (patch) => {
+            memory = { ...memory, ...patch };
+            window.__folioInspectorHarness.render();
+          },
+          nodes,
+          commandClient,
+          onClose: () => {},
+          onNotice: () => {},
+          zoom: 1,
+          pan: { x: 0, y: 0 },
+          onPanChange: () => {},
+          onZoomChange: () => {},
+        });
+        const renderWorkspace = () => preact.render(
+          preact.h(workspaceModule.PrototypeCanvasWorkspace, props()),
+          host,
+        );
+        window.__folioInspectorHarness = {
+          get scope() { return scope; },
+          get memory() { return memory; },
+          get mutations() { return mutationLog; },
+          render: renderWorkspace,
+          setSelectedEdge: (edgeId) => {
+            memory = { ...memory, selectedEdgeId: edgeId, inspectorOpen: true };
+            renderWorkspace();
+          },
+          cleanup: () => {
+            preact.render(null, host);
+            host.remove();
+          },
+        };
+        renderWorkspace();
+      })()`);
+      await waitFor(fixture.browser,
+        'document.querySelector("[data-testid=prototype-transition-source-node]")',
+        'actual Prototype Transition Inspector mounts');
+      await fixture.browser.evaluate(`(() => {
+        const select = document.querySelector('[data-testid="prototype-transition-source-node"]');
+        select.value = 'nav-2';
+        select.dispatchEvent(new Event('change', { bubbles: true }));
+      })()`);
+      const sourceMutation = await fixture.browser.evaluate(
+        'window.__folioInspectorHarness.mutations.at(-1)',
+      );
+      expect(sourceMutation.mutation).toMatchObject({
+        type: 'transition.update',
+        transitionId: 'edge',
+        patch: { sourceNodeId: 'nav-2' },
+      });
+
+      await fixture.browser.evaluate(
+        'window.__folioInspectorHarness.setSelectedEdge(null)',
+      );
+      await waitFor(fixture.browser,
+        'document.querySelector("[data-testid=prototype-active-target-inspector]")',
+        'lazy Active Target Inspector mounts');
+      await fixture.browser.evaluate(`(() => {
+        const target = document.querySelector('[data-testid="prototype-active-target-state-node"]');
+        target.value = 'nav-2';
+        target.dispatchEvent(new Event('change', { bubbles: true }));
+      })()`);
+      await waitFor(fixture.browser,
+        'window.__folioInspectorHarness.scope.states.about.activeTargetNodeId === "nav-2"',
+        'per-state active target is updated from Inspector');
+      await fixture.browser.evaluate(`(() => {
+        document.querySelector('[data-testid="prototype-follow-active-target-enabled"]').click();
+      })()`);
+      await waitFor(fixture.browser,
+        'Boolean(window.__folioInspectorHarness.scope.followActiveTarget)',
+        'follower is enabled from Inspector');
+      await fixture.browser.evaluate(`(() => {
+        document.querySelector('[data-testid="prototype-follow-preset-underline"]').click();
+      })()`);
+      await waitFor(fixture.browser,
+        'window.__folioInspectorHarness.scope.followActiveTarget?.followAxis === "x" && window.__folioInspectorHarness.scope.followActiveTarget?.heightMode === "fixed"',
+        'Underline preset updates the real scope');
+      await fixture.browser.evaluate(`(() => {
+        const indicator = document.querySelector('[data-testid="prototype-follow-indicator-node"]');
+        indicator.value = 'indicator';
+        indicator.dispatchEvent(new Event('change', { bubbles: true }));
+      })()`);
+      await waitFor(fixture.browser,
+        'window.__folioInspectorHarness.scope.followActiveTarget?.indicatorNodeId === "indicator"',
+        'indicator node selection persists');
+      await fixture.browser.evaluate(`(() => {
+        document.querySelector('[data-testid="prototype-active-binding-add"]').click();
+      })()`);
+      await waitFor(fixture.browser,
+        'window.__folioInspectorHarness.scope.activeTargetBindings?.length === 1',
+        'an item binding is added from the Inspector');
+      await fixture.browser.evaluate(`(() => {
+        const item = document.querySelector('[data-testid="prototype-active-binding-item-0"]');
+        item.value = 'indicator';
+        item.dispatchEvent(new Event('change', { bubbles: true }));
+      })()`);
+      await waitFor(fixture.browser,
+        'window.__folioInspectorHarness.scope.activeTargetBindings[0]?.itemNodeId === "indicator"',
+        'item binding can be reassigned in the Inspector');
+      await fixture.browser.evaluate(`(() => {
+        const trigger = document.querySelector('[data-testid="prototype-active-binding-trigger-0"]');
+        trigger.value = 'hover';
+        trigger.dispatchEvent(new Event('change', { bubbles: true }));
+      })()`);
+      const result = await fixture.browser.evaluate(`(() => ({
+        sourceNodeId: window.__folioInspectorHarness.scope.transitions.edge.sourceNodeId,
+        activeTargetNodeId: window.__folioInspectorHarness.scope.states.about.activeTargetNodeId,
+        follow: window.__folioInspectorHarness.scope.followActiveTarget,
+        bindings: window.__folioInspectorHarness.scope.activeTargetBindings,
+        renderCount: window.__folioPhase3PreactRenderCount,
+      }))()`);
+      expect(result.sourceNodeId).toBe('nav-2');
+      expect(result.activeTargetNodeId).toBe('nav-2');
+      expect(result.follow.indicatorNodeId).toBe('indicator');
+      expect(result.follow.followAxis).toBe('x');
+      expect(result.follow.widthMode).toBe('match');
+      expect(result.follow.heightMode).toBe('fixed');
+      expect(result.follow.anchorY).toBe('end');
+      expect(result.bindings).toHaveLength(1);
+      expect(result.bindings[0].itemNodeId).toBe('indicator');
+      expect(result.bindings[0].trigger).toBe('hover');
+      expect(result.renderCount).toBeGreaterThan(renderAudit.initialCount);
+    } finally {
+      await fixture.browser.evaluate('window.__folioInspectorHarness?.cleanup();').catch(() => {});
+      await closeFixture(fixture);
+    }
+  }, 30000);
+});

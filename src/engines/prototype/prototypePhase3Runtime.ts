@@ -3,6 +3,7 @@ import type {
   AnimationStateMachine,
   FolioDocument,
   PrototypeMouseTrackingConfig,
+  PrototypeFollowActiveTargetConfig,
   PrototypeScopeAST,
 } from '../../core/document/types';
 import type { PrototypeAnimationBindingRuntimeHandle } from './prototypeAnimationBindingRuntime';
@@ -127,6 +128,48 @@ export function resolvePrototypeActiveTargetNodeId(
     if (candidate && nodeIds.has(candidate)) return candidate;
   }
   return null;
+}
+
+export interface PrototypeFollowerBounds {
+  readonly x: number;
+  readonly y: number;
+  readonly width: number;
+  readonly height: number;
+}
+
+function resolveAnchorFraction(anchor: 'start' | 'center' | 'end' | undefined): number {
+  return anchor === 'start' ? 0 : anchor === 'end' ? 1 : 0.5;
+}
+
+/** Pure geometry resolver shared by the live follower and exhaustive unit tests. */
+export function resolvePrototypeFollowerBounds(
+  target: PrototypeFollowerBounds,
+  indicatorBase: PrototypeFollowerBounds,
+  config: Partial<PrototypeFollowActiveTargetConfig> = {},
+): PrototypeFollowerBounds {
+  const axis = config.followAxis ?? 'xy';
+  const widthMode = config.widthMode ?? 'match';
+  const heightMode = config.heightMode ?? 'match';
+  const offsetX = config.offsetX ?? 0;
+  const offsetY = config.offsetY ?? 0;
+  const width = widthMode === 'fixed'
+    ? (config.fixedWidth ?? indicatorBase.width)
+    : target.width;
+  const height = heightMode === 'fixed'
+    ? (config.fixedHeight ?? indicatorBase.height)
+    : target.height;
+  const targetX = widthMode === 'fixed'
+    ? target.x + (target.width - width) * resolveAnchorFraction(config.anchorX) + offsetX
+    : target.x + offsetX;
+  const targetY = heightMode === 'fixed'
+    ? target.y + (target.height - height) * resolveAnchorFraction(config.anchorY) + offsetY
+    : target.y + offsetY;
+  return {
+    x: axis === 'y' ? indicatorBase.x + offsetX : targetX,
+    y: axis === 'x' ? indicatorBase.y + offsetY : targetY,
+    width,
+    height,
+  };
 }
 
 function readSvgBounds(root: SVGSVGElement, element: Element): { x: number; y: number; width: number; height: number } | null {
@@ -255,6 +298,9 @@ export function attachPrototypePhase3Runtime(
       'pointer.angle': 0,
     };
   let tweenSequence = 0;
+  // Captured once before follower frames are published. Fixed dimensions and
+  // locked axes always resolve against this authored indicator pose.
+  let indicatorBaseBounds: PrototypeFollowerBounds | null = null;
   let mediaQuery: MediaQueryList | null = null;
   let resizeObserver: ResizeObserver | null = null;
   let mutationObserver: MutationObserver | null = null;
@@ -310,9 +356,12 @@ export function attachPrototypePhase3Runtime(
       publishFollower({ visible: false });
       return;
     }
-    const destination = readSvgBounds(root, target);
-    if (!destination) return;
-    const current = readSvgBounds(root, indicator) ?? destination;
+    const targetBounds = readSvgBounds(root, target);
+    if (!targetBounds) return;
+    if (!indicatorBaseBounds) indicatorBaseBounds = readSvgBounds(root, indicator);
+    const baseBounds = indicatorBaseBounds ?? readSvgBounds(root, indicator) ?? targetBounds;
+    const destination = resolvePrototypeFollowerBounds(targetBounds, baseBounds, follower);
+    const current = readSvgBounds(root, indicator) ?? baseBounds;
     tweenSequence += 1;
     const sequence = tweenSequence;
     if (followerFrameId !== null && typeof cancelAnimationFrame === 'function') {
@@ -326,14 +375,31 @@ export function attachPrototypePhase3Runtime(
         ? springProgress(progress, follower.motion.spring)
         : easeProgress(follower.motion.easing, progress);
       const lerp = (from: number, to: number) => from + (to - from) * eased;
+      // During the follower tween, read the target's current transformed bounds
+      // on every RAF. This lets the indicator track an item whose own active-state
+      // transform is animating without restarting the follower tween via observers.
+      const liveTargetBounds = readSvgBounds(root, target);
+      const liveDestination = liveTargetBounds
+        ? resolvePrototypeFollowerBounds(liveTargetBounds, baseBounds, follower)
+        : destination;
       publishFollower({
         visible: true,
-        x: lerp(current.x, destination.x),
-        y: lerp(current.y, destination.y),
-        width: lerp(current.width, destination.width),
-        height: lerp(current.height, destination.height),
+        x: lerp(current.x, liveDestination.x),
+        y: lerp(current.y, liveDestination.y),
+        width: lerp(current.width, liveDestination.width),
+        height: lerp(current.height, liveDestination.height),
         ...(follower.matchBorderRadius
-          ? { style: { borderRadius: getComputedStyle(target).borderRadius } }
+          ? (() => {
+              const radiusTarget = target.querySelector<SVGElement>(
+                '[data-folio-anim-radius-target="true"]',
+              ) ?? target.querySelector<SVGElement>('rect') ?? target;
+              const computedRadius = Number.parseFloat(getComputedStyle(radiusTarget).borderRadius);
+              const authoredRadius = Number.parseFloat(radiusTarget.getAttribute('rx') ?? '');
+              const radius = Number.isFinite(computedRadius) && computedRadius > 0
+                ? computedRadius
+                : Number.isFinite(authoredRadius) ? Math.max(0, authoredRadius) : undefined;
+              return radius === undefined ? {} : { style: { radius } };
+            })()
           : {}),
       });
     };
@@ -421,16 +487,36 @@ export function attachPrototypePhase3Runtime(
   if (indicatorNodeId) {
     const observedIndicatorNodeId = indicatorNodeId;
     if (typeof ResizeObserver !== 'undefined') {
-      resizeObserver = new ResizeObserver(() => retargetFollower());
+      resizeObserver = new ResizeObserver(() => {
+        if (followerFrameId === null) retargetFollower();
+      });
       resizeObserver.observe(root);
       updateObservedTarget();
     }
     if (typeof MutationObserver !== 'undefined') {
       mutationObserver = new MutationObserver((records) => {
-        const structuralChange = records.some((record) =>
-          record.type === 'childList' ||
-          (record.type === 'attributes' && record.target !== findNodeElement(root, observedIndicatorNodeId, componentInstancePath)),
-        );
+        const indicatorElement = findNodeElement(root, observedIndicatorNodeId, componentInstancePath);
+        const structuralChange = records.some((record) => {
+          if (record.type === 'childList') return true;
+          if (record.type !== 'attributes' || followerFrameId !== null || !observedTarget) return false;
+          const mutationTarget = record.target;
+          if (indicatorElement && (
+            mutationTarget === indicatorElement ||
+            indicatorElement.contains(mutationTarget)
+          )) return false;
+          if (mutationTarget instanceof Element && mutationTarget.closest('[data-mask-base-id]')?.getAttribute('data-mask-base-id') === observedIndicatorNodeId) {
+            return false;
+          }
+          // Only the active target, its descendants, and its transform ancestry
+          // can invalidate the follower destination. Other animated menu items
+          // must not repeatedly cancel/restart the same tween.
+          let current: Node | null = observedTarget;
+          while (current && current !== root) {
+            if (current === mutationTarget || current.contains(mutationTarget)) return true;
+            current = current.parentNode;
+          }
+          return false;
+        });
         if (structuralChange) {
           updateObservedTarget();
           retargetFollower();
@@ -443,8 +529,8 @@ export function attachPrototypePhase3Runtime(
         attributeFilter: ['data-node-id', 'transform', 'x', 'y', 'width', 'height', 'style', 'visibility'],
       });
     }
-    resizeHandler = () => retargetFollower();
-    scrollHandler = () => retargetFollower();
+    resizeHandler = () => { if (followerFrameId === null) retargetFollower(); };
+    scrollHandler = () => { if (followerFrameId === null) retargetFollower(); };
     window.addEventListener('resize', resizeHandler, { passive: true });
     window.addEventListener('scroll', scrollHandler, { passive: true, capture: true });
     retargetFollower();

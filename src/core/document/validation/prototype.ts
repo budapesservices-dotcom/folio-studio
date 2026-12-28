@@ -7,6 +7,7 @@ import type {
   PrototypeTransitionEdge,
   PrototypeTrigger,
   PrototypeFollowActiveTargetConfig,
+  PrototypeActiveTargetBinding,
   PrototypeMouseTrackingConfig,
   PrototypeParentScopeInheritance,
   PrototypeAnimationBinding,
@@ -56,11 +57,32 @@ function isPrototypeMotionConfig(value: unknown): value is PrototypeFollowActive
 
 export function isPrototypeFollowActiveTargetConfig(value: unknown): value is PrototypeFollowActiveTargetConfig {
   return isRecord(value) &&
-    hasOnlyKeys(value, ['indicatorNodeId', 'fallbackTargetNodeId', 'matchBorderRadius', 'motion']) &&
+    hasOnlyKeys(value, [
+      'indicatorNodeId', 'fallbackTargetNodeId', 'followAxis', 'anchorX', 'anchorY',
+      'widthMode', 'heightMode', 'fixedWidth', 'fixedHeight', 'offsetX', 'offsetY',
+      'matchBorderRadius', 'motion',
+    ]) &&
     (value.indicatorNodeId === undefined || isBoundedString(value.indicatorNodeId)) &&
     (value.fallbackTargetNodeId === undefined || isBoundedString(value.fallbackTargetNodeId)) &&
+    (value.followAxis === undefined || value.followAxis === 'xy' || value.followAxis === 'x' || value.followAxis === 'y') &&
+    (value.anchorX === undefined || value.anchorX === 'start' || value.anchorX === 'center' || value.anchorX === 'end') &&
+    (value.anchorY === undefined || value.anchorY === 'start' || value.anchorY === 'center' || value.anchorY === 'end') &&
+    (value.widthMode === undefined || value.widthMode === 'match' || value.widthMode === 'fixed') &&
+    (value.heightMode === undefined || value.heightMode === 'match' || value.heightMode === 'fixed') &&
+    (value.fixedWidth === undefined || (isFiniteNumber(value.fixedWidth) && value.fixedWidth > 0 && value.fixedWidth <= 1000000)) &&
+    (value.fixedHeight === undefined || (isFiniteNumber(value.fixedHeight) && value.fixedHeight > 0 && value.fixedHeight <= 1000000)) &&
+    (value.offsetX === undefined || (isFiniteNumber(value.offsetX) && Math.abs(value.offsetX) <= 1000000)) &&
+    (value.offsetY === undefined || (isFiniteNumber(value.offsetY) && Math.abs(value.offsetY) <= 1000000)) &&
     (value.matchBorderRadius === undefined || typeof value.matchBorderRadius === 'boolean') &&
     isPrototypeMotionConfig(value.motion);
+}
+
+export function isPrototypeActiveTargetBinding(value: unknown): value is PrototypeActiveTargetBinding {
+  return isRecord(value) &&
+    hasOnlyKeys(value, ['itemNodeId', 'targetStateId', 'trigger']) &&
+    isBoundedString(value.itemNodeId) &&
+    isBoundedString(value.targetStateId) &&
+    (value.trigger === undefined || value.trigger === 'click' || value.trigger === 'hover' || value.trigger === 'focus');
 }
 
 export function isPrototypeMouseTrackingConfig(value: unknown): value is PrototypeMouseTrackingConfig {
@@ -314,7 +336,7 @@ export function isPrototypeScopeAST(
   nodeIds: ReadonlySet<string>,
   pageIds?: ReadonlySet<string>,
 ): value is PrototypeScopeAST {
-  if (!isRecord(value) || !hasOnlyKeys(value, ['schemaVersion', 'scopeId', 'scopeKind', 'initialStateId', 'states', 'transitions', 'followActiveTarget', 'mouseTracking', 'parentInheritance', 'animationBindings']) ||
+  if (!isRecord(value) || !hasOnlyKeys(value, ['schemaVersion', 'scopeId', 'scopeKind', 'initialStateId', 'states', 'transitions', 'followActiveTarget', 'activeTargetBindings', 'mouseTracking', 'parentInheritance', 'animationBindings']) ||
       value.schemaVersion !== 1 ||
       value.scopeId !== expectedScopeId || value.scopeId !== `${expectedScopeKind}:${expectedScopeId.slice(expectedScopeKind.length + 1)}` || value.scopeKind !== expectedScopeKind ||
       !isString(value.initialStateId) || !isRecord(value.states) ||
@@ -332,6 +354,20 @@ export function isPrototypeScopeAST(
   }
   if (statesById[value.initialStateId].layer !== 'base') return false;
   if (value.followActiveTarget !== undefined && !isPrototypeFollowActiveTargetConfig(value.followActiveTarget)) return false;
+  if (value.activeTargetBindings !== undefined) {
+    if (!Array.isArray(value.activeTargetBindings) || value.activeTargetBindings.length > 128) return false;
+    const itemNodeIds = new Set<string>();
+    const targetStateIds = new Set<string>();
+    for (const binding of value.activeTargetBindings) {
+      if (!isPrototypeActiveTargetBinding(binding) ||
+          !nodeIds.has(binding.itemNodeId) ||
+          !Object.hasOwn(value.states, binding.targetStateId) ||
+          itemNodeIds.has(binding.itemNodeId) ||
+          targetStateIds.has(binding.targetStateId)) return false;
+      itemNodeIds.add(binding.itemNodeId);
+      targetStateIds.add(binding.targetStateId);
+    }
+  }
   if (value.mouseTracking !== undefined && !isPrototypeMouseTrackingConfig(value.mouseTracking)) return false;
   if (value.parentInheritance !== undefined && !isPrototypeParentScopeInheritance(value.parentInheritance)) return false;
   if (value.animationBindings !== undefined) {

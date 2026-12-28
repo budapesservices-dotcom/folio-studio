@@ -30,6 +30,7 @@ import type {
 import {
   isPrototypeStateDef,
   isPrototypeFollowActiveTargetConfig,
+  isPrototypeActiveTargetBinding,
   isPrototypeMouseTrackingConfig,
   isPrototypeParentScopeInheritance,
   isPrototypeAnimationBinding,
@@ -75,6 +76,14 @@ export function validatePrototypeScopeUpdatePayload(
     if (!hasOnlyKeys(mutation, ['type', 'config']) ||
         !(mutation.config === null || isPrototypeFollowActiveTargetConfig(mutation.config))) {
       return invalid('INVALID_PAYLOAD', 'The Follow Active Target configuration is malformed.');
+    }
+  } else if (kind === 'scope.active-target-bindings.set') {
+    const bindings = mutation.bindings;
+    if (!hasOnlyKeys(mutation, ['type', 'bindings']) || !Array.isArray(bindings) || bindings.length > 128 ||
+        bindings.some((binding) => !isPrototypeActiveTargetBinding(binding)) ||
+        new Set(bindings.map((binding) => binding.itemNodeId)).size !== bindings.length ||
+        new Set(bindings.map((binding) => binding.targetStateId)).size !== bindings.length) {
+      return invalid('INVALID_PAYLOAD', 'Active Target bindings must contain unique, valid item and target-state pairs.');
     }
   } else if (kind === 'scope.mouse-tracking.set') {
     if (!hasOnlyKeys(mutation, ['type', 'config']) ||
@@ -140,8 +149,10 @@ export function validatePrototypeScopeUpdatePayload(
       : isNonEmptyString(mutation.transitionId, 128);
     const patchValid = !update || (isRecord(patch) && Object.keys(patch).length > 0 &&
       hasOnlyKeys(patch, ['sourceStateId', 'sourceNodeId', 'targetStateId', 'trigger', 'action', 'motion']) &&
-      ['sourceStateId', 'sourceNodeId', 'targetStateId'].every((key) =>
-        patch[key] === undefined || isNonEmptyString(patch[key], 128)));
+      ['sourceStateId', 'targetStateId'].every((key) =>
+        patch[key] === undefined || isNonEmptyString(patch[key], 128)) &&
+      (patch.sourceNodeId === undefined || patch.sourceNodeId === null ||
+        isNonEmptyString(patch.sourceNodeId, 128)));
     if (!hasOnlyKeys(mutation, create ? ['type', 'edge'] : update ? ['type', 'transitionId', 'patch']
       : kind === 'transition.delete' || kind === 'transition.custom-logic.detach'
         ? ['type', 'transitionId'] : ['type', 'transitionId', 'customLogicPatch']) ||

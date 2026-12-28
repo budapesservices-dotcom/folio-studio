@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { createInitialProject, createRectNode } from '../src/core/document/factory';
-import type { FolioProject, PrototypeStateDef } from '../src/core/document/types';
+import type { FolioProject, PrototypeActiveTargetBinding, PrototypeStateDef } from '../src/core/document/types';
 import { validateProject } from '../src/core/document/validation';
 import {
   isPrototypeMouseTrackingConfig,
@@ -192,5 +192,75 @@ describe('Prototype Canvas Phase 3 AST contracts', () => {
       },
     };
     expect(validateProject(project)).toMatchObject({ ok: false });
+  });
+});
+
+
+describe('Prototype Phase 3 universal follower and Active Target bindings AST', () => {
+  it('accepts legacy follower records and all optional axis/anchor/fixed-size fields', () => {
+    const project = fixture();
+    const page = project.pages[0];
+    const scope = page.prototypeScope!;
+    page.prototypeScope = {
+      ...scope,
+      followActiveTarget: {
+        indicatorNodeId: 'prototype-indicator',
+        fallbackTargetNodeId: 'nav-1',
+        followAxis: 'x',
+        anchorX: 'center',
+        anchorY: 'end',
+        widthMode: 'fixed',
+        heightMode: 'fixed',
+        fixedWidth: 24,
+        fixedHeight: 24,
+        offsetX: 2.5,
+        offsetY: -4,
+        matchBorderRadius: false,
+        motion: { easing: 'ease-out', durationMs: 180 },
+      },
+    };
+    page.document = {
+      ...page.document,
+      nodes: [
+        ...page.document.nodes,
+        { ...createRectNode(), id: 'prototype-indicator' },
+        { ...createRectNode(), id: 'nav-1' },
+      ],
+    };
+    expect(validateProject(project).ok).toBe(true);
+  });
+
+  it('accepts up to five unique active items and rejects dangling or duplicate bindings', () => {
+    const project = fixture();
+    const page = project.pages[0];
+    const initial = page.prototypeScope!;
+    const states = { ...initial.states };
+    const bindings: PrototypeActiveTargetBinding[] = [];
+    const nodes = [...page.document.nodes];
+    for (let index = 1; index <= 5; index += 1) {
+      const itemNodeId = 'nav-' + index;
+      const targetStateId = 'item-state-' + index;
+      nodes.push({ ...createRectNode(), id: itemNodeId });
+      states[targetStateId] = {
+        ...state(targetStateId, 'modifier'),
+        activeTargetNodeId: itemNodeId,
+      };
+      bindings.push({ itemNodeId, targetStateId, trigger: 'click' as const });
+    }
+    page.document = { ...page.document, nodes };
+    page.prototypeScope = { ...initial, states, activeTargetBindings: bindings };
+    expect(validateProject(project).ok).toBe(true);
+
+    page.prototypeScope = {
+      ...page.prototypeScope!,
+      activeTargetBindings: [...bindings, { ...bindings[0], targetStateId: 'active' }],
+    };
+    expect(validateProject(project).ok).toBe(false);
+
+    page.prototypeScope = {
+      ...page.prototypeScope!,
+      activeTargetBindings: [{ ...bindings[0], itemNodeId: 'missing-item' }],
+    };
+    expect(validateProject(project).ok).toBe(false);
   });
 });

@@ -15,6 +15,9 @@ const LazyPrototypeFloatingStateDock = lazy(() =>
 const LazyPrototypeDockSnapshotCapture = lazy(() =>
   import('./PrototypeDockSnapshotCapture').then((module) => ({ default: module.PrototypeDockSnapshotCapture })),
 );
+const LazyPrototypeActiveTargetInspector = lazy(() =>
+  import('./PrototypeActiveTargetInspector').then((module) => ({ default: module.PrototypeActiveTargetInspector })),
+);
 
 interface PrototypeNodeOption {
   id: string;
@@ -616,11 +619,12 @@ export function PrototypeCanvasWorkspace({
     onUiMemoryChange({ inspectorOpen: false });
   };
 
-  const createTransition = (sourceStateId: string, targetStateId: string) => {
+  const createTransition = (sourceStateId: string, targetStateId: string, sourceNodeId?: string) => {
     if (!scope || !scope.states[sourceStateId] || !scope.states[targetStateId]) return;
     const edge: PrototypeTransitionEdge = {
       id: createId().replace(/^state-/, 'transition-'),
       sourceStateId,
+      ...(sourceNodeId ? { sourceNodeId } : {}),
       targetStateId,
       trigger: { type: 'click' },
       action: { type: 'setState', targetStateId },
@@ -630,7 +634,9 @@ export function PrototypeCanvasWorkspace({
     if (result.status === 'applied') onUiMemoryChange({ selectedEdgeId: edge.id, inspectorOpen: false });
   };
 
-  const updateSelectedEdge = (patch: Partial<Pick<PrototypeTransitionEdge, 'trigger' | 'action' | 'motion' | 'sourceNodeId' | 'sourceStateId' | 'targetStateId'>>) => {
+  const updateSelectedEdge = (
+    patch: Partial<Omit<Pick<PrototypeTransitionEdge, 'trigger' | 'action' | 'motion' | 'sourceNodeId' | 'sourceStateId' | 'targetStateId'>, 'sourceNodeId'>> & { sourceNodeId?: string | null },
+  ) => {
     if (!selectedEdge) return;
     update({ type: 'transition.update', transitionId: selectedEdge.id, patch }, 'Update prototype transition');
   };
@@ -940,7 +946,7 @@ export function PrototypeCanvasWorkspace({
         );
       })()}
 
-            {uiMemory.inspectorOpen && activeState && !selectedEdge && (
+            {uiMemory.inspectorOpen && activeState && scope && !selectedEdge && (
         <section ref={inspectorRef} class="prototype-state-inspector prototype-floating-inspector" data-testid="prototype-state-inspector">
           <div class="prototype-state-title-row">
             <div>
@@ -952,6 +958,14 @@ export function PrototypeCanvasWorkspace({
               <button type="button" aria-label="Close state inspector" data-testid="prototype-state-inspector-close" onClick={() => onUiMemoryChange({ inspectorOpen: false })}>×</button>
             </div>
           </div>
+          <Suspense fallback={<div class="prototype-canvas-loading" role="status">Loading active target controls…</div>}>
+            <LazyPrototypeActiveTargetInspector
+              scope={scope}
+              state={activeState}
+              nodes={nodes}
+              onMutation={update}
+            />
+          </Suspense>
 
           <label class="prototype-field">
             <span>Rename state</span>
@@ -1079,6 +1093,17 @@ export function PrototypeCanvasWorkspace({
               <option value="focus">Focus (reversible)</option>
               <option value="pointerDown">Pressed</option>
               <option value="scrollTrigger">Scroll range</option>
+            </select>
+          </label>
+          <label class="prototype-field">
+            <span>Source node (optional)</span>
+            <select
+              data-testid="prototype-transition-source-node"
+              value={selectedEdge.sourceNodeId ?? ''}
+              onChange={(event) => updateSelectedEdge({ sourceNodeId: event.currentTarget.value || null })}
+            >
+              <option value="">Any node in this state</option>
+              {nodes.map((node) => <option key={node.id} value={node.id}>{node.name || node.id}</option>)}
             </select>
           </label>
           {selectedEdge.trigger.type === 'scrollTrigger' && (

@@ -1,5 +1,42 @@
-import type { AnimationClip, CodeModuleRecord, FolioDocument, FolioProject, LogicGraph } from './types';
+import type { AnimationClip, CodeModuleRecord, FolioDocument, FolioProject, LogicGraph, PrototypeScopeAST } from './types';
 import { reconcileRigPathSkinBindings } from './pathSkinning';
+
+
+/** Remove node-owned Prototype references without changing unrelated .flop state. */
+export function cleanupPrototypeScopeNodeReferences(
+  scope: PrototypeScopeAST,
+  removedNodeIds: ReadonlySet<string>,
+): PrototypeScopeAST {
+  if (removedNodeIds.size === 0) return scope;
+  let changed = false;
+  const states = Object.fromEntries(Object.entries(scope.states).map(([stateId, state]) => {
+    if (!state.activeTargetNodeId || !removedNodeIds.has(state.activeTargetNodeId)) {
+      return [stateId, state];
+    }
+    const { activeTargetNodeId: _removedTarget, ...withoutTarget } = state;
+    changed = true;
+    return [stateId, withoutTarget];
+  }));
+  const followActiveTarget = scope.followActiveTarget ? { ...scope.followActiveTarget } : undefined;
+  if (followActiveTarget?.indicatorNodeId && removedNodeIds.has(followActiveTarget.indicatorNodeId)) {
+    delete followActiveTarget.indicatorNodeId;
+    changed = true;
+  }
+  if (followActiveTarget?.fallbackTargetNodeId && removedNodeIds.has(followActiveTarget.fallbackTargetNodeId)) {
+    delete followActiveTarget.fallbackTargetNodeId;
+    changed = true;
+  }
+  const activeTargetBindings = (scope.activeTargetBindings ?? [])
+    .filter((binding) => !removedNodeIds.has(binding.itemNodeId));
+  if (activeTargetBindings.length !== (scope.activeTargetBindings ?? []).length) changed = true;
+  if (!changed) return scope;
+  const nextScope: PrototypeScopeAST = { ...scope, states };
+  if (followActiveTarget) nextScope.followActiveTarget = followActiveTarget;
+  else delete nextScope.followActiveTarget;
+  if (activeTargetBindings.length > 0) nextScope.activeTargetBindings = activeTargetBindings;
+  else delete nextScope.activeTargetBindings;
+  return nextScope;
+}
 
 export interface DocumentRigCleanupResult {
   readonly document: FolioDocument;
@@ -290,8 +327,17 @@ export function cleanupDeletedNodeReferences(
     })
     : undefined;
 
+  let prototypeScopesChanged = false;
+  const nextPagesWithPrototype = project.pages.map((page) => {
+    if (page.id !== pageId || !page.prototypeScope) return page;
+    const prototypeScope = cleanupPrototypeScopeNodeReferences(page.prototypeScope, removedNodeIds);
+    if (prototypeScope === page.prototypeScope) return page;
+    prototypeScopesChanged = true;
+    return { ...page, prototypeScope };
+  });
+
   let rigsChanged = false;
-  const nextPages = project.pages.map((page) => {
+  const nextPages = nextPagesWithPrototype.map((page) => {
     if (page.id !== pageId || !page.document.rigs || page.document.rigs.length === 0) return page;
     const cleanedDocument = cleanupDocumentDanglingRigBindings(page.document, undefined, now).document;
     if (cleanedDocument === page.document) return page;
@@ -299,14 +345,14 @@ export function cleanupDeletedNodeReferences(
     return { ...page, document: cleanedDocument };
   });
 
-  if (!logicChanged && !animationsChanged && !codeModulesChanged && !rigsChanged) {
+  if (!logicChanged && !animationsChanged && !codeModulesChanged && !rigsChanged && !prototypeScopesChanged) {
     return { project, unboundLogicCount: 0, removedTrackCount: 0, unboundCodeExtensionCount: 0 };
   }
 
   return {
     project: {
       ...project,
-      ...(rigsChanged ? { pages: nextPages } : {}),
+      ...(rigsChanged || prototypeScopesChanged ? { pages: nextPages } : {}),
       logicGraphs: logicChanged ? nextLogicGraphs : project.logicGraphs,
       ...(animationsChanged && nextAnimations ? { animations: nextAnimations } : {}),
       ...(codeModulesChanged && nextCodeModules ? { codeModules: nextCodeModules } : {}),
