@@ -187,7 +187,7 @@ function refreshDomCache(svg: SVGSVGElement, cache: CanvasAnimationDomCache): vo
     const id = element.getAttribute('data-node-id');
     if (id) cache.nodeWrappers.set(id, element);
   });
-  svg.querySelectorAll<SVGElement>('[data-mask-base-id]').forEach((element) => {
+  svg.querySelectorAll<SVGElement>('[data-folio-mask-base-shape="true"][data-mask-base-id]').forEach((element) => {
     const id = element.getAttribute('data-mask-base-id');
     if (!id) return;
     const targets = cache.maskBaseTargetsById.get(id) ?? [];
