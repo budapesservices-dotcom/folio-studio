@@ -48,7 +48,6 @@ import {
 
 const ASSET_SHA256_PATTERN = /^[a-f0-9]{64}$/i;
 
-
 export function validatePrototypeScopeUpdatePayload(
   value: unknown,
 ): ValidationOutcome<PrototypeScopeUpdatePayload> {
