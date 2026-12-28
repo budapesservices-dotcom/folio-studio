@@ -210,10 +210,14 @@ export default function PrototypeStateGraph({
     // Preact delegated input path used by the shared Main/Component Canvas.
     const beginConnection = (event: PointerEvent) => {
       if (event.button !== 0 || !event.isPrimary || connectionSourceRef.current) return;
-      const source = event.composedPath().find((entry): entry is HTMLButtonElement =>
+      const pointSource = document.elementFromPoint(event.clientX, event.clientY)
+        ?.closest<HTMLButtonElement>('[data-prototype-connect-source]');
+      const pathSource = event.composedPath().find((entry): entry is HTMLButtonElement =>
         entry instanceof HTMLButtonElement && entry.hasAttribute('data-prototype-connect-source'),
       );
+      const source = pointSource ?? pathSource;
       const sourceStateId = source?.dataset.prototypeConnectSource;
+      recordGraphInput(event, { sourceStateId });
       if (!sourceStateId) return;
       connectionSourceRef.current = sourceStateId;
       setConnectionSourceId(sourceStateId);
@@ -225,13 +229,52 @@ export default function PrototypeStateGraph({
       setConnectionPointer(worldPoint(event.clientX, event.clientY));
     };
 
+    const recordGraphInput = (
+      event: PointerEvent | MouseEvent,
+      matched: { sourceStateId?: string | null; targetStateId?: string | null; edgeId?: string | null },
+    ) => {
+      if (import.meta.env.MODE !== 'test') return;
+      const debugWindow = window as Window & {
+        __folioPrototypeGraphInputTrace?: Array<Readonly<Record<string, unknown>>>;
+      };
+      const target = event.target instanceof Element ? event.target : null;
+      const pointHit = Number.isFinite(event.clientX) && Number.isFinite(event.clientY)
+        ? document.elementFromPoint(event.clientX, event.clientY)
+        : null;
+      const trace = debugWindow.__folioPrototypeGraphInputTrace ??= [];
+      trace.push({
+        type: event.type,
+        button: event.button,
+        detail: 'detail' in event ? event.detail : null,
+        clientX: event.clientX,
+        clientY: event.clientY,
+        target: target?.tagName ?? null,
+        targetClass: target?.getAttribute('class') ?? null,
+        sourceStateId: matched.sourceStateId ?? null,
+        targetStateId: matched.targetStateId ?? null,
+        edgeId: matched.edgeId ?? null,
+        pointHitTag: pointHit?.tagName ?? null,
+        pointHitClass: pointHit?.getAttribute('class') ?? null,
+        pointHitSource: pointHit?.closest<HTMLElement>('[data-prototype-connect-source]')?.dataset.prototypeConnectSource ?? null,
+        pointHitTarget: pointHit?.closest<HTMLElement>('[data-prototype-connect-target]')?.dataset.prototypeConnectTarget ?? null,
+        pointHitEdge: pointHit?.closest<HTMLElement>('.prototype-graph-edge-inspector-trigger')?.dataset.edgeId ?? null,
+      });
+      if (trace.length > 120) trace.splice(0, trace.length - 120);
+    };
+
     const finishConnection = (event: PointerEvent) => {
       const sourceStateId = connectionSourceRef.current;
       if (!sourceStateId) return;
-      const target = event.composedPath().find((entry): entry is HTMLButtonElement =>
+      // Prefer the physical pointer hit over the event path. Pointer capture
+      // may keep pointerup targeted at the source connector after a drag.
+      const pointTarget = document.elementFromPoint(event.clientX, event.clientY)
+        ?.closest<HTMLButtonElement>('[data-prototype-connect-target]');
+      const pathTarget = event.composedPath().find((entry): entry is HTMLButtonElement =>
         entry instanceof HTMLButtonElement && entry.hasAttribute('data-prototype-connect-target'),
       );
-      const targetStateId = target?.dataset.prototypeConnectTarget;
+      const target = pointTarget ?? pathTarget;
+      const targetStateId = target?.dataset.prototypeConnectTarget ?? null;
+      recordGraphInput(event, { sourceStateId, targetStateId });
       if (event.type === 'pointerup' && event.button === 0 && targetStateId && targetStateId !== sourceStateId) {
         onConnectRef.current(sourceStateId, targetStateId);
       }
@@ -242,12 +285,20 @@ export default function PrototypeStateGraph({
 
     const selectEdge = (event: MouseEvent) => {
       if (event.button !== 0 && event.detail > 0) return;
-      const trigger = event.composedPath().find((entry): entry is HTMLButtonElement =>
+      // Resolve from coordinates first so a captured/retargeted native event
+      // still activates the small midpoint control actually under the cursor.
+      const pointTrigger = Number.isFinite(event.clientX) && Number.isFinite(event.clientY)
+        ? document.elementFromPoint(event.clientX, event.clientY)
+          ?.closest<HTMLButtonElement>('.prototype-graph-edge-inspector-trigger[data-edge-id]')
+        : null;
+      const pathTrigger = event.composedPath().find((entry): entry is HTMLButtonElement =>
         entry instanceof HTMLButtonElement
         && entry.classList.contains('prototype-graph-edge-inspector-trigger')
         && entry.hasAttribute('data-edge-id'),
       );
-      const edgeId = trigger?.dataset.edgeId;
+      const trigger = pointTrigger ?? pathTrigger;
+      const edgeId = trigger?.dataset.edgeId ?? null;
+      recordGraphInput(event, { edgeId });
       if (edgeId) onSelectEdgeRef.current(edgeId);
     };
 
