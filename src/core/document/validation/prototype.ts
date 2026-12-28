@@ -85,6 +85,12 @@ export function isPrototypeActiveTargetBinding(value: unknown): value is Prototy
     (value.trigger === undefined || value.trigger === 'click' || value.trigger === 'hover' || value.trigger === 'focus');
 }
 
+export function isPrototypeActiveTargetBindings(value: unknown): value is PrototypeActiveTargetBinding[] {
+  if (!Array.isArray(value) || value.length > 128 || !value.every(isPrototypeActiveTargetBinding)) return false;
+  return new Set(value.map((binding) => binding.itemNodeId)).size === value.length &&
+    new Set(value.map((binding) => binding.targetStateId)).size === value.length;
+}
+
 export function isPrototypeMouseTrackingConfig(value: unknown): value is PrototypeMouseTrackingConfig {
   return isRecord(value) &&
     hasOnlyKeys(value, ['coordinateSpace', 'normalization', 'deadzone', 'hysteresis', 'idleTimeoutMs', 'idleDecayMs', 'smoothing']) &&

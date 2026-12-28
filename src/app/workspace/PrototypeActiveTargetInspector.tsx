@@ -91,8 +91,14 @@ export function PrototypeActiveTargetInspector({
     rawValue: string,
   ) => {
     if (key === 'indicatorNodeId' || key === 'fallbackTargetNodeId') {
-      const value = rawValue || undefined;
-      commitFollow({ [key]: value } as Partial<PrototypeFollowActiveTargetConfig>);
+      const base = follow ?? { motion: { easing: 'ease-out', durationMs: 180 } };
+      const config = { ...base } as PrototypeFollowActiveTargetConfig;
+      if (rawValue) config[key] = rawValue;
+      else delete config[key];
+      onMutation(
+        { type: 'scope.follow-active-target.set', config },
+        'Configure Follow Active Target',
+      );
       return;
     }
     if (key === 'followAxis' || key === 'anchorX' || key === 'anchorY' ||

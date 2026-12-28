@@ -229,6 +229,15 @@ export function dispatchPrototypeScopeEvent(options: PrototypeScopeEventDispatch
     const currentStateId = currentStateForScope(scopeId, scope, memory);
     const hoverMap = hoverOriginsByScopeRef.current.get(scopeId) ?? new Map<string, ReversibleHoverOrigin>();
     hoverOriginsByScopeRef.current.set(scopeId, hoverMap);
+    // Clicking an item while it is temporarily highlighted by a reversible
+    // hover/focus commits the visible state. Its subsequent leave/blur must not
+    // restore the pre-modifier state and undo the user's click selection.
+    if (event.type === 'click') {
+      for (const nodeId of event.nodePath) {
+        hoverMap.delete(`hover:${nodeId}`);
+        hoverMap.delete(`focus:${nodeId}`);
+      }
+    }
 
     const releaseKind: ReversibleModifierKind | null =
       event.type === 'pointerLeave' ? 'hover' :

@@ -131,6 +131,83 @@ describe('Prototype reversible interaction bridge', () => {
   });
 });
 
+describe('Prototype active-target binding hover commit', () => {
+  it('commits a click on the currently hovered item instead of restoring its old state on leave', async () => {
+    const scope: PrototypeScopeAST = {
+      schemaVersion: 1,
+      scopeId: 'page:active-nav',
+      scopeKind: 'page',
+      initialStateId: 'home',
+      states: {
+        home: { id: 'home', name: 'Home', layer: 'base', propertyOverrides: {}, addedNodeIds: [], graphPosition: { x: 0, y: 0 } },
+        about: { id: 'about', name: 'About', layer: 'modifier', propertyOverrides: {}, addedNodeIds: [], graphPosition: { x: 200, y: 0 } },
+      },
+      transitions: {
+        hover: {
+          id: 'hover-about',
+          sourceStateId: 'home',
+          sourceNodeId: 'nav-about',
+          trigger: { type: 'hover', reversible: true },
+          action: { type: 'setState', targetStateId: 'about' },
+          motion: { easing: 'linear', durationMs: 0 },
+        },
+      },
+      activeTargetBindings: [
+        { itemNodeId: 'nav-about', targetStateId: 'about', trigger: 'click' },
+      ],
+    };
+    const runtime = {
+      resolvePrototypeScopeAction,
+      resolvePrototypeScopeTransition,
+      resolvePrototypeScrollTransition,
+    } as unknown as PrototypeScopeEventRuntime;
+    let currentState = 'home';
+    const transitions: Array<[string, string]> = [];
+    const memory = { mode: 'interact' as const, editPreviewStateId: null, autoRevealNodeIds: [] };
+    const hoverOriginsByScopeRef = { current: new Map() };
+    const dispatch = (type: 'pointerEnter' | 'click' | 'pointerLeave') => {
+      dispatchPrototypeScopeEvent({
+        scopeId: 'page:active-nav',
+        scope,
+        document: { id: 'page-active-nav', nodes: [] } as unknown as FolioDocument,
+        workspace: 'main',
+        ambientOverrides: {},
+        event: { type, nodePath: ['nav-about'] },
+        components: [],
+        getMemory: () => memory,
+        hoverOriginsByScopeRef,
+        loadRuntime: async () => runtime,
+        currentStateForScope: () => currentState,
+        runScopeTransition: (_id, _scope, _doc, _workspace, _ambient, from, to) => {
+          transitions.push([from, to]);
+          currentState = to;
+        },
+        setOverlayVisibility: () => undefined,
+        closeOverlayVisibility: () => undefined,
+      });
+    };
+    const flushRuntime = async () => {
+      await Promise.resolve();
+      await Promise.resolve();
+    };
+
+    dispatch('pointerEnter');
+    await flushRuntime();
+    expect(currentState).toBe('about');
+    expect(hoverOriginsByScopeRef.current.get('page:active-nav')?.has('hover:nav-about')).toBe(true);
+
+    dispatch('click');
+    await flushRuntime();
+    expect(currentState).toBe('about');
+    expect(hoverOriginsByScopeRef.current.get('page:active-nav')?.has('hover:nav-about')).toBe(false);
+
+    dispatch('pointerLeave');
+    await flushRuntime();
+    expect(currentState).toBe('about');
+    expect(transitions).toEqual([['home', 'about']]);
+  });
+});
+
 describe('Prototype Edit Mode state restoration', () => {
   const scope: PrototypeScopeAST = {
     schemaVersion: 1,

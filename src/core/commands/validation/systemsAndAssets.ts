@@ -8,29 +8,18 @@ import {
   isRigDefinition,
 } from '../../document/validation';
 import type {
-  AnimationCreateClipPayload,
-  AnimationDeleteClipPayload,
-  AnimationUpdateClipPayload,
-  AnimationUpdateCustomEasingsPayload,
-  AssetUpsertPayload,
-  CodeUpdateModulesPayload,
-  LogicCreateGraphPayload,
-  LogicDeleteGraphPayload,
-  LogicUpdateGraphPayload,
-  RigCreatePayload,
-  RigDeletePayload,
-  RigUpdatePayload,
-  StateMachineCreatePayload,
-  StateMachineDeletePayload,
-  StateMachineUpdatePayload,
-  TokensUpdatePayload,
-  PrototypeScopeUpdatePayload,
-  PrototypeScopeMutation,
+  AnimationCreateClipPayload, AnimationDeleteClipPayload,
+  AnimationUpdateClipPayload, AnimationUpdateCustomEasingsPayload,
+  AssetUpsertPayload, CodeUpdateModulesPayload,
+  LogicCreateGraphPayload, LogicDeleteGraphPayload, LogicUpdateGraphPayload,
+  RigCreatePayload, RigDeletePayload, RigUpdatePayload,
+  StateMachineCreatePayload, StateMachineDeletePayload, StateMachineUpdatePayload,
+  TokensUpdatePayload, PrototypeScopeUpdatePayload, PrototypeScopeMutation,
 } from '../types';
 import {
   isPrototypeStateDef,
   isPrototypeFollowActiveTargetConfig,
-  isPrototypeActiveTargetBinding,
+  isPrototypeActiveTargetBindings,
   isPrototypeMouseTrackingConfig,
   isPrototypeParentScopeInheritance,
   isPrototypeAnimationBinding,
@@ -78,11 +67,8 @@ export function validatePrototypeScopeUpdatePayload(
       return invalid('INVALID_PAYLOAD', 'The Follow Active Target configuration is malformed.');
     }
   } else if (kind === 'scope.active-target-bindings.set') {
-    const bindings = mutation.bindings;
-    if (!hasOnlyKeys(mutation, ['type', 'bindings']) || !Array.isArray(bindings) || bindings.length > 128 ||
-        bindings.some((binding) => !isPrototypeActiveTargetBinding(binding)) ||
-        new Set(bindings.map((binding) => binding.itemNodeId)).size !== bindings.length ||
-        new Set(bindings.map((binding) => binding.targetStateId)).size !== bindings.length) {
+    if (!hasOnlyKeys(mutation, ['type', 'bindings']) ||
+        !isPrototypeActiveTargetBindings(mutation.bindings)) {
       return invalid('INVALID_PAYLOAD', 'Active Target bindings must contain unique, valid item and target-state pairs.');
     }
   } else if (kind === 'scope.mouse-tracking.set') {
