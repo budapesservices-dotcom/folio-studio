@@ -410,6 +410,187 @@ async function mountBoundActiveTargetScene(browser, settings) {
 }
 
 describe('Prototype Canvas Phase 3 runtime (real Chromium)', () => {
+  browserIt('tracks four bound navbar items with a fixed dot and live transparent cutout in one component scope', async () => {
+    const fixture = await createFixture('folio-prototype-active-target-navbar-');
+    try {
+      await installPreactRenderCounter(fixture.browser);
+      const result = await mountBoundActiveTargetScene(fixture.browser, {
+        indicator: { id: 'nav-indicator', x: 40, y: 180, width: 24, height: 24 },
+        nodes: [
+          { id: 'nav-home', x: 50, y: 80, width: 100, height: 50, fill: '#555555' },
+          { id: 'nav-search', x: 220, y: 80, width: 130, height: 50, fill: '#555555' },
+          { id: 'nav-saved', x: 390, y: 80, width: 100, height: 50, fill: '#555555' },
+          { id: 'nav-profile', x: 560, y: 80, width: 100, height: 50, fill: '#555555' },
+          { id: 'nav-indicator', x: 40, y: 180, width: 24, height: 24, fill: '#ff6b35' },
+        ],
+        initialStateId: 'home',
+        states: [
+          { id: 'home', layer: 'base', activeTargetNodeId: 'nav-home', propertyOverrides: {
+            'nav-home': { y: 68, fill: '#ff6b35' },
+            'nav-search': { y: 80, fill: '#555555' },
+          } },
+          { id: 'search', layer: 'modifier', activeTargetNodeId: 'nav-search', propertyOverrides: {
+            'nav-home': { y: 80, fill: '#555555' },
+            'nav-search': { y: 68, fill: '#ff6b35' },
+          } },
+          { id: 'saved', layer: 'modifier', activeTargetNodeId: 'nav-saved', propertyOverrides: {
+            'nav-search': { y: 80, fill: '#555555' },
+            'nav-saved': { y: 68, fill: '#ff6b35' },
+          } },
+          { id: 'profile', layer: 'modifier', activeTargetNodeId: 'nav-profile', propertyOverrides: {
+            'nav-saved': { y: 80, fill: '#555555' },
+            'nav-profile': { y: 68, fill: '#ff6b35' },
+          } },
+        ],
+        bindings: [
+          { itemNodeId: 'nav-home', targetStateId: 'home' },
+          { itemNodeId: 'nav-search', targetStateId: 'search' },
+          { itemNodeId: 'nav-saved', targetStateId: 'saved' },
+          { itemNodeId: 'nav-profile', targetStateId: 'profile' },
+        ],
+        followActiveTarget: {
+          indicatorNodeId: 'nav-indicator',
+          followAxis: 'x',
+          widthMode: 'fixed',
+          heightMode: 'fixed',
+          fixedWidth: 24,
+          fixedHeight: 24,
+          anchorX: 'center',
+          matchBorderRadius: false,
+          motion: { easing: 'linear', durationMs: 72 },
+        },
+      });
+      expect(result.hasDynamicMask).toBe(true);
+      await fixture.browser.evaluate(`(async () => {
+        const scene = window.__folioActiveTargetScene;
+        const bridge = await import('/src/engines/canvas/animationFrameBridge.ts');
+        const key = bridge.getCanvasAnimationFrameScopeKey('component', scene.runtimeDocument.id);
+        const frames = [];
+        const unsubscribe = bridge.subscribeCanvasAnimationFrame(key, (frame) => frames.push(frame));
+        window.__folioActiveTargetFrameBridge = { frames, unsubscribe };
+      })()`);
+      const initial = await fixture.browser.evaluate('(() => ({'
+        + 'childCount: window.__folioActiveTargetScene.root.querySelectorAll("[data-node-id]").length,'
+        + 'bindingCount: window.__folioActiveTargetScene.scope.activeTargetBindings.length,'
+        + 'transitionCount: Object.keys(window.__folioActiveTargetScene.scope.transitions).length,'
+        + 'renderCount: window.__folioPhase3PreactRenderCount'
+        + '}))()');
+      expect(initial.childCount).toBe(5);
+      expect(initial.bindingCount).toBe(4);
+      expect(initial.transitionCount).toBe(0);
+      const renderCountBeforeClick = initial.renderCount;
+
+      await fixture.browser.evaluate(`(() => {
+        window.__folioActiveTargetScene.byId.get('nav-search').group
+          .dispatchEvent(new MouseEvent('click', { bubbles: true }));
+      })()`);
+      await waitFor(fixture.browser,
+        'window.__folioActiveTargetScene.currentStateId === "search"',
+        'scope-wide search item binding dispatch');
+      await waitFor(fixture.browser,
+        '(() => { const r = window.__folioActiveTargetScene.indicator.group.getBoundingClientRect(); return Math.abs(r.left - 273) < 1 && Math.abs(r.top - 180) < 1; })()',
+        'fixed dot centers on the 130px search target without following Y');
+      await delay(110);
+      const evidence = await fixture.browser.evaluate(`(() => {
+        const scene = window.__folioActiveTargetScene;
+        const followerFrame = window.__folioActiveTargetFrameBridge.frames
+          .slice().reverse().find((frame) => frame && frame.nodeOverrides && frame.nodeOverrides['nav-indicator']);
+        const follower = followerFrame && followerFrame.nodeOverrides['nav-indicator'];
+        const dot = scene.indicator.group.getBoundingClientRect();
+        const home = scene.byId.get('nav-home');
+        const search = scene.byId.get('nav-search');
+        return {
+          currentStateId: scene.currentStateId,
+          follower: follower ? {
+            x: follower.x, y: follower.y, width: follower.width, height: follower.height,
+            scaleX: follower.transformChannels && follower.transformChannels.scaleX,
+            scaleY: follower.transformChannels && follower.transformChannels.scaleY,
+            translateY: follower.transformChannels && follower.transformChannels.translateY,
+            style: follower.style,
+          } : null,
+          dot: { left: dot.left, top: dot.top, width: dot.width, height: dot.height },
+          home: { top: home.group.getBoundingClientRect().top, fill: home.rect.getAttribute('fill') },
+          search: { top: search.group.getBoundingClientRect().top, fill: search.rect.getAttribute('fill') },
+          maskTransform: scene.maskIndicator.getAttribute('transform'),
+          indicatorTransform: scene.indicator.group.getAttribute('transform'),
+          renderCount: window.__folioPhase3PreactRenderCount,
+        };
+      })()`);
+      expect(evidence.currentStateId).toBe('search');
+      expect(evidence.follower.width).toBeCloseTo(24, 0);
+      expect(evidence.follower.height).toBeCloseTo(24, 0);
+      expect(evidence.follower.scaleX).toBeCloseTo(1, 3);
+      expect(evidence.follower.scaleY).toBeCloseTo(1, 3);
+      expect(evidence.follower.translateY).toBeCloseTo(0, 3);
+      expect(evidence.follower.style).toBeUndefined();
+      expect(evidence.dot.left).toBeCloseTo(273, 0);
+      expect(evidence.dot.top).toBeCloseTo(180, 0);
+      expect(evidence.home.top).toBeCloseTo(80, 0);
+      expect(evidence.search.top).toBeCloseTo(68, 0);
+      expect(evidence.home.fill).toBe('#555555');
+      expect(evidence.search.fill).toBe('#ff6b35');
+      expect(evidence.maskTransform).toBe(evidence.indicatorTransform);
+      expect(evidence.renderCount).toBe(renderCountBeforeClick);
+    } finally {
+      await fixture.browser.evaluate('window.__folioActiveTargetScene && window.__folioActiveTargetScene.dispose()').catch(() => undefined);
+      await fixture.browser.evaluate('window.__folioActiveTargetFrameBridge && window.__folioActiveTargetFrameBridge.unsubscribe()').catch(() => undefined);
+      await closeFixture(fixture);
+    }
+  }, 30_000);
+
+  browserIt('locks X and follows stacked target height in a vertical sidebar', async () => {
+    const fixture = await createFixture('folio-prototype-active-target-vertical-');
+    try {
+      await mountBoundActiveTargetScene(fixture.browser, {
+        indicator: { id: 'side-indicator', x: 18, y: 45, width: 14, height: 16 },
+        nodes: [
+          { id: 'side-overview', x: 70, y: 50, width: 90, height: 40 },
+          { id: 'side-settings', x: 95, y: 200, width: 110, height: 130 },
+          { id: 'side-indicator', x: 18, y: 45, width: 14, height: 16 },
+        ],
+        initialStateId: 'overview',
+        states: [
+          { id: 'overview', layer: 'base', activeTargetNodeId: 'side-overview' },
+          { id: 'settings', layer: 'modifier', activeTargetNodeId: 'side-settings' },
+        ],
+        bindings: [
+          { itemNodeId: 'side-overview', targetStateId: 'overview' },
+          { itemNodeId: 'side-settings', targetStateId: 'settings' },
+        ],
+        followActiveTarget: {
+          indicatorNodeId: 'side-indicator',
+          followAxis: 'y',
+          widthMode: 'fixed',
+          heightMode: 'match',
+          fixedWidth: 14,
+          anchorX: 'start',
+          motion: { easing: 'linear', durationMs: 48 },
+        },
+      });
+      await fixture.browser.evaluate(`(() => {
+        window.__folioActiveTargetScene.byId.get('side-settings').group
+          .dispatchEvent(new MouseEvent('click', { bubbles: true }));
+      })()`);
+      await waitFor(fixture.browser,
+        'window.__folioActiveTargetScene.currentStateId === "settings"',
+        'vertical sidebar item binding');
+      await waitFor(fixture.browser,
+        '(() => { const r = window.__folioActiveTargetScene.indicator.group.getBoundingClientRect(); return Math.abs(r.left - 18) < 1 && Math.abs(r.top - 200) < 1 && Math.abs(r.height - 130) < 1; })()',
+        'vertical follower locks X while matching stacked target height');
+      const result = await fixture.browser.evaluate(`(() => {
+        const dot = window.__folioActiveTargetScene.indicator.group.getBoundingClientRect();
+        return { x: dot.left, y: dot.top, width: dot.width, height: dot.height };
+      })()`);
+      expect(result.x).toBeCloseTo(18, 0);
+      expect(result.y).toBeCloseTo(200, 0);
+      expect(result.width).toBeCloseTo(14, 0);
+      expect(result.height).toBeCloseTo(130, 0);
+    } finally {
+      await fixture.browser.evaluate('window.__folioActiveTargetScene && window.__folioActiveTargetScene.dispose()').catch(() => undefined);
+      await closeFixture(fixture);
+    }
+  });
+
   browserIt('follows the active stable nodeId through state changes, reorder, resize, and safe deletion fallback', async () => {
     const fixture = await createFixture('folio-prototype-phase3-follow-');
     try {
