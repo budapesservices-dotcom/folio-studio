@@ -1,6 +1,19 @@
 import { lazy, Suspense } from 'preact/compat';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'preact/hooks';
-import type { AssetReference, ComponentDefinition, DesignTokenCollection, FolioDocument, PrototypeScopeAST, PrototypeScopeKind, PrototypeStateDef, PrototypeTransitionEdge, PrototypeTrigger, PrototypeAction } from '../../core/document/types';
+import type {
+  AssetReference,
+  ComponentDefinition,
+  DesignTokenCollection,
+  FolioDocument,
+  PrototypeActiveTargetBinding,
+  PrototypeFollowActiveTargetConfig,
+  PrototypeScopeAST,
+  PrototypeScopeKind,
+  PrototypeStateDef,
+  PrototypeTransitionEdge,
+  PrototypeTrigger,
+  PrototypeAction,
+} from '../../core/document/types';
 import { createAdjacentPrototypeArtboardState, createInitialPrototypeArtboardState } from './prototypeArtboardLayout';
 import type { PrototypeScopeUiMemory } from './prototypeScopeUiMemory';
 import type { MainCanvasCommandClient } from '../mainCanvasCommandClient';
@@ -125,6 +138,9 @@ export function PrototypeCanvasWorkspace({
   const [overrideFillDraft, setOverrideFillDraft] = useState('');
   const [overrideVisible, setOverrideVisible] = useState(true);
   const [externalUrlDraft, setExternalUrlDraft] = useState('https://example.com');
+  const [bindingDraftNodeId, setBindingDraftNodeId] = useState('');
+  const [bindingDraftTargetStateId, setBindingDraftTargetStateId] = useState('');
+  const [bindingDraftTrigger, setBindingDraftTrigger] = useState<'click' | 'hover' | 'focus'>('click');
   const [showFlowGraph, setShowFlowGraph] = useState(false);
   const [snapshotRecords, setSnapshotRecords] = useState<Record<string, PrototypeDockSnapshot>>({});
   const [snapshotJob, setSnapshotJob] = useState<{ stateId: string; cacheKey: string } | null>(null);
@@ -616,11 +632,106 @@ export function PrototypeCanvasWorkspace({
     onUiMemoryChange({ inspectorOpen: false });
   };
 
-  const createTransition = (sourceStateId: string, targetStateId: string) => {
+  const setActiveTarget = (nodeId: string) => {
+    if (!activeState) return;
+    update({
+      type: 'state.active-target.set',
+      stateId: activeState.id,
+      nodeId: nodeId || null,
+    }, 'Set active target for prototype state');
+  };
+
+  const saveFollowConfig = (config: PrototypeFollowActiveTargetConfig | null) => {
+    update({ type: 'scope.follow-active-target.set', config }, 'Update Follow Active Target');
+  };
+
+  const patchFollowConfig = (patch: Partial<PrototypeFollowActiveTargetConfig>) => {
+    const current = scope?.followActiveTarget;
+    saveFollowConfig({
+      ...current,
+      ...patch,
+      motion: current?.motion ?? { easing: 'ease-out', durationMs: 180 },
+    });
+  };
+
+  const setFollowEnabled = (enabled: boolean) => {
+    if (!enabled) {
+      saveFollowConfig(null);
+      return;
+    }
+    saveFollowConfig(scope?.followActiveTarget ?? {
+      indicatorNodeId: selectedNodeId ?? undefined,
+      motion: { easing: 'ease-out', durationMs: 180 },
+    });
+  };
+
+  const applyFollowPreset = (
+    preset: 'pill' | 'underline' | 'side-rail' | 'fixed-notch',
+  ) => {
+    const current = scope?.followActiveTarget;
+    const base = current ?? { motion: { easing: 'ease-out', durationMs: 180 } };
+    const presets: Record<typeof preset, Partial<PrototypeFollowActiveTargetConfig>> = {
+      pill: {
+        followAxis: 'xy', widthMode: 'match', heightMode: 'match',
+        anchorX: 'center', anchorY: 'center', matchBorderRadius: true,
+      },
+      underline: {
+        followAxis: 'x', widthMode: 'match', heightMode: 'fixed',
+        anchorY: 'end', matchBorderRadius: false,
+      },
+      'side-rail': {
+        followAxis: 'y', widthMode: 'fixed', heightMode: 'match',
+        anchorX: 'start', matchBorderRadius: false,
+      },
+      'fixed-notch': {
+        followAxis: 'x', widthMode: 'fixed', heightMode: 'fixed',
+        anchorX: 'center', matchBorderRadius: false,
+      },
+    };
+    saveFollowConfig({ ...base, ...presets[preset], motion: base.motion });
+  };
+
+  const saveActiveTargetBindings = (bindings: PrototypeActiveTargetBinding[]) => {
+    update({
+      type: 'scope.active-target-bindings.set',
+      bindings: bindings.length > 0 ? bindings : null,
+    }, 'Update Active Target Item Bindings');
+  };
+
+  const updateActiveTargetBinding = (
+    index: number,
+    patch: Partial<PrototypeActiveTargetBinding>,
+  ) => {
+    const bindings = [...(scope?.activeTargetBindings ?? [])];
+    if (!bindings[index]) return;
+    bindings[index] = { ...bindings[index], ...patch };
+    saveActiveTargetBindings(bindings);
+  };
+
+  const addActiveTargetBinding = () => {
+    const itemNodeId = bindingDraftNodeId || selectedNodeId || nodes[0]?.id;
+    const targetStateId = bindingDraftTargetStateId ||
+      stateEntries.find((state) => state.id !== scope?.initialStateId)?.id ||
+      scope?.initialStateId;
+    if (!itemNodeId || !targetStateId || !nodes.some((node) => node.id === itemNodeId) ||
+        !scope?.states[targetStateId]) return;
+    const next = (scope.activeTargetBindings ?? []).filter((binding) =>
+      !(binding.itemNodeId === itemNodeId && (binding.trigger ?? 'click') === bindingDraftTrigger),
+    );
+    next.push({
+      itemNodeId,
+      targetStateId,
+      trigger: bindingDraftTrigger,
+    });
+    saveActiveTargetBindings(next);
+  };
+
+  const createTransition = (sourceStateId: string, targetStateId: string, sourceNodeId?: string) => {
     if (!scope || !scope.states[sourceStateId] || !scope.states[targetStateId]) return;
     const edge: PrototypeTransitionEdge = {
       id: createId().replace(/^state-/, 'transition-'),
       sourceStateId,
+      ...(sourceNodeId ? { sourceNodeId } : {}),
       targetStateId,
       trigger: { type: 'click' },
       action: { type: 'setState', targetStateId },
@@ -954,6 +1065,172 @@ export function PrototypeCanvasWorkspace({
           </div>
 
           <label class="prototype-field">
+            <span>Active target item</span>
+            <select
+              data-testid="prototype-active-target-node"
+              value={activeState.activeTargetNodeId ?? ''}
+              onChange={(event) => setActiveTarget(event.currentTarget.value)}
+            >
+              <option value="">No active target</option>
+              {nodes.map((node) => <option key={node.id} value={node.id}>{node.name || node.id} · {node.type}</option>)}
+            </select>
+          </label>
+
+          <div class="prototype-canvas-section-label">FOLLOW ACTIVE TARGET</div>
+          <label class="prototype-check-field">
+            <input
+              data-testid="prototype-follow-enabled"
+              type="checkbox"
+              checked={Boolean(scope?.followActiveTarget)}
+              onChange={(event) => setFollowEnabled(event.currentTarget.checked)}
+            />
+            <span>Enable visual follower (off = pill-less)</span>
+          </label>
+          {scope?.followActiveTarget && (
+            <>
+              <div class="prototype-fields-grid">
+                <label class="prototype-field">
+                  <span>Indicator node</span>
+                  <select
+                    data-testid="prototype-follow-indicator"
+                    value={scope.followActiveTarget.indicatorNodeId ?? ''}
+                    onChange={(event) => patchFollowConfig({ indicatorNodeId: event.currentTarget.value || undefined })}
+                  >
+                    <option value="">None (pill-less)</option>
+                    {nodes.map((node) => <option key={node.id} value={node.id}>{node.name || node.id}</option>)}
+                  </select>
+                </label>
+                <label class="prototype-field">
+                  <span>Fallback target</span>
+                  <select
+                    data-testid="prototype-follow-fallback"
+                    value={scope.followActiveTarget.fallbackTargetNodeId ?? ''}
+                    onChange={(event) => patchFollowConfig({ fallbackTargetNodeId: event.currentTarget.value || undefined })}
+                  >
+                    <option value="">Use initial state's target</option>
+                    {nodes.map((node) => <option key={node.id} value={node.id}>{node.name || node.id}</option>)}
+                  </select>
+                </label>
+              </div>
+              <div class="prototype-fields-grid">
+                <label class="prototype-field">
+                  <span>Follow axis</span>
+                  <select
+                    data-testid="prototype-follow-axis"
+                    value={scope.followActiveTarget.followAxis ?? 'xy'}
+                    onChange={(event) => patchFollowConfig({ followAxis: event.currentTarget.value as PrototypeFollowActiveTargetConfig['followAxis'] })}
+                  >
+                    <option value="xy">XY</option><option value="x">X Only</option><option value="y">Y Only</option>
+                  </select>
+                </label>
+                <label class="prototype-field">
+                  <span>Anchor X</span>
+                  <select value={scope.followActiveTarget.anchorX ?? 'center'} onChange={(event) => patchFollowConfig({ anchorX: event.currentTarget.value as PrototypeFollowActiveTargetConfig['anchorX'] })}>
+                    <option value="start">Start</option><option value="center">Center</option><option value="end">End</option>
+                  </select>
+                </label>
+                <label class="prototype-field">
+                  <span>Anchor Y</span>
+                  <select value={scope.followActiveTarget.anchorY ?? 'center'} onChange={(event) => patchFollowConfig({ anchorY: event.currentTarget.value as PrototypeFollowActiveTargetConfig['anchorY'] })}>
+                    <option value="start">Start</option><option value="center">Center</option><option value="end">End</option>
+                  </select>
+                </label>
+              </div>
+              <div class="prototype-fields-grid">
+                <label class="prototype-field">
+                  <span>Width</span>
+                  <select value={scope.followActiveTarget.widthMode ?? 'match'} onChange={(event) => patchFollowConfig({ widthMode: event.currentTarget.value as PrototypeFollowActiveTargetConfig['widthMode'] })}>
+                    <option value="match">Match</option><option value="fixed">Fixed</option>
+                  </select>
+                </label>
+                {scope.followActiveTarget.widthMode === 'fixed' && (
+                  <label class="prototype-field">
+                    <span>Fixed width (optional)</span>
+                    <input type="number" min="0.1" max="100000" value={scope.followActiveTarget.fixedWidth ?? ''} onChange={(event) => patchFollowConfig({ fixedWidth: event.currentTarget.value === '' ? undefined : Number(event.currentTarget.value) })} />
+                  </label>
+                )}
+                <label class="prototype-field">
+                  <span>Height</span>
+                  <select value={scope.followActiveTarget.heightMode ?? 'match'} onChange={(event) => patchFollowConfig({ heightMode: event.currentTarget.value as PrototypeFollowActiveTargetConfig['heightMode'] })}>
+                    <option value="match">Match</option><option value="fixed">Fixed</option>
+                  </select>
+                </label>
+                {scope.followActiveTarget.heightMode === 'fixed' && (
+                  <label class="prototype-field">
+                    <span>Fixed height (optional)</span>
+                    <input type="number" min="0.1" max="100000" value={scope.followActiveTarget.fixedHeight ?? ''} onChange={(event) => patchFollowConfig({ fixedHeight: event.currentTarget.value === '' ? undefined : Number(event.currentTarget.value) })} />
+                  </label>
+                )}
+                <label class="prototype-field">
+                  <span>Offset X</span>
+                  <input data-testid="prototype-follow-offset-x" type="number" value={scope.followActiveTarget.offsetX ?? 0} onChange={(event) => patchFollowConfig({ offsetX: Number(event.currentTarget.value) })} />
+                </label>
+                <label class="prototype-field">
+                  <span>Offset Y</span>
+                  <input data-testid="prototype-follow-offset-y" type="number" value={scope.followActiveTarget.offsetY ?? 0} onChange={(event) => patchFollowConfig({ offsetY: Number(event.currentTarget.value) })} />
+                </label>
+              </div>
+              <label class="prototype-check-field">
+                <input type="checkbox" checked={scope.followActiveTarget.matchBorderRadius ?? false} onChange={(event) => patchFollowConfig({ matchBorderRadius: event.currentTarget.checked })} />
+                <span>Match target corner radius</span>
+              </label>
+              <div class="prototype-canvas-section-label">QUICK PRESETS</div>
+              <div class="prototype-fields-grid">
+                <button type="button" onClick={() => applyFollowPreset('pill')}>Pill (Match)</button>
+                <button type="button" data-testid="prototype-follow-preset-underline" onClick={() => applyFollowPreset('underline')}>Underline</button>
+                <button type="button" onClick={() => applyFollowPreset('side-rail')}>Side Rail</button>
+                <button type="button" onClick={() => applyFollowPreset('fixed-notch')}>Fixed Notch / Dot</button>
+              </div>
+            </>
+          )}
+
+          <div class="prototype-canvas-section-label">ACTIVE TARGET GROUP BINDINGS</div>
+          {(scope?.activeTargetBindings ?? []).map((binding, index) => (
+            <div class="prototype-fields-grid" key={binding.itemNodeId + ':' + (binding.trigger ?? 'click') + ':' + index} data-testid="prototype-active-binding-row">
+              <label class="prototype-field">
+                <span>Item</span>
+                <select value={binding.itemNodeId} onChange={(event) => updateActiveTargetBinding(index, { itemNodeId: event.currentTarget.value })}>
+                  {nodes.map((node) => <option key={node.id} value={node.id}>{node.name || node.id}</option>)}
+                </select>
+              </label>
+              <label class="prototype-field">
+                <span>Target state</span>
+                <select value={binding.targetStateId} onChange={(event) => updateActiveTargetBinding(index, { targetStateId: event.currentTarget.value })}>
+                  {stateEntries.map((state) => <option key={state.id} value={state.id}>{state.name}</option>)}
+                </select>
+              </label>
+              <label class="prototype-field">
+                <span>Trigger</span>
+                <select value={binding.trigger ?? 'click'} onChange={(event) => updateActiveTargetBinding(index, { trigger: event.currentTarget.value as PrototypeActiveTargetBinding['trigger'] })}>
+                  <option value="click">Click</option><option value="hover">Hover</option><option value="focus">Focus</option>
+                </select>
+              </label>
+              <button type="button" aria-label="Remove active target binding" onClick={() => saveActiveTargetBindings((scope?.activeTargetBindings ?? []).filter((_, itemIndex) => itemIndex !== index))}>Remove</button>
+            </div>
+          ))}
+          <div class="prototype-fields-grid">
+            <label class="prototype-field">
+              <span>New item</span>
+              <select data-testid="prototype-active-binding-item" value={bindingDraftNodeId || selectedNodeId || nodes[0]?.id || ''} onChange={(event) => setBindingDraftNodeId(event.currentTarget.value)}>
+                {nodes.map((node) => <option key={node.id} value={node.id}>{node.name || node.id}</option>)}
+              </select>
+            </label>
+            <label class="prototype-field">
+              <span>Target state</span>
+              <select data-testid="prototype-active-binding-state" value={bindingDraftTargetStateId || stateEntries.find((state) => state.id !== scope?.initialStateId)?.id || scope?.initialStateId || ''} onChange={(event) => setBindingDraftTargetStateId(event.currentTarget.value)}>
+                {stateEntries.map((state) => <option key={state.id} value={state.id}>{state.name}</option>)}
+              </select>
+            </label>
+            <label class="prototype-field">
+              <span>Trigger</span>
+              <select data-testid="prototype-active-binding-trigger" value={bindingDraftTrigger} onChange={(event) => setBindingDraftTrigger(event.currentTarget.value as 'click' | 'hover' | 'focus')}>
+                <option value="click">Click</option><option value="hover">Hover</option><option value="focus">Focus</option>
+              </select>
+            </label>
+            <button type="button" data-testid="prototype-active-binding-add" disabled={nodes.length === 0 || stateEntries.length === 0} onClick={addActiveTargetBinding}>Add binding</button>
+          </div>
+
+          <label class="prototype-field">
             <span>Rename state</span>
             <div class="prototype-inline-field">
               <input value={renameDraft} placeholder={activeState.name} onInput={(event) => setRenameDraft(event.currentTarget.value)} />
@@ -1070,6 +1347,17 @@ export function PrototypeCanvasWorkspace({
               <button type="button" aria-label="Close transition inspector" data-testid="prototype-edge-inspector-close" onClick={() => onUiMemoryChange({ inspectorOpen: false, selectedEdgeId: null })}>×</button>
             </div>
           </div>
+          <label class="prototype-field">
+            <span>Source node</span>
+            <select
+              data-testid="prototype-source-node-id"
+              value={selectedEdge.sourceNodeId ?? ''}
+              onChange={(event) => updateSelectedEdge({ sourceNodeId: event.currentTarget.value || undefined })}
+            >
+              <option value="">Any node in source state</option>
+              {nodes.map((node) => <option key={node.id} value={node.id}>{node.name || node.id}</option>)}
+            </select>
+          </label>
           <label class="prototype-field">
             <span>Trigger</span>
             <select value={selectedEdge.trigger.type} onInput={(event) => setSelectedEdgeTrigger(event.currentTarget.value)}>
