@@ -80,23 +80,54 @@ async function searchLayer(browser, query) {
 }
 
 async function readArtboardCenter(browser, workspace) {
-  return browser.evaluate(`(() => {
+  return browser.evaluate(`() => {
     const svg = document.querySelector('svg.artboard[data-workspace="${workspace}"]');
-    if (!svg) return null;
+    const scroll = svg?.closest('.canvas-scroll-area');
+    const shell = document.querySelector('.app-shell');
+    if (!svg || !scroll || !shell) return null;
     const rect = svg.getBoundingClientRect();
-    return { x: rect.left + rect.width / 2, y: rect.top + rect.height / 2 };
-  })()`);
+    const viewport = scroll.getBoundingClientRect();
+    return {
+      x: rect.left + rect.width / 2,
+      y: rect.top + rect.height / 2,
+      viewport: {
+        left: viewport.left,
+        top: viewport.top,
+        width: viewport.width,
+        height: viewport.height,
+        clientWidth: scroll.clientWidth,
+        clientHeight: scroll.clientHeight,
+      },
+      gridColumns: getComputedStyle(shell).gridTemplateColumns,
+    };
+  }`);
 }
 
-async function waitForStableArtboardCenter(browser, workspace, center, description) {
+async function waitForStableArtboardCenter(browser, workspace, snapshot, description) {
   await waitFor(
     browser,
-    `(() => {
+    `() => {
       const svg = document.querySelector('svg.artboard[data-workspace="${workspace}"]');
-      if (!svg) return false;
+      const scroll = svg?.closest('.canvas-scroll-area');
+      const shell = document.querySelector('.app-shell');
+      if (!svg || !scroll || !shell) return false;
       const rect = svg.getBoundingClientRect();
-      return Math.hypot(rect.left + rect.width / 2 - ${center.x}, rect.top + rect.height / 2 - ${center.y}) < 1.5;
-    })()`,
+      const viewport = scroll.getBoundingClientRect();
+      const expected = ${JSON.stringify({x:0,y:0,viewport:{left:0,top:0,width:0,height:0,clientWidth:0,clientHeight:0},gridColumns:""})};
+      const centerStable = Math.hypot(
+        rect.left + rect.width / 2 - ${snapshot.x},
+        rect.top + rect.height / 2 - ${snapshot.y},
+      ) < 1.5;
+      const viewportStable =
+        Math.abs(viewport.left - ${snapshot.viewport.left}) < 0.5 &&
+        Math.abs(viewport.top - ${snapshot.viewport.top}) < 0.5 &&
+        Math.abs(viewport.width - ${snapshot.viewport.width}) < 0.5 &&
+        Math.abs(viewport.height - ${snapshot.viewport.height}) < 0.5 &&
+        scroll.clientWidth === ${snapshot.viewport.clientWidth} &&
+        scroll.clientHeight === ${snapshot.viewport.clientHeight};
+      return centerStable && viewportStable &&
+        getComputedStyle(shell).gridTemplateColumns === ${JSON.stringify(snapshot.gridColumns)};
+    }`,
     description,
   );
 }
@@ -122,6 +153,11 @@ async function assertPrototypeToggleKeepsArtboardAnchor(browser, workspace) {
 async function assertStableArtboardCenterAcrossSidebars(browser, workspace) {
   const initial = await readArtboardCenter(browser, workspace);
   expect(initial, workspace + ' artboard should be mounted before sidebar checks').not.toBeNull();
+  const panelLayout = await browser.evaluate(`() => ({
+    layers: getComputedStyle(document.querySelector('.layers-panel')).position,
+    inspector: getComputedStyle(document.querySelector('.inspector-panel')).position,
+  })()`);
+  expect(panelLayout).toEqual({ layers: 'absolute', inspector: 'absolute' });
 
   for (const [label, selector] of [
     ['Layers', '.global-panel-toggle[aria-label="Show or hide Layers sidebar"]'],
