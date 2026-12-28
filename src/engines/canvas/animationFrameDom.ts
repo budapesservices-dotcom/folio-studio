@@ -101,6 +101,7 @@ interface CanvasAnimationDomCache {
   dirty: boolean;
   nodeWrappers: Map<string, SVGGElement>;
   componentNodeWrappers: Map<string, SVGGElement>;
+  maskBaseTargetsById: Map<string, SVGElement[]>;
   baseComponentNodesByPath: Map<string, readonly DesignNode[]>;
   componentNodeMapsByPath: Map<string, ComponentNodeMapsCache>;
   componentBaseFrames: readonly CanvasComponentAnimationFrameTarget[] | null;
@@ -131,6 +132,7 @@ function createDomCache(svg: SVGSVGElement): CanvasAnimationDomCache {
     dirty: true,
     nodeWrappers: new Map(),
     componentNodeWrappers: new Map(),
+    maskBaseTargetsById: new Map(),
     baseComponentNodesByPath: new Map(),
     componentNodeMapsByPath: new Map(),
     componentBaseFrames: null,
@@ -166,6 +168,7 @@ function refreshDomCache(svg: SVGSVGElement, cache: CanvasAnimationDomCache): vo
   cache.nodeTargetsByWrapper = new WeakMap();
   cache.nodeWrappers.clear();
   cache.componentNodeWrappers.clear();
+  cache.maskBaseTargetsById.clear();
   cache.boneTargets.clear();
   cache.boneConnectors.clear();
   cache.layerBlurFiltersById.clear();
@@ -183,6 +186,13 @@ function refreshDomCache(svg: SVGSVGElement, cache: CanvasAnimationDomCache): vo
   svg.querySelectorAll<SVGGElement>('[data-node-id]').forEach((element) => {
     const id = element.getAttribute('data-node-id');
     if (id) cache.nodeWrappers.set(id, element);
+  });
+  svg.querySelectorAll<SVGElement>('[data-mask-base-id]').forEach((element) => {
+    const id = element.getAttribute('data-mask-base-id');
+    if (!id) return;
+    const targets = cache.maskBaseTargetsById.get(id) ?? [];
+    targets.push(element);
+    cache.maskBaseTargetsById.set(id, targets);
   });
   svg.querySelectorAll<SVGGElement>('[data-folio-instance-path][data-folio-instance-node-id]').forEach((element) => {
     const instancePath = element.getAttribute('data-folio-instance-path');
@@ -384,6 +394,27 @@ function updateAncestorRuntimeTransformForNode(
   const transform = resolveNodeRuntimeSvgTransform(node, nodeOverrides, overrideIdPrefix);
   for (const group of groups) {
     setAttributeIfChanged(group, 'transform', transform ?? null);
+  }
+}
+
+/** Patch SVG clip/mask silhouettes imperatively alongside their visible source node. */
+function updateMaskBaseFrame(
+  cache: CanvasAnimationDomCache,
+  node: DesignNode,
+  nodeOverrides: Readonly<Record<string, PrototypeNodeOverride>> | undefined,
+  overrideIdPrefix = '',
+  nodeById?: ReadonlyMap<string, DesignNode>,
+): void {
+  const id = overrideIdPrefix ? `${overrideIdPrefix}${node.id}` : node.id;
+  const override = nodeOverrides?.[id];
+  if (!override) return;
+  const targets = cache.maskBaseTargetsById.get(id);
+  if (!targets?.length) return;
+  const transform = resolveNodeEffectiveSvgTransform(node, nodeOverrides, overrideIdPrefix, nodeById).svgTransform;
+  const opacity = typeof override.opacity === 'number' ? override.opacity : node.opacity;
+  for (const target of targets) {
+    setAttributeIfChanged(target, 'transform', transform ?? null);
+    setAttributeIfChanged(target, 'opacity', Number.isFinite(opacity) ? String(opacity) : null);
   }
 }
 
@@ -703,6 +734,7 @@ export async function applyCanvasAnimationFrameToSvg(
           evaluatedNodesById,
           frameNodeOverrides,
         );
+        updateMaskBaseFrame(cache, baseNode, frameNodeOverrides, '', evaluatedNodesById);
       }
     } else {
       updateAncestorTransforms(cache, evaluatedNodesById, frameNodeOverrides);
@@ -711,6 +743,7 @@ export async function applyCanvasAnimationFrameToSvg(
         const wrapper = cache.nodeWrappers.get(nodeId);
         if (!baseNode || !wrapper) continue;
         updateNodeFrame(cache, wrapper, baseNode, nextNode, evaluatedNodesById, frameNodeOverrides);
+        updateMaskBaseFrame(cache, baseNode, frameNodeOverrides, '', evaluatedNodesById);
       }
     }
 
@@ -814,6 +847,7 @@ export async function applyCanvasAnimationFrameToSvg(
               frameNodeOverrides,
               prefix,
             );
+            updateMaskBaseFrame(cache, baseNode, frameNodeOverrides, prefix, nextNodesById);
           }
         } else {
           updateAncestorTransforms(
@@ -836,6 +870,7 @@ export async function applyCanvasAnimationFrameToSvg(
               frameNodeOverrides,
               prefix,
             );
+            updateMaskBaseFrame(cache, baseNode, frameNodeOverrides, prefix, nextNodesById);
           }
         }
       }
