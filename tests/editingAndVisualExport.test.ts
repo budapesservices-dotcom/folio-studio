@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { createEmptyDocument, createInitialProject } from '../src/core/document/factory';
+import { createEmptyDocument, createInitialProject, createVectorPathNode } from '../src/core/document/factory';
 import type {
   ComponentDefinition,
   DesignNode,
@@ -12,9 +12,11 @@ import {
   buildFrameClipAncestorMap,
   getLayerFrameClipAncestorIds,
 } from '../src/core/document/layers';
-import { convertShapeToPathNode, scalePathNodeGeometry, simplifyPathNode } from '../src/core/document/vector';
+import { convertShapeToPathNode, scalePathNodeGeometry, serializePathPointsToSvgD, simplifyPathNode } from '../src/core/document/vector';
 import { createEditorState, editorReducer } from '../src/app/editorReducer';
 import { createCanonicalEditorStore } from '../src/app/editorStore';
+import { compilePageHtmlCss } from '../src/engines/codegen/htmlCssCompiler';
+import { compileReactProjectFiles } from '../src/engines/codegen/reactCompiler';
 import { createMainCanvasCommandClient } from '../src/app/mainCanvasCommandClient';
 import {
   createVisualExportFilename,
@@ -348,5 +350,91 @@ describe('editing bug fixes, Frame clipContent, atomic undo, and visual SVG expo
     expect(svg).toContain('letter-spacing="1.5"');
     expect(svg).toContain('fill="#10B981"');
     expect(createVisualExportFilename('Landing Hero / v2!', 'png')).toBe('landing-hero-v2.png');
+  });
+
+  it('preserves Curvature geometry through move/scale/rotate and SVG, HTML, and React exports', () => {
+    const initial = createVectorPathNode(
+      [
+        {
+          id: 'curvature-export-a',
+          x: 0,
+          y: 20,
+          pointType: 'smooth',
+          handleOut: { x: 24, y: 4 },
+        },
+        {
+          id: 'curvature-export-b',
+          x: 80,
+          y: 20,
+          pointType: 'smooth',
+          handleIn: { x: 56, y: 10 },
+          handleOut: { x: 92, y: 46 },
+        },
+        {
+          id: 'curvature-export-c',
+          x: 50,
+          y: 100,
+          pointType: 'corner',
+          handleIn: { x: 48, y: 82 },
+        },
+      ],
+      {
+        id: 'curvature-export-path',
+        name: 'Curvature Export Path',
+        closed: true,
+        pathKind: 'curvature',
+        fill: '#14B8A6',
+        stroke: '#0F172A',
+        strokeWidth: 3,
+      },
+    );
+
+    // Exercise the same geometry scaler used by resize interactions, then carry
+    // the resulting node through move and rotation fields used by Canvas transforms.
+    const scaled = scalePathNodeGeometry(
+      initial,
+      initial.x + 12,
+      initial.y + 18,
+      initial.width * 1.75,
+      initial.height * 1.5,
+      1.5,
+    );
+    const transformed: PathNode = {
+      ...scaled,
+      x: scaled.x + 26,
+      y: scaled.y + 14,
+      rotation: 27,
+    };
+    const pathD = serializePathPointsToSvgD(transformed.points, transformed.closed);
+
+    expect(transformed.pathKind).toBe('curvature');
+    expect(transformed.x).toBeGreaterThan(initial.x);
+    expect(transformed.y).toBeGreaterThan(initial.y);
+    expect(transformed.rotation).toBe(27);
+    expect(transformed.points.some((point) => point.handleIn || point.handleOut)).toBe(true);
+
+    const project = createInitialProject('Curvature Export Round Trip');
+    const page = project.pages[0];
+    const document = { ...page.document, nodes: [transformed] };
+    const exportProject = {
+      ...project,
+      pages: project.pages.map((candidate) =>
+        candidate.id === page.id ? { ...candidate, document } : candidate,
+      ),
+    };
+
+    const svg = serializeDocumentToSvgString(document, exportProject.components);
+    expect(svg).toContain(pathD);
+    expect(svg).toContain('fill="#14B8A6"');
+    expect(svg).toContain('rotate(27');
+
+    const html = compilePageHtmlCss(exportProject, { ...page, document }).htmlFile.content;
+    expect(html).toContain(pathD);
+    expect(html).toContain('#14B8A6');
+
+    const reactFiles = compileReactProjectFiles(exportProject, page.id);
+    const reactPage = reactFiles.find((file) => file.path.endsWith('.tsx') && file.content.includes(pathD));
+    expect(reactPage).toBeDefined();
+    expect(reactPage?.content).toContain('#14B8A6');
   });
 });
