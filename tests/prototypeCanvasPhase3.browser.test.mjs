@@ -196,6 +196,219 @@ async function mountPhase3Runtime(browser, options = {}) {
   })()`);
 }
 
+async function mountBoundActiveTargetScene(browser, settings) {
+  return browser.evaluate('(' + (async function mount(options) {
+    const ns = 'http://www.w3.org/2000/svg';
+    const root = document.createElementNS(ns, 'svg');
+    root.setAttribute('viewBox', '0 0 900 620');
+    root.setAttribute('width', '900');
+    root.setAttribute('height', '620');
+    Object.assign(root.style, {
+      position: 'absolute', left: '12px', top: '12px',
+      width: '900px', height: '620px', overflow: 'visible',
+    });
+    root.dataset.workspace = 'component';
+    document.body.appendChild(root);
+
+    const factory = await import('/src/core/document/factory.ts');
+    const { attachPrototypePhase3Runtime } = await import('/src/engines/prototype/prototypePhase3Runtime.ts');
+    const { subscribeCanvasAnimationFrame, publishCanvasAnimationFrame, getCanvasAnimationFrameScopeKey } =
+      await import('/src/engines/canvas/animationFrameBridge.ts');
+    const { applyCanvasAnimationFrameToSvg } = await import('/src/engines/canvas/animationFrameDom.ts');
+    const [eventEvaluator, layerTransition, transitionAnimation, interactionBridge] = await Promise.all([
+      import('/src/engines/prototype/scopeEventEvaluator.ts'),
+      import('/src/engines/prototype/layerTransition.ts'),
+      import('/src/engines/prototype/scopeTransitionAnimation.ts'),
+      import('/src/engines/prototype/prototypeInteractionBridge.ts'),
+    ]);
+
+    const addNode = (spec) => {
+      const node = factory.createRectNode();
+      Object.assign(node, {
+        id: spec.id,
+        name: spec.name || spec.id,
+        x: spec.x,
+        y: spec.y,
+        width: spec.width,
+        height: spec.height,
+        style: {
+          ...node.style,
+          fill: spec.fill || '#555555',
+          radius: spec.radius || 0,
+        },
+      });
+      const group = document.createElementNS(ns, 'g');
+      group.setAttribute('data-node-id', spec.id);
+      group.setAttribute('class', 'canvas-node');
+      const rect = document.createElementNS(ns, 'rect');
+      for (const [key, value] of Object.entries({
+        x: spec.x, y: spec.y, width: spec.width, height: spec.height,
+        fill: spec.fill || '#555555', rx: spec.radius || 0,
+      })) rect.setAttribute(key, String(value));
+      rect.setAttribute('data-folio-anim-fill-target', 'true');
+      rect.setAttribute('data-folio-anim-stroke-target', 'true');
+      rect.setAttribute('data-folio-anim-radius-target', 'true');
+      group.appendChild(rect);
+      root.appendChild(group);
+      return { node, group, rect };
+    };
+
+    const records = options.nodes.map(addNode);
+    const byId = new Map(records.map((entry) => [entry.node.id, entry]));
+    const indicator = byId.get(options.indicator.id);
+    const defs = document.createElementNS(ns, 'defs');
+    const mask = document.createElementNS(ns, 'mask');
+    mask.setAttribute('id', 'prototype-dynamic-notch');
+    mask.setAttribute('maskUnits', 'userSpaceOnUse');
+    mask.setAttribute('x', '0');
+    mask.setAttribute('y', '0');
+    mask.setAttribute('width', '900');
+    mask.setAttribute('height', '620');
+    const maskBackground = document.createElementNS(ns, 'rect');
+    maskBackground.setAttribute('x', '0');
+    maskBackground.setAttribute('y', '0');
+    maskBackground.setAttribute('width', '900');
+    maskBackground.setAttribute('height', '620');
+    maskBackground.setAttribute('fill', '#ffffff');
+    const maskIndicator = document.createElementNS(ns, 'g');
+    maskIndicator.setAttribute('data-mask-base-id', options.indicator.id);
+    const maskCircle = document.createElementNS(ns, 'circle');
+    maskCircle.setAttribute('cx', String(options.indicator.x + options.indicator.width / 2));
+    maskCircle.setAttribute('cy', String(options.indicator.y + options.indicator.height / 2));
+    maskCircle.setAttribute('r', String(Math.max(options.indicator.width, options.indicator.height) / 2));
+    maskCircle.setAttribute('fill', '#000000');
+    maskIndicator.appendChild(maskCircle);
+    mask.append(maskBackground, maskIndicator);
+    defs.appendChild(mask);
+    root.insertBefore(defs, root.firstChild);
+
+    const cutoutBar = document.createElementNS(ns, 'rect');
+    cutoutBar.setAttribute('x', '20');
+    cutoutBar.setAttribute('y', '260');
+    cutoutBar.setAttribute('width', '840');
+    cutoutBar.setAttribute('height', '90');
+    cutoutBar.setAttribute('fill', '#334455');
+    cutoutBar.setAttribute('mask', 'url(#prototype-dynamic-notch)');
+    root.appendChild(cutoutBar);
+
+    const runtimeDocument = {
+      ...factory.createEmptyDocument('Active Target Browser Fixture'),
+      id: 'active-target-browser-document',
+      nodes: records.map((entry) => entry.node),
+      rigs: [],
+    };
+    const states = {};
+    for (const state of options.states) {
+      states[state.id] = {
+        id: state.id,
+        name: state.name || state.id,
+        layer: state.layer,
+        propertyOverrides: state.propertyOverrides || {},
+        addedNodeIds: [],
+        ...(state.activeTargetNodeId ? { activeTargetNodeId: state.activeTargetNodeId } : {}),
+        graphPosition: { x: 0, y: 0 },
+      };
+    }
+    const scope = {
+      schemaVersion: 1,
+      scopeId: 'component:active-target-nav',
+      scopeKind: 'component',
+      initialStateId: options.initialStateId,
+      states,
+      transitions: {},
+      activeTargetBindings: options.bindings || [],
+      ...(options.followActiveTarget ? { followActiveTarget: options.followActiveTarget } : {}),
+    };
+    const frameScopeKey = getCanvasAnimationFrameScopeKey('component', runtimeDocument.id);
+    const patchJobs = [];
+    const unsubscribe = subscribeCanvasAnimationFrame(frameScopeKey, (frame) => {
+      if (frame) patchJobs.push(applyCanvasAnimationFrameToSvg(root, runtimeDocument, frame));
+    });
+    let currentStateId = options.initialStateId;
+    let handle = null;
+    const eventRuntime = {
+      evaluateLayerTransitionProgress: layerTransition.evaluateLayerTransitionProgress,
+      createPrototypeScopeAnimationTracks: transitionAnimation.createPrototypeScopeAnimationTracks,
+      samplePrototypeScopeAnimationTracks: transitionAnimation.samplePrototypeScopeAnimationTracks,
+      resolvePrototypeScopeTransition: eventEvaluator.resolvePrototypeScopeTransition,
+      resolvePrototypeActiveTargetBinding: eventEvaluator.resolvePrototypeActiveTargetBinding,
+      resolvePrototypeScopeAction: eventEvaluator.resolvePrototypeScopeAction,
+      resolvePrototypeScrollTransition: eventEvaluator.resolvePrototypeScrollTransition,
+    };
+    const memory = { mode: 'interact', editPreviewStateId: null, autoRevealNodeIds: [] };
+    const hoverOriginsByScopeRef = { current: new Map() };
+    const scheduleTransition = (fromStateId, toStateId, transition, activeTargetNodeId) => {
+      currentStateId = toStateId;
+      handle && handle.setActiveStateId(toStateId, activeTargetNodeId);
+      const fromState = scope.states[fromStateId];
+      const toState = scope.states[toStateId];
+      if (!fromState || !toState) return;
+      const tracks = transitionAnimation.createPrototypeScopeAnimationTracks(runtimeDocument, fromState, toState);
+      const duration = transition.motion.durationMs;
+      const startedAt = performance.now();
+      const tick = (now) => {
+        const raw = duration <= 0 ? 1 : Math.min(1, (now - startedAt) / duration);
+        const eased = layerTransition.evaluateLayerTransitionProgress(raw, transition.motion.easing, transition.motion.spring, duration);
+        const overrides = transitionAnimation.samplePrototypeScopeAnimationTracks(tracks, eased, raw);
+        publishCanvasAnimationFrame(frameScopeKey, 'prototype', {
+          document: runtimeDocument,
+          rigs: null,
+          nodeOverrides: overrides,
+        });
+        if (raw < 1) requestAnimationFrame(tick);
+      };
+      requestAnimationFrame(tick);
+    };
+    const dispatch = (type, nodeId) => {
+      interactionBridge.dispatchPrototypeScopeEvent({
+        scopeId: scope.scopeId,
+        scope,
+        document: runtimeDocument,
+        workspace: 'component',
+        ambientOverrides: {},
+        event: { type, nodePath: [nodeId] },
+        components: [],
+        getMemory: () => memory,
+        hoverOriginsByScopeRef,
+        loadRuntime: async () => eventRuntime,
+        currentStateForScope: () => currentStateId,
+        runScopeTransition: (
+          _scopeId, _scope, _document, _workspace, _ambient,
+          fromStateId, toStateId, transition, _runtime,
+          _instancePath, _frameDocument, activeTargetNodeId,
+        ) => scheduleTransition(fromStateId, toStateId, transition, activeTargetNodeId),
+        setOverlayVisibility: () => undefined,
+        closeOverlayVisibility: () => undefined,
+      });
+    };
+    root.addEventListener('click', (event) => {
+      const node = event.target instanceof Element ? event.target.closest('[data-node-id]') : null;
+      if (node) dispatch('click', node.getAttribute('data-node-id'));
+    });
+    handle = attachPrototypePhase3Runtime({
+      scopeId: scope.scopeId,
+      scope,
+      document: runtimeDocument,
+      workspace: 'component',
+      root,
+    });
+    window.__folioActiveTargetScene = {
+      root, scope, runtimeDocument, records, byId, indicator, maskIndicator, cutoutBar,
+      handle, dispatch, get currentStateId() { return currentStateId; },
+      async flushPatches() { await Promise.all(patchJobs.splice(0)); },
+      dispose() { unsubscribe(); handle && handle.dispose(); },
+    };
+    await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+    await Promise.all(patchJobs.splice(0));
+    return {
+      rootRect: root.getBoundingClientRect().toJSON(),
+      initialStateId: currentStateId,
+      indicatorBounds: indicator ? indicator.group.getBoundingClientRect().toJSON() : null,
+      hasDynamicMask: Boolean(root.querySelector('mask#prototype-dynamic-notch [data-mask-base-id]')),
+    };
+  }).toString() + ')(' + JSON.stringify(settings) + ')');
+}
+
 describe('Prototype Canvas Phase 3 runtime (real Chromium)', () => {
   browserIt('follows the active stable nodeId through state changes, reorder, resize, and safe deletion fallback', async () => {
     const fixture = await createFixture('folio-prototype-phase3-follow-');
