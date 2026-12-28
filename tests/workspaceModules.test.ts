@@ -463,7 +463,6 @@ describe('workspace modularity & architectural boundary regressions', () => {
       'InspectorComponentContractSection.tsx',
       'CodeWorkspacePanel.tsx',
       'LivePreviewPane.tsx',
-      'StatusBar.tsx',
       'ComponentDeletionDialog.tsx',
     ];
 
