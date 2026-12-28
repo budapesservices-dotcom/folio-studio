@@ -45,7 +45,6 @@ import {
   isNonEmptyString,
   isRecord,
 } from './runtime';
-
 const ASSET_SHA256_PATTERN = /^[a-f0-9]{64}$/i;
 
 export function validatePrototypeScopeUpdatePayload(
