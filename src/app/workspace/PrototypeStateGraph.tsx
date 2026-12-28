@@ -213,10 +213,9 @@ export default function PrototypeStateGraph({
       const sourceStateId = source?.dataset.prototypeConnectSource;
       if (!sourceStateId) return;
 
-      // Isolate the connector gesture from Canvas input without cancelling the
-      // browser's native pointer/mouse sequence. Cancelling pointerdown here can
-      // suppress compatibility mouse events and make drag/release behavior vary.
-      event.stopPropagation();
+      // Observe the native gesture without stopping or cancelling propagation.
+      // The shared Canvas ignores button-originated input, while the graph still
+      // resolves the drop target at pointerup/mouseup.
       connectionSourceRef.current = sourceStateId;
       setConnectionSourceId(sourceStateId);
       const point = worldPoint(event.clientX, event.clientY);
@@ -248,23 +247,17 @@ export default function PrototypeStateGraph({
       setConnectionPointer(null);
     };
 
-    const selectEdgeFromInput = (event: MouseEvent | PointerEvent) => {
-      if ((event.type === 'pointerdown' || event.type === 'mousedown') && event.button !== 0) return;
+    const selectEdgeFromInput = (event: MouseEvent) => {
+      // Use the completed native click (including keyboard-generated click)
+      // as the sole activation signal. Pointerdown is intentionally left alone
+      // so the shared Canvas/browser event sequence remains intact.
+      if (event.type !== 'click' || (event.button !== 0 && event.detail > 0)) return;
       const trigger = findInEventPath<HTMLButtonElement>(
         event,
         '.prototype-graph-edge-inspector-trigger[data-edge-id]',
       );
       const edgeId = trigger?.dataset.edgeId;
-      if (!edgeId) return;
-
-      // Select immediately on pointerdown so the Canvas does not start a pan.
-      // Do not cancel the native event: a cancelled pointerdown can suppress the
-      // corresponding click, and stopping click at window capture prevents it
-      // from reaching document-level listeners and the button's normal activation.
-      if (event.type === 'pointerdown') {
-        event.stopPropagation();
-      }
-      onSelectEdgeRef.current(edgeId);
+      if (edgeId) onSelectEdgeRef.current(edgeId);
     };
 
     window.addEventListener('pointerdown', beginConnectionFromInput, true);
@@ -273,7 +266,6 @@ export default function PrototypeStateGraph({
     window.addEventListener('pointerup', finishConnection, true);
     window.addEventListener('mouseup', finishConnection, true);
     window.addEventListener('pointercancel', finishConnection, true);
-    window.addEventListener('pointerdown', selectEdgeFromInput, true);
     window.addEventListener('click', selectEdgeFromInput, true);
     return () => {
       window.removeEventListener('pointerdown', beginConnectionFromInput, true);
@@ -282,7 +274,6 @@ export default function PrototypeStateGraph({
       window.removeEventListener('pointerup', finishConnection, true);
       window.removeEventListener('mouseup', finishConnection, true);
       window.removeEventListener('pointercancel', finishConnection, true);
-      window.removeEventListener('pointerdown', selectEdgeFromInput, true);
       window.removeEventListener('click', selectEdgeFromInput, true);
     };
   }, []);
