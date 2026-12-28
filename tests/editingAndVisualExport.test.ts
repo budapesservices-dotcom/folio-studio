@@ -17,6 +17,7 @@ import { createEditorState, editorReducer } from '../src/app/editorReducer';
 import { createCanonicalEditorStore } from '../src/app/editorStore';
 import { compilePageHtmlCss } from '../src/engines/codegen/htmlCssCompiler';
 import { compileReactProjectFiles } from '../src/engines/codegen/reactCompiler';
+import { parseFlopZipArchive, serializeProjectToFlopZip } from '../src/core/persistence/flopArchive';
 import { createMainCanvasCommandClient } from '../src/app/mainCanvasCommandClient';
 import {
   createVisualExportFilename,
@@ -352,7 +353,7 @@ describe('editing bug fixes, Frame clipContent, atomic undo, and visual SVG expo
     expect(createVisualExportFilename('Landing Hero / v2!', 'png')).toBe('landing-hero-v2.png');
   });
 
-  it('preserves Curvature geometry through move/scale/rotate and SVG, HTML, and React exports', () => {
+  it('preserves transformed Curvature geometry through .flop save/open and SVG, HTML, and React exports', async () => {
     const initial = createVectorPathNode(
       [
         {
@@ -413,11 +414,9 @@ describe('editing bug fixes, Frame clipContent, atomic undo, and visual SVG expo
     };
     expect(client.transformNodes([movedAndRotated], 'Move and rotate Curvature path').status).toBe('applied');
 
-    const exportProject = store.getSnapshot().editorState.project;
-    const page = exportProject.pages[0];
-    const document = page.document;
-    const transformed = document.nodes.find((node) => node.id === initial.id) as PathNode;
-    const pathD = serializePathPointsToSvgD(transformed.points, transformed.closed);
+    const transformedProject = store.getSnapshot().editorState.project;
+    const transformedPage = transformedProject.pages[0];
+    const transformed = transformedPage.document.nodes.find((node) => node.id === initial.id) as PathNode;
 
     expect(transformed.pathKind).toBe('curvature');
     expect(transformed.x).toBeGreaterThan(initial.x);
@@ -425,17 +424,37 @@ describe('editing bug fixes, Frame clipContent, atomic undo, and visual SVG expo
     expect(transformed.rotation).toBe(27);
     expect(transformed.points.some((point) => point.handleIn || point.handleOut)).toBe(true);
 
-    const svg = serializeDocumentToSvgString(document, exportProject.components);
-    expect(svg).toContain(pathD);
+    // Save and reopen the *transformed* project, then use only the restored AST
+    // for downstream SVG, HTML and React export assertions.
+    const flopBytes = await serializeProjectToFlopZip(transformedProject);
+    const reopenedProject = await parseFlopZipArchive(flopBytes);
+    const reopenedPage = reopenedProject.pages.find((candidate) => candidate.id === transformedPage.id);
+    expect(reopenedPage).toBeDefined();
+    const reopenedDocument = reopenedPage!.document;
+    const reopenedPath = reopenedDocument.nodes.find((node) => node.id === initial.id) as PathNode | undefined;
+
+    expect(reopenedPath).toBeDefined();
+    expect(reopenedPath?.pathKind).toBe('curvature');
+    expect(reopenedPath?.closed).toBe(true);
+    expect(reopenedPath?.rotation).toBe(27);
+    expect(reopenedPath?.x).toBe(transformed.x);
+    expect(reopenedPath?.y).toBe(transformed.y);
+    expect(reopenedPath?.style.fill).toBe('#14B8A6');
+    expect(reopenedPath?.style.stroke).toBe('#0F172A');
+    expect(reopenedPath?.points).toEqual(transformed.points);
+
+    const reopenedPathD = serializePathPointsToSvgD(reopenedPath!.points, reopenedPath!.closed);
+    const svg = serializeDocumentToSvgString(reopenedDocument, reopenedProject.components);
+    expect(svg).toContain(reopenedPathD);
     expect(svg).toContain('fill="#14B8A6"');
     expect(svg).toContain('rotate(27');
 
-    const html = compilePageHtmlCss(exportProject, { ...page, document }).htmlFile.content;
-    expect(html).toContain(pathD);
+    const html = compilePageHtmlCss(reopenedProject, reopenedPage!).htmlFile.content;
+    expect(html).toContain(reopenedPathD);
     expect(html).toContain('#14B8A6');
 
-    const reactFiles = compileReactProjectFiles(exportProject, page.id);
-    const reactPage = reactFiles.find((file) => file.path.endsWith('.tsx') && file.content.includes(pathD));
+    const reactFiles = compileReactProjectFiles(reopenedProject, reopenedPage!.id);
+    const reactPage = reactFiles.find((file) => file.path.endsWith('.tsx') && file.content.includes(reopenedPathD));
     expect(reactPage).toBeDefined();
     expect(reactPage?.content).toContain('#14B8A6');
   });
