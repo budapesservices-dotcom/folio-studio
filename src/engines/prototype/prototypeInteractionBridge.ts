@@ -28,7 +28,7 @@ export interface PrototypeScopeEventRuntime {
   createPrototypeScopeAnimationTracks: typeof import('./scopeTransitionAnimation').createPrototypeScopeAnimationTracks;
   samplePrototypeScopeAnimationTracks: typeof import('./scopeTransitionAnimation').samplePrototypeScopeAnimationTracks;
   resolvePrototypeScopeTransition: typeof import('./scopeEventEvaluator').resolvePrototypeScopeTransition;
-  resolvePrototypeActiveTargetBinding: typeof import('./scopeEventEvaluator').resolvePrototypeActiveTargetBinding;
+  resolvePrototypeActiveTargetBinding?: typeof import('./scopeEventEvaluator').resolvePrototypeActiveTargetBinding;
   resolvePrototypeScopeAction: typeof import('./scopeEventEvaluator').resolvePrototypeScopeAction;
   resolvePrototypeScrollTransition: typeof import('./scopeEventEvaluator').resolvePrototypeScrollTransition;
 }
@@ -280,7 +280,7 @@ export function dispatchPrototypeScopeEvent(options: PrototypeScopeEventDispatch
       }
     }
 
-    const bindingMatch = runtime.resolvePrototypeActiveTargetBinding(scope, currentStateId, event);
+    const bindingMatch = runtime.resolvePrototypeActiveTargetBinding?.(scope, currentStateId, event) ?? null;
     if (bindingMatch) {
       let stableFromStateId = bindingMatch.fromStateId;
       // A click/focus selection supersedes an active reversible hover modifier.
