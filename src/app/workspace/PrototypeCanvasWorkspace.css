@@ -79,7 +79,7 @@
 .prototype-canvas-panel:has(.prototype-artboard-viewport) .prototype-state-inspector { max-height: 38%; }
 
 
-/* Prototype stays in the native Canvas scroll viewport; chrome is independent of the panned artboard. */
+/* Prototype artboards share the Canvas camera; the State Dock is app-shell chrome. */
 .canvas-scroll-area.has-workspace-overlay{position:relative;padding-top:78px}
 .prototype-canvas-overlay-host{position:absolute;inset:0;z-index:28;pointer-events:none}
 .prototype-canvas-overlay-host>.prototype-canvas-loading{position:absolute;top:8px;left:12px;z-index:32;padding:7px 10px;border:1px solid var(--panel-border,rgba(255,255,255,.16));border-radius:7px;background:var(--panel-bg,#17191f);color:var(--panel-fg,#f3f4f6);pointer-events:auto}
@@ -252,7 +252,7 @@
   transform: translateX(-50%);
   z-index: 76;
   box-sizing: border-box;
-  width: min(980px, max(420px, 72%), calc(100% - 24px));
+  width: min(980px, calc(100% - 24px));
   height: 76px;
   max-width: calc(100% - 24px);
   padding: 5px 10px 3px;

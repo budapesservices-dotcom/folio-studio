@@ -136,6 +136,7 @@ export function PrototypeCanvasWorkspace({
     width: number; height: number; viewportWidth: number; viewportHeight: number;
   } | null>(null);
   const [dockPortalTarget, setDockPortalTarget] = useState<HTMLElement | null>(null);
+  const [dockLayout, setDockLayout] = useState<{ centerX: number; width: number } | null>(null);
   const [dockInteractionDisabled, setDockInteractionDisabled] = useState(false);
 
   useEffect(() => {
@@ -147,9 +148,21 @@ export function PrototypeCanvasWorkspace({
     const scrollArea = panel?.closest<HTMLElement>('.canvas-scroll-area');
     if (!panel || !scrollArea) return;
     const workspaceWindow = scrollArea.closest<HTMLElement>('.workspace');
-    if (!workspaceWindow) return;
-    setDockPortalTarget((previous) => previous === workspaceWindow ? previous : workspaceWindow);
+    const appShell = workspaceWindow?.closest<HTMLElement>('.app-shell');
+    if (!workspaceWindow || !appShell) return;
+    setDockPortalTarget((previous) => previous === appShell ? previous : appShell);
     const updateSourceBoard = () => {
+      const shellRect = appShell.getBoundingClientRect();
+      const workspaceRect = workspaceWindow.getBoundingClientRect();
+      const nextDockLayout = {
+        centerX: workspaceRect.left - shellRect.left + workspaceRect.width / 2,
+        width: Math.max(0, Math.min(980, Math.max(420, workspaceRect.width * 0.72), workspaceRect.width - 24)),
+      };
+      setDockLayout((previous) => previous
+        && Math.abs(previous.centerX - nextDockLayout.centerX) < 0.5
+        && Math.abs(previous.width - nextDockLayout.width) < 0.5
+          ? previous
+          : nextDockLayout);
       const scrollRect = scrollArea.getBoundingClientRect();
       const visibleRight = Math.min(scrollRect.right, window.innerWidth);
       const visibleBottom = Math.min(scrollRect.bottom, window.innerHeight);
@@ -196,7 +209,8 @@ export function PrototypeCanvasWorkspace({
     );
     if (source) resizeObserver?.observe(source);
     resizeObserver?.observe(scrollArea);
-    if (workspaceWindow) resizeObserver?.observe(workspaceWindow);
+    resizeObserver?.observe(workspaceWindow);
+    resizeObserver?.observe(appShell);
     scrollArea.addEventListener('scroll', updateSourceBoard, { passive: true });
     window.addEventListener('resize', updateSourceBoard);
     window.addEventListener('scroll', updateSourceBoard, true);
@@ -210,7 +224,8 @@ export function PrototypeCanvasWorkspace({
     const windowLayoutObserver = workspaceWindow && typeof MutationObserver !== 'undefined'
       ? new MutationObserver(updateSourceBoard)
       : null;
-    if (workspaceWindow) windowLayoutObserver?.observe(workspaceWindow, { attributes: true, attributeFilter: ['style', 'class'] });
+    windowLayoutObserver?.observe(workspaceWindow, { attributes: true, attributeFilter: ['style', 'class'] });
+    windowLayoutObserver?.observe(appShell, { attributes: true, attributeFilter: ['style', 'class'] });
     return () => {
       resizeObserver?.disconnect();
       mutationObserver?.disconnect();
@@ -895,6 +910,7 @@ export function PrototypeCanvasWorkspace({
             }}
             flowGraphOpen={showFlowGraph}
             portalTarget={dockPortalTarget}
+            layout={dockLayout}
             interactionDisabled={dockInteractionDisabled}
           />
         </Suspense>

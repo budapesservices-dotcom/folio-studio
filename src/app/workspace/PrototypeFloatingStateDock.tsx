@@ -5,6 +5,11 @@ import type { PrototypeDockSnapshotMode } from './prototypeDockSnapshot';
 
 export type PrototypeDockCreateTrigger = 'hover' | 'click' | 'focus' | 'scrollTrigger' | 'empty';
 
+export interface PrototypeDockLayout {
+  centerX: number;
+  width: number;
+}
+
 export interface PrototypeDockSnapshot {
   cacheKey: string;
   dataUrl: string | null;
@@ -32,6 +37,7 @@ interface PrototypeFloatingStateDockProps {
   onOpenGraph: () => void;
   flowGraphOpen: boolean;
   portalTarget: HTMLElement;
+  layout: PrototypeDockLayout | null;
   interactionDisabled: boolean;
 }
 
@@ -66,6 +72,7 @@ export function PrototypeFloatingStateDock({
   onOpenGraph,
   flowGraphOpen,
   portalTarget,
+  layout,
   interactionDisabled,
 }: PrototypeFloatingStateDockProps) {
   const [quickAddOpen, setQuickAddOpen] = useState(false);
@@ -107,6 +114,10 @@ export function PrototypeFloatingStateDock({
   }, [childrenByState, parentStateId, stateById, states]);
   const activeState = selectedStateId ? stateById.get(selectedStateId) : undefined;
   const dockClassName = 'prototype-floating-dock' + (interactionDisabled ? ' is-interaction-locked' : '');
+  const dockPositionStyle = layout ? {
+    left: layout.centerX + 'px',
+    width: (expanded ? layout.width : Math.min(360, Math.max(190, layout.width))) + 'px',
+  } : undefined;
   // Quick-add follows the selected card only when it belongs to the current
   // dock level; otherwise it branches from the breadcrumb's parent anchor.
   const quickAddSourceStateId = selectedStateId && (
@@ -248,7 +259,7 @@ export function PrototypeFloatingStateDock({
 
   if (!expanded) {
     const restingDock = (
-      <div class={dockClassName + ' is-resting-pill'} data-testid="prototype-floating-dock" data-dock-state="resting">
+      <div class={dockClassName + ' is-resting-pill'} style={dockPositionStyle} data-testid="prototype-floating-dock" data-dock-state="resting">
         <button
           type="button"
           class="prototype-dock-resting-pill"
@@ -280,7 +291,7 @@ export function PrototypeFloatingStateDock({
 
   const expandedDock = (
     <>
-      <section class={dockClassName + ' is-expanded' + (flowGraphOpen ? ' is-graph-open' : '')} data-testid="prototype-floating-dock" data-dock-state="expanded" aria-label="Prototype State Dock"
+      <section class={dockClassName + ' is-expanded' + (flowGraphOpen ? ' is-graph-open' : '')} style={dockPositionStyle} data-testid="prototype-floating-dock" data-dock-state="expanded" aria-label="Prototype State Dock"
         onKeyDownCapture={(event) => handleDockKeyDown(event as unknown as KeyboardEvent)}>
       {safePath.length > 0 && (
         <nav class="prototype-dock-breadcrumb" aria-label="Prototype state path">

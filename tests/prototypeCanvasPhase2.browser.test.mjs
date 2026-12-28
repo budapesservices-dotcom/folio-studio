@@ -437,32 +437,40 @@ describe('Prototype Canvas Phase 2 — real Chromium end-to-end', () => {
       await openSeededApp(browser, vite);
       await browser.click('[data-testid="prototype-canvas-toggle"]');
       await waitFor(browser, '!!document.querySelector("[data-testid=prototype-flow-toggle]")', 'lazy Prototype Canvas toolbar controls');
-      await waitFor(browser, 'getComputedStyle(document.querySelector("[data-testid=prototype-floating-dock]")).position === "absolute" && document.querySelector("[data-testid=prototype-floating-dock]")?.parentElement?.classList.contains("workspace")', 'Prototype State Dock mounted inside active workspace');
+      await waitFor(browser, 'getComputedStyle(document.querySelector("[data-testid=prototype-floating-dock]")).position === "absolute" && document.querySelector("[data-testid=prototype-floating-dock]")?.parentElement?.classList.contains("app-shell")', 'Prototype State Dock mounted inside app shell');
       const dockViewportEvidence = await browser.evaluate('() => {
         const dock = document.querySelector("[data-testid=prototype-floating-dock]");
-        const workspace = dock?.parentElement?.classList.contains("workspace") ? dock.parentElement : null;
-        if (!dock || !workspace) return null;
+        const appShell = dock?.parentElement?.classList.contains("app-shell") ? dock.parentElement : null;
+        const workspace = document.querySelector(".main-canvas-window.workspace") ?? document.querySelector(".component-canvas-window.workspace");
+        const toolRail = appShell?.querySelector(".tool-rail");
+        if (!dock || !appShell || !workspace) return null;
         const dockRect = dock.getBoundingClientRect();
+        const shellRect = appShell.getBoundingClientRect();
         const workspaceRect = workspace.getBoundingClientRect();
+        const toolRailRect = toolRail?.getBoundingClientRect();
         const visibleLeft = Math.max(0, workspaceRect.left);
         const visibleRight = Math.min(window.innerWidth, workspaceRect.right);
         return {
           position: getComputedStyle(dock).position,
-          parentIsWorkspace: workspace.contains(dock),
+          parentIsAppShell: dock.parentElement === appShell,
           leftMargin: dockRect.left - visibleLeft,
           rightMargin: visibleRight - dockRect.right,
-          bottomGap: workspaceRect.bottom - dockRect.bottom,
+          centerOffset: (dockRect.left + dockRect.right) / 2 - (workspaceRect.left + workspaceRect.width / 2),
+          bottomGap: shellRect.bottom - dockRect.bottom,
+          toolRailBottomGap: toolRailRect ? shellRect.bottom - toolRailRect.bottom : null,
           fullscreenAncestorContainsDock: !document.fullscreenElement || document.fullscreenElement.contains(dock),
         };
       }');
       if (!dockViewportEvidence
         || dockViewportEvidence.position !== 'absolute'
-        || !dockViewportEvidence.parentIsWorkspace
+        || !dockViewportEvidence.parentIsAppShell
         || dockViewportEvidence.leftMargin < 22
         || dockViewportEvidence.rightMargin < 22
+        || Math.abs(dockViewportEvidence.centerOffset) > 1
         || Math.abs(dockViewportEvidence.bottomGap) > 1
+        || (dockViewportEvidence.toolRailBottomGap !== null && Math.abs(dockViewportEvidence.toolRailBottomGap) > 1)
         || !dockViewportEvidence.fullscreenAncestorContainsDock) {
-        throw new Error('Prototype State Dock must be attached to the active workspace bottom with side margins: ' + JSON.stringify(dockViewportEvidence));
+        throw new Error('Prototype State Dock must be attached to the app bottom and centered within the active workspace: ' + JSON.stringify(dockViewportEvidence));
       }
       console.info('[Prototype Dock viewport anchor] ' + JSON.stringify(dockViewportEvidence));
       await browser.evaluate(`(() => {

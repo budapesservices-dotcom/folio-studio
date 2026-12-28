@@ -283,7 +283,9 @@ describe('Prototype Canvas Phase 1 render gate and state freeze (Chromium)', () 
         const dock = document.querySelector('[data-testid="prototype-floating-dock"]');
         const dockRect = dock?.getBoundingClientRect();
         const panelRect = panel?.getBoundingClientRect();
-        const workspaceRect = panel?.closest('.workspace')?.getBoundingClientRect();
+        const workspace = panel?.closest('.workspace');
+        const appShell = panel?.closest('.app-shell');
+        const appShellRect = appShell?.getBoundingClientRect();
         const viewportRect = panel?.closest('.canvas-scroll-area')?.getBoundingClientRect();
         const frame = document.querySelector('.prototype-dock-preview-frame');
         const frameRect = frame?.getBoundingClientRect();
@@ -296,8 +298,8 @@ describe('Prototype Canvas Phase 1 render gate and state freeze (Chromium)', () 
           })(),
           dockState: dock?.getAttribute('data-dock-state') ?? null,
           dockHeight: dockRect?.height ?? null,
-          dockPanelBottomGap: dockRect && workspaceRect ? workspaceRect.bottom - dockRect.bottom : null,
-          dockMountedInWorkspace: Boolean(dock && panel?.closest('.workspace')?.contains(dock)),
+          dockPanelBottomGap: dockRect && appShellRect ? appShellRect.bottom - dockRect.bottom : null,
+          dockMountedInWorkspace: Boolean(dock && dock.parentElement === appShell),
           dockWidth: dockRect?.width ?? null,
           canvasViewportWidth: panelRect?.width ?? null,
           viewportWidth: window.innerWidth,
