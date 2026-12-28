@@ -439,8 +439,11 @@ function updateNodeStyleTargets(
     const width = formatNumber(style.strokeWidth);
     for (const target of targets.strokeTargets) setAttributeIfChanged(target, 'stroke-width', width);
   }
-  if (typeof style.radius === 'number' && Number.isFinite(style.radius)) {
-    const radius = formatNumber(Math.max(0, style.radius));
+  const radiusValue = typeof override?.style?.radius === 'number' && Number.isFinite(override.style.radius)
+    ? override.style.radius
+    : style.radius;
+  if (typeof radiusValue === 'number' && Number.isFinite(radiusValue)) {
+    const radius = formatNumber(Math.max(0, radiusValue));
     for (const target of targets.radiusTargets) setAttributeIfChanged(target, 'rx', radius);
   }
 }
@@ -545,7 +548,8 @@ function updateNodeFrame(
   const styleObjectChanged = baseStyle !== nextStyle;
   const styleOverrideChanged =
     typeof runtimeOverride?.fill === 'string' ||
-    typeof runtimeOverride?.stroke === 'string';
+    typeof runtimeOverride?.stroke === 'string' ||
+    typeof runtimeOverride?.style?.radius === 'number';
   if (styleObjectChanged || styleOverrideChanged || targets.hasPatchedStyles) {
     updateNodeStyleTargets(cache, wrapper, nextNode, runtimeOverride);
     targets.hasPatchedStyles = styleObjectChanged || styleOverrideChanged;
