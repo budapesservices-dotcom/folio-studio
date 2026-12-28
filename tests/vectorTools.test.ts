@@ -811,7 +811,7 @@ describe('Curvature Tool interaction and draft isolation', () => {
     let session = addCurvaturePoint(null, { x: 20, y: 20 }, {}, 'component').session ?? null;
     session = addCurvaturePoint(session, { x: 80, y: 20 }, {}, 'component').session ?? null;
     const move = curvature.onPointerMove(
-      makePointer({ point: { x: 110, y: 38 }, shiftKey: true }),
+      makePointer({ point: { x: 110, y: 50 }, shiftKey: true }),
       makeContext([], [], { workspace: 'component', session }),
     );
     const nextSession = move.session ?? null;
