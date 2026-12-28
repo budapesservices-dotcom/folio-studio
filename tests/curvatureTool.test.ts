@@ -3,7 +3,7 @@ import {
   createInitialProject,
   createRectNode,
 } from '../src/core/document/factory';
-import { migrateProjectToV2 } from '../src/core/document/migrations';
+import { parseFlopZipArchive, serializeProjectToFlopZip } from '../src/core/persistence/flopArchive';
 import { scalePathNodeGeometry } from '../src/core/document/vector';
 import type {
   CanvasToolContext,
@@ -12,7 +12,6 @@ import type {
   PenDraftSession,
 } from '../src/engines/canvas/tools/types';
 import { DEFAULT_CANVAS_TOOL_OPTIONS } from '../src/engines/canvas/tools/types';
-import { serializeProjectToFlopJson, parseProjectJsonSafe } from '../src/core/persistence/projectFile';
 import { compileFolioProject } from '../src/engines/codegen';
 import { buildRenderedSvgFromSelection } from '../src/app/renderSelectionToSvg';
 import { getStudioTool } from './support/studioToolRegistry';
@@ -325,12 +324,13 @@ describe('Curvature Tool — transform, .flop, SVG, HTML and React round-trip', 
     const rect = { ...createRectNode(0), id: 'curvature-export-support-rect', x: 420, y: 240 };
     project.pages[0].document.nodes = [transformed, rect];
 
-    const flop = serializeProjectToFlopJson(project);
-    const migrated = migrateProjectToV2(parseProjectJsonSafe(flop));
+    // Exercise the actual native .flop ZIP archive, not only its internal JSON payload.
+    const flopBytes = await serializeProjectToFlopZip(project);
+    expect(Array.from(flopBytes.subarray(0, 4))).toEqual([0x50, 0x4b, 0x03, 0x04]);
+    const migrated = await parseFlopZipArchive(flopBytes);
     const restoredPage = migrated.pages.find((page) => page.id === migrated.activePageId);
     const restoredPath = restoredPage?.document.nodes.find((node) => node.id === transformed.id);
 
-    expect(flop).toContain('"pathKind": "curvature"');
     expect(restoredPath?.type).toBe('path');
     if (restoredPath?.type !== 'path') throw new Error('Curvature path was lost during .flop round-trip.');
     expect(restoredPath.pathKind).toBe('curvature');
