@@ -3,6 +3,8 @@ import { createInitialProject, createRectNode } from '../src/core/document/facto
 import type { FolioProject, PrototypeStateDef } from '../src/core/document/types';
 import { validateProject } from '../src/core/document/validation';
 import {
+  isPrototypeActiveTargetBinding,
+  isPrototypeFollowActiveTargetConfig,
   isPrototypeMouseTrackingConfig,
   isPrototypeParentScopeInheritance,
 } from '../src/core/document/validation/prototype';
@@ -117,6 +119,63 @@ describe('Prototype Canvas Phase 3 AST contracts', () => {
         fallbackTargetNodeId: 'deleted-fallback',
         motion: { easing: 'linear', durationMs: 120 },
       },
+    };
+    expect(validateProject(project).ok).toBe(false);
+  });
+
+  it('accepts universal follower geometry while keeping legacy matchBounds configs valid', () => {
+    const legacy = {
+      fallbackTargetNodeId: 'nav-home',
+      motion: { easing: 'ease-out', durationMs: 180 },
+    };
+    expect(isPrototypeFollowActiveTargetConfig(legacy)).toBe(true);
+    expect(isPrototypeFollowActiveTargetConfig({
+      indicatorNodeId: 'nav-indicator',
+      fallbackTargetNodeId: 'nav-home',
+      followAxis: 'x',
+      anchorX: 'center',
+      anchorY: 'end',
+      widthMode: 'fixed',
+      heightMode: 'fixed',
+      fixedWidth: 24,
+      fixedHeight: 20,
+      offsetX: 3,
+      offsetY: -2,
+      matchBorderRadius: false,
+      motion: { easing: 'ease-out', durationMs: 180 },
+    })).toBe(true);
+    expect(isPrototypeFollowActiveTargetConfig({
+      followAxis: 'diagonal',
+      motion: { easing: 'linear', durationMs: 100 },
+    })).toBe(false);
+    expect(isPrototypeFollowActiveTargetConfig({
+      widthMode: 'fixed',
+      fixedWidth: Number.POSITIVE_INFINITY,
+      motion: { easing: 'linear', durationMs: 100 },
+    })).toBe(false);
+  });
+
+  it('validates item-to-state bindings and rejects missing or duplicate references', () => {
+    const project = fixture();
+    const page = project.pages[0];
+    const scope = page.prototypeScope!;
+    const binding = { itemNodeId: 'nav-home', targetStateId: 'active', trigger: 'click' as const };
+    expect(isPrototypeActiveTargetBinding(binding)).toBe(true);
+    page.prototypeScope = { ...scope, activeTargetBindings: [binding] };
+    expect(validateProject(project).ok).toBe(true);
+
+    page.prototypeScope = { ...scope, activeTargetBindings: [binding, binding] };
+    expect(validateProject(project).ok).toBe(false);
+
+    page.prototypeScope = {
+      ...scope,
+      activeTargetBindings: [{ itemNodeId: 'missing-item', targetStateId: 'active' }],
+    };
+    expect(validateProject(project).ok).toBe(false);
+
+    page.prototypeScope = {
+      ...scope,
+      activeTargetBindings: [{ itemNodeId: 'nav-home', targetStateId: 'missing-state' }],
     };
     expect(validateProject(project).ok).toBe(false);
   });
