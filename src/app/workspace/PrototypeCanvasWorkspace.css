@@ -588,8 +588,8 @@
   gap: 5px;
   flex: 0 0 auto;
   height: 56px;
-  padding-left: 8px;
-  border-left: 1px solid rgba(255,255,255,.15);
+  padding-left: 0;
+  border-left: 0;
 }
 .prototype-dock-add-wrap { position: relative; }
 .prototype-dock-add-button {
@@ -628,7 +628,7 @@
 @media (max-width: 760px) {
   .prototype-floating-dock { max-width: calc(100% - 24px); padding-left: 6px; padding-right: 6px; }
   .prototype-dock-content { gap: 6px; }
-  .prototype-dock-actions { gap: 3px; padding-left: 5px; }
+  .prototype-dock-actions { gap: 3px; padding-left: 0; }
 }
 @media (prefers-reduced-motion: reduce) {
   .prototype-floating-dock, .prototype-dock-state-card, .prototype-dock-resting-pill { transition: none !important; animation: none !important; }
