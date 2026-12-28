@@ -151,9 +151,7 @@ export function PrototypeCanvasWorkspace({
     setDockPortalTarget((previous) => previous === workspaceWindow ? previous : workspaceWindow);
     const updateSourceBoard = () => {
       const scrollRect = scrollArea.getBoundingClientRect();
-      const visibleLeft = Math.max(0, scrollRect.left);
       const visibleRight = Math.min(scrollRect.right, window.innerWidth);
-      const visibleBottom = Math.min(scrollRect.bottom, window.innerHeight);
       const source = scrollArea.querySelector<SVGSVGElement>(
         `.canvas-stage svg.artboard[data-workspace="${workspace}"]`,
       );
