@@ -4,7 +4,7 @@ import type { AssetReference, ComponentDefinition, DesignTokenCollection, FolioD
 import { createAdjacentPrototypeArtboardState, createInitialPrototypeArtboardState } from './prototypeArtboardLayout';
 import type { PrototypeScopeUiMemory } from './prototypeScopeUiMemory';
 import type { MainCanvasCommandClient } from '../mainCanvasCommandClient';
-import type { PrototypeDockCreateTrigger, PrototypeDockSnapshot } from './PrototypeFloatingStateDock';
+import type { PrototypeDockCreateTrigger, PrototypeDockSnapshot, PrototypeDockViewportPosition } from './PrototypeFloatingStateDock';
 import { PrototypeCanvasArtboard } from './PrototypeCanvasArtboard';
 import './PrototypeCanvasWorkspace.css';
 
@@ -135,6 +135,8 @@ export function PrototypeCanvasWorkspace({
     left: number; top: number; sourceLeft: number; sourceTop: number;
     width: number; height: number; viewportWidth: number; viewportHeight: number;
   } | null>(null);
+  const [dockViewportPosition, setDockViewportPosition] = useState<PrototypeDockViewportPosition | null>(null);
+  const [dockInteractionDisabled, setDockInteractionDisabled] = useState(false);
 
   useEffect(() => {
     setRenameDraft('');
@@ -145,18 +147,35 @@ export function PrototypeCanvasWorkspace({
     const scrollArea = panel?.closest<HTMLElement>('.canvas-scroll-area');
     if (!panel || !scrollArea) return;
     const updateSourceBoard = () => {
+      const scrollRect = scrollArea.getBoundingClientRect();
+      const visibleLeft = Math.max(0, scrollRect.left);
+      const visibleRight = Math.min(scrollRect.right, window.innerWidth);
+      const visibleBottom = Math.min(scrollRect.bottom, window.innerHeight);
+      const visibleWidth = Math.max(0, visibleRight - visibleLeft);
+      const nextDockPosition: PrototypeDockViewportPosition = {
+        centerX: visibleLeft + visibleWidth / 2,
+        bottom: Math.max(10, window.innerHeight - visibleBottom + 10),
+        width: Math.min(1120, Math.max(0, visibleWidth - 48)),
+      };
+      setDockViewportPosition((previous) => previous
+        && Math.abs(previous.centerX - nextDockPosition.centerX) < 0.5
+        && Math.abs(previous.bottom - nextDockPosition.bottom) < 0.5
+        && Math.abs(previous.width - nextDockPosition.width) < 0.5
+          ? previous
+          : nextDockPosition);
       const source = scrollArea.querySelector<SVGSVGElement>(
         `.canvas-stage svg.artboard[data-workspace="${workspace}"]`,
       );
-      if (!source) return;
+      if (!source) {
+        setDockInteractionDisabled(false);
+        return;
+      }
+      setDockInteractionDisabled(source.dataset.prototypeMode === 'interact');
       const sourceRect = source.getBoundingClientRect();
       const panelRect = panel.getBoundingClientRect();
-      const scrollRect = scrollArea.getBoundingClientRect();
       if (sourceRect.width <= 0 || sourceRect.height <= 0) return;
-      const visibleRight = Math.min(scrollRect.right, window.innerWidth);
-      const visibleBottom = Math.min(scrollRect.bottom, window.innerHeight);
-      const visibleWidth = Math.max(0, visibleRight - panelRect.left);
-      const visibleHeight = Math.max(0, visibleBottom - panelRect.top);
+      const visiblePanelWidth = Math.max(0, visibleRight - panelRect.left);
+      const visiblePanelHeight = Math.max(0, visibleBottom - panelRect.top);
       const next = {
         left: sourceRect.right - panelRect.left + 48,
         top: sourceRect.top - panelRect.top,
@@ -165,8 +184,8 @@ export function PrototypeCanvasWorkspace({
         width: sourceRect.width,
         height: sourceRect.height,
         // These are visible screen-space extents relative to the overlay origin.
-        viewportWidth: visibleWidth,
-        viewportHeight: visibleHeight,
+        viewportWidth: visiblePanelWidth,
+        viewportHeight: visiblePanelHeight,
       };
       setSourceBoard((previous) => previous &&
         Math.abs(previous.left - next.left) < 0.25 &&
@@ -185,17 +204,31 @@ export function PrototypeCanvasWorkspace({
     const source = scrollArea.querySelector<SVGSVGElement>(
       `.canvas-stage svg.artboard[data-workspace="${workspace}"]`,
     );
+    const workspaceWindow = scrollArea.closest<HTMLElement>('.workspace');
     if (source) resizeObserver?.observe(source);
     resizeObserver?.observe(scrollArea);
+    if (workspaceWindow) resizeObserver?.observe(workspaceWindow);
     scrollArea.addEventListener('scroll', updateSourceBoard, { passive: true });
     window.addEventListener('resize', updateSourceBoard);
+    window.addEventListener('scroll', updateSourceBoard, true);
     const mutationObserver = typeof MutationObserver !== 'undefined' ? new MutationObserver(updateSourceBoard) : null;
-    mutationObserver?.observe(scrollArea, { childList: true, subtree: true });
+    mutationObserver?.observe(scrollArea, {
+      childList: true,
+      subtree: true,
+      attributes: true,
+      attributeFilter: ['data-prototype-mode'],
+    });
+    const windowLayoutObserver = workspaceWindow && typeof MutationObserver !== 'undefined'
+      ? new MutationObserver(updateSourceBoard)
+      : null;
+    if (workspaceWindow) windowLayoutObserver?.observe(workspaceWindow, { attributes: true, attributeFilter: ['style', 'class'] });
     return () => {
       resizeObserver?.disconnect();
       mutationObserver?.disconnect();
+      windowLayoutObserver?.disconnect();
       scrollArea.removeEventListener('scroll', updateSourceBoard);
       window.removeEventListener('resize', updateSourceBoard);
+      window.removeEventListener('scroll', updateSourceBoard, true);
     };
   }, [workspace, sharedViewport.x, sharedViewport.y, sharedViewport.zoom, document.width, document.height, scopeId]);
 
@@ -872,6 +905,8 @@ export function PrototypeCanvasWorkspace({
               onUiMemoryChange({ inspectorOpen: false, selectedEdgeId: null });
             }}
             flowGraphOpen={showFlowGraph}
+            viewportPosition={dockViewportPosition}
+            interactionDisabled={dockInteractionDisabled}
           />
         </Suspense>
       )}
