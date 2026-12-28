@@ -215,7 +215,7 @@ async function mountBoundActiveTargetScene(browser, settings) {
     const { subscribeCanvasAnimationFrame, publishCanvasAnimationFrame, getCanvasAnimationFrameScopeKey } =
       await import('/src/engines/canvas/animationFrameBridge.ts');
     const { applyCanvasAnimationFrameToSvg } = await import('/src/engines/canvas/animationFrameDom.ts');
-    const { DocumentMaskDefs, buildOutsideMaskElementId } = await import('/src/engines/canvas/artwork.tsx');
+    const { MemoDocumentMaskDefs, buildOutsideMaskElementId } = await import('/src/engines/canvas/artwork.tsx');
     const [eventEvaluator, layerTransition, transitionAnimation, interactionBridge] = await Promise.all([
       import('/src/engines/prototype/scopeEventEvaluator.ts'),
       import('/src/engines/prototype/layerTransition.ts'),
@@ -283,7 +283,7 @@ async function mountBoundActiveTargetScene(browser, settings) {
     const preactUrl = resourceUrls.find((url) => url.includes('/node_modules/.vite/deps/preact.js'));
     if (!preactUrl) throw new Error('The Vite-prebundled Preact runtime was not observed in Chromium.');
     const preact = await import(preactUrl);
-    preact.render(preact.h(DocumentMaskDefs, {
+    preact.render(preact.h(MemoDocumentMaskDefs, {
       nodes: runtimeNodes,
       width: runtimeDocument.width,
       height: runtimeDocument.height,
