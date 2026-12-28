@@ -115,8 +115,21 @@ async function moveArtboardPointer(browser, selector, x, y, modifiers = 0) {
   });
 }
 
+async function focusCanvas(browser, selector) {
+  const focused = await browser.evaluate(`(() => {
+    const svg = document.querySelector(${JSON.stringify(selector)});
+    if (!(svg instanceof SVGSVGElement)) throw new Error('Missing artboard to focus: ' + ${JSON.stringify(selector)});
+    // SVG roots are not keyboard-focusable by default. Give this test surface a temporary
+    // tabindex so Chromium delivers real key events through the production window listener.
+    svg.setAttribute('tabindex', '0');
+    svg.focus({ preventScroll: true });
+    return document.activeElement === svg;
+  })()`);
+  if (!focused) throw new Error('Chromium could not focus ' + selector);
+}
+
 async function ensureCurvatureToolByShortcut(browser, selector) {
-  await browser.focus(selector);
+  await focusCanvas(browser, selector);
   await key(browser, 'u', 'KeyU', 85);
   const trigger = '[data-testid="tool-rack-btn-pen"]';
   await waitFor(
@@ -139,7 +152,7 @@ async function ensureCurvatureToolByShortcut(browser, selector) {
     '!document.querySelector("[data-testid=tool-rack-item-curvature]")',
     'Curvature Tool Rack menu closed',
   );
-  await browser.focus(selector);
+  await focusCanvas(browser, selector);
 }
 
 async function assertDraftCleared(browser, selector, description) {
@@ -214,22 +227,25 @@ async function runWorkspaceCurvatureChecks(browser, workspace, width, height) {
   // Shift+Click stores a snapped final anchor; the unit test checks its exact 45° coordinates.
   await clickArtboard(browser, selector, points.snapped.x, points.snapped.y, 8);
   const beforeUndo = await browser.evaluate(
-    'document.querySelector(' + JSON.stringify(selector) + ')?.querySelectorAll(".canvas-vector-anchor").length ?? 0',
+    'document.querySelector(' + JSON.stringify(selector) + ')?.querySelector(".canvas-pen-draft")?.querySelectorAll(".canvas-vector-anchor").length ?? 0',
   );
   expect(beforeUndo).toBe(5);
 
+  await focusCanvas(browser, selector);
   await key(browser, 'Backspace', 'Backspace', 8);
   await waitFor(
     browser,
     'document.querySelector(' + JSON.stringify(selector) + ')?.querySelectorAll(".canvas-vector-anchor").length === 4',
     workspace + ' Backspace removes final Curvature anchor',
   );
+  await focusCanvas(browser, selector);
   await key(browser, 'Delete', 'Delete', 46);
   await waitFor(
     browser,
     'document.querySelector(' + JSON.stringify(selector) + ')?.querySelectorAll(".canvas-vector-anchor").length === 3',
     workspace + ' Delete removes final Curvature anchor',
   );
+  await focusCanvas(browser, selector);
   await key(browser, 'Escape', 'Escape', 27);
   await assertDraftCleared(browser, selector, workspace + ' Escape clears Curvature draft');
 
@@ -253,6 +269,7 @@ async function runWorkspaceCurvatureChecks(browser, workspace, width, height) {
   await clickArtboard(browser, selector, points.first.x, points.first.y);
   await clickArtboard(browser, selector, points.second.x, points.second.y);
   await clickArtboard(browser, selector, points.third.x, points.third.y);
+  await focusCanvas(browser, selector);
   await key(browser, 'Enter', 'Enter', 13);
   await assertDraftCleared(browser, selector, workspace + ' Enter commits Curvature open path');
 
