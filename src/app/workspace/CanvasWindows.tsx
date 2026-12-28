@@ -53,6 +53,135 @@ const StateMachinePanel = lazy(() =>
 );
 
 const CANVAS_BG_PRESETS = ['#FFFFFF', '#111827'] as const;
+
+interface PrototypeCanvasVisibilityPortalProps {
+  windowId: 'main-canvas' | 'component-canvas';
+  enabled: boolean;
+  checked: boolean;
+  onToggle: () => void;
+}
+
+/**
+ * Keep the Prototype Canvas switch in the workspace toolbar's screen-space
+ * header, but outside the window stacking context. On compact layouts the
+ * Layers/Inspector panels intentionally overlay the workspace; a toolbar
+ * child can therefore become visually present but impossible to click.
+ */
+function PrototypeCanvasVisibilityPortal({
+  windowId,
+  enabled,
+  checked,
+  onToggle,
+}: PrototypeCanvasVisibilityPortalProps) {
+  const portalHost = useStudioPortalContainer();
+  const [position, setPosition] = useState<{ left: number; top: number } | null>(null);
+
+  useLayoutEffect(() => {
+    if (!enabled) {
+      setPosition(null);
+      return;
+    }
+
+    const shell = document.querySelector<HTMLElement>('.app-shell');
+    const workspaceWindow = shell?.querySelector<HTMLElement>(`[data-window-id="${windowId}"]`);
+    const toolbar = workspaceWindow?.querySelector<HTMLElement>('.workspace-toolbar');
+    if (!shell || !workspaceWindow || !toolbar) {
+      setPosition(null);
+      return;
+    }
+
+    const layersPanel = shell.querySelector<HTMLElement>('.layers-panel');
+    const inspectorPanel = shell.querySelector<HTMLElement>('.inspector-panel');
+
+    const updatePosition = () => {
+      const toolbarRect = toolbar.getBoundingClientRect();
+      const windowRect = workspaceWindow.getBoundingClientRect();
+      if (
+        toolbarRect.width <= 0
+        || toolbarRect.height <= 0
+        || windowRect.width <= 0
+        || windowRect.height <= 0
+        || getComputedStyle(workspaceWindow).display === 'none'
+      ) {
+        setPosition(null);
+        return;
+      }
+
+      const layersVisible = Boolean(
+        layersPanel
+        && !layersPanel.classList.contains('is-hidden')
+        && getComputedStyle(layersPanel).display !== 'none',
+      );
+      const inspectorVisible = Boolean(
+        inspectorPanel
+        && !inspectorPanel.classList.contains('is-hidden')
+        && getComputedStyle(inspectorPanel).display !== 'none',
+      );
+      const leftBoundary = layersVisible
+        ? layersPanel!.getBoundingClientRect().right + 8
+        : toolbarRect.left + 8;
+      const rightBoundary = inspectorVisible
+        ? inspectorPanel!.getBoundingClientRect().left - 8
+        : toolbarRect.right - 8;
+      const controlWidth = 132;
+      const maxLeft = Math.max(toolbarRect.left + 8, rightBoundary - controlWidth);
+      const left = Math.min(Math.max(toolbarRect.left + 8, leftBoundary), maxLeft);
+      const top = toolbarRect.top + Math.max(0, (toolbarRect.height - 26) / 2);
+      const next = { left, top };
+      setPosition((previous) => previous
+        && Math.abs(previous.left - next.left) < 0.5
+        && Math.abs(previous.top - next.top) < 0.5
+          ? previous
+          : next);
+    };
+
+    updatePosition();
+    const resizeObserver = typeof ResizeObserver !== 'undefined' ? new ResizeObserver(updatePosition) : null;
+    resizeObserver?.observe(shell);
+    resizeObserver?.observe(workspaceWindow);
+    resizeObserver?.observe(toolbar);
+    if (layersPanel) resizeObserver?.observe(layersPanel);
+    if (inspectorPanel) resizeObserver?.observe(inspectorPanel);
+
+    const mutationObserver = typeof MutationObserver !== 'undefined' ? new MutationObserver(updatePosition) : null;
+    mutationObserver?.observe(shell, { attributes: true, attributeFilter: ['class'] });
+    mutationObserver?.observe(workspaceWindow, { attributes: true, attributeFilter: ['class', 'style'] });
+    if (layersPanel) mutationObserver?.observe(layersPanel, { attributes: true, attributeFilter: ['class', 'style'] });
+    if (inspectorPanel) mutationObserver?.observe(inspectorPanel, { attributes: true, attributeFilter: ['class', 'style'] });
+
+    window.addEventListener('resize', updatePosition);
+    window.addEventListener('scroll', updatePosition, true);
+    return () => {
+      resizeObserver?.disconnect();
+      mutationObserver?.disconnect();
+      window.removeEventListener('resize', updatePosition);
+      window.removeEventListener('scroll', updatePosition, true);
+    };
+  }, [windowId, enabled]);
+
+  if (!enabled || !portalHost || !position) return null;
+
+  return createPortal(
+    <div
+      class="prototype-canvas-toggle-portal"
+      data-window-id={windowId}
+      style={{ left: position.left + 'px', top: position.top + 'px' }}
+    >
+      <label class="prototype-canvas-workspace-toggle" data-testid="prototype-canvas-workspace-checkbox">
+        <input
+          type="checkbox"
+          data-testid="prototype-canvas-toggle"
+          aria-label="Prototype Canvas"
+          checked={checked}
+          onChange={onToggle}
+        />
+        <span>Prototype Canvas</span>
+      </label>
+    </div>,
+    portalHost,
+  );
+}
+
 const COMPONENT_SIZE_PRESETS = [
   { label: 'Compact (320 × 240)', width: 320, height: 240 },
   { label: 'Default (420 × 280)', width: 420, height: 280 },
@@ -784,18 +913,6 @@ export function MainCanvasWindow({
               )}
             </div>
             <div class="canvas-window-tools">
-              {prototypeCanvasToggleEnabled && onTogglePrototypeCanvas && (
-                <label class="prototype-canvas-workspace-toggle" data-testid="prototype-canvas-workspace-checkbox">
-                  <input
-                    type="checkbox"
-                    data-testid="prototype-canvas-toggle"
-                    aria-label="Prototype Canvas"
-                    checked={prototypeCanvasVisible}
-                    onChange={() => onTogglePrototypeCanvas()}
-                  />
-                  <span>Prototype Canvas</span>
-                </label>
-              )}
               {selectedNodeIds.length > 1 && (
                 <div class="main-canvas-alignment-full">
                   <AlignmentTools
@@ -1173,6 +1290,12 @@ export function MainCanvasWindow({
           </div>
         </FloatingWindow>
       )}
+      <PrototypeCanvasVisibilityPortal
+        windowId="main-canvas"
+        enabled={prototypeCanvasToggleEnabled && visible && !minimized && !closed}
+        checked={prototypeCanvasVisible}
+        onToggle={() => onTogglePrototypeCanvas?.()}
+      />
     </>
   );
 }
@@ -1451,18 +1574,6 @@ export function ComponentCanvasWindow({
               </button>
             )}
             <div class="canvas-window-tools component-canvas-window-tools">
-              {prototypeCanvasToggleEnabled && onTogglePrototypeCanvas && (
-                <label class="prototype-canvas-workspace-toggle" data-testid="prototype-canvas-workspace-checkbox">
-                  <input
-                    type="checkbox"
-                    data-testid="prototype-canvas-toggle"
-                    aria-label="Prototype Canvas"
-                    checked={prototypeCanvasVisible}
-                    onChange={() => onTogglePrototypeCanvas()}
-                  />
-                  <span>Prototype Canvas</span>
-                </label>
-              )}
               {onOpenAnimationWorkspace && (
                 <>
                 <div
@@ -1738,6 +1849,12 @@ export function ComponentCanvasWindow({
           </div>
         </FloatingWindow>
       )}
+      <PrototypeCanvasVisibilityPortal
+        windowId="component-canvas"
+        enabled={prototypeCanvasToggleEnabled && visible && !minimized && !closed}
+        checked={prototypeCanvasVisible}
+        onToggle={() => onTogglePrototypeCanvas?.()}
+      />
     </>
   );
 }
