@@ -215,6 +215,7 @@ async function mountBoundActiveTargetScene(browser, settings) {
     const { subscribeCanvasAnimationFrame, publishCanvasAnimationFrame, getCanvasAnimationFrameScopeKey } =
       await import('/src/engines/canvas/animationFrameBridge.ts');
     const { applyCanvasAnimationFrameToSvg } = await import('/src/engines/canvas/animationFrameDom.ts');
+    const { DocumentMaskDefs, buildOutsideMaskElementId } = await import('/src/engines/canvas/artwork.tsx');
     const [eventEvaluator, layerTransition, transitionAnimation, interactionBridge] = await Promise.all([
       import('/src/engines/prototype/scopeEventEvaluator.ts'),
       import('/src/engines/prototype/layerTransition.ts'),
@@ -256,48 +257,59 @@ async function mountBoundActiveTargetScene(browser, settings) {
     const records = options.nodes.map(addNode);
     const byId = new Map(records.map((entry) => [entry.node.id, entry]));
     const indicator = byId.get(options.indicator.id);
-    const defs = document.createElementNS(ns, 'defs');
-    const mask = document.createElementNS(ns, 'mask');
-    mask.setAttribute('id', 'prototype-dynamic-notch');
-    mask.setAttribute('maskUnits', 'userSpaceOnUse');
-    mask.setAttribute('x', '0');
-    mask.setAttribute('y', '0');
-    mask.setAttribute('width', '900');
-    mask.setAttribute('height', '620');
-    const maskBackground = document.createElementNS(ns, 'rect');
-    maskBackground.setAttribute('x', '0');
-    maskBackground.setAttribute('y', '0');
-    maskBackground.setAttribute('width', '900');
-    maskBackground.setAttribute('height', '620');
-    maskBackground.setAttribute('fill', '#ffffff');
-    const maskIndicator = document.createElementNS(ns, 'g');
-    maskIndicator.setAttribute('data-mask-base-id', options.indicator.id);
-    maskIndicator.setAttribute('data-folio-mask-base-shape', 'true');
-    const maskCircle = document.createElementNS(ns, 'circle');
-    maskCircle.setAttribute('cx', String(options.indicator.x + options.indicator.width / 2));
-    maskCircle.setAttribute('cy', String(options.indicator.y + options.indicator.height / 2));
-    maskCircle.setAttribute('r', String(Math.max(options.indicator.width, options.indicator.height) / 2));
-    maskCircle.setAttribute('fill', '#000000');
-    maskIndicator.appendChild(maskCircle);
-    mask.append(maskBackground, maskIndicator);
-    defs.appendChild(mask);
-    root.insertBefore(defs, root.firstChild);
+    if (!indicator) throw new Error('The configured follower node must be in the SVG fixture.');
 
+    // Build the same outside-mask AST contract as a real clipped layer in FOLIO.
+    const barNode = factory.createRectNode();
+    Object.assign(barNode, {
+      id: 'dynamic-notch-bar',
+      name: 'Dynamic Notch Bar',
+      x: 20, y: 260, width: 840, height: 90,
+      clipMaskBaseId: options.indicator.id,
+      clipMaskMode: 'outside',
+      style: { ...barNode.style, fill: '#334455' },
+    });
+    const runtimeNodes = [...records.map((entry) => entry.node), barNode];
+    const runtimeNodeById = new Map(runtimeNodes.map((node) => [node.id, node]));
+    const runtimeDocument = {
+      ...factory.createEmptyDocument('Active Target Browser Fixture'),
+      id: 'active-target-browser-document',
+      nodes: runtimeNodes,
+      rigs: [],
+    };
+    const maskPrefix = 'prototype-dynamic-notch';
+    const defs = document.createElementNS(ns, 'defs');
+    const resourceUrls = performance.getEntriesByType('resource').map((entry) => entry.name);
+    const preactUrl = resourceUrls.find((url) => /\\/node_modules\\/\\.vite\\/deps\\/preact\\.js(?:\\?|$)/.test(url));
+    if (!preactUrl) throw new Error('The Vite-prebundled Preact runtime was not observed in Chromium.');
+    const preact = await import(preactUrl);
+    preact.render(preact.h(DocumentMaskDefs, {
+      nodes: runtimeNodes,
+      width: runtimeDocument.width,
+      height: runtimeDocument.height,
+      components: [],
+      maskPrefix,
+      nodeById: runtimeNodeById,
+      includeOffCanvasNodes: true,
+    }), defs);
+    root.insertBefore(defs, root.firstChild);
+    const maskId = buildOutsideMaskElementId(maskPrefix, options.indicator.id);
+    const mask = defs.querySelector('#' + maskId);
+    const maskIndicator = defs.querySelector(
+      '[data-folio-mask-base-shape="true"][data-mask-base-id="' + options.indicator.id + '"]',
+    );
+    if (!mask || !maskIndicator) {
+      throw new Error('DocumentMaskDefs did not emit the expected dynamic outside-mask silhouette.');
+    }
     const cutoutBar = document.createElementNS(ns, 'rect');
     cutoutBar.setAttribute('x', '20');
     cutoutBar.setAttribute('y', '260');
     cutoutBar.setAttribute('width', '840');
     cutoutBar.setAttribute('height', '90');
     cutoutBar.setAttribute('fill', '#334455');
-    cutoutBar.setAttribute('mask', 'url(#prototype-dynamic-notch)');
+    cutoutBar.setAttribute('mask', 'url(#' + maskId + ')');
     root.appendChild(cutoutBar);
 
-    const runtimeDocument = {
-      ...factory.createEmptyDocument('Active Target Browser Fixture'),
-      id: 'active-target-browser-document',
-      nodes: records.map((entry) => entry.node),
-      rigs: [],
-    };
     const states = {};
     for (const state of options.states) {
       states[state.id] = {
@@ -394,7 +406,7 @@ async function mountBoundActiveTargetScene(browser, settings) {
       root,
     });
     window.__folioActiveTargetScene = {
-      root, scope, runtimeDocument, records, byId, indicator, maskIndicator, cutoutBar,
+      root, scope, runtimeDocument, records, byId, indicator, maskIndicator, cutoutBar, maskId,
       handle, dispatch, get currentStateId() { return currentStateId; },
       async flushPatches() { await Promise.all(patchJobs.splice(0)); },
       dispose() { unsubscribe(); handle && handle.dispose(); },
@@ -404,12 +416,11 @@ async function mountBoundActiveTargetScene(browser, settings) {
     return {
       rootRect: root.getBoundingClientRect().toJSON(),
       initialStateId: currentStateId,
-      indicatorBounds: indicator ? indicator.group.getBoundingClientRect().toJSON() : null,
-      hasDynamicMask: Boolean(root.querySelector('mask#prototype-dynamic-notch [data-mask-base-id]')),
+      indicatorBounds: indicator.group.getBoundingClientRect().toJSON(),
+      hasDynamicMask: Boolean(root.querySelector('mask#' + maskId + ' [data-folio-mask-base-shape]')),
     };
   }).toString() + ')(' + JSON.stringify(settings) + ')');
 }
-
 describe('Prototype Canvas Phase 3 runtime (real Chromium)', () => {
   browserIt('tracks four bound navbar items with a fixed dot and live transparent cutout in one component scope', async () => {
     const fixture = await createFixture('folio-prototype-active-target-navbar-');
