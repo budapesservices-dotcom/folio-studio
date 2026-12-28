@@ -57,6 +57,8 @@ export default function PrototypeStateGraph({
   const connectionSourceRef = useRef<string | null>(null);
   const onConnectRef = useRef(onConnect);
   onConnectRef.current = onConnect;
+  const onSelectEdgeRef = useRef(onSelectEdge);
+  onSelectEdgeRef.current = onSelectEdge;
   const viewportRef = useRef({ viewport, sharedCamera });
   viewportRef.current = { viewport, sharedCamera };
   const [connectionSourceId, setConnectionSourceId] = useState<string | null>(null);
@@ -208,6 +210,27 @@ export default function PrototypeStateGraph({
     // Preact delegated input path used by the shared Main/Component Canvas.
     const beginConnection = (event: PointerEvent) => {
       if (event.button !== 0 || !event.isPrimary || connectionSourceRef.current) return;
+
+      // Edge selection is triggered on pointerdown, not only click. The shared
+      // Canvas can retarget/cancel the compatibility click after handling pan;
+      // the native pointer event still reaches this stage and identifies the
+      // midpoint control under the actual pointer.
+      const pointEdge = document.elementFromPoint(event.clientX, event.clientY)
+        ?.closest<HTMLButtonElement>('.prototype-graph-edge-inspector-trigger[data-edge-id]');
+      const pathEdge = event.composedPath().find((entry): entry is HTMLButtonElement =>
+        entry instanceof HTMLButtonElement
+        && entry.classList.contains('prototype-graph-edge-inspector-trigger')
+        && entry.hasAttribute('data-edge-id'),
+      );
+      const edgeButton = pointEdge ?? pathEdge;
+      const edgeId = edgeButton?.dataset.edgeId;
+      if (edgeId) {
+        recordGraphInput(event, { edgeId });
+        event.stopPropagation();
+        onSelectEdgeRef.current(edgeId);
+        return;
+      }
+
       const pointSource = document.elementFromPoint(event.clientX, event.clientY)
         ?.closest<HTMLButtonElement>('[data-prototype-connect-source]');
       const pathSource = event.composedPath().find((entry): entry is HTMLButtonElement =>
@@ -217,6 +240,10 @@ export default function PrototypeStateGraph({
       const sourceStateId = source?.dataset.prototypeConnectSource;
       recordGraphInput(event, { sourceStateId });
       if (!sourceStateId) return;
+      // A connector gesture belongs to the graph. Do not let the enclosing
+      // Canvas interpret it as a canvas pan or artboard interaction.
+      event.preventDefault();
+      event.stopPropagation();
       connectionSourceRef.current = sourceStateId;
       setConnectionSourceId(sourceStateId);
       setConnectionPointer(worldPoint(event.clientX, event.clientY));
@@ -365,7 +392,7 @@ export default function PrototypeStateGraph({
           <button
             type="button"
             class="prototype-graph-return-to-dock"
-            data-testid="prototype-flow-toggle"
+            data-testid="prototype-graph-return-to-dock"
             aria-label="Return to Prototype State Dock"
             aria-pressed={true}
             onClick={onClose}
