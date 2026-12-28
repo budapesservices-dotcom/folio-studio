@@ -244,17 +244,18 @@
   height: 100%;
   cursor: crosshair;
 }
-.prototype-floating-dock {
-  position: absolute;
+ .prototype-floating-dock {
+  position: fixed;
   left: 50%;
-  top: calc(100% - 120px);
+  top: auto;
+  bottom: 10px;
   transform: translateX(-50%);
   z-index: 76;
   box-sizing: border-box;
-  width: min(980px, max(72%, 420px));
-  height: 104px;
-  max-width: calc(100% - 24px);
-  padding: 7px 9px 8px;
+  width: min(1080px, calc(100vw - 48px));
+  height: 84px;
+  max-width: calc(100vw - 32px);
+  padding: 6px 10px 7px;
   border: 1px solid rgba(255,255,255,.24);
   border-radius: 17px;
   color: #f4f6fb;
@@ -273,13 +274,14 @@
   background: linear-gradient(135deg,rgba(255,255,255,.07),transparent 55%);
 }
 .prototype-floating-dock.is-resting-pill {
-  top: calc(100% - 48px);
-  width: max-content;
+  top: auto;
+  bottom: 10px;
+  width: min(360px, calc(100vw - 48px));
   min-width: 190px;
-  max-width: calc(100% - 24px);
-  height: 32px;
+  max-width: calc(100vw - 32px);
+  height: 36px;
   padding: 0 10px;
-  border-radius: 999px;
+  border-radius: 11px;
 }
 .prototype-dock-resting-pill {
   display: flex;
@@ -287,7 +289,7 @@
   gap: 7px;
   width: 100%;
   height: 100%;
-  min-height: 30px;
+  min-height: 34px;
   padding: 0 4px !important;
   border: 0 !important;
   border-radius: inherit !important;
@@ -345,7 +347,7 @@
   display: flex;
   align-items: center;
   gap: 10px;
-  height: 78px;
+  height: 64px;
   min-width: 0;
   /* Empty flex gaps must not intercept clicks meant for the active Canvas. */
   pointer-events: none;
@@ -360,7 +362,7 @@
   gap: 9px;
   flex: 1 1 auto;
   min-width: 0;
-  height: 76px;
+  height: 62px;
   overflow-x: auto;
   overflow-y: visible;
   padding: 0 2px 2px;
@@ -371,9 +373,9 @@
   position: relative;
   display: flex;
   align-items: flex-start;
-  flex: 0 0 88px;
-  width: 88px;
-  height: 76px;
+  flex: 0 0 82px;
+  width: 82px;
+  height: 62px;
 }
 .prototype-dock-card-wrap.is-parent-anchor {
   padding-right: 8px;
@@ -387,9 +389,9 @@
   align-items: stretch;
   flex: 1 1 auto;
   gap: 2px;
-  width: 88px;
+  width: 82px;
   min-width: 0;
-  height: 76px;
+  height: 62px;
   min-height: 0;
   padding: 0 !important;
   overflow: visible;
@@ -410,9 +412,9 @@
   position: relative;
   display: block;
   box-sizing: border-box;
-  flex: 0 0 56px;
-  width: 88px;
-  height: 56px;
+  flex: 0 0 44px;
+  width: 82px;
+  height: 44px;
   overflow: hidden;
   border: 1px solid rgba(255,255,255,.18);
   border-radius: 5px;
@@ -509,11 +511,11 @@
 .prototype-dock-state-name {
   display: block;
   width: 88px;
-  height: 18px;
+  height: 16px;
   overflow: hidden;
   color: rgba(244,246,251,.91);
   font-size: 9px;
-  line-height: 17px;
+  line-height: 15px;
   text-align: center;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -555,7 +557,7 @@
 .prototype-dock-add-menu {
   position: absolute;
   z-index: 5;
-  bottom: 78px;
+  bottom: 68px;
   left: 0;
   display: flex;
   flex-direction: column;
@@ -588,7 +590,7 @@
   align-items: center;
   gap: 5px;
   flex: 0 0 auto;
-  height: 68px;
+  height: 56px;
   padding-left: 8px;
   border-left: 1px solid rgba(255,255,255,.15);
 }
@@ -632,7 +634,7 @@
   pointer-events: none !important;
 }
 @media (max-width: 760px) {
-  .prototype-floating-dock { width: min(72%,980px); max-width: calc(100% - 16px); padding-left: 6px; padding-right: 6px; }
+  .prototype-floating-dock { max-width: calc(100vw - 24px); padding-left: 6px; padding-right: 6px; }
   .prototype-dock-content { gap: 6px; }
   .prototype-dock-actions { gap: 3px; padding-left: 5px; }
   .prototype-dock-action-button { padding: 5px 6px !important; font-size: 8px !important; }
@@ -722,7 +724,9 @@
    Dock collapse active here; the selected Flow button must not cover graph
    nodes, connection ports, or edge-inspector hit targets beneath the rail. */
 .prototype-floating-dock.is-graph-open .prototype-dock-collapse { pointer-events: auto !important; }
-.prototype-floating-dock.is-graph-open [data-testid="prototype-flow-toggle"] { pointer-events: none !important; }
+ .prototype-floating-dock.is-graph-open [data-testid="prototype-flow-toggle"] { pointer-events: none !important; }
+.prototype-floating-dock.is-interaction-locked,
+.prototype-floating-dock.is-interaction-locked * { pointer-events: none !important; }
 /* Keep the Flow toggle above the active artboard hit surface in Edit Mode.
    The Dock's empty rail remains transparent to Canvas pointer input. */
 .prototype-floating-dock:not(.is-graph-open) .prototype-dock-actions [data-testid="prototype-flow-toggle"] {
