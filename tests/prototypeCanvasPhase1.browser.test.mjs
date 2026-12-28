@@ -79,14 +79,48 @@ async function searchLayer(browser, query) {
   return selector;
 }
 
-async function assertStableArtboardCenterAcrossSidebars(browser, workspace) {
-  const readCenter = () => browser.evaluate(`(() => {
+async function readArtboardCenter(browser, workspace) {
+  return browser.evaluate(`() => {
     const svg = document.querySelector('svg.artboard[data-workspace="${workspace}"]');
     if (!svg) return null;
     const rect = svg.getBoundingClientRect();
     return { x: rect.left + rect.width / 2, y: rect.top + rect.height / 2 };
-  })()`);
-  const initial = await readCenter();
+  }`);
+}
+
+async function waitForStableArtboardCenter(browser, workspace, center, description) {
+  await waitFor(
+    browser,
+    `() => {
+      const svg = document.querySelector('svg.artboard[data-workspace="${workspace}"]');
+      if (!svg) return false;
+      const rect = svg.getBoundingClientRect();
+      return Math.hypot(rect.left + rect.width / 2 - ${center.x}, rect.top + rect.height / 2 - ${center.y}) < 1.5;
+    }`,
+    description,
+  );
+}
+
+async function assertPrototypeToggleKeepsArtboardAnchor(browser, workspace) {
+  const initial = await readArtboardCenter(browser, workspace);
+  expect(initial, workspace + ' artboard should be mounted before Prototype toggle').not.toBeNull();
+
+  const toggle = '[data-testid="prototype-canvas-toggle"]';
+  await browser.click(toggle);
+  await waitFor(browser, '!!document.querySelector("[data-testid=prototype-canvas-panel]")', workspace + ' Prototype Canvas open');
+  await waitForStableArtboardCenter(browser, workspace, initial, workspace + ' artboard anchor after opening Prototype Canvas');
+
+  await browser.click(toggle);
+  await waitFor(browser, '!document.querySelector("[data-testid=prototype-canvas-panel]")', workspace + ' Prototype Canvas closed');
+  await waitForStableArtboardCenter(browser, workspace, initial, workspace + ' artboard anchor after closing Prototype Canvas');
+
+  await browser.click(toggle);
+  await waitFor(browser, '!!document.querySelector("[data-testid=prototype-canvas-panel]")', workspace + ' Prototype Canvas reopened');
+  await waitForStableArtboardCenter(browser, workspace, initial, workspace + ' artboard anchor after reopening Prototype Canvas');
+}
+
+async function assertStableArtboardCenterAcrossSidebars(browser, workspace) {
+  const initial = await readArtboardCenter(browser, workspace);
   expect(initial, workspace + ' artboard should be mounted before sidebar checks').not.toBeNull();
 
   for (const [label, selector] of [
@@ -99,39 +133,32 @@ async function assertStableArtboardCenterAcrossSidebars(browser, workspace) {
     );
     expect(originalPressed, label + ' toggle should be available').not.toBeNull();
 
-    await browser.click(selector, { preserveViewportPosition: true });
+    // These header controls can overlap the centered project-name extension in
+    // a narrow test viewport. Use the real DOM click handler rather than the
+    // harness's hit-test-preserving pointer helper for this geometry test.
+    await browser.evaluate(`() => {
+      const button = document.querySelector(${buttonSelector});
+      if (!(button instanceof HTMLButtonElement)) throw new Error('Missing ' + ${buttonSelector});
+      button.click();
+    }`);
     await waitFor(
       browser,
       'document.querySelector(' + buttonSelector + ')?.getAttribute("aria-pressed") !== ' + JSON.stringify(originalPressed),
       label + ' sidebar visibility change',
     );
-    await waitFor(
-      browser,
-      `(() => {
-        const svg = document.querySelector('svg.artboard[data-workspace="${workspace}"]');
-        if (!svg) return false;
-        const rect = svg.getBoundingClientRect();
-        return Math.hypot(rect.left + rect.width / 2 - ${initial.x}, rect.top + rect.height / 2 - ${initial.y}) < 1.5;
-      })()`,
-      workspace + ' artboard anchor after opening/closing ' + label,
-    );
+    await waitForStableArtboardCenter(browser, workspace, initial, workspace + ' artboard anchor after opening ' + label);
 
-    await browser.click(selector, { preserveViewportPosition: true });
+    await browser.evaluate(`() => {
+      const button = document.querySelector(${buttonSelector});
+      if (!(button instanceof HTMLButtonElement)) throw new Error('Missing ' + ${buttonSelector});
+      button.click();
+    }`);
     await waitFor(
       browser,
       'document.querySelector(' + buttonSelector + ')?.getAttribute("aria-pressed") === ' + JSON.stringify(originalPressed),
       label + ' sidebar restored',
     );
-    await waitFor(
-      browser,
-      `(() => {
-        const svg = document.querySelector('svg.artboard[data-workspace="${workspace}"]');
-        if (!svg) return false;
-        const rect = svg.getBoundingClientRect();
-        return Math.hypot(rect.left + rect.width / 2 - ${initial.x}, rect.top + rect.height / 2 - ${initial.y}) < 1.5;
-      })()`,
-      workspace + ' artboard anchor after restoring ' + label,
-    );
+    await waitForStableArtboardCenter(browser, workspace, initial, workspace + ' artboard anchor after restoring ' + label);
   }
 }
 
@@ -285,8 +312,7 @@ describe('Prototype Canvas Phase 1 render gate and state freeze (Chromium)', () 
       expect(chunksBefore).toEqual([]);
       await browser.evaluate('performance.setResourceTimingBufferSize(2048); performance.clearResourceTimings();');
 
-      await browser.click('[data-testid="prototype-canvas-toggle"]');
-      await waitFor(browser, '!!document.querySelector("[data-testid=prototype-canvas-panel]")', 'Prototype Canvas mount');
+      await assertPrototypeToggleKeepsArtboardAnchor(browser, 'main');
       await assertStableArtboardCenterAcrossSidebars(browser, 'main');
       const prototypeHostEvidence = await browser.evaluate(`(() => {
         const panel = document.querySelector('[data-testid="prototype-canvas-panel"]');
@@ -1469,7 +1495,7 @@ describe('Prototype Canvas Phase 1 render gate and state freeze (Chromium)', () 
         22500,
       );
 
-      await browser.click('[data-testid="prototype-canvas-toggle"]');
+      await assertPrototypeToggleKeepsArtboardAnchor(browser, 'component');
       await waitFor(
         browser,
         'document.querySelector(".prototype-canvas-panel small")?.textContent === "component:component-prototype-menu"',

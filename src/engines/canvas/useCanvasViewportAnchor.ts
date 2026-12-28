@@ -50,6 +50,7 @@ export function useCanvasViewportAnchor({
   const onPanChangeRef = useRef(onPanChange);
   onPanChangeRef.current = onPanChange;
   const anchorRef = useRef<ViewportAnchorSnapshot | null>(null);
+  const pendingCorrectionRef = useRef<{ x: number; y: number } | null>(null);
   const [isAdjusting, setIsAdjusting] = useState(false);
   const isCanvasWorkspace = workspace === 'main' || workspace === 'component';
 
@@ -82,6 +83,24 @@ export function useCanvasViewportAnchor({
       return;
     }
 
+    const pendingCorrection = pendingCorrectionRef.current;
+    if (pendingCorrection) {
+      // The pan correction is a camera adjustment owned by this hook, not a
+      // user gesture. Do not fold it into the visual anchor or the next layout
+      // change would apply the same offset again (progressive viewport drift).
+      const ownDeltaX = pendingCorrection.x - previous.panX;
+      const ownDeltaY = pendingCorrection.y - previous.panY;
+      anchorRef.current = {
+        ...previous,
+        centerX: previous.centerX + (pan.x - previous.panX) - ownDeltaX,
+        centerY: previous.centerY + (pan.y - previous.panY) - ownDeltaY,
+        panX: pan.x,
+        panY: pan.y,
+      };
+      pendingCorrectionRef.current = null;
+      return;
+    }
+
     anchorRef.current = {
       ...previous,
       centerX: previous.centerX + pan.x - previous.panX,
@@ -106,7 +125,7 @@ export function useCanvasViewportAnchor({
     let disposed = false;
 
     const scheduleAnchorCorrection = () => {
-      if (measureFrame || disposed) return;
+      if (measureFrame || disposed || pendingCorrectionRef.current) return;
       measureFrame = window.requestAnimationFrame(() => {
         measureFrame = 0;
         if (disposed) return;
@@ -132,11 +151,13 @@ export function useCanvasViewportAnchor({
 
         // Skip the stage's normal easing for this single layout correction so
         // opening/closing a sidebar never looks like a camera pan animation.
-        setIsAdjusting(true);
-        onPanChangeRef.current?.({
+        const nextPan = {
           x: panRef.current.x + deltaX,
           y: panRef.current.y + deltaY,
-        });
+        };
+        pendingCorrectionRef.current = nextPan;
+        setIsAdjusting(true);
+        onPanChangeRef.current?.(nextPan);
 
         if (releaseFrame) window.cancelAnimationFrame(releaseFrame);
         if (settleFrame) window.cancelAnimationFrame(settleFrame);
