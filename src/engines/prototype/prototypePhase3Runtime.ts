@@ -302,6 +302,9 @@ export function attachPrototypePhase3Runtime(
   let resizeObserver: ResizeObserver | null = null;
   let mutationObserver: MutationObserver | null = null;
   let observedTarget: Element | null = null;
+  // Immutable authored bounds: the live SVG element is transformed every frame,
+  // so re-reading it as a base would compound fixed-size scaling and axis locks.
+  let indicatorBaseBounds: PrototypeFollowerBounds | null = null;
   let resizeHandler: (() => void) | null = null;
   let scrollHandler: (() => void) | null = null;
   let pointerMoveHandler: ((event: PointerEvent) => void) | null = null;
@@ -354,10 +357,11 @@ export function attachPrototypePhase3Runtime(
       return;
     }
     const targetBounds = readSvgBounds(root, target);
-    const indicatorBaseBounds = readSvgBounds(root, indicator);
-    if (!targetBounds || !indicatorBaseBounds) return;
-    const destination = resolvePrototypeFollowerBounds(targetBounds, indicatorBaseBounds, follower!);
-    const current = readSvgBounds(root, indicator) ?? indicatorBaseBounds;
+    indicatorBaseBounds ??= readSvgBounds(root, indicator);
+    const baseBounds = indicatorBaseBounds;
+    if (!targetBounds || !baseBounds) return;
+    const destination = resolvePrototypeFollowerBounds(targetBounds, baseBounds, follower!);
+    const current = readSvgBounds(root, indicator) ?? baseBounds;
     const targetNode = document.nodes.find((node) => node.id === targetId);
     const targetRadius = targetNode && 'style' in targetNode && typeof targetNode.style.radius === 'number'
       ? targetNode.style.radius
@@ -384,8 +388,8 @@ export function attachPrototypePhase3Runtime(
       const y = lerp(current.y, destination.y);
       const width = lerp(current.width, destination.width);
       const height = lerp(current.height, destination.height);
-      const scaleX = width / Math.max(0.0001, indicatorBaseBounds.width);
-      const scaleY = height / Math.max(0.0001, indicatorBaseBounds.height);
+      const scaleX = width / Math.max(0.0001, baseBounds.width);
+      const scaleY = height / Math.max(0.0001, baseBounds.height);
       publishFollower({
         visible: true,
         // Retain resolved document bounds for diagnostics/compatibility; the Canvas hot path
@@ -395,8 +399,8 @@ export function attachPrototypePhase3Runtime(
         width,
         height,
         transformChannels: {
-          translateX: x + width / 2 - (indicatorBaseBounds.x + indicatorBaseBounds.width / 2),
-          translateY: y + height / 2 - (indicatorBaseBounds.y + indicatorBaseBounds.height / 2),
+          translateX: x + width / 2 - (baseBounds.x + baseBounds.width / 2),
+          translateY: y + height / 2 - (baseBounds.y + baseBounds.height / 2),
           rotate: 0,
           scaleX,
           scaleY,
