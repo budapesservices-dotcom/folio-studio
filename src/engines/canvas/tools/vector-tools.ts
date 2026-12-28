@@ -93,7 +93,10 @@ export const penTool: CanvasToolHandler = {
   description: 'Click for corners, drag for curves. Shift snaps 45°, Alt breaks cusp handle, Enter commits, Esc discards.',
   onPointerDown(event, context): CanvasToolTransition {
     if (event.button !== 0) return {};
-    const current = context.session?.kind === 'pen-draft' && context.session.mode === 'pen' ? context.session : null;
+    const existingDraft = context.session?.kind === 'pen-draft' ? context.session : null;
+    // A Pen handler must never replace an active Curvature draft (or vice versa).
+    if (existingDraft && existingDraft.mode !== 'pen') return {};
+    const current = existingDraft;
 
     if (!current) {
       const first: VectorAnchorPoint = {
@@ -220,7 +223,9 @@ export const penTool: CanvasToolHandler = {
     };
   },
   onPointerCancel(_event, context) {
-    return context.session?.kind === 'pen-draft' ? { session: null, previewNodes: null, previewCreateNodes: null, guides: [] } : {};
+    const session = context.session;
+    if (!session || session.kind !== 'pen-draft' || session.mode !== 'pen') return {};
+    return { session: null, previewNodes: null, previewCreateNodes: null, guides: [] };
   },
   onKeyDown(event, context): CanvasToolTransition {
     const session = context.session;
@@ -274,7 +279,10 @@ export const curvatureTool: CanvasToolHandler = {
   description: 'Illustrator Curvature tool: click for smooth curves, Alt+click for sharp corners, Enter commits, Esc discards.',
   onPointerDown(event, context): CanvasToolTransition {
     if (event.button !== 0) return {};
-    const current = context.session?.kind === 'pen-draft' && context.session.mode === 'curvature' ? context.session : null;
+    const existingDraft = context.session?.kind === 'pen-draft' ? context.session : null;
+    // Keep the two handlers isolated even if a stale draft survives a tool switch.
+    if (existingDraft && existingDraft.mode !== 'curvature') return {};
+    const current = existingDraft;
 
     if (!current) {
       const raw = [{ x: Math.round(event.point.x * 100) / 100, y: Math.round(event.point.y * 100) / 100, corner: event.altKey }];
@@ -334,7 +342,9 @@ export const curvatureTool: CanvasToolHandler = {
     return {};
   },
   onPointerCancel(_event, context) {
-    return context.session?.kind === 'pen-draft' ? { session: null, previewNodes: null, previewCreateNodes: null, guides: [] } : {};
+    const session = context.session;
+    if (!session || session.kind !== 'pen-draft' || session.mode !== 'curvature') return {};
+    return { session: null, previewNodes: null, previewCreateNodes: null, guides: [] };
   },
   onKeyDown(event, context): CanvasToolTransition {
     const session = context.session;
