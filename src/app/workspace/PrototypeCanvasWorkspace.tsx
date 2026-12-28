@@ -146,14 +146,14 @@ export function PrototypeCanvasWorkspace({
     const panel = panelRef.current;
     const scrollArea = panel?.closest<HTMLElement>('.canvas-scroll-area');
     if (!panel || !scrollArea) return;
+    const workspaceWindow = scrollArea.closest<HTMLElement>('.workspace');
+    if (!workspaceWindow) return;
+    setDockPortalTarget((previous) => previous === workspaceWindow ? previous : workspaceWindow);
     const updateSourceBoard = () => {
       const scrollRect = scrollArea.getBoundingClientRect();
       const visibleLeft = Math.max(0, scrollRect.left);
       const visibleRight = Math.min(scrollRect.right, window.innerWidth);
       const visibleBottom = Math.min(scrollRect.bottom, window.innerHeight);
-      const workspaceWindow = scrollArea.closest<HTMLElement>('.workspace');
-      if (!workspaceWindow) return;
-      setDockPortalTarget((previous) => previous === workspaceWindow ? previous : workspaceWindow);
       const source = scrollArea.querySelector<SVGSVGElement>(
         `.canvas-stage svg.artboard[data-workspace="${workspace}"]`,
       );
