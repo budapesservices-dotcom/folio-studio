@@ -43,6 +43,7 @@ import {
 import { buildCanvasContextMenuEntries } from './canvasContextMenuBuilder';
 import { useCanvasSceneData } from './useCanvasSceneData';
 import { useCanvasViewportPanZoom } from './useCanvasViewportPanZoom';
+import { useCanvasViewportAnchor } from './useCanvasViewportAnchor';
 import { useCanvasRigInteractions } from './useCanvasRigInteractions';
 import { useCanvasMotionPathInteractions } from './useCanvasMotionPathInteractions';
 import { useCanvasOverlayDerivatives } from './useCanvasOverlayDerivatives';
@@ -630,6 +631,18 @@ export function Canvas({
     rendererMode: prototypeMode === 'interact' || nodeLogicFrameActive ? 'svg-dom' : rendererMode,
     onGpuMetrics,
     nodeOverrides,
+  });
+
+  const viewportAnchorAdjusting = useCanvasViewportAnchor({
+    workspace,
+    documentId: document.id,
+    docWidth: effectiveDocWidth,
+    docHeight: effectiveDocHeight,
+    zoom,
+    pan,
+    scrollAreaRef,
+    svgRef,
+    onPanChange,
   });
 
   const inlineEditNode = useMemo(() => {
@@ -1599,7 +1612,7 @@ export function Canvas({
         style={{
           width: String(zoom * (effectiveDocWidth / Math.max(1, document.width)) * 100) + '%',
           transform: 'translate(' + pan.x + 'px, ' + pan.y + 'px)',
-          transition: (isPanning || toolSession?.kind === 'hand' || toolSession?.kind === 'scrubby-zoom') ? 'none' : 'transform 110ms ease-out',
+          transition: (viewportAnchorAdjusting || isPanning || toolSession?.kind === 'hand' || toolSession?.kind === 'scrubby-zoom') ? 'none' : 'transform 110ms ease-out',
           willChange: 'transform',
         }}
       >

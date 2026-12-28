@@ -79,6 +79,62 @@ async function searchLayer(browser, query) {
   return selector;
 }
 
+async function assertStableArtboardCenterAcrossSidebars(browser, workspace) {
+  const readCenter = () => browser.evaluate(`(() => {
+    const svg = document.querySelector('svg.artboard[data-workspace="${workspace}"]');
+    if (!svg) return null;
+    const rect = svg.getBoundingClientRect();
+    return { x: rect.left + rect.width / 2, y: rect.top + rect.height / 2 };
+  })()`);
+  const initial = await readCenter();
+  expect(initial, workspace + ' artboard should be mounted before sidebar checks').not.toBeNull();
+
+  for (const [label, selector] of [
+    ['Layers', '.global-panel-toggle[aria-label="Show or hide Layers sidebar"]'],
+    ['Inspector', '.inspector-header-toggle'],
+  ]) {
+    const buttonSelector = JSON.stringify(selector);
+    const originalPressed = await browser.evaluate(
+      'document.querySelector(' + buttonSelector + ')?.getAttribute("aria-pressed") ?? null',
+    );
+    expect(originalPressed, label + ' toggle should be available').not.toBeNull();
+
+    await browser.click(selector, { preserveViewportPosition: true });
+    await waitFor(
+      browser,
+      'document.querySelector(' + buttonSelector + ')?.getAttribute("aria-pressed") !== ' + JSON.stringify(originalPressed),
+      label + ' sidebar visibility change',
+    );
+    await waitFor(
+      browser,
+      `(() => {
+        const svg = document.querySelector('svg.artboard[data-workspace="${workspace}"]');
+        if (!svg) return false;
+        const rect = svg.getBoundingClientRect();
+        return Math.hypot(rect.left + rect.width / 2 - ${initial.x}, rect.top + rect.height / 2 - ${initial.y}) < 1.5;
+      })()`,
+      workspace + ' artboard anchor after opening/closing ' + label,
+    );
+
+    await browser.click(selector, { preserveViewportPosition: true });
+    await waitFor(
+      browser,
+      'document.querySelector(' + buttonSelector + ')?.getAttribute("aria-pressed") === ' + JSON.stringify(originalPressed),
+      label + ' sidebar restored',
+    );
+    await waitFor(
+      browser,
+      `(() => {
+        const svg = document.querySelector('svg.artboard[data-workspace="${workspace}"]');
+        if (!svg) return false;
+        const rect = svg.getBoundingClientRect();
+        return Math.hypot(rect.left + rect.width / 2 - ${initial.x}, rect.top + rect.height / 2 - ${initial.y}) < 1.5;
+      })()`,
+      workspace + ' artboard anchor after restoring ' + label,
+    );
+  }
+}
+
 async function logBrowserFailure(browser, label, error, diagnosticsExpression = null) {
   let runtimeDiagnostics = null;
   let diagnosticsReadError = null;
@@ -231,6 +287,7 @@ describe('Prototype Canvas Phase 1 render gate and state freeze (Chromium)', () 
 
       await browser.click('[data-testid="prototype-canvas-toggle"]');
       await waitFor(browser, '!!document.querySelector("[data-testid=prototype-canvas-panel]")', 'Prototype Canvas mount');
+      await assertStableArtboardCenterAcrossSidebars(browser, 'main');
       const prototypeHostEvidence = await browser.evaluate(`(() => {
         const panel = document.querySelector('[data-testid="prototype-canvas-panel"]');
         const host = document.querySelector('[data-testid="prototype-canvas-overlay-host"]');
@@ -1435,6 +1492,7 @@ describe('Prototype Canvas Phase 1 render gate and state freeze (Chromium)', () 
       expect(componentPrototypeSurface.distinctFromComponentSource).toBe(true);
       expect(componentPrototypeSurface.prototypeBounds?.width).toBeGreaterThan(0);
       expect(componentPrototypeSurface.prototypeBounds?.height).toBeGreaterThan(0);
+      await assertStableArtboardCenterAcrossSidebars(browser, 'component');
       // The Prototype Canvas popover is anchored to its artboard; close the workspace before testing input.
       // The editor is toggled from the active Component Canvas workspace toolbar.
       await browser.click('[data-testid="prototype-canvas-toggle"]');
