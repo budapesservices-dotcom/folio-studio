@@ -213,9 +213,9 @@ export default function PrototypeStateGraph({
       const sourceStateId = source?.dataset.prototypeConnectSource;
       if (!sourceStateId) return;
 
-      // Window capture runs before Canvas/document delegates, so the native
-      // connector gesture cannot be consumed by the shared artboard event path.
-      event.preventDefault();
+      // Isolate the connector gesture from Canvas input without cancelling the
+      // browser's native pointer/mouse sequence. Cancelling pointerdown here can
+      // suppress compatibility mouse events and make drag/release behavior vary.
       event.stopPropagation();
       connectionSourceRef.current = sourceStateId;
       setConnectionSourceId(sourceStateId);
@@ -257,10 +257,13 @@ export default function PrototypeStateGraph({
       const edgeId = trigger?.dataset.edgeId;
       if (!edgeId) return;
 
-      // Select on pointerdown for immediate feedback, and retain click handling
-      // for keyboard activation and assistive-technology-generated clicks.
-      event.preventDefault();
-      event.stopPropagation();
+      // Select immediately on pointerdown so the Canvas does not start a pan.
+      // Do not cancel the native event: a cancelled pointerdown can suppress the
+      // corresponding click, and stopping click at window capture prevents it
+      // from reaching document-level listeners and the button's normal activation.
+      if (event.type === 'pointerdown') {
+        event.stopPropagation();
+      }
       onSelectEdgeRef.current(edgeId);
     };
 
