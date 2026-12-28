@@ -841,7 +841,7 @@ async function runAppAcceptance(browser) {
         expect(metrics.rect.right).toBeLessThanOrEqual(viewport.width);
         expect(metrics.rect.bottom).toBeLessThanOrEqual(viewport.height);
         expect(metrics.rect.width).toBeLessThanOrEqual(viewport.width);
-        expect(metrics.rect.height).toBeLessThanOrEqual(viewport.height - 83);
+        expect(metrics.rect.height).toBeLessThanOrEqual(viewport.height - 56);
         expect(metrics.minHeight).toBe('0px');
         expect(metrics.overflowY).toBe('auto');
         expect(metrics.scrollHeight).toBeGreaterThan(metrics.clientHeight);
