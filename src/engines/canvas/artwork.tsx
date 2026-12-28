@@ -609,6 +609,7 @@ export function NodeShape({
   return (
     <g
       data-mask-base-id={scopedMaskBaseId}
+      data-folio-mask-base-shape={mask ? 'true' : undefined}
       data-disabled={activeOverride?.disabled ? 'true' : undefined}
       data-folio-anim-filter-id={animatedLayerBlurFilterId}
       transform={combinedTransform}
@@ -1328,6 +1329,7 @@ export function ClipMaskArtwork({
       return (
         <rect
           data-mask-base-id={scopedMaskBaseId}
+          data-folio-mask-base-shape="true"
           x={node.x}
           y={node.y}
           width={node.width}
@@ -1348,7 +1350,7 @@ export function ClipMaskArtwork({
       return false;
     });
     return (
-      <g data-mask-base-id={scopedMaskBaseId} transform={groupTransform}>
+      <g data-mask-base-id={scopedMaskBaseId} data-folio-mask-base-shape="true" transform={groupTransform}>
         {directChildren.map((child) => (
           <ClipMaskArtwork
             key={child.id}
@@ -1388,6 +1390,7 @@ export function ClipMaskArtwork({
       return (
         <rect
           data-mask-base-id={scopedMaskBaseId}
+          data-folio-mask-base-shape="true"
           x={node.x}
           y={node.y}
           width={node.width}
@@ -1431,7 +1434,7 @@ export function ClipMaskArtwork({
     const states = getEffectiveLayerStates(visibleChildren);
     const instanceMaskPrefix = `${maskPrefix}-instmask-${sanitizeMaskIdSegment(node.id)}`;
     return (
-      <g data-mask-base-id={scopedMaskBaseId} transform={transform} opacity={effectiveInstanceNode.opacity}>
+      <g data-mask-base-id={scopedMaskBaseId} data-folio-mask-base-shape="true" transform={transform} opacity={effectiveInstanceNode.opacity}>
         <g transform={`translate(${node.x} ${node.y}) scale(${scaleX} ${scaleY})`}>
           <defs>
             <DocumentMaskDefs
