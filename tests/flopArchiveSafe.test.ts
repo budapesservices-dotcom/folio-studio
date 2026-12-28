@@ -166,8 +166,8 @@ describe('FOLIO Safe Archive — ZIP header and allowlist enforcement', () => {
     expect(restoredNode?.style.stroke).toBe('#0F172A');
     expect(restoredNode?.style.strokeWidth).toBe(2.5);
     expect(restoredNode?.points).toEqual(curvaturePath.points);
-    expect(restoredNode?.points[0].handleOut).toEqual({ x: 24, y: 8 });
-    expect(restoredNode?.points[1].handleIn).toEqual({ x: 62, y: 12 });
+    expect(restoredNode?.points[0].handleOut).toEqual(curvaturePath.points[0].handleOut);
+    expect(restoredNode?.points[1].handleIn).toEqual(curvaturePath.points[1].handleIn);
   });
 
   it.each([
