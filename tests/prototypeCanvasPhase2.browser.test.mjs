@@ -526,11 +526,11 @@ describe('Prototype Canvas Phase 2 — real Chromium end-to-end', () => {
       })()`)));
       await browser.click('[data-testid="prototype-flow-toggle"]', { preserveViewportPosition: true });
       console.info('[Prototype Flow button input trace] ' + JSON.stringify(await browser.evaluate('window.__prototypeFlowInputTrace ?? []')));
-      const flowToggleEvidence = await browser.evaluate(`() => ({
+      const flowToggleEvidence = await browser.evaluate(`(() => ({
         plusMenuClosed: !document.querySelector('.prototype-dock-add-menu'),
         graphMounted: Boolean(document.querySelector('[data-testid="prototype-state-graph"]')),
         panelScope: document.querySelector('.prototype-canvas-scope-identity')?.textContent ?? null,
-      })`);
+      }))()`);
       console.info('[Prototype Flow Graph click evidence] ' + JSON.stringify(flowToggleEvidence));
       await waitFor(browser, '!!document.querySelector("[data-testid=prototype-state-graph]")', 'Flow / Graph menu activation');
       await waitFor(browser, '!!document.querySelector("[data-testid=prototype-state-graph]")', 'lazy Prototype SVG state graph');
@@ -885,20 +885,11 @@ describe('Prototype Canvas Phase 2 — real Chromium end-to-end', () => {
       await browser.click('[data-testid="prototype-dock-add"]', { preserveViewportPosition: true });
       await waitFor(browser, '!!document.querySelector("[data-testid=prototype-flow-toggle]")', 'Prototype Dock Flow / Graph menu item');
       await browser.click('[data-testid="prototype-flow-toggle"]', { preserveViewportPosition: true });
-      const logicFlowToggleEvidence = await browser.evaluate(`(() => {
-        const button = document.querySelector('[data-testid="prototype-flow-toggle"]');
-        const rect = button?.getBoundingClientRect();
-        const hit = rect ? document.elementFromPoint(rect.left + rect.width / 2, rect.top + rect.height / 2) : null;
-        return {
-          present: Boolean(button),
-          ariaPressed: button?.getAttribute('aria-pressed') ?? null,
-          hitTag: hit?.tagName ?? null,
-          hitClassName: hit instanceof Element ? String(hit.className?.baseVal ?? hit.className ?? '') : null,
-          hitTestId: hit?.closest('button')?.getAttribute('data-testid') ?? null,
-          graphMounted: Boolean(document.querySelector('[data-testid="prototype-state-graph"]')),
-          edgeMounted: Boolean(document.querySelector('[data-edge-id="logic-edge"]')),
-        };
-      })()`);
+      const logicFlowToggleEvidence = await browser.evaluate(`(() => ({
+        plusMenuClosed: !document.querySelector('.prototype-dock-add-menu'),
+        graphMounted: Boolean(document.querySelector('[data-testid="prototype-state-graph"]')),
+        edgeMounted: Boolean(document.querySelector('[data-edge-id="logic-edge"]')),
+      }))()`);
       console.info('[Prototype Flow Graph X-Ray click evidence] ' + JSON.stringify(logicFlowToggleEvidence));
       await waitFor(browser, '!!document.querySelector("[data-testid=prototype-state-graph]")', 'Flow / Graph menu activation for Custom Logic');
       await waitFor(browser, '!!document.querySelector("[data-edge-id=logic-edge]")', 'seeded Prototype transition edge');
