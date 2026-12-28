@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { PrototypeScopeAST, PrototypeStateDef } from '../src/core/document/types';
 import { resolvePrototypeActiveTargetBinding } from '../src/engines/prototype/scopeEventEvaluator';
+import { cleanupPrototypeScopeNodeReferences } from '../src/core/document/nodeReferenceCleanup';
 
 function state(id: string, layer: 'base' | 'modifier'): PrototypeStateDef {
   return {
@@ -129,5 +130,51 @@ describe('Declarative active-target item bindings', () => {
       type: 'click',
       nodePath: ['item-profile', 'nav-group'],
     })?.toStateId).toBe('profile');
+  });
+
+  it('cleans deleted item, follower and transition node references without mutating the original scope', () => {
+    const scope = scopeWithFourItems();
+    scope.states.search.activeTargetNodeId = 'item-search';
+    scope.followActiveTarget = {
+      indicatorNodeId: 'item-search',
+      fallbackTargetNodeId: 'item-saved',
+      motion: { easing: 'ease-out', durationMs: 180 },
+    };
+    scope.transitions = {
+      removedSource: {
+        id: 'removedSource',
+        sourceStateId: 'home',
+        sourceNodeId: 'item-search',
+        targetStateId: 'search',
+        trigger: { type: 'click' },
+        action: { type: 'setState', targetStateId: 'search' },
+        motion: { easing: 'ease-out', durationMs: 180 },
+      },
+      retained: {
+        id: 'retained',
+        sourceStateId: 'home',
+        sourceNodeId: 'item-home',
+        targetStateId: 'home',
+        trigger: { type: 'click' },
+        action: { type: 'setState', targetStateId: 'home' },
+        motion: { easing: 'ease-out', durationMs: 180 },
+      },
+    };
+
+    const cleaned = cleanupPrototypeScopeNodeReferences(scope, new Set(['item-search']));
+
+    expect(cleaned).not.toBe(scope);
+    expect(cleaned.activeTargetBindings?.map((binding) => binding.itemNodeId)).toEqual([
+      'item-home', 'item-saved', 'item-profile',
+    ]);
+    expect(cleaned.states.search.activeTargetNodeId).toBeUndefined();
+    expect(cleaned.followActiveTarget).toEqual({
+      fallbackTargetNodeId: 'item-saved',
+      motion: { easing: 'ease-out', durationMs: 180 },
+    });
+    expect(cleaned.transitions).not.toHaveProperty('removedSource');
+    expect(cleaned.transitions).toHaveProperty('retained');
+    expect(scope.activeTargetBindings).toHaveLength(4);
+    expect(scope.transitions).toHaveProperty('removedSource');
   });
 });
