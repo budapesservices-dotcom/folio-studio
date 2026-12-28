@@ -204,7 +204,7 @@ async function mountBoundActiveTargetScene(browser, settings) {
     root.setAttribute('width', '900');
     root.setAttribute('height', '620');
     Object.assign(root.style, {
-      position: 'absolute', left: '12px', top: '12px',
+      position: 'absolute', left: '0px', top: '0px',
       width: '900px', height: '620px', overflow: 'visible',
     });
     root.dataset.workspace = 'component';
@@ -491,6 +491,7 @@ describe('Prototype Canvas Phase 3 runtime (real Chromium)', () => {
         '(() => { const r = window.__folioActiveTargetScene.indicator.group.getBoundingClientRect(); return Math.abs(r.left - 273) < 1 && Math.abs(r.top - 180) < 1; })()',
         'fixed dot centers on the 130px search target without following Y');
       await delay(110);
+      await fixture.browser.evaluate('window.__folioActiveTargetScene.flushPatches()');
       const evidence = await fixture.browser.evaluate(`(() => {
         const scene = window.__folioActiveTargetScene;
         const followerFrame = window.__folioActiveTargetFrameBridge.frames
