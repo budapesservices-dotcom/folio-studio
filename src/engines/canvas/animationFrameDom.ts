@@ -514,7 +514,8 @@ function updateNodeFrame(
 
     const maskTransform = [effective, geometryAdjustment].filter(Boolean).join(' ') || null;
     const scopedNodeId = `${overrideIdPrefix}${baseNode.id}`;
-    for (const maskBase of cache.maskBaseWrappersById.get(scopedNodeId) ?? []) {
+    const maskBaseWrappers = cache.maskBaseWrappersById.get(scopedNodeId) ?? [];
+    for (const maskBase of maskBaseWrappers) {
       setAttributeIfChanged(maskBase, 'transform', maskTransform);
     }
   }
@@ -543,10 +544,30 @@ function updateNodeFrame(
   const styleObjectChanged = baseStyle !== nextStyle;
   const styleOverrideChanged =
     typeof runtimeOverride?.fill === 'string' ||
-    typeof runtimeOverride?.stroke === 'string';
+    typeof runtimeOverride?.stroke === 'string' ||
+    runtimeOverride?.style !== undefined;
   if (styleObjectChanged || styleOverrideChanged || targets.hasPatchedStyles) {
     updateNodeStyleTargets(cache, wrapper, effectiveNextNode, runtimeOverride);
     targets.hasPatchedStyles = styleObjectChanged || styleOverrideChanged;
+  }
+  // Mask base copies are a separate SVG subtree. Mirror corner radius whenever
+  // the effective style changes, even when follower x/y/width/height remain fixed.
+  if (styleObjectChanged || runtimeOverride?.style !== undefined) {
+    if (effectiveNextNode.type === 'rect' || effectiveNextNode.type === 'frame' ||
+        effectiveNextNode.type === 'ellipse') {
+      const radius = effectiveNextNode.style.radius;
+      const scopedNodeId = `${overrideIdPrefix}${baseNode.id}`;
+      for (const maskBase of cache.maskBaseWrappersById.get(scopedNodeId) ?? []) {
+        const radiusTargets = maskBase.querySelectorAll<SVGElement>(
+          '[data-folio-anim-radius-target="true"]',
+        );
+        radiusTargets.forEach((target) => setAttributeIfChanged(
+          target,
+          'rx',
+          typeof radius === 'number' && radius > 0 ? String(radius) : null,
+        ));
+      }
+    }
   }
 
   const effectsChanged = baseNode.effects !== effectiveNextNode.effects;

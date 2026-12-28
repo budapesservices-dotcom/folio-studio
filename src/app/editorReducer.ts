@@ -21,6 +21,7 @@ import type {
   PrototypeScopeKind,
   PrototypeScopeMutation,
   PrototypeScopeAST,
+  PrototypeTransitionEdge,
 } from '../core/document/types';
 import type { DocumentAddress } from '../core/document/ast';
 import { getPageApplicationId, getProjectApplications } from '../core/document/applications';
@@ -333,6 +334,30 @@ function applyPrototypeScopeMutation(
     return { ...current, states: { ...current.states, [mutation.state.id]: mutation.state } };
   }
 
+  if (mutation.type === 'scope.active-target-bindings.set') {
+    if (mutation.bindings.some((binding) => !current.states[binding.targetStateId])) return null;
+    const states = { ...current.states };
+    const nextBindings = mutation.bindings;
+    for (const previous of current.activeTargetBindings ?? []) {
+      const state = states[previous.targetStateId];
+      const next = nextBindings.find((binding) => binding.targetStateId === previous.targetStateId);
+      if (state?.activeTargetNodeId === previous.itemNodeId &&
+          (!next || next.itemNodeId !== previous.itemNodeId)) {
+        const { activeTargetNodeId: _activeTargetNodeId, ...withoutTarget } = state;
+        states[previous.targetStateId] = withoutTarget;
+      }
+    }
+    for (const binding of nextBindings) {
+      const state = states[binding.targetStateId];
+      if (!state) return null;
+      states[binding.targetStateId] = { ...state, activeTargetNodeId: binding.itemNodeId };
+    }
+    const nextScope: PrototypeScopeAST = { ...current, states };
+    if (nextBindings.length > 0) nextScope.activeTargetBindings = nextBindings;
+    else delete nextScope.activeTargetBindings;
+    return nextScope;
+  }
+
   if (mutation.type === 'transition.create') {
     const edge = mutation.edge;
     if (current.transitions[edge.id] || !current.states[edge.sourceStateId] ||
@@ -457,6 +482,8 @@ function applyPrototypeScopeMutation(
     case 'graph.position':
       return { ...current, states: { ...current.states,
         [mutation.stateId]: { ...existing, graphPosition: mutation.position } } };
+    default:
+      return null;
   }
 }
 

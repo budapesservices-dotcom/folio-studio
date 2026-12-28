@@ -627,7 +627,7 @@ async function mountUniversalActiveTargetHarness(browser, settings = {}) {
         fill: item.id === 'indicator' ? '#ffbb22' : item.id === 'bar' ? '#222222' : '#333333',
         stroke: '#00000000',
         strokeWidth: 0,
-        radius: item.id === 'indicator' ? 12 : 0,
+        radius: item.id === 'indicator' ? 12 : item.id === 'nav-2' ? 8 : 0,
         strokeLinecap: 'round',
         strokeLinejoin: 'round',
         fillRule: 'nonzero',
@@ -821,7 +821,9 @@ describe('Prototype Phase 3 universal Active Target integration (real Chromium)'
     try {
       await installPreactRenderCounter(fixture.browser);
       await mountUniversalActiveTargetHarness(fixture.browser);
-      await fixture.browser.evaluate('document.querySelector('[data-node-id="nav-2"]').dispatchEvent(new MouseEvent('click', { bubbles: true }))');
+      await fixture.browser.evaluate(`document.querySelector('[data-node-id="nav-2"]').dispatchEvent(
+        new MouseEvent('click', { bubbles: true })
+      )`);
       await waitFor(
         fixture.browser,
         'window.__folioUniversal.currentStateByScopeRef.current.get("page:horizontal-active-target") === "about"',
@@ -893,6 +895,7 @@ describe('Prototype Phase 3 universal Active Target integration (real Chromium)'
         heightMode: 'match',
         fixedWidth: 20,
         anchorX: 'start',
+        matchBorderRadius: true,
         motion: { easing: 'linear', durationMs: 0 },
       };
       await mountUniversalActiveTargetHarness(fixture.browser, { vertical: true, follow: config });
@@ -903,13 +906,25 @@ describe('Prototype Phase 3 universal Active Target integration (real Chromium)'
         'sidebar follower reaches the About row on the Y axis',
       );
       const result = await fixture.browser.evaluate(`(() => {
-        const bounds = window.__folioUniversal.wrappers.get('indicator').getBoundingClientRect();
-        return { x: bounds.x, y: bounds.y, width: bounds.width, height: bounds.height };
+        const stage = window.__folioUniversal;
+        const indicator = stage.wrappers.get('indicator');
+        const bounds = indicator.getBoundingClientRect();
+        const visibleRadius = indicator.querySelector('[data-folio-anim-radius-target="true"]')?.getAttribute('rx');
+        const maskRadius = stage.root.querySelector('[data-mask-base-id="indicator"] [data-folio-anim-radius-target="true"]')?.getAttribute('rx');
+        const maskTransform = stage.root.querySelector('[data-mask-base-id="indicator"]')?.getAttribute('transform');
+        const visibleTransform = indicator.querySelector('.canvas-node')?.getAttribute('transform');
+        return {
+          x: bounds.x, y: bounds.y, width: bounds.width, height: bounds.height,
+          visibleRadius, maskRadius, visibleTransform, maskTransform,
+        };
       })()`);
       expect(result.x).toBeCloseTo(40, 0);
       expect(result.y).toBeCloseTo(180, 0);
       expect(result.width).toBeCloseTo(20, 0);
       expect(result.height).toBeCloseTo(60, 0);
+      expect(result.visibleRadius).toBe('8');
+      expect(result.maskRadius).toBe('8');
+      expect(result.maskTransform).toBe(result.visibleTransform);
     } finally {
       await fixture.browser.evaluate('window.__folioUniversal?.handle.dispose(); window.__folioUniversal?.unsubscribe();').catch(() => {});
       await closeFixture(fixture);
