@@ -363,7 +363,8 @@ export function attachPrototypePhase3Runtime(
     const destination = resolvePrototypeFollowerBounds(targetBounds, baseBounds, follower!);
     const current = readSvgBounds(root, indicator) ?? baseBounds;
     const targetNode = document.nodes.find((node) => node.id === targetId);
-    const targetRadius = targetNode && 'style' in targetNode && typeof targetNode.style.radius === 'number'
+    const targetRadius = targetNode && 'style' in targetNode && 'radius' in targetNode.style &&
+      typeof targetNode.style.radius === 'number'
       ? targetNode.style.radius
       : undefined;
     const targetShape = target.querySelector('rect, ellipse, path') ?? target;
