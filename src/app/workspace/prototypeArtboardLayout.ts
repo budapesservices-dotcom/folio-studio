@@ -19,7 +19,7 @@ export function getPrototypeArtboardGridPosition(
 ): PrototypeArtboardGridPosition {
   const graphXSlot = state.graphPosition.x / ARTBOARD_STEP_X;
   return {
-    x: graphXSlot < 0 ? graphXSlot - 1 : graphXSlot,
+    x: graphXSlot,
     y: state.graphPosition.y / ARTBOARD_STEP_Y,
   };
 }
@@ -36,9 +36,6 @@ export function getAvailablePrototypeArtboardDirections(
   const occupied = Object.entries(states)
     .filter(([stateId]) => stateId !== sourceStateId)
     .map(([, state]) => getPrototypeArtboardGridPosition(state));
-
-  // The canonical Main/Component source artboard is immediately left of State 1.
-  occupied.push({ x: -1, y: 0 });
 
   const offsets: Record<PrototypeArtboardDirection, PrototypeArtboardGridPosition> = {
     up: { x: 0, y: -1 },
@@ -57,6 +54,23 @@ export function getAvailablePrototypeArtboardDirections(
       && Math.abs(position.y - target.y) < 0.01,
     );
   });
+}
+
+/** Screen-space position for a state artboard under the active Canvas shared camera. */
+export function getPrototypeArtboardScreenPosition(
+  source: { left: number; top: number; width: number; height: number },
+  state: Pick<PrototypeStateDef, 'graphPosition'>,
+): { left: number; top: number } {
+  const graphXSlot = Number.isFinite(state.graphPosition.x)
+    ? state.graphPosition.x / ARTBOARD_STEP_X
+    : 0;
+  const graphYSlot = Number.isFinite(state.graphPosition.y)
+    ? state.graphPosition.y / ARTBOARD_STEP_Y
+    : 0;
+  return {
+    left: source.left + graphXSlot * (source.width + 48),
+    top: source.top + graphYSlot * (source.height + 48),
+  };
 }
 
 export function createInitialPrototypeArtboardState(id: string): PrototypeStateDef {
@@ -149,8 +163,7 @@ export function fitPrototypeArtboardViewport({
   const sourceRight = source.left + source.width;
   const prototypeBounds = prototypeGraphPositions.map((position) => {
     const graphXSlot = position.x / ARTBOARD_STEP_X;
-    const visualXSlot = graphXSlot < 0 ? graphXSlot - 1 : graphXSlot;
-    const left = prototypeOrigin.left + visualXSlot * (source.width + 48);
+    const left = prototypeOrigin.left + graphXSlot * (source.width + 48);
     const top = prototypeOrigin.top + (position.y / ARTBOARD_STEP_Y) * (source.height + 48);
     return {
       left: left - controlBleed,

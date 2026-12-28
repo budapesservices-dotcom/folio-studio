@@ -516,7 +516,8 @@ describe('Prototype Canvas Phase 1 render gate and state freeze (Chromium)', () 
           canvasViewportWidth: panelRect?.width ?? null,
           viewportWidth: window.innerWidth,
           frame: frameRect ? { width: frameRect.width, height: frameRect.height } : null,
-          noSpatialPlusControls: !panel?.querySelector('.prototype-artboard-edge-controls'),
+          spatialPlusDirections: Array.from(panel?.querySelectorAll('.prototype-artboard-edge-controls .prototype-artboard-add') ?? [])
+            .map((button) => button.getAttribute('data-direction')).sort(),
         };
       })()`);
       expect(dockEvidence.source).toEqual(dockEvidence.projection);
@@ -539,7 +540,7 @@ describe('Prototype Canvas Phase 1 render gate and state freeze (Chromium)', () 
       expect(dockEvidence.dockWidth).toBeLessThanOrEqual(dockEvidence.viewportWidth);
       expect(dockEvidence.dockActionIds).toEqual(['prototype-dock-add']);
       expect(dockEvidence.frame).toEqual({ width: 88, height: 56 });
-      expect(dockEvidence.noSpatialPlusControls).toBe(true);
+      expect(dockEvidence.spatialPlusDirections).toEqual(['down', 'left', 'right', 'up']);
 
       const sourceStateId = await browser.evaluate(
         'document.querySelector(".prototype-dock-state-card")?.getAttribute("data-state-id")',
@@ -1782,6 +1783,87 @@ describe('Prototype Canvas Phase 1 render gate and state freeze (Chromium)', () 
         })()`,
       );
       throw error;
+    } finally {
+      await browser?.close();
+      await vite.close();
+    }
+  }, 180000);
+
+  browserIt('creates an adjacent state artboard without changing the source Canvas viewport', async () => {
+    const vite = await startViteApp();
+    let browser;
+    try {
+      browser = await launchChromiumSession(vite.url, {
+        chromiumBin: chromium,
+        profilePrefix: 'folio-prototype-spatial-artboards-',
+        matchUrlPrefix: vite.url,
+        waitForComplete: true,
+        commandTimeoutMs: 30000,
+      });
+      await browser.navigateToSeedPage();
+      await browser.navigate(vite.url);
+      await waitFor(
+        browser,
+        'document.querySelector(".app-shell") && document.querySelector(".app-shell").getAttribute("aria-busy") === "false"',
+        'FOLIO app hydration',
+        45000,
+      );
+      await browser.click('[data-testid="prototype-canvas-toggle"]');
+      await waitFor(browser, 'document.querySelectorAll(".prototype-canvas-artboard[data-state-id]").length === 1', 'first source-mirroring artboard');
+      const first = await browser.evaluate(`() => {
+        const panel = document.querySelector('[data-testid="prototype-canvas-panel"]');
+        const source = panel?.closest('.canvas-scroll-area')?.querySelector('.canvas-stage svg.artboard[data-workspace="main"]');
+        const board = panel?.querySelector('.prototype-dock-active-artboard');
+        const sourceRect = source?.getBoundingClientRect();
+        const boardRect = board?.getBoundingClientRect();
+        const area = source?.closest('.canvas-scroll-area');
+        return {
+          stateId: board?.getAttribute('data-state-id') ?? null,
+          source: sourceRect?.toJSON() ?? null,
+          board: boardRect?.toJSON() ?? null,
+          scroll: area ? { left: area.scrollLeft, top: area.scrollTop, width: area.clientWidth, height: area.clientHeight } : null,
+          directions: Array.from(panel?.querySelectorAll('.prototype-artboard-edge-controls .prototype-artboard-add') ?? [])
+            .map((button) => button.getAttribute('data-direction')).sort(),
+        };
+      })()`);
+      expect(first.stateId).toBeTruthy();
+      expect(first.directions).toEqual(['down', 'left', 'right', 'up']);
+      expect(first.board.left).toBeCloseTo(first.source.left, 0);
+      expect(first.board.top).toBeCloseTo(first.source.top, 0);
+      expect(first.board.width).toBeCloseTo(first.source.width, 0);
+      expect(first.board.height).toBeCloseTo(first.source.height, 0);
+      await browser.evaluate('window.__prototypeInitialStateId = ' + JSON.stringify(first.stateId));
+
+      await browser.click('[data-testid="prototype-artboard-add-up-' + first.stateId + '"]', { preserveViewportPosition: true });
+      await waitFor(browser, 'document.querySelectorAll(".prototype-canvas-artboard[data-state-id]").length === 2', 'adjacent state artboard creation');
+      const after = await browser.evaluate(`() => {
+        const panel = document.querySelector('[data-testid="prototype-canvas-panel"]');
+        const area = panel?.closest('.canvas-scroll-area');
+        const source = area?.querySelector('.canvas-stage svg.artboard[data-workspace="main"]');
+        const sourceRect = source?.getBoundingClientRect();
+        const firstBoard = panel?.querySelector('[data-state-id="' + window.__prototypeInitialStateId + '"]');
+        const newBoard = Array.from(panel?.querySelectorAll('.prototype-canvas-artboard[data-state-id]') ?? [])
+          .find((board) => board.getAttribute('data-state-id') !== window.__prototypeInitialStateId);
+        const rect = newBoard?.getBoundingClientRect();
+        return {
+          stateCount: panel?.querySelectorAll('.prototype-canvas-artboard[data-state-id]').length ?? 0,
+          source: sourceRect?.toJSON() ?? null,
+          firstBoard: firstBoard?.getBoundingClientRect().toJSON() ?? null,
+          newBoard: rect?.toJSON() ?? null,
+          layer: newBoard?.getAttribute('data-state-layer') ?? null,
+          dockExpanded: document.querySelector('[data-testid="prototype-floating-dock"]')?.getAttribute('data-dock-state') ?? null,
+          scroll: area ? { left: area.scrollLeft, top: area.scrollTop, width: area.clientWidth, height: area.clientHeight } : null,
+        };
+      })()`);
+      expect(after.stateCount).toBe(2);
+      expect(after.layer).toBe('modifier');
+      expect(after.dockExpanded).toBe('expanded');
+      expect(after.newBoard.top + after.newBoard.height).toBeLessThanOrEqual(after.firstBoard.top + 1);
+      expect(after.source.left).toBeCloseTo(first.source.left, 0);
+      expect(after.source.top).toBeCloseTo(first.source.top, 0);
+      expect(after.source.width).toBeCloseTo(first.source.width, 0);
+      expect(after.source.height).toBeCloseTo(first.source.height, 0);
+      expect(after.scroll).toEqual(first.scroll);
     } finally {
       await browser?.close();
       await vite.close();

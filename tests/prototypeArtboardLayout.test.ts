@@ -5,6 +5,7 @@ import {
   createInitialPrototypeArtboardState,
   getAvailablePrototypeArtboardDirections,
   fitPrototypeArtboardViewport,
+  getPrototypeArtboardScreenPosition,
 } from '../src/app/workspace/prototypeArtboardLayout';
 
 function state(id: string, x = 0, y = 0): PrototypeStateDef {
@@ -105,9 +106,9 @@ describe('Prototype artboard layout', () => {
     expect(getAvailablePrototypeArtboardDirections(states, 'right')).toEqual(['up', 'right', 'down']);
   });
 
-  it('hides the control that faces the canonical Main/Component source canvas', () => {
+  it('keeps all four adjacent directions available around the source-mirroring first artboard', () => {
     const states = { initial: state('initial', 0, 0) };
-    expect(getAvailablePrototypeArtboardDirections(states, 'initial')).toEqual(['up', 'right', 'down']);
+    expect(getAvailablePrototypeArtboardDirections(states, 'initial')).toEqual(['up', 'right', 'down', 'left']);
   });
 
   it('does not create an artboard when the source does not exist', () => {
@@ -116,11 +117,36 @@ describe('Prototype artboard layout', () => {
 });
 
 
+describe('Prototype artboard shared-camera positions', () => {
+  const source = { left: 100, top: 40, width: 400, height: 300 };
+
+  it('places the first artboard directly over its Main/Component source', () => {
+    expect(getPrototypeArtboardScreenPosition(source, state('initial', 0, 0))).toEqual({
+      left: 100, top: 40,
+    });
+  });
+
+  it('places adjacent states at one artboard plus a 48px gap in each direction', () => {
+    expect(getPrototypeArtboardScreenPosition(source, state('right', 440, 0))).toEqual({
+      left: 548, top: 40,
+    });
+    expect(getPrototypeArtboardScreenPosition(source, state('left', -440, 0))).toEqual({
+      left: -348, top: 40,
+    });
+    expect(getPrototypeArtboardScreenPosition(source, state('down', 0, 300))).toEqual({
+      left: 100, top: 388,
+    });
+    expect(getPrototypeArtboardScreenPosition(source, state('up', 0, -300))).toEqual({
+      left: 100, top: -308,
+    });
+  });
+});
+
 describe('Prototype artboard camera fit', () => {
   it('fits source and artboards above, right, below, and left in the visible workspace', () => {
     const viewport = { x: 100, y: 80, zoom: 1 };
     const source = { left: 220, top: 160, width: 440, height: 300 };
-    const origin = { left: 708, top: 160 };
+    const origin = { left: 220, top: 160 };
     const positions = [{ x: 0, y: 0 }, { x: 440, y: 0 }, { x: 0, y: 300 }, { x: -440, y: -300 }];
     const viewportWidth = 960;
     const viewportHeight = 640;
@@ -133,8 +159,7 @@ describe('Prototype artboard camera fit', () => {
     const ty = (value: number) => (value - viewport.y) * ratio + fit.y;
     const prototypeRects = positions.map((position) => {
       const graphXSlot = position.x / 440;
-      const visualXSlot = graphXSlot < 0 ? graphXSlot - 1 : graphXSlot;
-      const left = origin.left + visualXSlot * (source.width + 48);
+      const left = origin.left + graphXSlot * (source.width + 48);
       const top = origin.top + (position.y / 300) * (source.height + 48);
       return { left: left - 30, top: top - 30, right: left + source.width + 30, bottom: top + source.height + 30 };
     });

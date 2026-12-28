@@ -25,7 +25,7 @@ export interface PrototypeCanvasArtboardProps {
   onMoveNode: (nodeId: string, position: { x: number; y: number }) => void;
 }
 
-/** Static state projection rendered by the same SVG scene renderer as Main / Component Canvas. */
+/** State projection rendered by the same SVG scene renderer as Main / Component Canvas. */
 export function PrototypeCanvasArtboard({
   scopeId,
   document,
@@ -52,10 +52,19 @@ export function PrototypeCanvasArtboard({
     canvasWidth: document.width,
   }), [document.nodes, document.width, designTokens]);
 
-  const nodeOverrides = useMemo(
-    () => state.propertyOverrides as Readonly<Record<string, PrototypeNodeOverride>>,
-    [state.propertyOverrides],
-  );
+  const nodeOverrides = useMemo(() => {
+    if (!state.addedNodeIds?.length) {
+      return state.propertyOverrides as Readonly<Record<string, PrototypeNodeOverride>>;
+    }
+    const overrides: Record<string, PrototypeNodeOverride> = {
+      ...state.propertyOverrides,
+    } as Record<string, PrototypeNodeOverride>;
+    for (const nodeId of state.addedNodeIds) {
+      if (!nodeId || overrides[nodeId]?.visible !== undefined) continue;
+      overrides[nodeId] = { ...overrides[nodeId], visible: true };
+    }
+    return overrides;
+  }, [state.propertyOverrides, state.addedNodeIds]);
   const canvasNodes = useMemo(
     () => applyPrototypeOverridesToNodes(layoutNodes, nodeOverrides),
     [layoutNodes, nodeOverrides],

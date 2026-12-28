@@ -100,6 +100,7 @@ export const penTool: CanvasToolHandler = {
   description: 'Click for corners, drag for curves. Shift snaps 45°, Alt breaks cusp handle, Enter commits, Esc discards.',
   onPointerDown(event, context): CanvasToolTransition {
     if (event.button !== 0) return {};
+    if (context.session?.kind === 'pen-draft' && context.session.mode !== 'pen') return {};
     const current = isPenDraftSession(context.session, 'pen') ? context.session : null;
 
     if (!current) {
@@ -283,6 +284,7 @@ export const curvatureTool: CanvasToolHandler = {
   description: 'Illustrator Curvature tool: click for smooth curves, Alt+click for sharp corners, Enter commits, Esc discards.',
   onPointerDown(event, context): CanvasToolTransition {
     if (event.button !== 0) return {};
+    if (context.session?.kind === 'pen-draft' && context.session.mode !== 'curvature') return {};
     const current = isPenDraftSession(context.session, 'curvature') ? context.session : null;
 
     if (!current) {

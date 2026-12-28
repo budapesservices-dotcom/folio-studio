@@ -14,7 +14,13 @@ import type {
   PrototypeTrigger,
   PrototypeAction,
 } from '../../core/document/types';
-import { createAdjacentPrototypeArtboardState, createInitialPrototypeArtboardState } from './prototypeArtboardLayout';
+import {
+  createAdjacentPrototypeArtboardState,
+  createInitialPrototypeArtboardState,
+  getAvailablePrototypeArtboardDirections,
+  getPrototypeArtboardScreenPosition,
+} from './prototypeArtboardLayout';
+import type { PrototypeArtboardDirection } from './prototypeArtboardLayout';
 import type { PrototypeScopeUiMemory } from './prototypeScopeUiMemory';
 import type { MainCanvasCommandClient } from '../mainCanvasCommandClient';
 import type { PrototypeDockCreateTrigger, PrototypeDockSnapshot } from './PrototypeFloatingStateDock';
@@ -290,11 +296,6 @@ export function PrototypeCanvasWorkspace({
     ? uiMemory.selectedStateId!
     : (scope?.initialStateId ?? stateEntries[0]?.id ?? null);
   const activeState = activeStateId ? scope?.states[activeStateId] : undefined;
-  const activeStateHasCustomLogic = Boolean(activeState && Object.values(scope?.transitions ?? {}).some((edge) =>
-    edge.action.type === 'setState'
-    && edge.action.targetStateId === activeState.id
-    && Boolean(edge.customLogicPatch),
-  ));
 
   const snapshotViewportHeight = Math.max(1, sourceBoard?.viewportHeight ?? 720);
   const snapshotCacheKeys = useMemo(() => new Map(stateEntries.map((state) => [
@@ -433,6 +434,22 @@ export function PrototypeCanvasWorkspace({
   }, [uiMemory.inspectorOpen, onUiMemoryChange]);
 
 
+
+  const createAdjacentArtboard = (sourceStateId: string, direction: PrototypeArtboardDirection) => {
+    const states = scope?.states ?? {};
+    if (!states[sourceStateId]) return;
+    const created = createAdjacentPrototypeArtboardState(states, sourceStateId, direction, createId());
+    if (!created) return;
+    const result = update({ type: 'state.create', state: created }, 'Add adjacent prototype artboard');
+    if (result.status !== 'applied') return;
+    onUiMemoryChange({
+      selectedStateId: created.id,
+      selectedNodeId: null,
+      selectedEdgeId: null,
+      inspectorOpen: false,
+      dockPathStateIds: [],
+    });
+  };
 
   const createDockBranch = (sourceStateId: string, triggerType: PrototypeDockCreateTrigger) => {
     const states = scope?.states ?? {};
@@ -916,64 +933,114 @@ export function PrototypeCanvasWorkspace({
         </Suspense>
       ) : (
         <>
-          {sourceBoard && activeState && (
-            <article
-              class={'prototype-canvas-artboard prototype-dock-active-artboard is-selected ' + (
-                activeState.id === scope?.initialStateId
-                  ? 'is-initial-state'
-                  : activeState.layer === 'modifier' ? 'is-reversible-state' : 'is-base-state'
-              ) + (activeStateHasCustomLogic ? ' has-custom-logic' : '')}
-              data-testid={'prototype-artboard-board-' + activeState.id}
-              data-state-id={activeState.id}
-              data-state-layer={activeState.layer}
-              data-parent-width={document.width}
-              data-parent-height={document.height}
-              style={{
-                left: sourceBoard.sourceLeft + 'px',
-                top: sourceBoard.sourceTop + 'px',
-                width: sourceBoard.width + 'px',
-                height: sourceBoard.height + 'px',
-              }}
-            >
-              <div
-                class="prototype-artboard-surface"
-                data-testid={'prototype-artboard-surface-' + activeState.id}
+          {sourceBoard && scope && stateEntries.length > 0 && stateEntries.map((state) => {
+            const isSelected = state.id === activeStateId;
+            const boardPosition = getPrototypeArtboardScreenPosition({
+              left: sourceBoard.sourceLeft,
+              top: sourceBoard.sourceTop,
+              width: sourceBoard.width,
+              height: sourceBoard.height,
+            }, state);
+            const stateHasCustomLogic = Object.values(scope.transitions).some((edge) =>
+              edge.action.type === 'setState'
+              && edge.action.targetStateId === state.id
+              && Boolean(edge.customLogicPatch),
+            );
+            const availableDirections = getAvailablePrototypeArtboardDirections(scope.states, state.id);
+            return (
+              <article
+                key={state.id}
+                class={'prototype-canvas-artboard ' + (isSelected ? 'prototype-dock-active-artboard is-selected ' : '') + (
+                  state.id === scope.initialStateId
+                    ? 'is-initial-state'
+                    : state.layer === 'modifier' ? 'is-reversible-state' : 'is-base-state'
+                ) + (stateHasCustomLogic ? ' has-custom-logic' : '')}
+                data-testid={'prototype-artboard-board-' + state.id}
+                data-state-id={state.id}
+                data-state-layer={state.layer}
+                data-parent-width={document.width}
+                data-parent-height={document.height}
                 style={{
+                  left: boardPosition.left + 'px',
+                  top: boardPosition.top + 'px',
                   width: sourceBoard.width + 'px',
                   height: sourceBoard.height + 'px',
                 }}
               >
-                <PrototypeCanvasArtboard
-                  scopeId={scopeId}
-                  document={document}
-                  state={activeState}
-                  components={components}
-                  assets={assets}
-                  designTokens={designTokens}
-                  onSelectNode={(nodeId) => onUiMemoryChange({
-                    selectedStateId: activeState.id,
-                    selectedNodeId: nodeId,
-                    selectedEdgeId: null,
-                    inspectorOpen: false,
-                  })}
-                  onMoveNode={(nodeId, position) => {
-                    update({
-                      type: 'override.upsert',
-                      stateId: activeState.id,
-                      nodeId,
-                      properties: position,
-                    }, 'Move layer on prototype artboard');
-                    onUiMemoryChange({
-                      selectedStateId: activeState.id,
+                <div class="prototype-artboard-titlebar">
+                  <button
+                    type="button"
+                    class="prototype-artboard-title"
+                    data-testid={'prototype-artboard-title-' + state.id}
+                    aria-pressed={isSelected}
+                    onClick={() => selectState(state.id)}
+                  >
+                    <strong>{state.name}</strong>
+                    <em>{state.id === scope.initialStateId ? 'INITIAL' : state.layer.toUpperCase()}</em>
+                  </button>
+                  <button
+                    type="button"
+                    class="prototype-artboard-inspector-toggle"
+                    data-testid={'prototype-artboard-inspector-toggle-' + state.id}
+                    aria-label={'Open ' + state.name + ' settings'}
+                    title={'Open ' + state.name + ' settings'}
+                    onClick={() => openDockSettings(state.id)}
+                  >▾</button>
+                </div>
+                <div
+                  class="prototype-artboard-surface"
+                  data-testid={'prototype-artboard-surface-' + state.id}
+                  style={{
+                    width: sourceBoard.width + 'px',
+                    height: sourceBoard.height + 'px',
+                  }}
+                >
+                  <PrototypeCanvasArtboard
+                    scopeId={scopeId}
+                    document={document}
+                    state={state}
+                    components={components}
+                    assets={assets}
+                    designTokens={designTokens}
+                    onSelectNode={(nodeId) => onUiMemoryChange({
+                      selectedStateId: state.id,
                       selectedNodeId: nodeId,
                       selectedEdgeId: null,
                       inspectorOpen: false,
-                    });
-                  }}
-                />
-              </div>
-            </article>
-          )}
+                    })}
+                    onMoveNode={(nodeId, position) => {
+                      update({
+                        type: 'override.upsert',
+                        stateId: state.id,
+                        nodeId,
+                        properties: position,
+                      }, 'Move layer on prototype artboard');
+                      onUiMemoryChange({
+                        selectedStateId: state.id,
+                        selectedNodeId: nodeId,
+                        selectedEdgeId: null,
+                        inspectorOpen: false,
+                      });
+                    }}
+                  />
+                </div>
+                <div class="prototype-artboard-edge-controls" aria-label={'Add a state next to ' + state.name}>
+                  {availableDirections.map((direction) => (
+                    <button
+                      key={direction}
+                      type="button"
+                      class={'prototype-artboard-add prototype-artboard-add-' + direction}
+                      data-testid={'prototype-artboard-add-' + direction + '-' + state.id}
+                      data-direction={direction}
+                      aria-label={'Add artboard ' + direction + ' of ' + state.name}
+                      title={'Add artboard ' + direction}
+                      onClick={() => createAdjacentArtboard(state.id, direction)}
+                    >+</button>
+                  ))}
+                </div>
+              </article>
+            );
+          })}
           {!sourceBoard && (
             <div class="prototype-canvas-empty" role="status">
               <strong>Preparing Prototype Canvas…</strong>
