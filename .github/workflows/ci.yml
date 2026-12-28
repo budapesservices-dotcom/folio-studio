@@ -30,17 +30,28 @@ jobs:
       - name: Audit production dependencies
         run: npm audit --omit=dev --audit-level=high
       - name: Install dependencies
+        id: install_deps
         run: npm ci --no-audit --no-fund
       - name: Type-check
+        id: type_check
         run: npm run check
       - name: Lint
+        id: lint
         run: npm run lint
       - name: Install isolated official React DOM test runtime
+        id: install_react_dom_test_runtime
         run: |
           mkdir -p "$RUNNER_TEMP/folio-react-dom-runtime"
           npm install --prefix "$RUNNER_TEMP/folio-react-dom-runtime" --no-save --no-package-lock --no-audit --no-fund react@19.3.1 react-dom@19.3.1
           echo "FOLIO_REACT_DOM_NODE_MODULES=$RUNNER_TEMP/folio-react-dom-runtime/node_modules" >> "$GITHUB_ENV"
+      - name: Run Curvature unit, .flop, and export regression tests
+        if: ${{ always() && steps.install_deps.outcome == 'success' && steps.type_check.outcome == 'success' && steps.lint.outcome == 'success' }}
+        run: npx vitest run tests/vectorTools.test.ts tests/flopArchiveSafe.test.ts tests/editingAndVisualExport.test.ts
+      - name: Run Curvature Chromium regression tests — Main and Component Canvas
+        if: ${{ always() && steps.install_deps.outcome == 'success' && steps.type_check.outcome == 'success' && steps.lint.outcome == 'success' }}
+        run: npx vitest run --fileParallelism=false tests/curvatureTool.browser.test.mjs
       - name: Run tests
+        if: ${{ always() && steps.install_deps.outcome == 'success' && steps.type_check.outcome == 'success' && steps.lint.outcome == 'success' }}
         timeout-minutes: 15
         run: npm test
       - name: Preact animation render-budget benchmark (1, 8, 32 Component Instances)
@@ -54,6 +65,8 @@ jobs:
       - name: Integrated Character Physics + Rig + Secondary Motion telemetry (1, 4, 16, 32 actors)
         run: npm run benchmark:character-rig -- --scale=all --samples=100
       - name: Build production bundle
+        id: build_production
+        if: ${{ always() && steps.install_deps.outcome == 'success' && steps.type_check.outcome == 'success' && steps.lint.outcome == 'success' }}
         run: npm run build
       - name: Build post-PR #46 main baseline and compare raw/gzip chunks
         env:
@@ -69,4 +82,5 @@ jobs:
           node scripts/measure-production-chunks.mjs dist "$RUNNER_TEMP/folio-chunks-after.json"
           node scripts/compare-production-chunks.mjs "$RUNNER_TEMP/folio-chunks-before.json" "$RUNNER_TEMP/folio-chunks-after.json"
       - name: Verify production dependency graph and bundle leakage
+        if: ${{ always() && steps.build_production.outcome == 'success' }}
         run: npm run verify:production-bundle
