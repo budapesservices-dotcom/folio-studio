@@ -22,8 +22,9 @@
   --scrollbar-thumb-hover: #49546c;
   /* FOLIO workspace layering contract — keep in sync with WINDOW_LAYERING. */
   --z-workspace-window-base: 120;
-  --z-pages-rack: 300;
-  --z-component-rack: 300;
+  --z-side-panel: 320;
+  --z-pages-rack: 400;
+  --z-component-rack: 400;
   --z-application-toolbar: 1200;
   --z-menu-overlay: 1400;
   --z-context-menu: 1600;
@@ -371,9 +372,7 @@ button:focus-visible, input:focus-visible, textarea:focus-visible { outline: 2px
   letter-spacing: .55px;
   white-space: nowrap;
 }
-.save-dot, .status-ready-dot { width: 6px; height: 6px; border-radius: 50%; background: #6fc69c; }
-.status-right.save-saving .status-ready-dot { background: #e9bd72; }
-.status-right.save-error .status-ready-dot { background: #ed7777; }
+.save-dot { width: 6px; height: 6px; border-radius: 50%; background: #6fc69c; }
 
 .tool-rail { position: relative; z-index: 80; grid-area: tools; display: flex; flex-direction: column; align-items: center; gap: 4px; min-height: 0; overflow-x: hidden; overflow-y: auto; overscroll-behavior-y: contain; scrollbar-width: thin; padding: 10px 0; background: #171b24; border-right: 1px solid var(--line); }
 .tool-rail.is-component-studio {
@@ -395,7 +394,7 @@ button:focus-visible, input:focus-visible, textarea:focus-visible { outline: 2px
   position: absolute;
   top: 56px;
   bottom: 0;
-  z-index: 70;
+  z-index: var(--z-side-panel);
   display: flex;
   flex-direction: column;
   min-width: 0;

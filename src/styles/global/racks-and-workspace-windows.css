@@ -180,10 +180,9 @@
 
 .app-shell { overflow: visible; isolation: isolate; }
 
-/* Workspace depth contract: chrome stays above all docked and floating panels. */
+/* Workspace depth contract: side panels and racks are distinct overlay layers.
+   Their levels stay above every window; the application chrome stays above all. */
 .tool-rail { position: relative; z-index: var(--z-application-toolbar); }
-.layers-panel { z-index: 70; }
-.inspector-panel { z-index: 75; }
 
 .workspace {
   grid-area: workspace;

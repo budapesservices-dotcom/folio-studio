@@ -37,7 +37,7 @@ function expectInsideViewport(layout: WindowLayout, viewport: WindowViewport) {
   expect(layout.size.height).toBeGreaterThanOrEqual(1);
   expect(layout.position.x + layout.size.width).toBeLessThanOrEqual(viewport.width);
   expect(layout.position.y + layout.size.height).toBeLessThanOrEqual(
-    viewport.height - Math.min(WINDOW_CHROME.footer, Math.max(0, viewport.height - WINDOW_CHROME.header - 1)),
+    viewport.height,
   );
 }
 
@@ -59,7 +59,8 @@ describe('Window layering policy', () => {
       ...WINDOW_ORDER.map((id) => getWindowZIndex(WINDOW_ORDER, id)),
     );
 
-    expect(topWorkspaceWindow).toBeLessThan(WINDOW_LAYERING.componentRack);
+    expect(topWorkspaceWindow).toBeLessThan(WINDOW_LAYERING.sidePanel);
+    expect(WINDOW_LAYERING.sidePanel).toBeLessThan(WINDOW_LAYERING.componentRack);
     expect(WINDOW_LAYERING.componentRack).toBeLessThan(WINDOW_LAYERING.applicationToolbar);
     expect(WINDOW_LAYERING.toolRail).toBe(WINDOW_LAYERING.applicationToolbar);
     expect(WINDOW_LAYERING.menuOverlay).toBeGreaterThan(WINDOW_LAYERING.applicationToolbar);
@@ -78,7 +79,7 @@ describe('Window layering policy', () => {
       [...WINDOW_ORDER],
     );
     expect(Math.max(...focused.map((id) => getWindowZIndex(focused, id))))
-      .toBeLessThan(WINDOW_LAYERING.componentRack);
+      .toBeLessThan(WINDOW_LAYERING.sidePanel);
   });
 });
 
@@ -122,7 +123,8 @@ describe('Workspace window and panel identity', () => {
       [] as WorkspaceStackTarget[],
     );
     const highest = Math.max(...focused.map((id) => getWindowZIndex(focused, id)));
-    expect(highest).toBeLessThan(WINDOW_LAYERING.componentRack);
+    expect(highest).toBeLessThan(WINDOW_LAYERING.sidePanel);
+    expect(WINDOW_LAYERING.sidePanel).toBeLessThan(WINDOW_LAYERING.componentRack);
     expect(WINDOW_LAYERING.componentRack).toBeLessThan(WINDOW_LAYERING.applicationToolbar);
     expect(WINDOW_LAYERING.applicationToolbar).toBeLessThan(WINDOW_LAYERING.menuOverlay);
     expect(WINDOW_LAYERING.menuOverlay).toBeLessThan(WINDOW_LAYERING.contextMenu);
@@ -156,7 +158,7 @@ describe('Window focus and stacking order', () => {
     expect(getWindowZIndex(['main-canvas'], 'component-canvas', Number.POSITIVE_INFINITY))
       .toBe(WINDOW_LAYERING.floatingWindowBase);
     expect(getWindowZIndex(['main-canvas'], 'component-canvas', -1_000_000))
-      .toBeGreaterThanOrEqual(WINDOW_LAYERING.sidePanel);
+      .toBeGreaterThanOrEqual(WINDOW_LAYERING.floatingWindowBase);
     const allTargets = [
       ...getWorkspaceWindowIds(),
       ...getWorkspacePanelIds(),
@@ -166,7 +168,7 @@ describe('Window focus and stacking order', () => {
       [] as WorkspaceStackTarget[],
     );
     expect(Math.max(...focused.map((id) => getWindowZIndex(focused, id, 1_000_000))))
-      .toBeLessThan(WINDOW_LAYERING.componentRack);
+      .toBeLessThan(WINDOW_LAYERING.sidePanel);
   });
 });
 
@@ -202,7 +204,7 @@ describe('Default workspace layouts', () => {
     for (const layout of Object.values(layouts)) expectInsideViewport(layout, viewport);
     expect(layouts['main-canvas'].size.width).toBeLessThanOrEqual(viewport.width);
     expect(layouts['component-canvas'].size.height)
-      .toBeLessThanOrEqual(viewport.height - WINDOW_CHROME.header - WINDOW_CHROME.footer);
+      .toBeLessThanOrEqual(viewport.height - WINDOW_CHROME.header);
   });
 
   it('keeps a recoverable usable window on extremely small viewports below nominal minimums', () => {
@@ -210,7 +212,7 @@ describe('Default workspace layouts', () => {
     const layouts = getDefaultWindowLayouts(viewport);
     for (const layout of Object.values(layouts)) expectInsideViewport(layout, viewport);
     expect(layouts['main-canvas'].size.width).toBe(240);
-    expect(layouts['main-canvas'].size.height).toBe(97);
+    expect(layouts['main-canvas'].size.height).toBe(124);
   });
 });
 
@@ -221,7 +223,7 @@ describe('Saved geometry recovery and dragging', () => {
       DESKTOP,
     );
     expect(recovered.size.width).toBeLessThanOrEqual(DESKTOP.width);
-    expect(recovered.size.height).toBeLessThanOrEqual(DESKTOP.height - WINDOW_CHROME.header - WINDOW_CHROME.footer);
+    expect(recovered.size.height).toBeLessThanOrEqual(DESKTOP.height - WINDOW_CHROME.header);
     expectInsideViewport(recovered, DESKTOP);
   });
 

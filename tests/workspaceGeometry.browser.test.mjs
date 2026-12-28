@@ -153,17 +153,17 @@ describe('Workspace Rack keyboard focus and compact geometry (Chromium)', () => 
       expect(actual.window.left).toBeGreaterThanOrEqual(0);
       expect(actual.window.top).toBeGreaterThanOrEqual(WINDOW_CHROME.header);
       expect(actual.window.right).toBeLessThanOrEqual(actual.shell.width);
-      expect(actual.window.bottom).toBeLessThanOrEqual(actual.shell.height - WINDOW_CHROME.footer);
+      expect(actual.window.bottom).toBeLessThanOrEqual(actual.shell.height);
       expect(actual.window.width).toBeCloseTo(expected.size.width, 1);
       expect(actual.window.height).toBeCloseTo(expected.size.height, 1);
       for (const rack of [actual.pages, actual.components]) {
         expect(rack.left).toBeGreaterThanOrEqual(0);
         expect(rack.top).toBeGreaterThanOrEqual(WINDOW_CHROME.header);
         expect(rack.right).toBeLessThanOrEqual(actual.shell.width);
-        expect(rack.bottom).toBeLessThanOrEqual(actual.shell.height - WINDOW_CHROME.footer);
+        expect(rack.bottom).toBeLessThanOrEqual(actual.shell.height);
         expect(rack.width).toBeLessThanOrEqual(actual.shell.width);
         expect(rack.height).toBeLessThanOrEqual(
-          actual.shell.height - WINDOW_CHROME.header - WINDOW_CHROME.footer,
+          actual.shell.height - WINDOW_CHROME.header,
         );
         expect(rack.listOverflowY).toBe('auto');
         expect(rack.listScrollHeight).toBeGreaterThan(rack.listClientHeight);

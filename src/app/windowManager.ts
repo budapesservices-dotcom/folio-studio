@@ -13,20 +13,20 @@ export interface WindowSize { width: number; height: number }
 export interface WindowLayout { position: WindowPosition; size: WindowSize }
 export interface WindowViewport { width: number; height: number }
 
-/** Workspace windows stay below the application toolbar and use the full remaining height. */
-export const WINDOW_CHROME = { header: 56, footer: 0 } as const;
+/** Workspace windows start below the toolbar and extend to the app-shell bottom. */
+export const WINDOW_CHROME = { header: 56 } as const;
 
 /**
- * Explicit stacking contract. Workspace window z-index values occupy a bounded
- * band below Component Rack; application chrome remains above both.
+ * Explicit stacking contract. Workspace windows occupy a bounded band below
+ * side panels; racks sit above side panels and application chrome stays above both.
  *
  * Keep these values in sync with the CSS custom properties in global.css.
  */
 export const WINDOW_LAYERING = {
   dockedWorkspace: 10,
-  sidePanel: 70,
   floatingWindowBase: 120,
-  componentRack: 300,
+  sidePanel: 320,
+  componentRack: 400,
   applicationToolbar: 1200,
   toolRail: 1200,
   menuOverlay: 1400,
@@ -66,7 +66,8 @@ function normalizeViewport(viewport: WindowViewport): WindowViewport {
 
 function getUsableVerticalBounds(viewport: WindowViewport) {
   const top = Math.min(WINDOW_CHROME.header, Math.max(0, viewport.height - 1));
-  const bottom = Math.min(WINDOW_CHROME.footer, Math.max(0, viewport.height - top - 1));
+  // No persistent footer or status-bar region is reserved by the workspace shell.
+  const bottom = 0;
   return {
     top,
     bottom,
@@ -116,8 +117,8 @@ export function getWindowZIndex(
 ): number {
   const normalizedOrder = normalizeStackOrder(order);
   const index = normalizedOrder.indexOf(normalizeStackTarget(id));
-  const minimumBase = WINDOW_LAYERING.sidePanel;
-  const maximumBase = WINDOW_LAYERING.componentRack - MAX_STACK_TARGET_COUNT;
+  const minimumBase = WINDOW_LAYERING.floatingWindowBase;
+  const maximumBase = WINDOW_LAYERING.sidePanel - MAX_STACK_TARGET_COUNT;
   const safeBase = clamp(
     Math.floor(finiteOr(base, WINDOW_LAYERING.floatingWindowBase)),
     minimumBase,
@@ -148,7 +149,7 @@ export function clampWindowPosition(
  *
  * Invalid values fall back to a visible default, windows are reduced when the
  * viewport is smaller than their nominal minimum, and the complete window is
- * kept between the toolbar and statusbar whenever the viewport permits it.
+ * kept between the toolbar and the shell's bottom edge whenever the viewport permits it.
  */
 export function recoverWindowLayout(
   layout: WindowLayout,

@@ -152,11 +152,30 @@ async function assertPrototypeToggleKeepsArtboardAnchor(browser, workspace) {
 async function assertStableArtboardCenterAcrossSidebars(browser, workspace) {
   const initial = await readArtboardCenter(browser, workspace);
   expect(initial, workspace + ' artboard should be mounted before sidebar checks').not.toBeNull();
-  const panelLayout = await browser.evaluate(`() => ({
-    layers: getComputedStyle(document.querySelector('.layers-panel')).position,
-    inspector: getComputedStyle(document.querySelector('.inspector-panel')).position,
+  const canvasSelector = JSON.stringify(
+    `[data-window-id="${workspace === 'main' ? 'main-canvas' : 'component-canvas'}"]`,
+  );
+  const panelLayout = await browser.evaluate(`(() => {
+    const canvas = document.querySelector(${canvasSelector});
+    const layers = document.querySelector('.layers-panel');
+    const inspector = document.querySelector('.inspector-panel');
+    if (!canvas || !layers || !inspector) {
+      throw new Error('Canvas window or overlay panel is missing from the workspace DOM');
+    }
+    return {
+      layersPosition: getComputedStyle(layers).position,
+      inspectorPosition: getComputedStyle(inspector).position,
+      layersZ: Number(getComputedStyle(layers).zIndex),
+      inspectorZ: Number(getComputedStyle(inspector).zIndex),
+      canvasZ: Number(getComputedStyle(canvas).zIndex),
+      legacyStatusBarMounted: Boolean(document.querySelector('.statusbar')),
+    };
   })()`);
-  expect(panelLayout).toEqual({ layers: 'absolute', inspector: 'absolute' });
+  expect(panelLayout.layersPosition).toBe('absolute');
+  expect(panelLayout.inspectorPosition).toBe('absolute');
+  expect(panelLayout.layersZ).toBeGreaterThan(panelLayout.canvasZ);
+  expect(panelLayout.inspectorZ).toBeGreaterThan(panelLayout.canvasZ);
+  expect(panelLayout.legacyStatusBarMounted).toBe(false);
 
   for (const [label, selector] of [
     ['Layers', '.global-panel-toggle[aria-label="Show or hide Layers sidebar"]'],
