@@ -164,6 +164,7 @@ function PrototypeCanvasVisibilityPortal({
   return createPortal(
     <div
       class="prototype-canvas-toggle-portal"
+      data-testid="prototype-canvas-toggle-portal"
       data-window-id={windowId}
       style={{ left: position.left + 'px', top: position.top + 'px' }}
     >
