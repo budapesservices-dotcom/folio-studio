@@ -1,5 +1,4 @@
-import { createPortal, lazy, Suspense } from 'preact/compat';
-import { useLayoutEffect, useState } from 'preact/hooks';
+import { lazy, Suspense } from 'preact/compat';
 import type { EditorTarget } from '../editorContext';
 import type { FolioDocument, FolioProject } from '../../core/document/types';
 import type { MainCanvasCommandClient } from '../mainCanvasCommandClient';
@@ -32,16 +31,7 @@ export interface PrototypeCanvasOverlayCameraProps {
 export function PrototypeCanvasOverlay(
   props: PrototypeCanvasOverlayProps & PrototypeCanvasOverlayCameraProps,
 ) {
-  const [portalTarget, setPortalTarget] = useState<HTMLElement | null>(null);
-
-  useLayoutEffect(() => {
-    const appShell = document.querySelector<HTMLElement>('.app-shell');
-    if (appShell) setPortalTarget(appShell);
-  }, []);
-
-  if (!portalTarget) return null;
-
-  return createPortal(
+  return (
     <div class="prototype-canvas-overlay-host" data-testid="prototype-canvas-overlay-host">
       <Suspense fallback={<div class="prototype-canvas-loading" role="status">Loading Prototype Canvas…</div>}>
         <LazyPrototypeCanvasPhase2Host
@@ -60,7 +50,6 @@ export function PrototypeCanvasOverlay(
           onZoomChange={props.onZoomChange}
         />
       </Suspense>
-    </div>,
-    portalTarget,
+    </div>
   );
 }

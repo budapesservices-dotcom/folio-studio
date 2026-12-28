@@ -212,7 +212,7 @@ describe('Default workspace layouts', () => {
     const layouts = getDefaultWindowLayouts(viewport);
     for (const layout of Object.values(layouts)) expectInsideViewport(layout, viewport);
     expect(layouts['main-canvas'].size.width).toBe(240);
-    expect(layouts['main-canvas'].size.height).toBe(124);
+    expect(layouts['main-canvas'].size.height).toBe(118);
   });
 });
 
@@ -278,14 +278,14 @@ describe('Resize constraints', () => {
   it('clamps resize values to adaptive minimum dimensions on a viewport smaller than nominal minimums', () => {
     const viewport = { width: 240, height: 180 };
     const result = resizeWindowFromPointer(
-      { x: 0, y: 56 },
-      { width: 240, height: 124 },
+      { x: 0, y: WINDOW_CHROME.header },
+      { width: 240, height: 118 },
       'se',
       1000,
       1000,
       viewport,
     );
-    expect(result.size).toEqual({ width: 240, height: 124 });
+    expect(result.size).toEqual({ width: 240, height: 118 });
     expectInsideViewport(result, viewport);
   });
 

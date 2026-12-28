@@ -185,12 +185,12 @@ describe('Workspace Rack keyboard focus and compact geometry (Chromium)', () => 
 
     const compact = result.geometry.find(({ viewport }) => viewport.width === 240);
     expect(compact.actual.shell).toEqual({ width: 240, height: 180 });
-    expect(compact.actual.pages.height).toBe(124);
-    expect(compact.actual.components.height).toBe(124);
+    expect(compact.actual.pages.height).toBe(118);
+    expect(compact.actual.components.height).toBe(118);
     const medium = result.geometry.find(({ viewport }) => viewport.width === 360);
     expect(medium.actual.shell).toEqual({ width: 360, height: 280 });
-    expect(medium.actual.pages.height).toBe(224);
-    expect(medium.actual.components.height).toBe(224);
+    expect(medium.actual.pages.height).toBe(218);
+    expect(medium.actual.components.height).toBe(218);
 
     const appAcceptance = result.appAcceptance;
     expect(appAcceptance.counts.pages).toBeGreaterThanOrEqual(13);
@@ -212,9 +212,9 @@ describe('Workspace Rack keyboard focus and compact geometry (Chromium)', () => 
       for (const rack of actual.racks) {
         expect(rack.rect.left).toBeGreaterThanOrEqual(0);
         expect(rack.rect.right).toBeLessThanOrEqual(size.width);
-        expect(rack.rect.top).toBeGreaterThanOrEqual(56);
+        expect(rack.rect.top).toBeGreaterThanOrEqual(WINDOW_CHROME.header);
         expect(rack.rect.bottom).toBeLessThanOrEqual(size.height);
-        expect(rack.rect.height).toBeLessThanOrEqual(size.height - 56);
+        expect(rack.rect.height).toBeLessThanOrEqual(size.height - WINDOW_CHROME.header);
       }
     }
   }, 180000);
@@ -680,7 +680,7 @@ async function runAppAcceptance(browser) {
     expect(afterResize.width).toBeCloseTo(resizeStart.before.width + 45, 0);
     expect(afterResize.height).toBeCloseTo(resizeStart.before.height + 35, 0);
     expect(afterResize.x).toBeGreaterThanOrEqual(0);
-    expect(afterResize.y).toBeGreaterThanOrEqual(56);
+    expect(afterResize.y).toBeGreaterThanOrEqual(WINDOW_CHROME.header);
     expect(afterResize.right).toBeLessThanOrEqual(1280);
     expect(afterResize.bottom).toBeLessThanOrEqual(800);
 
@@ -748,7 +748,7 @@ async function runAppAcceptance(browser) {
       'return {x:r.left,y:r.top,right:r.right-s.left,bottom:r.bottom-s.top,width:r.width,height:r.height}; })()',
     );
     expect(afterViewportResize.x).toBeGreaterThanOrEqual(0);
-    expect(afterViewportResize.y).toBeGreaterThanOrEqual(56);
+    expect(afterViewportResize.y).toBeGreaterThanOrEqual(WINDOW_CHROME.header);
     expect(afterViewportResize.right).toBeLessThanOrEqual(1120);
     expect(afterViewportResize.bottom).toBeLessThanOrEqual(740);
     await browser.setViewport({ width: 1280, height: 800 });
