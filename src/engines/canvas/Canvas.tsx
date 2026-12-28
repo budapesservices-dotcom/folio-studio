@@ -31,6 +31,7 @@ import {
   type CanvasToolPointerInput,
   type CanvasToolSession,
   type CanvasToolTransition,
+  isCanvasToolSessionOwnedByTool,
 } from './tools/types';
 import { StudioContextMenu } from '../../shared/ui/StudioContextMenu';
 import { getPrototypeNodePathDelta } from './canvasTypes';
@@ -1460,7 +1461,15 @@ export function Canvas({
         event.preventDefault();
         return;
       }
-      if (toolSessionRef.current) {
+      const activeSession = toolSessionRef.current;
+      const ownsActiveDraft = isCanvasToolSessionOwnedByTool(activeSession, activeTool.id);
+      if (activeSession && !ownsActiveDraft) {
+        // A stale Pen/Curvature draft is owned by its originating handler. Do not
+        // let another tool's generic Escape fallback discard that foreign session.
+        event.preventDefault();
+        return;
+      }
+      if (activeSession) {
         const transition = activeTool.onKeyDown({
           key: event.key,
           code: event.code,
@@ -1470,7 +1479,9 @@ export function Canvas({
           altKey: event.altKey,
         }, createToolContext());
         applyToolTransition(transition, undefined, undefined, event);
-        if (toolSessionRef.current !== null) {
+        const remainingSession = toolSessionRef.current;
+        const ownsRemainingDraft = isCanvasToolSessionOwnedByTool(remainingSession, activeTool.id);
+        if (remainingSession !== null && ownsRemainingDraft) {
           updateToolSession(null);
           updatePreview(null);
           setPreviewCreateNodes(null);
@@ -1663,7 +1674,11 @@ export function Canvas({
               : undefined}
             data-height-mode={pageHeightMetrics.mode}
             data-tool-session-kind={toolSession?.kind ?? 'idle'}
-            data-tool-session-mode={toolSession?.kind === 'select-transform' ? toolSession.mode : undefined}
+            data-tool-session-mode={
+              toolSession?.kind === 'pen-draft' || toolSession?.kind === 'select-transform'
+                ? toolSession.mode
+                : undefined
+            }
             data-tool-session-node-ids={toolSession?.kind === 'select-transform' ? toolSession.ids.join(',') : undefined}
             data-preview-node-ids={previewNodes?.map((node) => node.id).join(',') ?? ''}
             data-guide-count={guides.length}

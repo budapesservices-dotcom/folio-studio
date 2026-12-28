@@ -112,7 +112,7 @@ async function startDisposableApp() {
     );
     await waitForApp(
       browser,
-      'document.querySelector(".statusbar .status-right")?.classList.contains("save-saved")',
+      'document.querySelector(".app-shell")?.getAttribute("data-save-status")==="saved"',
       'initial Main Canvas project autosave',
     );
     return { vite, browser, fixtureDirectory, origin: vite.url };

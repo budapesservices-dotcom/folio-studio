@@ -250,6 +250,14 @@ export type CanvasToolSession =
   | ShapeBuilderSession
   | MeasureSession;
 
+/** True when the current tool owns a shared Pen/Curvature draft session. */
+export function isCanvasToolSessionOwnedByTool(
+  session: CanvasToolSession | null | undefined,
+  toolId: CanvasToolId,
+): boolean {
+  return session?.kind !== 'pen-draft' || session.mode === toolId;
+}
+
 export interface CanvasToolContext {
   document: FolioDocument;
   canvasNodes: DesignNode[];

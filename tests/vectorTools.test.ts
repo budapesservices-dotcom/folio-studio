@@ -39,6 +39,7 @@ import {
 import { getStudioTool, studioToolRegistry } from './support/studioToolRegistry';
 import {
   DEFAULT_CANVAS_TOOL_OPTIONS,
+  isCanvasToolSessionOwnedByTool,
   type CanvasToolContext,
   type CanvasToolPointerInput,
 } from '../src/engines/canvas/tools/types';
@@ -747,5 +748,204 @@ describe('Document Validation & Native Command v1 Compatibility for Frame & Path
     const activeNodes = store.getSnapshot().editorState.project.pages[0].document.nodes;
     const savedStar = activeNodes.find((n) => n.id === star.id) as PathNode | undefined;
     expect(savedStar?.width).toBe(180);
+  });
+});
+
+
+describe('Curvature Tool interaction and draft isolation', () => {
+  const pen = getStudioTool('pen');
+  const curvature = getStudioTool('curvature');
+  const key = (value: string) => ({
+    key: value,
+    code: value === ' ' ? 'Space' : value,
+    shiftKey: false,
+    ctrlKey: false,
+    metaKey: false,
+    altKey: false,
+  });
+
+  function addCurvaturePoint(
+    session: CanvasToolContext['session'],
+    point: { x: number; y: number },
+    overrides: Partial<CanvasToolPointerInput> = {},
+    workspace: 'main' | 'component' = 'main',
+  ) {
+    return curvature.onPointerDown(
+      makePointer({ point, ...overrides }),
+      makeContext([], [], { workspace, session }),
+    );
+  }
+
+  it('keeps Alt-clicked anchors sharp while neighboring anchors remain smooth', () => {
+    let session = addCurvaturePoint(null, { x: 10, y: 10 }).session ?? null;
+    session = addCurvaturePoint(session, { x: 90, y: 20 }, { altKey: true }).session ?? null;
+    session = addCurvaturePoint(session, { x: 150, y: 100 }).session ?? null;
+
+    expect(session?.kind).toBe('pen-draft');
+    if (!session || session.kind !== 'pen-draft' || session.mode !== 'curvature') {
+      throw new Error('Expected an active Curvature draft.');
+    }
+    expect(session.rawCurvaturePoints?.[1]).toMatchObject({ x: 90, y: 20, corner: true });
+    expect(session.points[1].pointType).toBe('corner');
+    expect(session.points[1].handleIn).toBeUndefined();
+    expect(session.points[1].handleOut).toBeUndefined();
+    expect(session.points[2].pointType).toBe('smooth');
+  });
+
+  it('snaps clicked points to the nearest 45-degree ray from the previous point', () => {
+    let session = addCurvaturePoint(null, { x: 10, y: 10 }).session ?? null;
+    const rawTarget = { x: 50, y: 20 };
+    const transition = addCurvaturePoint(session, rawTarget, { shiftKey: true });
+    session = transition.session ?? null;
+
+    expect(session?.kind).toBe('pen-draft');
+    if (!session || session.kind !== 'pen-draft' || session.mode !== 'curvature') {
+      throw new Error('Expected an active Curvature draft.');
+    }
+    const distance = Math.hypot(rawTarget.x - 10, rawTarget.y - 10);
+    const angle = Math.round(Math.atan2(10, 40) / (Math.PI / 4)) * (Math.PI / 4);
+    expect(session.rawCurvaturePoints?.[1]?.x).toBeCloseTo(Math.round((10 + Math.cos(angle) * distance) * 100) / 100, 2);
+    expect(session.rawCurvaturePoints?.[1]?.y).toBeCloseTo(Math.round((10 + Math.sin(angle) * distance) * 100) / 100, 2);
+  });
+
+  it('updates live previewPoints to the current pointer target, including Shift snapping', () => {
+    let session = addCurvaturePoint(null, { x: 20, y: 20 }, {}, 'component').session ?? null;
+    session = addCurvaturePoint(session, { x: 80, y: 20 }, {}, 'component').session ?? null;
+    const move = curvature.onPointerMove(
+      makePointer({ point: { x: 110, y: 50 }, shiftKey: true }),
+      makeContext([], [], { workspace: 'component', session }),
+    );
+    const nextSession = move.session ?? null;
+    const overlay = curvature.renderOverlay(
+      makeContext([], [], { workspace: 'component', session: nextSession }),
+    );
+
+    expect(overlay?.kind).toBe('pen-draft');
+    if (!overlay || overlay.kind !== 'pen-draft') throw new Error('Expected a Curvature preview overlay.');
+    expect(overlay.previewPoints).toBeDefined();
+    const previewTarget = overlay.previewPoints?.[overlay.previewPoints.length - 1];
+    expect(previewTarget?.x).toBeCloseTo(110, 0);
+    expect(previewTarget?.y).toBeCloseTo(50, 0);
+    expect(overlay.cursor).toEqual({ x: 110, y: 50 });
+  });
+
+  it('closes a Curvature path with closed Bezier geometry and the configured fill', () => {
+    let session = addCurvaturePoint(null, { x: 20, y: 20 }).session ?? null;
+    session = addCurvaturePoint(session, { x: 120, y: 20 }).session ?? null;
+    session = addCurvaturePoint(session, { x: 90, y: 120 }).session ?? null;
+    const previewMove = curvature.onPointerMove(
+      makePointer({ point: { x: 21, y: 21 } }),
+      makeContext([], [], { workspace: 'main', session }),
+    );
+    session = previewMove.session ?? null;
+    const overlay = curvature.renderOverlay(makeContext([], [], { workspace: 'main', session }));
+    expect(overlay?.kind).toBe('pen-draft');
+    if (!overlay || overlay.kind !== 'pen-draft') throw new Error('Expected a closing preview.');
+    expect(overlay.closedPreview).toBe(true);
+    expect(overlay.previewPoints?.length).toBe(3);
+
+    const closed = addCurvaturePoint(session, { x: 21, y: 21 });
+    expect(closed.createNodes).toHaveLength(1);
+    const path = closed.createNodes?.[0] as PathNode;
+    expect(path.pathKind).toBe('curvature');
+    expect(path.closed).toBe(true);
+    expect(path.points).toHaveLength(3);
+    expect(path.style.fill).toBe(DEFAULT_CANVAS_TOOL_OPTIONS.fillColor);
+    expect(path.points.some((point) => point.handleIn || point.handleOut)).toBe(true);
+    expect(serializePathPointsToSvgD(path.points, path.closed)).toMatch(/Z$/);
+  });
+
+  it('commits a double-clicked open path without appending the double-click target', () => {
+    let session = addCurvaturePoint(null, { x: 15, y: 15 }).session ?? null;
+    session = addCurvaturePoint(session, { x: 75, y: 35 }).session ?? null;
+    const committed = addCurvaturePoint(
+      session,
+      { x: 140, y: 90 },
+      { detail: 2 },
+    );
+
+    expect(committed.createNodes).toHaveLength(1);
+    const path = committed.createNodes?.[0] as PathNode;
+    expect(path.pathKind).toBe('curvature');
+    expect(path.closed).toBe(false);
+    expect(path.points).toHaveLength(2);
+    expect(path.points.some((point) => point.x === 140 && point.y === 90)).toBe(false);
+    expect(path.style.fill).toBe('none');
+  });
+
+  it.each(['Backspace', 'Delete'])('removes exactly one last Curvature point with %s', (pressedKey) => {
+    let session = addCurvaturePoint(null, { x: 10, y: 10 }).session ?? null;
+    session = addCurvaturePoint(session, { x: 70, y: 20 }).session ?? null;
+    session = addCurvaturePoint(session, { x: 120, y: 90 }).session ?? null;
+    const transition = curvature.onKeyDown(key(pressedKey), makeContext([], [], { session }));
+    const reduced = transition.session;
+
+    expect(reduced?.kind).toBe('pen-draft');
+    if (!reduced || reduced.kind !== 'pen-draft' || reduced.mode !== 'curvature') {
+      throw new Error('Expected Curvature to keep its reduced draft.');
+    }
+    expect(reduced.rawCurvaturePoints).toHaveLength(2);
+    expect(reduced.rawCurvaturePoints?.[1]).toMatchObject({ x: 70, y: 20 });
+    expect(reduced.points).toHaveLength(2);
+    expect(transition.preventDefault).toBe(true);
+  });
+
+  it('clears only its own Curvature draft on Escape and pointercancel', () => {
+    let session = addCurvaturePoint(null, { x: 10, y: 10 }).session ?? null;
+    session = addCurvaturePoint(session, { x: 70, y: 20 }).session ?? null;
+    const context = makeContext([], [], { session });
+    const escape = curvature.onKeyDown(key('Escape'), context);
+    const cancel = curvature.onPointerCancel(makePointer(), context);
+
+    expect(escape.session).toBeNull();
+    expect(escape.previewNodes).toBeNull();
+    expect(escape.previewCreateNodes).toBeNull();
+    expect(cancel.session).toBeNull();
+    expect(cancel.previewNodes).toBeNull();
+    expect(cancel.previewCreateNodes).toBeNull();
+  });
+
+  it('does not replace, mutate, finalize, or cancel a Pen draft from Curvature', () => {
+    const penSession = pen.onPointerDown(
+      makePointer({ point: { x: 12, y: 18 } }),
+      makeContext([]),
+    ).session ?? null;
+    const foreignContext = makeContext([], [], { session: penSession });
+
+    expect(curvature.onPointerDown(makePointer({ point: { x: 80, y: 90 } }), foreignContext)).toEqual({});
+    expect(curvature.onPointerMove(makePointer({ point: { x: 80, y: 90 } }), foreignContext)).toEqual({});
+    expect(curvature.onPointerCancel(makePointer(), foreignContext)).toEqual({});
+    expect(curvature.onKeyDown(key('Enter'), foreignContext)).toEqual({});
+    expect(curvature.onKeyDown(key('Escape'), foreignContext)).toEqual({});
+    expect(curvature.onKeyDown(key('Backspace'), foreignContext)).toEqual({});
+    expect(curvature.onKeyDown(key('Delete'), foreignContext)).toEqual({});
+    expect(curvature.renderOverlay(foreignContext)).toBeNull();
+    expect(penSession?.kind).toBe('pen-draft');
+    if (!penSession || penSession.kind !== 'pen-draft') throw new Error('Expected Pen draft.');
+    expect(penSession.mode).toBe('pen');
+    expect(penSession.points).toHaveLength(1);
+    expect(isCanvasToolSessionOwnedByTool(penSession, 'pen')).toBe(true);
+    expect(isCanvasToolSessionOwnedByTool(penSession, 'curvature')).toBe(false);
+  });
+
+  it('does not replace, mutate, finalize, or cancel a Curvature draft from Pen', () => {
+    const curvatureSession = addCurvaturePoint(null, { x: 16, y: 22 }).session ?? null;
+    const foreignContext = makeContext([], [], { session: curvatureSession });
+
+    expect(pen.onPointerDown(makePointer({ point: { x: 90, y: 110 }, detail: 2 }), foreignContext)).toEqual({});
+    expect(pen.onPointerMove(makePointer({ point: { x: 90, y: 110 } }), foreignContext)).toEqual({});
+    expect(pen.onPointerUp(makePointer(), foreignContext)).toEqual({});
+    expect(pen.onPointerCancel(makePointer(), foreignContext)).toEqual({});
+    expect(pen.onKeyDown(key('Enter'), foreignContext)).toEqual({});
+    expect(pen.onKeyDown(key('Escape'), foreignContext)).toEqual({});
+    expect(pen.onKeyDown(key('Backspace'), foreignContext)).toEqual({});
+    expect(pen.onKeyDown(key('Delete'), foreignContext)).toEqual({});
+    expect(pen.renderOverlay(foreignContext)).toBeNull();
+    expect(curvatureSession?.kind).toBe('pen-draft');
+    if (!curvatureSession || curvatureSession.kind !== 'pen-draft') throw new Error('Expected Curvature draft.');
+    expect(curvatureSession.mode).toBe('curvature');
+    expect(curvatureSession.rawCurvaturePoints).toHaveLength(1);
+    expect(isCanvasToolSessionOwnedByTool(curvatureSession, 'curvature')).toBe(true);
+    expect(isCanvasToolSessionOwnedByTool(curvatureSession, 'pen')).toBe(false);
   });
 });

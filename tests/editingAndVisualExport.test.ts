@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { createEmptyDocument, createInitialProject } from '../src/core/document/factory';
+import { createEmptyDocument, createInitialProject, createVectorPathNode } from '../src/core/document/factory';
 import type {
   ComponentDefinition,
   DesignNode,
@@ -12,9 +12,12 @@ import {
   buildFrameClipAncestorMap,
   getLayerFrameClipAncestorIds,
 } from '../src/core/document/layers';
-import { convertShapeToPathNode, scalePathNodeGeometry, simplifyPathNode } from '../src/core/document/vector';
+import { convertShapeToPathNode, scalePathNodeGeometry, serializePathPointsToSvgD, simplifyPathNode } from '../src/core/document/vector';
 import { createEditorState, editorReducer } from '../src/app/editorReducer';
 import { createCanonicalEditorStore } from '../src/app/editorStore';
+import { compilePageHtmlCss } from '../src/engines/codegen/htmlCssCompiler';
+import { compileReactProjectFiles } from '../src/engines/codegen/reactCompiler';
+import { parseFlopZipArchive, serializeProjectToFlopZip } from '../src/core/persistence/flopArchive';
 import { createMainCanvasCommandClient } from '../src/app/mainCanvasCommandClient';
 import {
   createVisualExportFilename,
@@ -348,5 +351,111 @@ describe('editing bug fixes, Frame clipContent, atomic undo, and visual SVG expo
     expect(svg).toContain('letter-spacing="1.5"');
     expect(svg).toContain('fill="#10B981"');
     expect(createVisualExportFilename('Landing Hero / v2!', 'png')).toBe('landing-hero-v2.png');
+  });
+
+  it('preserves transformed Curvature geometry through .flop save/open and SVG, HTML, and React exports', async () => {
+    const initial = createVectorPathNode(
+      [
+        {
+          id: 'curvature-export-a',
+          x: 0,
+          y: 20,
+          pointType: 'smooth',
+          handleOut: { x: 24, y: 4 },
+        },
+        {
+          id: 'curvature-export-b',
+          x: 80,
+          y: 20,
+          pointType: 'smooth',
+          handleIn: { x: 56, y: 10 },
+          handleOut: { x: 92, y: 46 },
+        },
+        {
+          id: 'curvature-export-c',
+          x: 50,
+          y: 100,
+          pointType: 'corner',
+          handleIn: { x: 48, y: 82 },
+        },
+      ],
+      {
+        id: 'curvature-export-path',
+        name: 'Curvature Export Path',
+        closed: true,
+        pathKind: 'curvature',
+        fill: '#14B8A6',
+        stroke: '#0F172A',
+        strokeWidth: 3,
+      },
+    );
+
+    // Exercise the actual MainCanvasCommandClient transforms: one geometry-aware
+    // resize, then a native move + rotate transaction on the same PathNode.
+    const project = createInitialProject('Curvature Export Round Trip');
+    const store = createCanonicalEditorStore(createEditorState(project));
+    const client = createMainCanvasCommandClient(store);
+    expect(client.createNodes([initial], 'Create Curvature path').status).toBe('applied');
+
+    const scaled = scalePathNodeGeometry(
+      initial,
+      initial.x + 12,
+      initial.y + 18,
+      initial.width * 1.75,
+      initial.height * 1.5,
+      1.5,
+    );
+    expect(client.transformNodes([scaled], 'Scale Curvature path').status).toBe('applied');
+    const movedAndRotated: PathNode = {
+      ...scaled,
+      x: scaled.x + 26,
+      y: scaled.y + 14,
+      rotation: 27,
+    };
+    expect(client.transformNodes([movedAndRotated], 'Move and rotate Curvature path').status).toBe('applied');
+
+    const transformedProject = store.getSnapshot().editorState.project;
+    const transformedPage = transformedProject.pages[0];
+    const transformed = transformedPage.document.nodes.find((node) => node.id === initial.id) as PathNode;
+
+    expect(transformed.pathKind).toBe('curvature');
+    expect(transformed.x).toBeGreaterThan(initial.x);
+    expect(transformed.y).toBeGreaterThan(initial.y);
+    expect(transformed.rotation).toBe(27);
+    expect(transformed.points.some((point) => point.handleIn || point.handleOut)).toBe(true);
+
+    // Save and reopen the *transformed* project, then use only the restored AST
+    // for downstream SVG, HTML and React export assertions.
+    const flopBytes = await serializeProjectToFlopZip(transformedProject);
+    const reopenedProject = await parseFlopZipArchive(flopBytes);
+    const reopenedPage = reopenedProject.pages.find((candidate) => candidate.id === transformedPage.id);
+    expect(reopenedPage).toBeDefined();
+    const reopenedDocument = reopenedPage!.document;
+    const reopenedPath = reopenedDocument.nodes.find((node) => node.id === initial.id) as PathNode | undefined;
+
+    expect(reopenedPath).toBeDefined();
+    expect(reopenedPath?.pathKind).toBe('curvature');
+    expect(reopenedPath?.closed).toBe(true);
+    expect(reopenedPath?.rotation).toBe(27);
+    expect(reopenedPath?.x).toBe(transformed.x);
+    expect(reopenedPath?.y).toBe(transformed.y);
+    expect(reopenedPath?.style.fill).toBe('#14B8A6');
+    expect(reopenedPath?.style.stroke).toBe('#0F172A');
+    expect(reopenedPath?.points).toEqual(transformed.points);
+
+    const reopenedPathD = serializePathPointsToSvgD(reopenedPath!.points, reopenedPath!.closed);
+    const svg = serializeDocumentToSvgString(reopenedDocument, reopenedProject.components);
+    expect(svg).toContain(reopenedPathD);
+    expect(svg).toContain('fill="#14B8A6"');
+    expect(svg).toContain('rotate(27');
+
+    const html = compilePageHtmlCss(reopenedProject, reopenedPage!).htmlFile.content;
+    expect(html).toContain(reopenedPathD);
+    expect(html).toContain('#14B8A6');
+
+    const reactFiles = compileReactProjectFiles(reopenedProject, reopenedPage!.id);
+    const reactPage = reactFiles.find((file) => file.path.endsWith('.tsx') && file.content.includes(reopenedPathD));
+    expect(reactPage).toBeDefined();
+    expect(reactPage?.content).toContain('#14B8A6');
   });
 });

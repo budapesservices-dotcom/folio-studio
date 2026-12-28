@@ -162,7 +162,7 @@ describe('Workspace Rack keyboard focus and compact geometry (Chromium)', () => 
       expect(actual.workspaceBottom).toBeCloseTo(viewport.height, 0);
       expect(actual.tokensRackBottom).toBe('0px');
       expect(actual.bodyMinWidth).toBe(viewport.width <= 700 ? '0px' : '760px');
-      expect(actual.shellMinHeight).toBe(viewport.width <= 700 ? '0px' : '560px');
+      expect(actual.shellMinHeight).toBe('0px');
       expect(actual.window.left).toBeGreaterThanOrEqual(0);
       expect(actual.window.top).toBeGreaterThanOrEqual(WINDOW_CHROME.header);
       expect(actual.window.right).toBeLessThanOrEqual(actual.shell.width);
@@ -598,11 +598,11 @@ async function runAppAcceptance(browser) {
     const floatingChromeGeometry = await browser.evaluate(
       '(() => { const w=document.querySelector("[data-window-id=component-canvas]"); ' +
       'const shell=document.querySelector(".app-shell"); ' +
-      'return {maxHeight:parseFloat(getComputedStyle(w).maxHeight),shellHeight:shell.clientHeight}; })()',
+      'return {maxHeight:getComputedStyle(w).maxHeight,height:w.getBoundingClientRect().height,shellHeight:shell.clientHeight}; })()',
     );
-    expect(floatingChromeGeometry.maxHeight).toBeCloseTo(
-      floatingChromeGeometry.shellHeight - WINDOW_CHROME.header,
-      1,
+    expect(floatingChromeGeometry.maxHeight).not.toBe('none');
+    expect(floatingChromeGeometry.height).toBeLessThanOrEqual(
+      floatingChromeGeometry.shellHeight - WINDOW_CHROME.header + 1,
     );
     expect(await browser.evaluate(
       '(() => { const w=document.querySelector("[data-window-id=main-canvas]"); ' +

@@ -170,7 +170,10 @@ async function assertPrototypeToggleKeepsArtboardAnchor(browser, workspace) {
   const initial = await readArtboardCenter(browser, workspace);
   expect(initial, workspace + ' artboard should be mounted before Prototype toggle').not.toBeNull();
 
-  const toggle = '[data-testid="prototype-canvas-toggle"]';
+  const windowSelector = workspace === 'main'
+    ? '[data-window-id="main-canvas"]'
+    : '[data-window-id="component-canvas"]';
+  const toggle = windowSelector + ' [data-testid="prototype-canvas-toggle"]';
   await browser.click(toggle);
   await waitFor(browser, '!!document.querySelector("[data-testid=prototype-canvas-panel]")', workspace + ' Prototype Canvas open');
   await waitForStableArtboardCenter(browser, workspace, initial, workspace + ' artboard anchor after opening Prototype Canvas');
