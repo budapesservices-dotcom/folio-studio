@@ -730,3 +730,21 @@
   z-index: 90;
   pointer-events: auto !important;
 }
+
+/* Keep graph connectors and edge inspector controls above the state-card drag
+   surface. These are small but primary interaction targets in shared-camera mode. */
+.prototype-graph-state-drag {
+  position: relative;
+  z-index: 1;
+}
+.prototype-graph-port {
+  z-index: 4;
+  width: 18px;
+  height: 18px;
+  min-height: 18px;
+  top: calc(50% - 9px);
+}
+.prototype-graph-edge-inspector-trigger {
+  z-index: 6;
+  pointer-events: auto !important;
+}
