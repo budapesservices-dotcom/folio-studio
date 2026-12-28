@@ -659,7 +659,7 @@ describe('FOLIO V2.3 — Real Chromium Full Transform E2E (Composition Scale + C
           'initial FOLIO App hydration',
         );
         await waitForCondition(
-          () => Boolean(document.querySelector('.statusbar .status-right')?.classList.contains('save-saved')),
+          () => Boolean(document.querySelector('.app-shell')?.getAttribute('data-test-save-status')==='saved'),
           [],
           'initial autosave ready',
         );
