@@ -291,7 +291,7 @@ export function dispatchPrototypeScopeEvent(options: PrototypeScopeEventDispatch
         // A click/focus selection supersedes an active reversible hover modifier.
         if (bindingMatch.trigger === 'click' || bindingMatch.trigger === 'focus') {
           for (const [key, origin] of hoverMap) {
-            if (origin.kind !== 'hover' || origin.toStateId !== currentStateId) continue;
+            if ((origin.kind !== 'hover' && origin.kind !== 'focus') || origin.toStateId !== currentStateId) continue;
             stableFromStateId = origin.fromStateId;
             hoverMap.delete(key);
             break;
