@@ -229,7 +229,7 @@ describe('Prototype Active Target Inspector — real Chromium', () => {
 
       await browser.click('[data-testid="prototype-flow-toggle"]', { preserveViewportPosition: true });
       await waitFor(browser, '!!document.querySelector("[data-testid=prototype-state-graph]")', 'Flow graph for sourceNodeId transition test');
-      await browser.evaluate('document.querySelector('[data-testid="prototype-graph-edge-inspector-manual-edge"]')?.scrollIntoView({ block: "center", behavior: "instant" })');
+      await browser.evaluate(`document.querySelector('[data-testid="prototype-graph-edge-inspector-manual-edge"]')?.scrollIntoView({ block: "center", behavior: "instant" })`);
       await browser.click('[data-testid="prototype-graph-edge-inspector-manual-edge"]', { preserveViewportPosition: true });
       await waitFor(browser, '!!document.querySelector("[data-testid=prototype-edge-inspector] [data-testid=prototype-source-node-id]")', 'Transition Inspector source node selector');
       await browser.evaluate(`(() => {
