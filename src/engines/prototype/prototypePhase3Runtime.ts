@@ -3,6 +3,7 @@ import type {
   AnimationStateMachine,
   FolioDocument,
   PrototypeMouseTrackingConfig,
+  PrototypeFollowActiveTargetConfig,
   PrototypeScopeAST,
 } from '../../core/document/types';
 import type { PrototypeAnimationBindingRuntimeHandle } from './prototypeAnimationBindingRuntime';
@@ -119,8 +120,9 @@ export function resolvePrototypeActiveTargetNodeId(
   scope: PrototypeScopeAST,
   activeStateId: string,
   nodeIds: ReadonlySet<string>,
+  activeTargetOverride?: string | null,
 ): string | null {
-  const activeTarget = scope.states[activeStateId]?.activeTargetNodeId;
+  const activeTarget = activeTargetOverride ?? scope.states[activeStateId]?.activeTargetNodeId;
   const fallbackTarget = scope.followActiveTarget?.fallbackTargetNodeId;
   const initialTarget = scope.states[scope.initialStateId]?.activeTargetNodeId;
   for (const candidate of [activeTarget, fallbackTarget, initialTarget]) {
@@ -155,6 +157,46 @@ function readSvgBounds(root: SVGSVGElement, element: Element): { x: number; y: n
     y: top,
     width: Math.max(0, Math.max(...xs) - left),
     height: Math.max(0, Math.max(...ys) - top),
+  };
+}
+
+export interface PrototypeFollowerBounds {
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+}
+
+/** Resolve target alignment and fixed-size behavior without reading or mutating DOM. */
+export function resolvePrototypeFollowerBounds(
+  target: PrototypeFollowerBounds,
+  indicatorBase: PrototypeFollowerBounds,
+  config: Pick<PrototypeFollowActiveTargetConfig,
+    'followAxis' | 'anchorX' | 'anchorY' | 'widthMode' | 'heightMode' |
+    'fixedWidth' | 'fixedHeight' | 'offsetX' | 'offsetY'>,
+): PrototypeFollowerBounds {
+  const followAxis = config.followAxis ?? 'xy';
+  const offsetX = config.offsetX ?? 0;
+  const offsetY = config.offsetY ?? 0;
+  const widthMode = config.widthMode ?? 'match';
+  const heightMode = config.heightMode ?? 'match';
+  const width = widthMode === 'fixed' ? (config.fixedWidth ?? indicatorBase.width) : target.width;
+  const height = heightMode === 'fixed' ? (config.fixedHeight ?? indicatorBase.height) : target.height;
+  const anchorX = config.anchorX ?? 'center';
+  const anchorY = config.anchorY ?? 'center';
+  const alignedX = widthMode === 'match'
+    ? target.x
+    : target.x + (anchorX === 'start' ? 0 : anchorX === 'end'
+      ? target.width - width : (target.width - width) / 2);
+  const alignedY = heightMode === 'match'
+    ? target.y
+    : target.y + (anchorY === 'start' ? 0 : anchorY === 'end'
+      ? target.height - height : (target.height - height) / 2);
+  return {
+    x: (followAxis === 'y' ? indicatorBase.x : alignedX) + offsetX,
+    y: (followAxis === 'x' ? indicatorBase.y : alignedY) + offsetY,
+    width,
+    height,
   };
 }
 
@@ -221,6 +263,7 @@ export function attachPrototypePhase3Runtime(
   const mouseConfig = scope.mouseTracking;
   const instancePath = options.instancePath ?? scopeId;
   let activeStateId = options.initialStateId ?? scope.initialStateId;
+  let activeTargetNodeOverride: string | null = null;
   let localStateOverride = options.initialStateId !== undefined;
   let inheritedChannels: Readonly<Record<string, number>> = {};
   let resolvedAncestry: readonly string[] = [];
@@ -304,15 +347,26 @@ export function attachPrototypePhase3Runtime(
     const indicator = findNodeElement(root, indicatorNodeId, componentInstancePath);
     if (!indicator) return;
     const nodeIds = collectScopeNodeIds(root, componentInstancePath);
-    const targetId = resolvePrototypeActiveTargetNodeId(scope, activeStateId, nodeIds);
+    const targetId = resolvePrototypeActiveTargetNodeId(scope, activeStateId, nodeIds, activeTargetNodeOverride);
     const target = targetId ? findNodeElement(root, targetId, componentInstancePath) : null;
     if (!target) {
       publishFollower({ visible: false });
       return;
     }
-    const destination = readSvgBounds(root, target);
-    if (!destination) return;
-    const current = readSvgBounds(root, indicator) ?? destination;
+    const targetBounds = readSvgBounds(root, target);
+    const indicatorBaseBounds = readSvgBounds(root, indicator);
+    if (!targetBounds || !indicatorBaseBounds) return;
+    const destination = resolvePrototypeFollowerBounds(targetBounds, indicatorBaseBounds, follower);
+    const current = readSvgBounds(root, indicator) ?? indicatorBaseBounds;
+    const targetNode = document.nodes.find((node) => node.id === targetId);
+    const targetRadius = targetNode && 'style' in targetNode && typeof targetNode.style.radius === 'number'
+      ? targetNode.style.radius
+      : undefined;
+    const targetShape = target.querySelector('rect, ellipse, path') ?? target;
+    const computedRadius = typeof getComputedStyle === 'function'
+      ? Number.parseFloat(getComputedStyle(targetShape).borderTopLeftRadius)
+      : Number.NaN;
+    const matchedRadius = targetRadius ?? (Number.isFinite(computedRadius) ? computedRadius : undefined);
     tweenSequence += 1;
     const sequence = tweenSequence;
     if (followerFrameId !== null && typeof cancelAnimationFrame === 'function') {
@@ -326,14 +380,24 @@ export function attachPrototypePhase3Runtime(
         ? springProgress(progress, follower.motion.spring)
         : easeProgress(follower.motion.easing, progress);
       const lerp = (from: number, to: number) => from + (to - from) * eased;
+      const x = lerp(current.x, destination.x);
+      const y = lerp(current.y, destination.y);
+      const width = lerp(current.width, destination.width);
+      const height = lerp(current.height, destination.height);
+      const scaleX = width / Math.max(0.0001, indicatorBaseBounds.width);
+      const scaleY = height / Math.max(0.0001, indicatorBaseBounds.height);
       publishFollower({
         visible: true,
-        x: lerp(current.x, destination.x),
-        y: lerp(current.y, destination.y),
-        width: lerp(current.width, destination.width),
-        height: lerp(current.height, destination.height),
-        ...(follower.matchBorderRadius
-          ? { style: { borderRadius: getComputedStyle(target).borderRadius } }
+        transformChannels: {
+          translateX: x + width / 2 - (indicatorBaseBounds.x + indicatorBaseBounds.width / 2),
+          translateY: y + height / 2 - (indicatorBaseBounds.y + indicatorBaseBounds.height / 2),
+          rotate: 0,
+          scaleX,
+          scaleY,
+          uniformScale: Math.abs(scaleX - scaleY) < 0.0005,
+        },
+        ...(follower.matchBorderRadius && matchedRadius !== undefined
+          ? { style: { radius: matchedRadius } }
           : {}),
       });
     };
@@ -631,10 +695,11 @@ export function attachPrototypePhase3Runtime(
   }
 
   return {
-    setActiveStateId(stateId: string) {
+    setActiveStateId(stateId: string, activeTargetNodeId?: string) {
       if (disposed || !scope.states[stateId]) return;
       localStateOverride = true;
       activeStateId = stateId;
+      activeTargetNodeOverride = activeTargetNodeId ?? null;
       animationBindingHandle?.setActiveStateId(stateId);
       updateObservedTarget();
       retargetFollower();
