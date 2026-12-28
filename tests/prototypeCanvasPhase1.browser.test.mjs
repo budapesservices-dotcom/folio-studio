@@ -87,12 +87,15 @@ async function readArtboardCenter(browser, workspace) {
     if (!svg || !scroll || !shell) return null;
     const rect = svg.getBoundingClientRect();
     const viewport = scroll.getBoundingClientRect();
+    const stage = svg.closest('.canvas-stage');
+    const stageRect = stage?.getBoundingClientRect();
     const workspace = svg.closest('.workspace');
     const workspaceRect = workspace?.getBoundingClientRect();
     return {
       x: rect.left + rect.width / 2,
       y: rect.top + rect.height / 2,
       artboard: { left: rect.left, top: rect.top, width: rect.width, height: rect.height },
+      stage: stageRect ? { left: stageRect.left, top: stageRect.top, width: stageRect.width, height: stageRect.height } : null,
       workspace: workspaceRect ? {
         left: workspaceRect.left, top: workspaceRect.top,
         width: workspaceRect.width, height: workspaceRect.height,
@@ -104,6 +107,10 @@ async function readArtboardCenter(browser, workspace) {
         height: viewport.height,
         clientWidth: scroll.clientWidth,
         clientHeight: scroll.clientHeight,
+        scrollLeft: scroll.scrollLeft,
+        scrollTop: scroll.scrollTop,
+        scrollWidth: scroll.scrollWidth,
+        scrollHeight: scroll.scrollHeight,
       },
       gridColumns: getComputedStyle(shell).gridTemplateColumns,
     };
@@ -120,6 +127,7 @@ async function waitForStableArtboardCenter(browser, workspace, snapshot, descrip
       if (!svg || !scroll || !shell) return false;
       const rect = svg.getBoundingClientRect();
       const viewport = scroll.getBoundingClientRect();
+      const stageRect = svg.closest('.canvas-stage')?.getBoundingClientRect();
       const workspaceRect = svg.closest('.workspace')?.getBoundingClientRect();
       const centerStable = Math.hypot(
         rect.left + rect.width / 2 - ${snapshot.x},
@@ -130,6 +138,11 @@ async function waitForStableArtboardCenter(browser, workspace, snapshot, descrip
         Math.abs(rect.top - ${snapshot.artboard.top}) < 0.15 &&
         Math.abs(rect.width - ${snapshot.artboard.width}) < 0.15 &&
         Math.abs(rect.height - ${snapshot.artboard.height}) < 0.15;
+      const stageStable = Boolean(stageRect) &&
+        Math.abs(stageRect.left - ${snapshot.stage.left}) < 0.15 &&
+        Math.abs(stageRect.top - ${snapshot.stage.top}) < 0.15 &&
+        Math.abs(stageRect.width - ${snapshot.stage.width}) < 0.15 &&
+        Math.abs(stageRect.height - ${snapshot.stage.height}) < 0.15;
       const workspaceStable = Boolean(workspaceRect) &&
         Math.abs(workspaceRect.left - ${snapshot.workspace.left}) < 0.15 &&
         Math.abs(workspaceRect.top - ${snapshot.workspace.top}) < 0.15 &&
@@ -141,8 +154,12 @@ async function waitForStableArtboardCenter(browser, workspace, snapshot, descrip
         Math.abs(viewport.width - ${snapshot.viewport.width}) < 0.15 &&
         Math.abs(viewport.height - ${snapshot.viewport.height}) < 0.15 &&
         scroll.clientWidth === ${snapshot.viewport.clientWidth} &&
-        scroll.clientHeight === ${snapshot.viewport.clientHeight};
-      return centerStable && artboardStable && workspaceStable && viewportStable &&
+        scroll.clientHeight === ${snapshot.viewport.clientHeight} &&
+        Math.abs(scroll.scrollLeft - ${snapshot.viewport.scrollLeft}) < 0.15 &&
+        Math.abs(scroll.scrollTop - ${snapshot.viewport.scrollTop}) < 0.15 &&
+        scroll.scrollWidth === ${snapshot.viewport.scrollWidth} &&
+        scroll.scrollHeight === ${snapshot.viewport.scrollHeight};
+      return centerStable && artboardStable && stageStable && workspaceStable && viewportStable &&
         getComputedStyle(shell).gridTemplateColumns === ${JSON.stringify(snapshot.gridColumns)};
     })()`,
     description,
@@ -183,7 +200,9 @@ async function assertStableArtboardCenterAcrossSidebars(browser, workspace) {
     const layers = document.querySelector('.layers-panel');
     const inspector = document.querySelector('.inspector-panel');
     const dock = document.querySelector('[data-testid="prototype-floating-dock"]');
-    if (!canvas || !layers || !inspector || !dock) {
+    const overlayHost = document.querySelector('.prototype-canvas-overlay-host');
+    const shell = document.querySelector('.app-shell');
+    if (!canvas || !layers || !inspector || !dock || !overlayHost || !shell) {
       throw new Error('Canvas window or overlay panel/dock is missing from the workspace DOM');
     }
     return {
@@ -192,7 +211,9 @@ async function assertStableArtboardCenterAcrossSidebars(browser, workspace) {
       layersZ: Number(getComputedStyle(layers).zIndex),
       inspectorZ: Number(getComputedStyle(inspector).zIndex),
       dockZ: Number(getComputedStyle(dock).zIndex),
-      dockPortalIsAppShellChild: dock.parentElement === document.querySelector('.app-shell'),
+      dockPortalIsAppShellChild: dock.parentElement === shell,
+      prototypeOverlayPortalIsAppShellChild: overlayHost.parentElement === shell,
+      prototypeOverlayInsideCanvasScrollArea: Boolean(overlayHost.closest('.canvas-scroll-area')),
       canvasZ: Number(getComputedStyle(canvas).zIndex),
       legacyStatusBarMounted: Boolean(document.querySelector('.statusbar')),
     };
@@ -202,6 +223,8 @@ async function assertStableArtboardCenterAcrossSidebars(browser, workspace) {
   expect(panelLayout.layersZ).toBeGreaterThan(panelLayout.canvasZ);
   expect(panelLayout.inspectorZ).toBeGreaterThan(panelLayout.canvasZ);
   expect(panelLayout.dockPortalIsAppShellChild).toBe(true);
+  expect(panelLayout.prototypeOverlayPortalIsAppShellChild).toBe(true);
+  expect(panelLayout.prototypeOverlayInsideCanvasScrollArea).toBe(false);
   expect(panelLayout.dockZ).toBeGreaterThan(panelLayout.canvasZ);
   expect(panelLayout.legacyStatusBarMounted).toBe(false);
 
