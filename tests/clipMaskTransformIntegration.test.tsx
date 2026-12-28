@@ -368,6 +368,54 @@ describe('Clip Mask + Node Logic Transform Integration', () => {
     ).toBe('translate(40 0)');
   });
 
+  it('emits the animated corner-radius target marker for rounded rect mask bases', () => {
+    const project = createInitialProject('Rounded Rect Mask Radius Target');
+    const page = project.pages[0];
+    const maskBase = {
+      ...createRectNode(0),
+      id: 'rounded-mask-base',
+      name: 'Rounded Mask Base',
+      x: 40,
+      y: 60,
+      width: 120,
+      height: 48,
+      style: {
+        ...createRectNode(0).style,
+        radius: 12,
+      },
+    };
+    const clippedLayer = {
+      ...createRectNode(1),
+      id: 'rounded-mask-clipped',
+      name: 'Rounded Mask Clipped',
+      x: 20,
+      y: 40,
+      width: 180,
+      height: 100,
+      clipMaskBaseId: maskBase.id,
+      clipMaskMode: 'outside' as const,
+    };
+    page.document.nodes = [maskBase, clippedLayer];
+
+    const tree = expandVNodeTree(
+      DocumentArtworkContent({
+        document: page.document,
+        maskPrefix: 'test-rounded-mask-radius',
+      }),
+    );
+    const maskBaseGroup = findVNodes(
+      tree,
+      (v) => v.type === 'g' && v.props?.['data-mask-base-id'] === maskBase.id,
+    )[0];
+    expect(maskBaseGroup).toBeDefined();
+    const radiusTargets = findVNodes(
+      maskBaseGroup,
+      (v) => v.type === 'rect' && v.props?.['data-folio-mask-radius-target'] === 'true',
+    );
+    expect(radiusTargets).toHaveLength(1);
+    expect(radiusTargets[0].props.rx).toBe(12);
+  });
+
   it('1) applies base layer transform in real-time to clipping mask across Main Canvas SVG, Live Preview, and React export', () => {
     const project = createInitialProject('Clip Mask Dynamic Transform');
     const page = project.pages[0];

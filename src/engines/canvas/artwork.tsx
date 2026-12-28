@@ -796,6 +796,7 @@ export function NodeShape({
                     : (node.isContainer ? 'transparent' : 'none'),
                 'fill-opacity': !mask && fills.length === 1 ? resolveFillAttribute(fills[0], node.id, 0, maskPrefix).fillOpacity : undefined,
                 'data-folio-anim-radius-target': !mask && !cornerRadii ? 'true' : undefined,
+                'data-folio-mask-radius-target': mask && !cornerRadii ? 'true' : undefined,
                 'data-folio-anim-fill-target': !mask ? 'true' : undefined,
                 'data-folio-anim-stroke-target': !mask && !node.style.borderSides ? 'true' : undefined,
                 stroke: node.style.borderSides && !mask ? 'none' : (mask ? (node.style.stroke === 'none' ? 'none' : maskFill) : node.style.stroke),
