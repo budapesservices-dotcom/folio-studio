@@ -30,6 +30,7 @@ import type {
 import {
   isPrototypeStateDef,
   isPrototypeFollowActiveTargetConfig,
+  isPrototypeActiveTargetBinding,
   isPrototypeMouseTrackingConfig,
   isPrototypeParentScopeInheritance,
   isPrototypeAnimationBinding,
@@ -75,6 +76,15 @@ export function validatePrototypeScopeUpdatePayload(
     if (!hasOnlyKeys(mutation, ['type', 'config']) ||
         !(mutation.config === null || isPrototypeFollowActiveTargetConfig(mutation.config))) {
       return invalid('INVALID_PAYLOAD', 'The Follow Active Target configuration is malformed.');
+    }
+  } else if (kind === 'scope.active-target-bindings.set') {
+    if (!hasOnlyKeys(mutation, ['type', 'bindings']) ||
+        !(mutation.bindings === null || (
+          Array.isArray(mutation.bindings) &&
+          mutation.bindings.length <= 128 &&
+          mutation.bindings.every(isPrototypeActiveTargetBinding)
+        ))) {
+      return invalid('INVALID_PAYLOAD', 'Active target bindings must be null or a bounded list of valid item-to-state mappings.');
     }
   } else if (kind === 'scope.mouse-tracking.set') {
     if (!hasOnlyKeys(mutation, ['type', 'config']) ||
