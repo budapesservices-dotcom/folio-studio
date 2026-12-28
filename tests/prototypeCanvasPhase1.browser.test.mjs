@@ -80,7 +80,7 @@ async function searchLayer(browser, query) {
 }
 
 async function readArtboardCenter(browser, workspace) {
-  return browser.evaluate(`() => {
+  return browser.evaluate(`(() => {
     const svg = document.querySelector('svg.artboard[data-workspace="${workspace}"]');
     const scroll = svg?.closest('.canvas-scroll-area');
     const shell = document.querySelector('.app-shell');
@@ -100,20 +100,19 @@ async function readArtboardCenter(browser, workspace) {
       },
       gridColumns: getComputedStyle(shell).gridTemplateColumns,
     };
-  }`);
+  })()`);
 }
 
 async function waitForStableArtboardCenter(browser, workspace, snapshot, description) {
   await waitFor(
     browser,
-    `() => {
+    `(() => {
       const svg = document.querySelector('svg.artboard[data-workspace="${workspace}"]');
       const scroll = svg?.closest('.canvas-scroll-area');
       const shell = document.querySelector('.app-shell');
       if (!svg || !scroll || !shell) return false;
       const rect = svg.getBoundingClientRect();
       const viewport = scroll.getBoundingClientRect();
-      const expected = ${JSON.stringify({x:0,y:0,viewport:{left:0,top:0,width:0,height:0,clientWidth:0,clientHeight:0},gridColumns:""})};
       const centerStable = Math.hypot(
         rect.left + rect.width / 2 - ${snapshot.x},
         rect.top + rect.height / 2 - ${snapshot.y},
@@ -127,7 +126,7 @@ async function waitForStableArtboardCenter(browser, workspace, snapshot, descrip
         scroll.clientHeight === ${snapshot.viewport.clientHeight};
       return centerStable && viewportStable &&
         getComputedStyle(shell).gridTemplateColumns === ${JSON.stringify(snapshot.gridColumns)};
-    }`,
+    })()`,
     description,
   );
 }
