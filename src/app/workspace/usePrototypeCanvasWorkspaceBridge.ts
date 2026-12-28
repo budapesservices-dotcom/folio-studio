@@ -65,6 +65,7 @@ function loadPrototypeScopeEventRuntime(): Promise<PrototypeScopeEventRuntime> {
       createPrototypeScopeAnimationTracks: transitionAnimation.createPrototypeScopeAnimationTracks,
       samplePrototypeScopeAnimationTracks: transitionAnimation.samplePrototypeScopeAnimationTracks,
       resolvePrototypeScopeTransition: eventEvaluator.resolvePrototypeScopeTransition,
+      resolvePrototypeActiveTargetBinding: eventEvaluator.resolvePrototypeActiveTargetBinding,
       resolvePrototypeScopeAction: eventEvaluator.resolvePrototypeScopeAction,
       resolvePrototypeScrollTransition: eventEvaluator.resolvePrototypeScrollTransition,
     }));
@@ -597,9 +598,10 @@ export function usePrototypeCanvasWorkspaceBridge({
     runtime: PrototypeScopeEventRuntime,
     instancePath?: string,
     frameDocument?: FolioDocument,
+    activeTargetNodeId?: string,
   ) => {
     currentStateByScopeRef.current.set(scopeId, toStateId);
-    phase3RuntimeByScopeRef.current.get(scopeId)?.setActiveStateId(toStateId);
+    phase3RuntimeByScopeRef.current.get(scopeId)?.setActiveStateId(toStateId, activeTargetNodeId);
     void import('../../engines/prototype/prototypeInteractionBridge').then(({ runPrototypeScopeTransition }) =>
       runPrototypeScopeTransition(
         {
@@ -871,6 +873,7 @@ export function usePrototypeCanvasWorkspaceBridge({
       .filter((entry) => Boolean(entry.component.prototypeScope));
     const rootHasFeatures = Boolean(scope && (
       scope.followActiveTarget ||
+      (scope.activeTargetBindings?.length ?? 0) > 0 ||
       scope.mouseTracking ||
       Object.keys(scope.animationBindings ?? {}).length > 0
     ));
