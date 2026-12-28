@@ -23,6 +23,7 @@
   /* FOLIO workspace layering contract — keep in sync with WINDOW_LAYERING. */
   --z-workspace-window-base: 120;
   --z-side-panel: 320;
+  --z-prototype-dock: 360;
   --z-pages-rack: 400;
   --z-component-rack: 400;
   --z-application-toolbar: 1200;

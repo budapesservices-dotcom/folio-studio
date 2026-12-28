@@ -152,6 +152,11 @@ async function assertPrototypeToggleKeepsArtboardAnchor(browser, workspace) {
 async function assertStableArtboardCenterAcrossSidebars(browser, workspace) {
   const initial = await readArtboardCenter(browser, workspace);
   expect(initial, workspace + ' artboard should be mounted before sidebar checks').not.toBeNull();
+  await waitFor(
+    browser,
+    '!!document.querySelector("[data-testid=prototype-floating-dock]")',
+    workspace + ' Prototype State Dock mount',
+  );
   const canvasSelector = JSON.stringify(
     `[data-window-id="${workspace === 'main' ? 'main-canvas' : 'component-canvas'}"]`,
   );
@@ -159,14 +164,17 @@ async function assertStableArtboardCenterAcrossSidebars(browser, workspace) {
     const canvas = document.querySelector(${canvasSelector});
     const layers = document.querySelector('.layers-panel');
     const inspector = document.querySelector('.inspector-panel');
-    if (!canvas || !layers || !inspector) {
-      throw new Error('Canvas window or overlay panel is missing from the workspace DOM');
+    const dock = document.querySelector('[data-testid="prototype-floating-dock"]');
+    if (!canvas || !layers || !inspector || !dock) {
+      throw new Error('Canvas window or overlay panel/dock is missing from the workspace DOM');
     }
     return {
       layersPosition: getComputedStyle(layers).position,
       inspectorPosition: getComputedStyle(inspector).position,
       layersZ: Number(getComputedStyle(layers).zIndex),
       inspectorZ: Number(getComputedStyle(inspector).zIndex),
+      dockZ: Number(getComputedStyle(dock).zIndex),
+      dockPortalIsAppShellChild: dock.parentElement === document.querySelector('.app-shell'),
       canvasZ: Number(getComputedStyle(canvas).zIndex),
       legacyStatusBarMounted: Boolean(document.querySelector('.statusbar')),
     };
@@ -175,6 +183,8 @@ async function assertStableArtboardCenterAcrossSidebars(browser, workspace) {
   expect(panelLayout.inspectorPosition).toBe('absolute');
   expect(panelLayout.layersZ).toBeGreaterThan(panelLayout.canvasZ);
   expect(panelLayout.inspectorZ).toBeGreaterThan(panelLayout.canvasZ);
+  expect(panelLayout.dockPortalIsAppShellChild).toBe(true);
+  expect(panelLayout.dockZ).toBeGreaterThan(panelLayout.canvasZ);
   expect(panelLayout.legacyStatusBarMounted).toBe(false);
 
   for (const [label, selector] of [
