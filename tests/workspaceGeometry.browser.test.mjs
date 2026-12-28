@@ -579,6 +579,15 @@ async function runAppAcceptance(browser) {
       'shell:!!w?.closest(".app-shell")}; })()',
     );
     expect(floatingWindowReady).toEqual({ floating: 'true', handles: 8, shell: true });
+    const floatingChromeGeometry = await browser.evaluate(
+      '(() => { const w=document.querySelector("[data-window-id=component-canvas]"); ' +
+      'const shell=document.querySelector(".app-shell"); ' +
+      'return {maxHeight:parseFloat(getComputedStyle(w).maxHeight),shellHeight:shell.clientHeight}; })()',
+    );
+    expect(floatingChromeGeometry.maxHeight).toBeCloseTo(
+      floatingChromeGeometry.shellHeight - WINDOW_CHROME.header,
+      1,
+    );
     expect(await browser.evaluate(
       '(() => { const w=document.querySelector("[data-window-id=main-canvas]"); ' +
       'return {floating:w?.getAttribute("data-window-floating"),handles:w?.querySelectorAll("[data-window-resize]").length ?? 0}; })()',
