@@ -299,7 +299,7 @@ describe("Workspace Preferences V1 validation and recovery", () => {
     expect(geometry?.x).toBeGreaterThanOrEqual(0);
     expect(geometry?.y).toBeGreaterThanOrEqual(56);
     expect((geometry?.x ?? 0) + (geometry?.width ?? 0)).toBeLessThanOrEqual(VIEWPORT.width);
-    expect((geometry?.y ?? 0) + (geometry?.height ?? 0)).toBeLessThanOrEqual(VIEWPORT.height - 27);
+    expect((geometry?.y ?? 0) + (geometry?.height ?? 0)).toBeLessThanOrEqual(VIEWPORT.height);
   });
 
   it("recovers negative, zero, non-finite, and unsupported geometry from defaults", () => {

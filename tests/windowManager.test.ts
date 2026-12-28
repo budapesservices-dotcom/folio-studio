@@ -279,13 +279,13 @@ describe('Resize constraints', () => {
     const viewport = { width: 240, height: 180 };
     const result = resizeWindowFromPointer(
       { x: 0, y: 56 },
-      { width: 240, height: 97 },
+      { width: 240, height: 124 },
       'se',
       1000,
       1000,
       viewport,
     );
-    expect(result.size).toEqual({ width: 240, height: 97 });
+    expect(result.size).toEqual({ width: 240, height: 124 });
     expectInsideViewport(result, viewport);
   });
 
