@@ -32,7 +32,7 @@ function createFixture(css) {
     button('component-toggle', 'Components') + button('toolbar-end', 'End toolbar') +
     '</header><nav class="tool-rail"></nav><aside class="layers-panel"></aside>' +
     '<main style="grid-area:workspace"></main><aside class="inspector-panel"></aside>' +
-    '<footer class="statusbar"></footer><div class="workspace canvas-floating" id="floating-window"></div>' +
+    '<div class="workspace canvas-floating" id="floating-window"></div>' +
     '<section id="pages-rack" class="pages-rack-panel" aria-label="Pages Rack">' +
     '<div class="pages-rack-heading"><div class="pages-rack-title"><span class="panel-kicker">PROJECT STRUCTURE</span>' +
     '<strong>Pages</strong><span class="pages-rack-count">18</span></div><div class="pages-rack-actions">' +
@@ -172,12 +172,12 @@ describe('Workspace Rack keyboard focus and compact geometry (Chromium)', () => 
 
     const compact = result.geometry.find(({ viewport }) => viewport.width === 240);
     expect(compact.actual.shell).toEqual({ width: 240, height: 180 });
-    expect(compact.actual.pages.height).toBe(97);
-    expect(compact.actual.components.height).toBe(97);
+    expect(compact.actual.pages.height).toBe(124);
+    expect(compact.actual.components.height).toBe(124);
     const medium = result.geometry.find(({ viewport }) => viewport.width === 360);
     expect(medium.actual.shell).toEqual({ width: 360, height: 280 });
-    expect(medium.actual.pages.height).toBe(197);
-    expect(medium.actual.components.height).toBe(197);
+    expect(medium.actual.pages.height).toBe(224);
+    expect(medium.actual.components.height).toBe(224);
 
     const appAcceptance = result.appAcceptance;
     expect(appAcceptance.counts.pages).toBeGreaterThanOrEqual(13);
@@ -197,8 +197,8 @@ describe('Workspace Rack keyboard focus and compact geometry (Chromium)', () => 
         expect(rack.rect.left).toBeGreaterThanOrEqual(0);
         expect(rack.rect.right).toBeLessThanOrEqual(size.width);
         expect(rack.rect.top).toBeGreaterThanOrEqual(56);
-        expect(rack.rect.bottom).toBeLessThanOrEqual(size.height - 27);
-        expect(rack.rect.height).toBeLessThanOrEqual(size.height - 83);
+        expect(rack.rect.bottom).toBeLessThanOrEqual(size.height);
+        expect(rack.rect.height).toBeLessThanOrEqual(size.height - 56);
       }
     }
   }, 180000);
@@ -657,7 +657,7 @@ async function runAppAcceptance(browser) {
     expect(afterResize.x).toBeGreaterThanOrEqual(0);
     expect(afterResize.y).toBeGreaterThanOrEqual(56);
     expect(afterResize.right).toBeLessThanOrEqual(1280);
-    expect(afterResize.bottom).toBeLessThanOrEqual(800 - 27);
+    expect(afterResize.bottom).toBeLessThanOrEqual(800);
 
     // Exercise every remaining resize edge/corner in the real App. The
     // south-east corner was checked above; each other handle must preserve its
@@ -725,7 +725,7 @@ async function runAppAcceptance(browser) {
     expect(afterViewportResize.x).toBeGreaterThanOrEqual(0);
     expect(afterViewportResize.y).toBeGreaterThanOrEqual(56);
     expect(afterViewportResize.right).toBeLessThanOrEqual(1120);
-    expect(afterViewportResize.bottom).toBeLessThanOrEqual(740 - 27);
+    expect(afterViewportResize.bottom).toBeLessThanOrEqual(740);
     await browser.setViewport({ width: 1280, height: 800 });
     const restoredDesktopWidth = await browser.evaluate(
       'document.querySelector("[data-window-id=component-canvas]").getBoundingClientRect().width',
@@ -839,7 +839,7 @@ async function runAppAcceptance(browser) {
         expect(metrics.rect.left).toBeGreaterThanOrEqual(0);
         expect(metrics.rect.top).toBeGreaterThanOrEqual(56);
         expect(metrics.rect.right).toBeLessThanOrEqual(viewport.width);
-        expect(metrics.rect.bottom).toBeLessThanOrEqual(viewport.height - 27);
+        expect(metrics.rect.bottom).toBeLessThanOrEqual(viewport.height);
         expect(metrics.rect.width).toBeLessThanOrEqual(viewport.width);
         expect(metrics.rect.height).toBeLessThanOrEqual(viewport.height - 83);
         expect(metrics.minHeight).toBe('0px');

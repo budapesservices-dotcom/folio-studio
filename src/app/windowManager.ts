@@ -13,11 +13,8 @@ export interface WindowSize { width: number; height: number }
 export interface WindowLayout { position: WindowPosition; size: WindowSize }
 export interface WindowViewport { width: number; height: number }
 
-/**
- * Shared chrome dimensions used by geometry recovery. Workspace windows are
- * constrained to the area below the application toolbar and above the statusbar.
- */
-export const WINDOW_CHROME = { header: 56, footer: 27 } as const;
+/** Workspace windows stay below the application toolbar and use the full remaining height. */
+export const WINDOW_CHROME = { header: 56, footer: 0 } as const;
 
 /**
  * Explicit stacking contract. Workspace window z-index values occupy a bounded
