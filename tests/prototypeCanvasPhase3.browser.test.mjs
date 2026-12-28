@@ -280,7 +280,7 @@ async function mountBoundActiveTargetScene(browser, settings) {
     const maskPrefix = 'prototype-dynamic-notch';
     const defs = document.createElementNS(ns, 'defs');
     const resourceUrls = performance.getEntriesByType('resource').map((entry) => entry.name);
-    const preactUrl = resourceUrls.find((url) => /\\/node_modules\\/\\.vite\\/deps\\/preact\\.js(?:\\?|$)/.test(url));
+    const preactUrl = resourceUrls.find((url) => url.includes('/node_modules/.vite/deps/preact.js'));
     if (!preactUrl) throw new Error('The Vite-prebundled Preact runtime was not observed in Chromium.');
     const preact = await import(preactUrl);
     preact.render(preact.h(DocumentMaskDefs, {
