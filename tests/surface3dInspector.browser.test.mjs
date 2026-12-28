@@ -107,7 +107,7 @@ async function startDisposableApp() {
     );
     await waitForApp(
       browser,
-      'document.querySelector(".statusbar .status-right")?.classList.contains("save-saved")',
+      'document.querySelector(".app-shell")?.getAttribute("data-test-save-status")==="saved"',
       'initial Main Canvas project autosave',
     );
     await waitForApp(
@@ -458,7 +458,7 @@ describe('3D Inspector Regression Restoration (Chromium E2E)', () => {
 
         await waitForApp(
           browser,
-          'document.querySelector(".statusbar .status-right")?.classList.contains("save-saved")',
+          'document.querySelector(".app-shell")?.getAttribute("data-test-save-status")==="saved"',
           'Main Canvas autosaved before reload',
         );
 
