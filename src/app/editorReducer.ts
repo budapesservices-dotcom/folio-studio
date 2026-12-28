@@ -35,7 +35,11 @@ import {
   replaceComponentInstancesInDocument,
 } from '../core/document/components';
 import { moveLayer, moveLayers, removeLayersAndPromoteChildren, groupLayers, ungroupLayers, createClippingMask, removeClippingMask, collapseLegacyCanvasInstances, type LayerDropPosition } from '../core/document/layers';
-import { cleanupDeletedNodeReferences, cleanupDocumentDanglingRigBindings } from '../core/document/nodeReferenceCleanup';
+import {
+  cleanupDeletedNodeReferences,
+  cleanupDocumentDanglingRigBindings,
+  cleanupPrototypeScopeNodeReferences,
+} from '../core/document/nodeReferenceCleanup';
 import {
   cleanupBoneTracksForDeletedRig,
   cleanupBoneTracksForDocumentRigs,
@@ -1014,11 +1018,16 @@ export function editorReducer(state: EditorState, action: EditorAction): EditorS
         JSON.stringify(currentComponent.stateMachines ?? []) === JSON.stringify(nextStateMachines ?? []);
       if (docsEqual && animationsEqual && stateMachinesEqual) return state;
       const prunedBase = pruneComponentContractForDocument(currentComponent, cleanedDocument);
+      const cleanedPrototypeScope = prunedBase.prototypeScope && removedMasterNodeIds.size > 0
+        ? cleanupPrototypeScopeNodeReferences(prunedBase.prototypeScope, removedMasterNodeIds)
+        : prunedBase.prototypeScope;
       const prunedComponent: ComponentDefinition = {
         ...prunedBase,
         document: cleanedDocument,
         updatedAt: action.updatedAt,
+        ...(cleanedPrototypeScope ? { prototypeScope: cleanedPrototypeScope } : {}),
       };
+      if (!cleanedPrototypeScope) delete prunedComponent.prototypeScope;
       if (nextAnimations && nextAnimations.length > 0) {
         prunedComponent.animations = nextAnimations;
       } else {
@@ -1134,9 +1143,18 @@ export function editorReducer(state: EditorState, action: EditorAction): EditorS
         .filter((component) => component.id !== action.componentId)
         .map((component) => {
           const nextDoc = replaceComponentInstancesInDocument(component.document, target, state.project.designTokens);
-          if (nextDoc === component.document) return component;
-          const cleanedDoc = cleanupDocumentDanglingRigBindings(nextDoc).document;
-          return { ...component, document: cleanedDoc };
+          const removedInstanceIds = removedInstanceIdsByComponent.get(component.id);
+          const nextPrototypeScope = removedInstanceIds && component.prototypeScope
+            ? cleanupPrototypeScopeNodeReferences(component.prototypeScope, removedInstanceIds)
+            : component.prototypeScope;
+          if (nextDoc === component.document && nextPrototypeScope === component.prototypeScope) return component;
+          const cleanedDoc = nextDoc === component.document
+            ? component.document
+            : cleanupDocumentDanglingRigBindings(nextDoc).document;
+          const updatedComponent: ComponentDefinition = { ...component, document: cleanedDoc };
+          if (nextPrototypeScope) updatedComponent.prototypeScope = nextPrototypeScope;
+          else delete updatedComponent.prototypeScope;
+          return updatedComponent;
         });
       let logicGraphs = pruneLogicGraphsForDeletedComponent(state.project.logicGraphs, action.componentId);
       if (removedInstanceIdsByComponent.size > 0) {
