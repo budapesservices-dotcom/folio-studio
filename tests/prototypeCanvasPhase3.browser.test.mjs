@@ -419,7 +419,7 @@ async function mountBoundActiveTargetScene(browser, settings) {
       indicatorBounds: indicator.group.getBoundingClientRect().toJSON(),
       hasDynamicMask: Boolean(root.querySelector('mask#' + maskId + ' [data-folio-mask-base-shape]')),
     };
-  }).toString() + ')(' + JSON.stringify(settings) + ')');
+  }).toString().replaceAll('__vite_ssr_dynamic_import__', 'import') + ')(' + JSON.stringify(settings) + ')');
 }
 describe('Prototype Canvas Phase 3 runtime (real Chromium)', () => {
   browserIt('tracks four bound navbar items with a fixed dot and live transparent cutout in one component scope', async () => {
