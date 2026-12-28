@@ -1023,7 +1023,7 @@ describe('Prototype Canvas Phase 2 — real Chromium end-to-end', () => {
         '!document.querySelector("[data-testid=prototype-state-inspector]")',
         'select the state without auto-opening its inspector in Flow view',
       );
-      await browser.click('[data-testid="prototype-flow-toggle"]', { preserveViewportPosition: true });
+      await browser.click('[data-testid="prototype-graph-return-to-dock"]', { preserveViewportPosition: true });
       await waitFor(browser, '!document.querySelector("[data-testid=prototype-state-graph]")', 'return to the Artboards workspace');
       await browser.click('[data-testid="prototype-artboard-title-open"]', { preserveViewportPosition: true });
       await browser.evaluate(`document.querySelector('[data-testid="prototype-artboard-inspector-toggle-open"]')?.scrollIntoView({ block: 'center', inline: 'center', behavior: 'instant' })`);
