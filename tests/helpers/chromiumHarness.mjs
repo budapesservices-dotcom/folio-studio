@@ -625,6 +625,8 @@ async function launchChromiumAttempt(targetUrl, options, attemptNumber) {
         (dragOptions.preserveViewportPosition ? 'if (b.left < 0 || b.top < 0 || b.right > innerWidth || b.bottom > innerHeight) throw new Error("Position-preserving drag target is not fully visible: " + JSON.stringify(b.toJSON())); ' : '') +
         'const start = { x: a.left + a.width / 2, y: a.top + a.height / 2 }; ' +
         'const end = { x: b.left + b.width / 2, y: b.top + b.height / 2 }; ' +
+        'const startHit = document.elementFromPoint(start.x, start.y); ' +
+        'if (!startHit || !(startHit === source || source.contains(startHit))) throw new Error("Drag source is occluded by: " + (startHit?.outerHTML?.slice(0, 180) || "nothing") + "; sourceRect=" + JSON.stringify(a.toJSON()) + "; viewport=" + innerWidth + "x" + innerHeight); ' +
         'const hit = document.elementFromPoint(end.x, end.y); ' +
         'if (!hit || !(hit === target || target.contains(hit))) throw new Error("Drag target is occluded by: " + (hit?.outerHTML?.slice(0, 180) || "nothing") + "; targetRect=" + JSON.stringify(b.toJSON()) + "; viewport=" + innerWidth + "x" + innerHeight); ' +
         'return { start, end }; })()',
