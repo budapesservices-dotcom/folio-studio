@@ -31,6 +31,7 @@ import {
   type CanvasToolPointerInput,
   type CanvasToolSession,
   type CanvasToolTransition,
+  isCanvasToolSessionOwnedByTool,
 } from './tools/types';
 import { StudioContextMenu } from '../../shared/ui/StudioContextMenu';
 import { getPrototypeNodePathDelta } from './canvasTypes';
@@ -1461,7 +1462,7 @@ export function Canvas({
         return;
       }
       const activeSession = toolSessionRef.current;
-      const ownsActiveDraft = activeSession?.kind !== 'pen-draft' || activeTool.id === activeSession.mode;
+      const ownsActiveDraft = isCanvasToolSessionOwnedByTool(activeSession, activeTool.id);
       if (activeSession && !ownsActiveDraft) {
         // A stale Pen/Curvature draft is owned by its originating handler. Do not
         // let another tool's generic Escape fallback discard that foreign session.
@@ -1479,7 +1480,7 @@ export function Canvas({
         }, createToolContext());
         applyToolTransition(transition, undefined, undefined, event);
         const remainingSession = toolSessionRef.current;
-        const ownsRemainingDraft = remainingSession?.kind !== 'pen-draft' || activeTool.id === remainingSession.mode;
+        const ownsRemainingDraft = isCanvasToolSessionOwnedByTool(remainingSession, activeTool.id);
         if (remainingSession !== null && ownsRemainingDraft) {
           updateToolSession(null);
           updatePreview(null);
