@@ -5,6 +5,7 @@ import {
 } from '../src/core/document/factory';
 import { parseFlopZipArchive, serializeProjectToFlopZip } from '../src/core/persistence/flopArchive';
 import { scalePathNodeGeometry } from '../src/core/document/vector';
+import { rotateNodesAroundPivot } from '../src/engines/canvas/geometry';
 import type {
   CanvasToolContext,
   CanvasToolKeyInput,
@@ -310,13 +311,20 @@ describe('Curvature Tool — transform, .flop, SVG, HTML and React round-trip', 
     expect(sourcePath.style.fill).toBe('#ff3366');
 
     const scaled = scalePathNodeGeometry(sourcePath, 70, 90, 260, 180);
+    const rotated = rotateNodesAroundPivot(
+      [scaled],
+      27,
+      { x: scaled.x + scaled.width / 2, y: scaled.y + scaled.height / 2 },
+    )[0];
+    if (rotated.type !== 'path') throw new Error('Rotating Curvature geometry changed its node type.');
+    // Translation is the persisted node position update used by the transform pipeline.
     const transformed = {
-      ...scaled,
-      x: scaled.x + 24,
-      y: scaled.y + 16,
-      rotation: 27,
+      ...rotated,
+      x: rotated.x + 24,
+      y: rotated.y + 16,
     };
 
+    expect(transformed.rotation).toBe(27);
     expect(transformed.pathKind).toBe('curvature');
     expect(transformed.points.some((point) => point.handleIn || point.handleOut)).toBe(true);
 
