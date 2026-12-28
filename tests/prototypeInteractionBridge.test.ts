@@ -212,6 +212,72 @@ describe('Prototype Active Target binding interaction dispatch', () => {
     expect(transitions).toHaveLength(5);
   });
 
+  it('keeps an explicit sourceNodeId transition ahead of a scope-wide item binding', async () => {
+    const scope: PrototypeScopeAST = {
+      schemaVersion: 1,
+      scopeId: 'page:navbar-explicit-edge',
+      scopeKind: 'page',
+      initialStateId: 'base',
+      states: {
+        base: { id: 'base', name: 'Base', layer: 'base', propertyOverrides: {}, addedNodeIds: [], graphPosition: { x: 0, y: 0 } },
+        manual: { id: 'Manual edge target', name: 'Manual', layer: 'modifier', propertyOverrides: {}, addedNodeIds: [], graphPosition: { x: 180, y: 0 } },
+        automatic: { id: 'automatic', name: 'Automatic', layer: 'modifier', propertyOverrides: {}, addedNodeIds: [], graphPosition: { x: 360, y: 0 } },
+      },
+      transitions: {
+        'explicit-nav-edge': {
+          id: 'explicit-nav-edge',
+          sourceStateId: 'base',
+          sourceNodeId: 'nav-search',
+          targetStateId: 'manual',
+          trigger: { type: 'click' },
+          action: { type: 'setState', targetStateId: 'manual' },
+          motion: { easing: 'ease-out', durationMs: 120 },
+        },
+      },
+      activeTargetBindings: [
+        { itemNodeId: 'nav-search', targetStateId: 'automatic' },
+      ],
+    };
+    const runtime = {
+      resolvePrototypeScopeAction,
+      resolvePrototypeScopeTransition,
+      resolvePrototypeScrollTransition,
+      resolvePrototypeActiveTargetBinding,
+    } as unknown as PrototypeScopeEventRuntime;
+    const memory = { mode: 'interact' as const, editPreviewStateId: null, autoRevealNodeIds: [] };
+    let currentState = 'base';
+    const calls: Array<{ from: string; to: string; edgeId: string; activeTargetNodeId?: string }> = [];
+    dispatchPrototypeScopeEvent({
+      scopeId: scope.scopeId,
+      scope,
+      document: { id: 'navbar-explicit-edge-document', nodes: [] } as unknown as FolioDocument,
+      workspace: 'main',
+      ambientOverrides: {},
+      event: { type: 'click', nodePath: ['nav-search'] },
+      components: [],
+      getMemory: () => memory,
+      hoverOriginsByScopeRef: { current: new Map() },
+      loadRuntime: async () => runtime,
+      currentStateForScope: () => currentState,
+      runScopeTransition: (_scopeId, _scope, _document, _workspace, _ambient, from, to, edge, _runtime, _instance, _frame, activeTargetNodeId) => {
+        calls.push({ from, to, edgeId: edge.id, activeTargetNodeId });
+        currentState = to;
+      },
+      setOverlayVisibility: () => undefined,
+      closeOverlayVisibility: () => undefined,
+    });
+    await Promise.resolve();
+    await Promise.resolve();
+
+    expect(currentState).toBe('manual');
+    expect(calls).toEqual([{
+      from: 'base',
+      to: 'manual',
+      edgeId: 'explicit-nav-edge',
+      activeTargetNodeId: undefined,
+    }]);
+  });
+
   it('lets click selection supersede reversible hover so pointer leave cannot undo the selection', async () => {
     const scope: PrototypeScopeAST = {
       schemaVersion: 1,
