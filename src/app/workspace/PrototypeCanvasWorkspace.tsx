@@ -4,7 +4,7 @@ import type { AssetReference, ComponentDefinition, DesignTokenCollection, FolioD
 import { createAdjacentPrototypeArtboardState, createInitialPrototypeArtboardState } from './prototypeArtboardLayout';
 import type { PrototypeScopeUiMemory } from './prototypeScopeUiMemory';
 import type { MainCanvasCommandClient } from '../mainCanvasCommandClient';
-import type { PrototypeDockCreateTrigger, PrototypeDockSnapshot, PrototypeDockViewportPosition } from './PrototypeFloatingStateDock';
+import type { PrototypeDockCreateTrigger, PrototypeDockSnapshot } from './PrototypeFloatingStateDock';
 import { PrototypeCanvasArtboard } from './PrototypeCanvasArtboard';
 import './PrototypeCanvasWorkspace.css';
 
@@ -135,7 +135,7 @@ export function PrototypeCanvasWorkspace({
     left: number; top: number; sourceLeft: number; sourceTop: number;
     width: number; height: number; viewportWidth: number; viewportHeight: number;
   } | null>(null);
-  const [dockViewportPosition, setDockViewportPosition] = useState<PrototypeDockViewportPosition | null>(null);
+  const [dockPortalTarget, setDockPortalTarget] = useState<HTMLElement | null>(null);
   const [dockInteractionDisabled, setDockInteractionDisabled] = useState(false);
 
   useEffect(() => {
@@ -151,18 +151,9 @@ export function PrototypeCanvasWorkspace({
       const visibleLeft = Math.max(0, scrollRect.left);
       const visibleRight = Math.min(scrollRect.right, window.innerWidth);
       const visibleBottom = Math.min(scrollRect.bottom, window.innerHeight);
-      const visibleWidth = Math.max(0, visibleRight - visibleLeft);
-      const nextDockPosition: PrototypeDockViewportPosition = {
-        centerX: visibleLeft + visibleWidth / 2,
-        bottom: Math.max(10, window.innerHeight - visibleBottom + 10),
-        width: Math.min(1120, Math.max(0, visibleWidth - 48)),
-      };
-      setDockViewportPosition((previous) => previous
-        && Math.abs(previous.centerX - nextDockPosition.centerX) < 0.5
-        && Math.abs(previous.bottom - nextDockPosition.bottom) < 0.5
-        && Math.abs(previous.width - nextDockPosition.width) < 0.5
-          ? previous
-          : nextDockPosition);
+      const workspaceWindow = scrollArea.closest<HTMLElement>('.workspace');
+      if (!workspaceWindow) return;
+      setDockPortalTarget((previous) => previous === workspaceWindow ? previous : workspaceWindow);
       const source = scrollArea.querySelector<SVGSVGElement>(
         `.canvas-stage svg.artboard[data-workspace="${workspace}"]`,
       );
@@ -204,7 +195,6 @@ export function PrototypeCanvasWorkspace({
     const source = scrollArea.querySelector<SVGSVGElement>(
       `.canvas-stage svg.artboard[data-workspace="${workspace}"]`,
     );
-    const workspaceWindow = scrollArea.closest<HTMLElement>('.workspace');
     if (source) resizeObserver?.observe(source);
     resizeObserver?.observe(scrollArea);
     if (workspaceWindow) resizeObserver?.observe(workspaceWindow);
@@ -864,7 +854,7 @@ export function PrototypeCanvasWorkspace({
         </>
       )}
 
-      {scope && sourceBoard && (
+      {scope && sourceBoard && dockPortalTarget && (
         <Suspense fallback={<div class="prototype-canvas-loading" role="status">Loading State Dock…</div>}>
           <LazyPrototypeFloatingStateDock
             scope={scope}
@@ -905,7 +895,7 @@ export function PrototypeCanvasWorkspace({
               onUiMemoryChange({ inspectorOpen: false, selectedEdgeId: null });
             }}
             flowGraphOpen={showFlowGraph}
-            viewportPosition={dockViewportPosition}
+            portalTarget={dockPortalTarget}
             interactionDisabled={dockInteractionDisabled}
           />
         </Suspense>

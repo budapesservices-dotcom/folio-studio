@@ -245,22 +245,23 @@
   cursor: crosshair;
 }
 .prototype-floating-dock {
-  position: fixed;
+  position: absolute;
   left: 50%;
   top: auto;
-  bottom: 8px;
+  bottom: 0;
   transform: translateX(-50%);
   z-index: 76;
   box-sizing: border-box;
-  width: min(1080px, calc(100vw - 48px));
-  height: 84px;
-  max-width: calc(100vw - 32px);
-  padding: 6px 10px 7px;
+  width: min(1080px, calc(100% - 48px));
+  height: 76px;
+  max-width: calc(100% - 40px);
+  padding: 5px 10px 3px;
   border: 1px solid rgba(255,255,255,.24);
-  border-radius: 14px;
+  border-bottom: 0;
+  border-radius: 16px 16px 0 0;
   color: #f4f6fb;
-  background: rgba(22,26,35,.96);
-  box-shadow: 0 3px 14px rgba(0,0,0,.2), inset 0 1px 0 rgba(255,255,255,.08);
+  background: rgba(22,26,35,.98);
+  box-shadow: 0 -8px 24px rgba(0,0,0,.24), inset 0 1px 0 rgba(255,255,255,.08);
   pointer-events: auto;
 }
 .prototype-floating-dock button { font: inherit; }
@@ -274,10 +275,10 @@
 }
 .prototype-floating-dock.is-resting-pill {
   top: auto;
-  bottom: 8px;
-  width: min(360px, calc(100vw - 48px));
+  bottom: 0;
+  width: min(360px, calc(100% - 48px));
   min-width: 190px;
-  max-width: calc(100vw - 32px);
+  max-width: calc(100% - 32px);
   height: 36px;
   padding: 0 10px;
   border-radius: 11px;
@@ -633,7 +634,7 @@
   pointer-events: none !important;
 }
 @media (max-width: 760px) {
-  .prototype-floating-dock { max-width: calc(100vw - 24px); padding-left: 6px; padding-right: 6px; }
+  .prototype-floating-dock { max-width: calc(100% - 24px); padding-left: 6px; padding-right: 6px; }
   .prototype-dock-content { gap: 6px; }
   .prototype-dock-actions { gap: 3px; padding-left: 5px; }
   .prototype-dock-action-button { padding: 5px 6px !important; font-size: 8px !important; }

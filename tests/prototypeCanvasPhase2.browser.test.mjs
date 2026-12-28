@@ -437,29 +437,32 @@ describe('Prototype Canvas Phase 2 — real Chromium end-to-end', () => {
       await openSeededApp(browser, vite);
       await browser.click('[data-testid="prototype-canvas-toggle"]');
       await waitFor(browser, '!!document.querySelector("[data-testid=prototype-flow-toggle]")', 'lazy Prototype Canvas toolbar controls');
-      await waitFor(browser, 'getComputedStyle(document.querySelector("[data-testid=prototype-floating-dock]")).position === "fixed"', 'Prototype State Dock pinned to workspace viewport');
+      await waitFor(browser, 'getComputedStyle(document.querySelector("[data-testid=prototype-floating-dock]")).position === "absolute" && document.querySelector("[data-testid=prototype-floating-dock]")?.parentElement?.classList.contains("workspace")', 'Prototype State Dock mounted inside active workspace');
       const dockViewportEvidence = await browser.evaluate('() => {
         const dock = document.querySelector("[data-testid=prototype-floating-dock]");
-        const scrollArea = document.querySelector(".canvas-scroll-area.has-workspace-overlay");
-        if (!dock || !scrollArea) return null;
+        const workspace = dock?.parentElement?.classList.contains("workspace") ? dock.parentElement : null;
+        if (!dock || !workspace) return null;
         const dockRect = dock.getBoundingClientRect();
-        const viewportRect = scrollArea.getBoundingClientRect();
-        const visibleLeft = Math.max(0, viewportRect.left);
-        const visibleRight = Math.min(window.innerWidth, viewportRect.right);
-        const visibleBottom = Math.min(window.innerHeight, viewportRect.bottom);
+        const workspaceRect = workspace.getBoundingClientRect();
+        const visibleLeft = Math.max(0, workspaceRect.left);
+        const visibleRight = Math.min(window.innerWidth, workspaceRect.right);
         return {
           position: getComputedStyle(dock).position,
+          parentIsWorkspace: workspace.contains(dock),
           leftMargin: dockRect.left - visibleLeft,
           rightMargin: visibleRight - dockRect.right,
-          bottomGap: visibleBottom - dockRect.bottom,
+          bottomGap: workspaceRect.bottom - dockRect.bottom,
+          fullscreenAncestorContainsDock: !document.fullscreenElement || document.fullscreenElement.contains(dock),
         };
       }');
       if (!dockViewportEvidence
-        || dockViewportEvidence.position !== 'fixed'
+        || dockViewportEvidence.position !== 'absolute'
+        || !dockViewportEvidence.parentIsWorkspace
         || dockViewportEvidence.leftMargin < 22
         || dockViewportEvidence.rightMargin < 22
-        || Math.abs(dockViewportEvidence.bottomGap - 10) > 1) {
-        throw new Error('Prototype State Dock must stay pinned inside the visible workspace with side margins: ' + JSON.stringify(dockViewportEvidence));
+        || Math.abs(dockViewportEvidence.bottomGap) > 1
+        || !dockViewportEvidence.fullscreenAncestorContainsDock) {
+        throw new Error('Prototype State Dock must be attached to the active workspace bottom with side margins: ' + JSON.stringify(dockViewportEvidence));
       }
       console.info('[Prototype Dock viewport anchor] ' + JSON.stringify(dockViewportEvidence));
       await browser.evaluate(`(() => {

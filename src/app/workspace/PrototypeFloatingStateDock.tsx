@@ -11,12 +11,6 @@ export interface PrototypeDockSnapshot {
   mode: PrototypeDockSnapshotMode;
 }
 
-export interface PrototypeDockViewportPosition {
-  centerX: number;
-  bottom: number;
-  width: number;
-}
-
 interface PrototypeFloatingStateDockProps {
   scope: PrototypeScopeAST;
   states: readonly PrototypeStateDef[];
@@ -37,7 +31,7 @@ interface PrototypeFloatingStateDockProps {
   onOpenCustomLogic: (stateId: string) => void;
   onOpenGraph: () => void;
   flowGraphOpen: boolean;
-  viewportPosition: PrototypeDockViewportPosition | null;
+  portalTarget: HTMLElement;
   interactionDisabled: boolean;
 }
 
@@ -71,7 +65,7 @@ export function PrototypeFloatingStateDock({
   onOpenCustomLogic,
   onOpenGraph,
   flowGraphOpen,
-  viewportPosition,
+  portalTarget,
   interactionDisabled,
 }: PrototypeFloatingStateDockProps) {
   const [quickAddOpen, setQuickAddOpen] = useState(false);
@@ -113,11 +107,6 @@ export function PrototypeFloatingStateDock({
   }, [childrenByState, parentStateId, stateById, states]);
   const activeState = selectedStateId ? stateById.get(selectedStateId) : undefined;
   const dockClassName = 'prototype-floating-dock' + (interactionDisabled ? ' is-interaction-locked' : '');
-  const dockPositionStyle = viewportPosition ? {
-    left: viewportPosition.centerX + 'px',
-    bottom: viewportPosition.bottom + 'px',
-    ...(expanded && viewportPosition.width > 0 ? { width: viewportPosition.width + 'px' } : {}),
-  } : undefined;
   // Quick-add follows the selected card only when it belongs to the current
   // dock level; otherwise it branches from the breadcrumb's parent anchor.
   const quickAddSourceStateId = selectedStateId && (
@@ -259,7 +248,7 @@ export function PrototypeFloatingStateDock({
 
   if (!expanded) {
     const restingDock = (
-      <div class={dockClassName + ' is-resting-pill'} style={dockPositionStyle} data-testid="prototype-floating-dock" data-dock-state="resting">
+      <div class={dockClassName + ' is-resting-pill'} data-testid="prototype-floating-dock" data-dock-state="resting">
         <button
           type="button"
           class="prototype-dock-resting-pill"
@@ -281,7 +270,7 @@ export function PrototypeFloatingStateDock({
         </button>
       </div>
     );
-    return typeof document !== 'undefined' ? createPortal(restingDock, document.body) : restingDock;
+    return createPortal(restingDock, portalTarget);
   }
 
   const contextMenuState = contextStateId ? stateById.get(contextStateId) : undefined;
@@ -291,7 +280,7 @@ export function PrototypeFloatingStateDock({
 
   const expandedDock = (
     <>
-      <section class={dockClassName + ' is-expanded' + (flowGraphOpen ? ' is-graph-open' : '')} style={dockPositionStyle} data-testid="prototype-floating-dock" data-dock-state="expanded" aria-label="Prototype State Dock"
+      <section class={dockClassName + ' is-expanded' + (flowGraphOpen ? ' is-graph-open' : '')} data-testid="prototype-floating-dock" data-dock-state="expanded" aria-label="Prototype State Dock"
         onKeyDownCapture={(event) => handleDockKeyDown(event as unknown as KeyboardEvent)}>
       {safePath.length > 0 && (
         <nav class="prototype-dock-breadcrumb" aria-label="Prototype state path">
@@ -360,5 +349,5 @@ export function PrototypeFloatingStateDock({
       )}
     </>
   );
-  return typeof document !== 'undefined' ? createPortal(expandedDock, document.body) : expandedDock;
+  return createPortal(expandedDock, portalTarget);
 }
