@@ -259,8 +259,9 @@ describe('Curvature Tool — draft isolation and interaction contract', () => {
     expect(path.closed).toBe(false);
     expect(path.pathKind).toBe('curvature');
     expect(path.points).toHaveLength(3);
-    expect(path.points[2].x).toBe(180);
-    expect(path.points[2].y).toBe(90);
+    // PathNode anchors are normalized to node-local coordinates after commit.
+    expect(path.x + path.points[2].x).toBe(180);
+    expect(path.y + path.points[2].y).toBe(90);
   });
 
   it('undoes Curvature anchors with Backspace/Delete and clears Escape/cancelled drafts completely', () => {
@@ -301,8 +302,13 @@ describe('Curvature Tool — transform, .flop, SVG, HTML and React round-trip', 
     let session = clickCurvature(null, { x: 40, y: 50 });
     session = clickCurvature(session, { x: 140, y: 50 });
     session = clickCurvature(session, { x: 180, y: 150 });
-    const committed = curvature.onKeyDown(makeKey('Enter'), makeContext(session));
+    const committed = curvature.onPointerDown(
+      makePointer({ point: { x: 41, y: 51 } }),
+      makeContext(session),
+    );
     const sourcePath = readPathNode(committed);
+    expect(sourcePath.closed).toBe(true);
+    expect(sourcePath.style.fill).toBe('#ff3366');
 
     const scaled = scalePathNodeGeometry(sourcePath, 70, 90, 260, 180);
     const transformed = {
