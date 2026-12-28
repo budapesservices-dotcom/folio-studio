@@ -511,6 +511,8 @@ describe('Prototype Canvas Phase 1 render gate and state freeze (Chromium)', () 
           dockPanelBottomGap: dockRect && appShellRect ? appShellRect.bottom - dockRect.bottom : null,
           dockMountedInWorkspace: Boolean(dock && dock.parentElement === appShell),
           dockWidth: dockRect?.width ?? null,
+          dockActionIds: Array.from(dock?.querySelectorAll('.prototype-dock-actions button') ?? [])
+            .map((button) => button.getAttribute('data-testid')),
           canvasViewportWidth: panelRect?.width ?? null,
           viewportWidth: window.innerWidth,
           frame: frameRect ? { width: frameRect.width, height: frameRect.height } : null,
@@ -535,6 +537,7 @@ describe('Prototype Canvas Phase 1 render gate and state freeze (Chromium)', () 
       );
       expect(dockEvidence.dockWidth).toBeLessThanOrEqual(expectedDockWidth + 1);
       expect(dockEvidence.dockWidth).toBeLessThanOrEqual(dockEvidence.viewportWidth);
+      expect(dockEvidence.dockActionIds).toEqual(['prototype-dock-add']);
       expect(dockEvidence.frame).toEqual({ width: 88, height: 56 });
       expect(dockEvidence.noSpatialPlusControls).toBe(true);
 
@@ -626,6 +629,16 @@ describe('Prototype Canvas Phase 1 render gate and state freeze (Chromium)', () 
       await browser.click('[data-testid="prototype-dock-add"]', { preserveViewportPosition: true });
       console.info('[Prototype Dock quick-add input trace] ' + JSON.stringify(await browser.evaluate('window.__prototypeDockInputTrace ?? []')));
       await waitFor(browser, '!!document.querySelector(".prototype-dock-add-menu")', 'dock quick-add menu before Escape');
+      const dockMenuItems = await browser.evaluate(`() => Array.from(document.querySelectorAll('.prototype-dock-add-menu [role="menuitem"]')).map((item) => item.textContent?.trim())`);
+      expect(dockMenuItems).toEqual([
+        'Saat Hover · Reversibel',
+        'Saat Klik · Modifier',
+        'Saat Fokus',
+        'Saat Scroll',
+        'State Kosong',
+        'Flow / Graph',
+        'Ciutkan Dock',
+      ]);
       await browser.evaluate(`window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }))`);
       await waitFor(browser, '!document.querySelector(".prototype-dock-add-menu")', 'Escape closes quick-add at the root level');
       await browser.click('[data-testid="prototype-dock-add"]', { preserveViewportPosition: true });
