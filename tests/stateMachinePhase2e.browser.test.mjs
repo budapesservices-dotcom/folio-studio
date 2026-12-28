@@ -390,12 +390,12 @@ describe('Phase 2E — Native Animation State Machine V1 (Chromium E2E)', () => 
         // The status transitions are revision-fenced; save-saved is published only after the IndexedDB transaction completes.
         await waitForApp(
           browser,
-          `document.querySelector('.app-shell')?.getAttribute('data-test-save-status')==='saving'`,
+          `document.querySelector('.app-shell')?.getAttribute('data-save-status')==='saving'`,
           'Final State Machine revision entered autosave',
         );
         await waitForApp(
           browser,
-          `document.querySelector('.app-shell')?.getAttribute('data-test-save-status')==='saved'`,
+          `document.querySelector('.app-shell')?.getAttribute('data-save-status')==='saved'`,
           'Final State Machine revision committed to IndexedDB',
         );
         const persistedStateBeforeReload = await readPersistedStateMachineState(browser, selectedStateId);
