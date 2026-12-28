@@ -39,6 +39,7 @@ import {
 import { getStudioTool, studioToolRegistry } from './support/studioToolRegistry';
 import {
   DEFAULT_CANVAS_TOOL_OPTIONS,
+  isCanvasToolSessionOwnedByTool,
   type CanvasToolContext,
   type CanvasToolPointerInput,
 } from '../src/engines/canvas/tools/types';
@@ -923,6 +924,8 @@ describe('Curvature Tool interaction and draft isolation', () => {
     if (!penSession || penSession.kind !== 'pen-draft') throw new Error('Expected Pen draft.');
     expect(penSession.mode).toBe('pen');
     expect(penSession.points).toHaveLength(1);
+    expect(isCanvasToolSessionOwnedByTool(penSession, 'pen')).toBe(true);
+    expect(isCanvasToolSessionOwnedByTool(penSession, 'curvature')).toBe(false);
   });
 
   it('does not replace, mutate, finalize, or cancel a Curvature draft from Pen', () => {
@@ -942,5 +945,7 @@ describe('Curvature Tool interaction and draft isolation', () => {
     if (!curvatureSession || curvatureSession.kind !== 'pen-draft') throw new Error('Expected Curvature draft.');
     expect(curvatureSession.mode).toBe('curvature');
     expect(curvatureSession.rawCurvaturePoints).toHaveLength(1);
+    expect(isCanvasToolSessionOwnedByTool(curvatureSession, 'curvature')).toBe(true);
+    expect(isCanvasToolSessionOwnedByTool(curvatureSession, 'pen')).toBe(false);
   });
 });
