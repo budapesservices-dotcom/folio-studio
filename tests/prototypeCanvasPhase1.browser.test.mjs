@@ -80,23 +80,23 @@ async function searchLayer(browser, query) {
 }
 
 async function readArtboardCenter(browser, workspace) {
-  return browser.evaluate(`() => {
+  return browser.evaluate(`(() => {
     const svg = document.querySelector('svg.artboard[data-workspace="${workspace}"]');
     if (!svg) return null;
     const rect = svg.getBoundingClientRect();
     return { x: rect.left + rect.width / 2, y: rect.top + rect.height / 2 };
-  }`);
+  })()`);
 }
 
 async function waitForStableArtboardCenter(browser, workspace, center, description) {
   await waitFor(
     browser,
-    `() => {
+    `(() => {
       const svg = document.querySelector('svg.artboard[data-workspace="${workspace}"]');
       if (!svg) return false;
       const rect = svg.getBoundingClientRect();
       return Math.hypot(rect.left + rect.width / 2 - ${center.x}, rect.top + rect.height / 2 - ${center.y}) < 1.5;
-    }`,
+    })()`,
     description,
   );
 }
