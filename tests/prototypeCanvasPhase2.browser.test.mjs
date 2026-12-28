@@ -538,7 +538,26 @@ describe('Prototype Canvas Phase 2 — real Chromium end-to-end', () => {
         }
         await delay(100);
       }
-      expect(saved).not.toBeNull();
+      if (!saved) {
+        const graphFailureEvidence = await browser.evaluate(`(() => ({
+          graphInputTrace: window.__folioPrototypeGraphInputTrace ?? [],
+          source: (() => {
+            const element = document.querySelector('[data-prototype-connect-source="base"]');
+            const rect = element?.getBoundingClientRect();
+            const hit = rect ? document.elementFromPoint(rect.left + rect.width / 2, rect.top + rect.height / 2) : null;
+            return { exists: Boolean(element), rect: rect?.toJSON() ?? null, hitSource: hit?.closest('[data-prototype-connect-source]')?.dataset.prototypeConnectSource ?? null };
+          })(),
+          target: (() => {
+            const element = document.querySelector('[data-prototype-connect-target="hovered"]');
+            const rect = element?.getBoundingClientRect();
+            const hit = rect ? document.elementFromPoint(rect.left + rect.width / 2, rect.top + rect.height / 2) : null;
+            return { exists: Boolean(element), rect: rect?.toJSON() ?? null, hitTarget: hit?.closest('[data-prototype-connect-target]')?.dataset.prototypeConnectTarget ?? null };
+          })(),
+          graphStage: document.querySelector('.prototype-graph-stage')?.getBoundingClientRect().toJSON() ?? null,
+          renderedEdges: Array.from(document.querySelectorAll('[data-edge-id]')).map((edge) => edge.getAttribute('data-edge-id')),
+        }))()`);
+        throw new Error('Graph drag did not persist base -> hovered transition: ' + JSON.stringify(graphFailureEvidence));
+      }
       await waitFor(
         browser,
         '!!document.querySelector("[data-edge-id=' + saved.edgeId + ']")',
@@ -1036,7 +1055,27 @@ describe('Prototype Canvas Phase 2 — real Chromium end-to-end', () => {
         }
         await delay(120);
       }
-      expect(postEditProject).not.toBeNull();
+      if (!postEditProject) {
+        const postEditFailureEvidence = await browser.evaluate(`(() => {
+          const panel = document.querySelector('[data-testid="prototype-state-inspector"]');
+          const checkbox = panel?.querySelector('input[type="checkbox"]');
+          const scopeId = document.querySelector('.prototype-canvas-scope-identity')?.textContent ?? '';
+          const memory = JSON.parse(localStorage.getItem('folio.prototype-canvas.graph-ui-memory.v1') || '{}')[scopeId] ?? null;
+          return {
+            inspectorHeading: panel?.querySelector('h3')?.textContent ?? null,
+            checkbox: checkbox ? { checked: checkbox.checked, outerHTML: checkbox.outerHTML } : null,
+            memory,
+            graphInputTrace: window.__folioPrototypeGraphInputTrace ?? [],
+          };
+        })()`);
+        const latest = await readSavedProject(browser);
+        const savedPage = latest?.pages?.find((item) => item.id === seed.pageId);
+        throw new Error('Prototype state visibility override did not persist: ' + JSON.stringify({
+          evidence: postEditFailureEvidence,
+          savedTransition: savedPage?.prototypeScope?.transitions?.['logic-edge'] ?? null,
+          savedOpenState: savedPage?.prototypeScope?.states?.open ?? null,
+        }));
+      }
       const postEditPage = postEditProject.pages.find((item) => item.id === seed.pageId);
       const postEditEdge = postEditPage.prototypeScope.transitions['logic-edge'];
       expect(JSON.stringify(postEditEdge.customLogicPatch)).toBe(expectedPatch);
