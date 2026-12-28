@@ -412,9 +412,17 @@ function updateMaskBaseFrame(
   if (!targets?.length) return;
   const transform = resolveNodeEffectiveSvgTransform(node, nodeOverrides, overrideIdPrefix, nodeById).svgTransform;
   const opacity = typeof override.opacity === 'number' ? override.opacity : node.opacity;
+  const maskRadius = typeof override.style?.radius === 'number' && Number.isFinite(override.style.radius)
+    ? override.style.radius
+    : null;
   for (const target of targets) {
     setAttributeIfChanged(target, 'transform', transform ?? null);
     setAttributeIfChanged(target, 'opacity', Number.isFinite(opacity) ? String(opacity) : null);
+    if (maskRadius !== null) {
+      target.querySelectorAll<SVGRectElement>('[data-folio-mask-radius-target]').forEach((shape) => {
+        setAttributeIfChanged(shape, 'rx', formatNumber(Math.max(0, maskRadius)));
+      });
+    }
   }
 }
 
