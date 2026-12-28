@@ -147,6 +147,7 @@ function prototypeEventDiagnosticsExpression(workspace, nodeId) {
     const target = document.querySelector('[data-node-id="${nodeId}"]');
     return {
       trace: window.__folioPrototypeEventTrace ?? [],
+      graphInputTrace: window.__folioPrototypeGraphInputTrace ?? [],
       bridgeTrace: window.__folioPrototypeBridgeDebug ?? [],
       commandTrace: window.__folioPrototypeCommandDebug ?? [],
       prototypeMode: svg?.getAttribute('data-prototype-mode') ?? null,
