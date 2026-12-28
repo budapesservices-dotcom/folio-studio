@@ -1201,7 +1201,7 @@ export function PrototypeCanvasWorkspace({
               </label>
               <label class="prototype-field">
                 <span>Trigger</span>
-                <select value={binding.trigger ?? 'click'} onChange={(event) => updateActiveTargetBinding(index, { trigger: event.currentTarget.value as PrototypeActiveTargetBinding['trigger'] })}>
+                <select value={binding.trigger ?? 'click'} onChange={(event) => updateActiveTargetBinding(index, { trigger: event.currentTarget.value as 'click' | 'hover' | 'focus' })}>
                   <option value="click">Click</option><option value="hover">Hover</option><option value="focus">Focus</option>
                 </select>
               </label>
