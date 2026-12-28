@@ -48,6 +48,7 @@ function createFixture(css) {
     button('component-save', 'Save selection', 'component-rack-save') +
     button('component-close', 'Close Component Rack', 'component-rack-close') +
     '</div></div><div class="component-rack-list">' + components + '</div></section>' +
+    '<section id="tokens-rack" class="tokens-rack-panel" aria-label="Design Tokens Rack"></section>' +
     '</div></div></body></html>';
 }
 
@@ -76,7 +77,8 @@ function readCssWithLocalImports(entryPath, seen = new Set()) {
 async function runRackBrowserChecks() {
   if (!chromium) throw new Error('Chromium binary not found; set CHROMIUM_BIN or install Chromium in the CI image.');
   if (typeof WebSocket === 'undefined') throw new Error('Node WebSocket API is unavailable; use the supported Node runtime.');
-  const css = readCssWithLocalImports(resolve(process.cwd(), 'src/styles/global.css'));
+  const css = readCssWithLocalImports(resolve(process.cwd(), 'src/styles/global.css')) +
+    readCssWithLocalImports(resolve(process.cwd(), 'src/styles/studioTheme.css'));
   const directory = mkdtempSync(join(tmpdir(), 'folio-rack-fixture-'));
   const path = join(directory, 'workspace.html');
   writeFileSync(path, createFixture(css));
@@ -119,8 +121,15 @@ async function runRackBrowserChecks() {
           };
         });
         const rect = floating.getBoundingClientRect();
+        const toolRail = shell.querySelector('.tool-rail')?.getBoundingClientRect();
+        const workspace = shell.querySelector('main[style*="grid-area:workspace"]')?.getBoundingClientRect();
+        const tokensRack = document.getElementById('tokens-rack');
         return {
           shell: { width: bounds.width, height: bounds.height },
+          shellGridRowCount: getComputedStyle(shell).gridTemplateRows.split(' ').length,
+          toolRailBottom: toolRail ? toolRail.bottom - bounds.top : null,
+          workspaceBottom: workspace ? workspace.bottom - bounds.top : null,
+          tokensRackBottom: tokensRack ? getComputedStyle(tokensRack).bottom : null,
           bodyMinWidth: getComputedStyle(document.body).minWidth,
           shellMinHeight: getComputedStyle(shell).minHeight,
           window: {
@@ -148,6 +157,10 @@ describe('Workspace Rack keyboard focus and compact geometry (Chromium)', () => 
     expect(result.geometry).toHaveLength(VIEWPORTS.length);
     for (const { viewport, expected, actual } of result.geometry) {
       expect(actual.shell).toEqual(viewport);
+      expect(actual.shellGridRowCount).toBe(2);
+      expect(actual.toolRailBottom).toBeCloseTo(viewport.height, 0);
+      expect(actual.workspaceBottom).toBeCloseTo(viewport.height, 0);
+      expect(actual.tokensRackBottom).toBe('0px');
       expect(actual.bodyMinWidth).toBe(viewport.width <= 700 ? '0px' : '760px');
       expect(actual.shellMinHeight).toBe(viewport.width <= 700 ? '0px' : '560px');
       expect(actual.window.left).toBeGreaterThanOrEqual(0);
@@ -192,6 +205,9 @@ describe('Workspace Rack keyboard focus and compact geometry (Chromium)', () => 
       expect(actual).toBeDefined();
       expect(actual.body).toEqual(size);
       expect(actual.shell).toEqual(size);
+      expect(actual.gridRowCount).toBe(2);
+      expect(actual.toolRailBottom).toBeCloseTo(size.height, 0);
+      expect(actual.mainCanvasBottom).toBeCloseTo(size.height, 0);
       expect(actual.racks).toHaveLength(2);
       for (const rack of actual.racks) {
         expect(rack.rect.left).toBeGreaterThanOrEqual(0);
@@ -797,6 +813,9 @@ async function runAppAcceptance(browser) {
       shell: null,
       bodyMinWidth: null,
       shellMinHeight: null,
+      gridRowCount: null,
+      toolRailBottom: null,
+      mainCanvasBottom: null,
       racks: [],
     }));
 
@@ -814,7 +833,11 @@ async function runAppAcceptance(browser) {
         await browser.setViewport(viewport);
         const shell = await browser.evaluate(
           '(() => { const b=document.body.getBoundingClientRect(); const e=document.querySelector(".app-shell"); const r=e.getBoundingClientRect(); ' +
+          'const rail=document.querySelector(".app-shell > .tool-rail"); const canvas=document.querySelector(".app-shell > [data-window-id=main-canvas]"); ' +
+          'const rr=rail?.getBoundingClientRect(); const cr=canvas?.getBoundingClientRect(); ' +
           'return {body:{width:b.width,height:b.height},shell:{width:r.width,height:r.height},' +
+          'gridRowCount:getComputedStyle(e).gridTemplateRows.split(" ").length,' +
+          'toolRailBottom:rr?rr.bottom-r.top:null,mainCanvasBottom:cr?cr.bottom-r.top:null,' +
           'bodyMinWidth:getComputedStyle(document.body).minWidth,shellMinHeight:getComputedStyle(e).minHeight,' +
           'viewport:{width:innerWidth,height:innerHeight}}; })()',
         );
@@ -834,6 +857,9 @@ async function runAppAcceptance(browser) {
         entry.shell = shell.shell;
         entry.bodyMinWidth = shell.bodyMinWidth;
         entry.shellMinHeight = shell.shellMinHeight;
+        entry.gridRowCount = shell.gridRowCount;
+        entry.toolRailBottom = shell.toolRailBottom;
+        entry.mainCanvasBottom = shell.mainCanvasBottom;
 
         const metrics = await browser.evaluate(
           '(() => { const s=document.querySelector(".app-shell").getBoundingClientRect(); ' +
@@ -846,11 +872,11 @@ async function runAppAcceptance(browser) {
         entry.racks.push({ panel:rack.panel, ...metrics });
 
         expect(metrics.rect.left).toBeGreaterThanOrEqual(0);
-        expect(metrics.rect.top).toBeGreaterThanOrEqual(56);
+        expect(metrics.rect.top).toBeGreaterThanOrEqual(WINDOW_CHROME.header);
         expect(metrics.rect.right).toBeLessThanOrEqual(viewport.width);
         expect(metrics.rect.bottom).toBeLessThanOrEqual(viewport.height);
         expect(metrics.rect.width).toBeLessThanOrEqual(viewport.width);
-        expect(metrics.rect.height).toBeLessThanOrEqual(viewport.height - 56);
+        expect(metrics.rect.height).toBeLessThanOrEqual(viewport.height - WINDOW_CHROME.header);
         expect(metrics.minHeight).toBe('0px');
         expect(metrics.overflowY).toBe('auto');
         expect(metrics.scrollHeight).toBeGreaterThan(metrics.clientHeight);

@@ -62,14 +62,14 @@
   z-index: var(--z-component-rack);
   left: min(58px, 20%);
   right: var(--inspector-panel-width);
-  bottom: 27px;
+  bottom: 0;
   display: flex;
   flex-direction: column;
   min-width: 0;
   max-width: 100%;
-  height: min(330px, max(1px, calc(100% - 83px)));
+  height: min(330px, max(1px, calc(100% - 62px)));
   min-height: 0;
-  max-height: max(1px, calc(100% - 83px));
+  max-height: max(1px, calc(100% - 62px));
   overflow: hidden;
   border: 1px solid #343b4b;
   border-bottom: 0;

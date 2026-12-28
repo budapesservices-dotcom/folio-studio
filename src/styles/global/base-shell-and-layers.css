@@ -106,7 +106,7 @@ button:focus-visible, input:focus-visible, textarea:focus-visible { outline: 2px
   min-height: 560px;
   /* Canvas stays on a fixed track; side panels are independent overlay layers. */
   grid-template-columns: 58px minmax(0, 1fr);
-  grid-template-rows: 56px minmax(0, 1fr);
+  grid-template-rows: 62px minmax(0, 1fr);
   grid-template-areas:
     "toolbar toolbar"
     "tools workspace";
@@ -140,7 +140,7 @@ button:focus-visible, input:focus-visible, textarea:focus-visible { outline: 2px
   position: relative;
   z-index: 1200;
   display: grid;
-  grid-template-rows: 29px 27px;
+  grid-template-rows: 38px 24px;
   min-width: 0;
   background: #171b24;
   border-bottom: 1px solid #292f3b;

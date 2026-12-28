@@ -174,7 +174,7 @@ textarea:focus-visible {
 }
 
 .app-shell {
-  grid-template-rows: 62px minmax(0, 1fr) 27px;
+  grid-template-rows: 62px minmax(0, 1fr);
   background: var(--bg-stage);
   color: var(--text);
 }

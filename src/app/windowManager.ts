@@ -14,7 +14,7 @@ export interface WindowLayout { position: WindowPosition; size: WindowSize }
 export interface WindowViewport { width: number; height: number }
 
 /** Workspace windows start below the toolbar and extend to the app-shell bottom. */
-export const WINDOW_CHROME = { header: 56 } as const;
+export const WINDOW_CHROME = { header: 62 } as const;
 
 /**
  * Explicit stacking contract. Workspace windows occupy a bounded band below
