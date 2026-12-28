@@ -132,7 +132,8 @@ export function PrototypeCanvasWorkspace({
   const panelRef = useRef<HTMLDivElement | null>(null);
   const inspectorRef = useRef<HTMLElement | null>(null);
   const [sourceBoard, setSourceBoard] = useState<{
-    left: number; top: number; sourceLeft: number; sourceTop: number;
+    left: number; top: number; overlayLeft: number; overlayTop: number;
+    sourceLeft: number; sourceTop: number;
     width: number; height: number; viewportWidth: number; viewportHeight: number;
   } | null>(null);
   const [dockPortalTarget, setDockPortalTarget] = useState<HTMLElement | null>(null);
@@ -145,11 +146,12 @@ export function PrototypeCanvasWorkspace({
 
   useLayoutEffect(() => {
     const panel = panelRef.current;
-    const scrollArea = panel?.closest<HTMLElement>('.canvas-scroll-area');
-    if (!panel || !scrollArea) return;
-    const workspaceWindow = scrollArea.closest<HTMLElement>('.workspace');
-    const appShell = workspaceWindow?.closest<HTMLElement>('.app-shell');
-    if (!workspaceWindow || !appShell) return;
+    const appShell = panel?.closest<HTMLElement>('.app-shell');
+    const workspaceWindow = appShell?.querySelector<HTMLElement>(
+      `[data-window-id="${workspace === 'main' ? 'main-canvas' : 'component-canvas'}"]`,
+    );
+    const scrollArea = workspaceWindow?.querySelector<HTMLElement>('.canvas-scroll-area');
+    if (!panel || !appShell || !workspaceWindow || !scrollArea) return;
     setDockPortalTarget((previous) => previous === appShell ? previous : appShell);
     const updateSourceBoard = () => {
       const shellRect = appShell.getBoundingClientRect();
@@ -175,24 +177,26 @@ export function PrototypeCanvasWorkspace({
       }
       setDockInteractionDisabled(source.dataset.prototypeMode === 'interact');
       const sourceRect = source.getBoundingClientRect();
-      const panelRect = panel.getBoundingClientRect();
       if (sourceRect.width <= 0 || sourceRect.height <= 0) return;
-      const visiblePanelWidth = Math.max(0, visibleRight - panelRect.left);
-      const visiblePanelHeight = Math.max(0, visibleBottom - panelRect.top);
       const next = {
-        left: sourceRect.right - panelRect.left + 48,
-        top: sourceRect.top - panelRect.top,
-        sourceLeft: sourceRect.left - panelRect.left,
-        sourceTop: sourceRect.top - panelRect.top,
+        // The overlay root is portaled to .app-shell. Position its local origin at
+        // the visible scroll viewport, but keep every overlay node out of scroll content.
+        overlayLeft: scrollRect.left - shellRect.left,
+        overlayTop: scrollRect.top - shellRect.top,
+        left: sourceRect.right - scrollRect.left + 48,
+        top: sourceRect.top - scrollRect.top,
+        sourceLeft: sourceRect.left - scrollRect.left,
+        sourceTop: sourceRect.top - scrollRect.top,
         width: sourceRect.width,
         height: sourceRect.height,
-        // These are visible screen-space extents relative to the overlay origin.
-        viewportWidth: visiblePanelWidth,
-        viewportHeight: visiblePanelHeight,
+        viewportWidth: Math.max(0, visibleRight - scrollRect.left),
+        viewportHeight: Math.max(0, visibleBottom - scrollRect.top),
       };
       setSourceBoard((previous) => previous &&
         Math.abs(previous.left - next.left) < 0.25 &&
         Math.abs(previous.top - next.top) < 0.25 &&
+        Math.abs(previous.overlayLeft - next.overlayLeft) < 0.25 &&
+        Math.abs(previous.overlayTop - next.overlayTop) < 0.25 &&
         Math.abs(previous.sourceLeft - next.sourceLeft) < 0.25 &&
         Math.abs(previous.sourceTop - next.sourceTop) < 0.25 &&
         Math.abs(previous.width - next.width) < 0.25 &&
@@ -768,8 +772,8 @@ export function PrototypeCanvasWorkspace({
       data-scope-id={scopeId}
       aria-label="Prototype Canvas"
       style={sourceBoard ? {
-        left: '0px',
-        top: '0px',
+        left: sourceBoard.overlayLeft + 'px',
+        top: sourceBoard.overlayTop + 'px',
         right: 'auto',
         bottom: 'auto',
         width: sourceBoard.viewportWidth + 'px',

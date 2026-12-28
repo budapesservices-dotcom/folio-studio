@@ -1581,8 +1581,7 @@ export function Canvas({
         (spaceHeld ? ' canvas-pan-ready' : '') +
         (isPanning ? ' canvas-panning' : '') +
         (isImageFileDragOver ? ' is-file-drop-active' : '') +
-        (!toolReady ? ' canvas-tool-loading' : '') +
-        (workspaceOverlay ? ' has-workspace-overlay' : '')
+        (!toolReady ? ' canvas-tool-loading' : '')
       }
       onWheel={handleWheel}
       onDragOver={handleLayerDragOver}
