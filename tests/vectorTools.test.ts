@@ -300,7 +300,7 @@ describe('Studio Tool Registry & Workspace Scoping', () => {
     expect(new Set(studioTools.map((t) => t.id)).size).toBe(40);
   });
 
-  it('scopes Figma layout tools to Main Canvas and Adobe Illustrator vector craft tools to Component Canvas', () => {
+  it('scopes layout tools to Main Canvas while shared vector craft tools work in both canvases', () => {
     expect(MAIN_CANVAS_TOOL_GROUPS.map((g) => g.id)).toEqual([
       'selection',
       'layout',
@@ -323,7 +323,7 @@ describe('Studio Tool Registry & Workspace Scoping', () => {
     expect(isToolAvailableInWorkspace('section', 'main')).toBe(true);
     expect(isToolAvailableInWorkspace('section', 'component')).toBe(false);
     expect(isToolAvailableInWorkspace('curvature', 'component')).toBe(true);
-    expect(isToolAvailableInWorkspace('curvature', 'main')).toBe(false);
+    expect(isToolAvailableInWorkspace('curvature', 'main')).toBe(true);
     expect(isToolAvailableInWorkspace('scissors', 'component')).toBe(true);
     expect(isToolAvailableInWorkspace('smooth', 'component')).toBe(true);
     expect(isToolAvailableInWorkspace('anchor-point', 'component')).toBe(true);
@@ -336,6 +336,7 @@ describe('Studio Tool Registry & Workspace Scoping', () => {
     expect(findStudioToolByShortcut('m', true, 'main')).toBe('shape-builder');
     expect(findStudioToolByShortcut('m', true, 'component')).toBe('shape-builder');
     expect(findStudioToolByShortcut('u', false, 'component')).toBe('curvature');
+    expect(findStudioToolByShortcut('u', false, 'main')).toBe('curvature');
     expect(findStudioToolByShortcut('c', false, 'component')).toBe('scissors');
     expect(findStudioToolByShortcut('c', true, 'component')).toBe('anchor-point');
     expect(findStudioToolByShortcut('r', true, 'component')).toBe('rotate');
@@ -391,12 +392,21 @@ describe('Interactive Figma & Illustrator Tool Handlers', () => {
 
     // Curvature tool creates smooth auto-curved path on Enter
     const curvature = getStudioTool('curvature');
-    let cSess = curvature.onPointerDown(makePointer({ point: { x: 40, y: 40 } }), makeContext([])).session ?? null;
-    cSess = curvature.onPointerDown(makePointer({ point: { x: 120, y: 20 } }), makeContext([], [], { session: cSess })).session ?? null;
-    cSess = curvature.onPointerDown(makePointer({ point: { x: 200, y: 80 } }), makeContext([], [], { session: cSess })).session ?? null;
+    let cSess = curvature.onPointerDown(
+      makePointer({ point: { x: 40, y: 40 } }),
+      makeContext([], [], { workspace: 'main' }),
+    ).session ?? null;
+    cSess = curvature.onPointerDown(
+      makePointer({ point: { x: 120, y: 20 } }),
+      makeContext([], [], { workspace: 'main', session: cSess }),
+    ).session ?? null;
+    cSess = curvature.onPointerDown(
+      makePointer({ point: { x: 200, y: 80 } }),
+      makeContext([], [], { workspace: 'main', session: cSess }),
+    ).session ?? null;
     const finished = curvature.onKeyDown(
       { key: 'Enter', code: 'Enter', shiftKey: false, ctrlKey: false, metaKey: false, altKey: false },
-      makeContext([], [], { session: cSess }),
+      makeContext([], [], { workspace: 'main', session: cSess }),
     );
     expect(finished.createNodes).toHaveLength(1);
     expect((finished.createNodes![0] as PathNode).points.some((p) => p.handleIn || p.handleOut)).toBe(true);

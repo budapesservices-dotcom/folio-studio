@@ -609,6 +609,7 @@ export function NodeShape({
   return (
     <g
       data-mask-base-id={scopedMaskBaseId}
+      data-folio-mask-base-shape={mask ? 'true' : undefined}
       data-disabled={activeOverride?.disabled ? 'true' : undefined}
       data-folio-anim-filter-id={animatedLayerBlurFilterId}
       transform={combinedTransform}
@@ -699,6 +700,7 @@ export function NodeShape({
                     : 'none',
                 'fill-opacity': !mask && fills.length === 1 ? resolveFillAttribute(fills[0], node.id, 0, maskPrefix).fillOpacity : undefined,
                 'data-folio-anim-radius-target': !mask && !cornerRadii ? 'true' : undefined,
+                'data-folio-mask-radius-target': mask && !cornerRadii ? 'true' : undefined,
                 'data-folio-anim-fill-target': !mask ? 'true' : undefined,
                 'data-folio-anim-stroke-target': !mask && !node.style.borderSides ? 'true' : undefined,
                 stroke: node.style.borderSides && !mask ? 'none' : (mask ? (node.style.stroke === 'none' ? 'none' : maskFill) : node.style.stroke),
@@ -1153,6 +1155,7 @@ export function NodeShape({
               width={imgNode.width}
               height={imgNode.height}
               rx={rx}
+              data-folio-mask-radius-target="true"
               fill={maskFill}
             />
           );
@@ -1326,6 +1329,7 @@ export function ClipMaskArtwork({
       return (
         <rect
           data-mask-base-id={scopedMaskBaseId}
+          data-folio-mask-base-shape="true"
           x={node.x}
           y={node.y}
           width={node.width}
@@ -1346,7 +1350,7 @@ export function ClipMaskArtwork({
       return false;
     });
     return (
-      <g data-mask-base-id={scopedMaskBaseId} transform={groupTransform}>
+      <g data-mask-base-id={scopedMaskBaseId} data-folio-mask-base-shape="true" transform={groupTransform}>
         {directChildren.map((child) => (
           <ClipMaskArtwork
             key={child.id}
@@ -1386,6 +1390,7 @@ export function ClipMaskArtwork({
       return (
         <rect
           data-mask-base-id={scopedMaskBaseId}
+          data-folio-mask-base-shape="true"
           x={node.x}
           y={node.y}
           width={node.width}
@@ -1429,7 +1434,7 @@ export function ClipMaskArtwork({
     const states = getEffectiveLayerStates(visibleChildren);
     const instanceMaskPrefix = `${maskPrefix}-instmask-${sanitizeMaskIdSegment(node.id)}`;
     return (
-      <g data-mask-base-id={scopedMaskBaseId} transform={transform} opacity={effectiveInstanceNode.opacity}>
+      <g data-mask-base-id={scopedMaskBaseId} data-folio-mask-base-shape="true" transform={transform} opacity={effectiveInstanceNode.opacity}>
         <g transform={`translate(${node.x} ${node.y}) scale(${scaleX} ${scaleY})`}>
           <defs>
             <DocumentMaskDefs

@@ -34,6 +34,7 @@ import {
   isPrototypeParentScopeInheritance,
   isPrototypeAnimationBinding,
 } from '../../document/validation/prototype';
+import { isActiveTargetBindingsMutationPayload } from './activeTargetBindings';
 import {
   type ValidationOutcome,
   cloneRuntimeData,
@@ -44,9 +45,7 @@ import {
   isNonEmptyString,
   isRecord,
 } from './runtime';
-
 const ASSET_SHA256_PATTERN = /^[a-f0-9]{64}$/i;
-
 
 export function validatePrototypeScopeUpdatePayload(
   value: unknown,
@@ -75,6 +74,11 @@ export function validatePrototypeScopeUpdatePayload(
     if (!hasOnlyKeys(mutation, ['type', 'config']) ||
         !(mutation.config === null || isPrototypeFollowActiveTargetConfig(mutation.config))) {
       return invalid('INVALID_PAYLOAD', 'The Follow Active Target configuration is malformed.');
+    }
+  } else if (kind === 'scope.active-target-bindings.set') {
+    if (!hasOnlyKeys(mutation, ['type', 'bindings']) ||
+        !isActiveTargetBindingsMutationPayload(mutation.bindings)) {
+      return invalid('INVALID_PAYLOAD', 'Active target bindings must be null or a bounded list of unique item-to-state mappings.');
     }
   } else if (kind === 'scope.mouse-tracking.set') {
     if (!hasOnlyKeys(mutation, ['type', 'config']) ||

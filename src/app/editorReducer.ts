@@ -35,7 +35,11 @@ import {
   replaceComponentInstancesInDocument,
 } from '../core/document/components';
 import { moveLayer, moveLayers, removeLayersAndPromoteChildren, groupLayers, ungroupLayers, createClippingMask, removeClippingMask, collapseLegacyCanvasInstances, type LayerDropPosition } from '../core/document/layers';
-import { cleanupDeletedNodeReferences, cleanupDocumentDanglingRigBindings } from '../core/document/nodeReferenceCleanup';
+import {
+  cleanupDeletedNodeReferences,
+  cleanupDocumentDanglingRigBindings,
+  cleanupPrototypeScopeNodeReferences,
+} from '../core/document/nodeReferenceCleanup';
 import {
   cleanupBoneTracksForDeletedRig,
   cleanupBoneTracksForDocumentRigs,
@@ -297,6 +301,13 @@ function applyPrototypeScopeMutation(
     else delete next.followActiveTarget;
     return next;
   }
+  if (mutation.type === 'scope.active-target-bindings.set') {
+    if (mutation.bindings && mutation.bindings.some((binding) => !current.states[binding.targetStateId])) return null;
+    const next = { ...current };
+    if (mutation.bindings && mutation.bindings.length > 0) next.activeTargetBindings = mutation.bindings;
+    else delete next.activeTargetBindings;
+    return next;
+  }
   if (mutation.type === 'scope.mouse-tracking.set') {
     const next = { ...current };
     if (mutation.config) next.mouseTracking = mutation.config;
@@ -394,14 +405,19 @@ function applyPrototypeScopeMutation(
       const animationBindings = Object.fromEntries(
         Object.entries(current.animationBindings ?? {}).filter(([, binding]) => binding.stateId !== mutation.stateId),
       );
+      const activeTargetBindings = (current.activeTargetBindings ?? [])
+        .filter((binding) => binding.targetStateId !== mutation.stateId);
       let parentInheritance = current.parentInheritance;
       if (parentInheritance?.stateMap) {
         const stateMap = Object.fromEntries(Object.entries(parentInheritance.stateMap)
           .filter(([, childStateId]) => childStateId !== mutation.stateId));
         parentInheritance = { ...parentInheritance, stateMap };
       }
-      return { ...current, states, transitions, animationBindings, parentInheritance,
+      const next = { ...current, states, transitions, animationBindings, parentInheritance,
         initialStateId: current.initialStateId === mutation.stateId ? Object.keys(states)[0] : current.initialStateId };
+      if (activeTargetBindings.length > 0) next.activeTargetBindings = activeTargetBindings;
+      else delete next.activeTargetBindings;
+      return next;
     }
     case 'initial.set':
       return existing.layer === 'base' ? { ...current, initialStateId: mutation.stateId } : null;
@@ -1002,11 +1018,16 @@ export function editorReducer(state: EditorState, action: EditorAction): EditorS
         JSON.stringify(currentComponent.stateMachines ?? []) === JSON.stringify(nextStateMachines ?? []);
       if (docsEqual && animationsEqual && stateMachinesEqual) return state;
       const prunedBase = pruneComponentContractForDocument(currentComponent, cleanedDocument);
+      const cleanedPrototypeScope = prunedBase.prototypeScope && removedMasterNodeIds.size > 0
+        ? cleanupPrototypeScopeNodeReferences(prunedBase.prototypeScope, removedMasterNodeIds)
+        : prunedBase.prototypeScope;
       const prunedComponent: ComponentDefinition = {
         ...prunedBase,
         document: cleanedDocument,
         updatedAt: action.updatedAt,
+        ...(cleanedPrototypeScope ? { prototypeScope: cleanedPrototypeScope } : {}),
       };
+      if (!cleanedPrototypeScope) delete prunedComponent.prototypeScope;
       if (nextAnimations && nextAnimations.length > 0) {
         prunedComponent.animations = nextAnimations;
       } else {
@@ -1122,9 +1143,18 @@ export function editorReducer(state: EditorState, action: EditorAction): EditorS
         .filter((component) => component.id !== action.componentId)
         .map((component) => {
           const nextDoc = replaceComponentInstancesInDocument(component.document, target, state.project.designTokens);
-          if (nextDoc === component.document) return component;
-          const cleanedDoc = cleanupDocumentDanglingRigBindings(nextDoc).document;
-          return { ...component, document: cleanedDoc };
+          const removedInstanceIds = removedInstanceIdsByComponent.get(component.id);
+          const nextPrototypeScope = removedInstanceIds && component.prototypeScope
+            ? cleanupPrototypeScopeNodeReferences(component.prototypeScope, removedInstanceIds)
+            : component.prototypeScope;
+          if (nextDoc === component.document && nextPrototypeScope === component.prototypeScope) return component;
+          const cleanedDoc = nextDoc === component.document
+            ? component.document
+            : cleanupDocumentDanglingRigBindings(nextDoc).document;
+          const updatedComponent: ComponentDefinition = { ...component, document: cleanedDoc };
+          if (nextPrototypeScope) updatedComponent.prototypeScope = nextPrototypeScope;
+          else delete updatedComponent.prototypeScope;
+          return updatedComponent;
         });
       let logicGraphs = pruneLogicGraphsForDeletedComponent(state.project.logicGraphs, action.componentId);
       if (removedInstanceIdsByComponent.size > 0) {

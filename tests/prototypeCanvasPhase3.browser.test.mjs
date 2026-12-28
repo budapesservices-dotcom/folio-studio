@@ -196,7 +196,416 @@ async function mountPhase3Runtime(browser, options = {}) {
   })()`);
 }
 
+async function mountBoundActiveTargetScene(browser, settings) {
+  return browser.evaluate('(' + (async function mount(options) {
+    const ns = 'http://www.w3.org/2000/svg';
+    const root = document.createElementNS(ns, 'svg');
+    root.setAttribute('viewBox', '0 0 900 620');
+    root.setAttribute('width', '900');
+    root.setAttribute('height', '620');
+    Object.assign(root.style, {
+      position: 'absolute', left: '0px', top: '0px',
+      width: '900px', height: '620px', overflow: 'visible',
+    });
+    root.dataset.workspace = 'component';
+    document.body.appendChild(root);
+
+    const factory = await import('/src/core/document/factory.ts');
+    const { attachPrototypePhase3Runtime } = await import('/src/engines/prototype/prototypePhase3Runtime.ts');
+    const { subscribeCanvasAnimationFrame, publishCanvasAnimationFrame, getCanvasAnimationFrameScopeKey } =
+      await import('/src/engines/canvas/animationFrameBridge.ts');
+    const { applyCanvasAnimationFrameToSvg } = await import('/src/engines/canvas/animationFrameDom.ts');
+    const { MemoDocumentMaskDefs, buildOutsideMaskElementId } = await import('/src/engines/canvas/artwork.tsx');
+    const [eventEvaluator, layerTransition, transitionAnimation, interactionBridge] = await Promise.all([
+      import('/src/engines/prototype/scopeEventEvaluator.ts'),
+      import('/src/engines/prototype/layerTransition.ts'),
+      import('/src/engines/prototype/scopeTransitionAnimation.ts'),
+      import('/src/engines/prototype/prototypeInteractionBridge.ts'),
+    ]);
+
+    const addNode = (spec) => {
+      const node = factory.createRectNode();
+      Object.assign(node, {
+        id: spec.id,
+        name: spec.name || spec.id,
+        x: spec.x,
+        y: spec.y,
+        width: spec.width,
+        height: spec.height,
+        style: {
+          ...node.style,
+          fill: spec.fill || '#555555',
+          radius: spec.radius || 0,
+        },
+      });
+      const group = document.createElementNS(ns, 'g');
+      group.setAttribute('data-node-id', spec.id);
+      group.setAttribute('class', 'canvas-node');
+      const rect = document.createElementNS(ns, 'rect');
+      for (const [key, value] of Object.entries({
+        x: spec.x, y: spec.y, width: spec.width, height: spec.height,
+        fill: spec.fill || '#555555', rx: spec.radius || 0,
+      })) rect.setAttribute(key, String(value));
+      rect.setAttribute('data-folio-anim-fill-target', 'true');
+      rect.setAttribute('data-folio-anim-stroke-target', 'true');
+      rect.setAttribute('data-folio-anim-radius-target', 'true');
+      group.appendChild(rect);
+      root.appendChild(group);
+      return { node, group, rect };
+    };
+
+    const records = options.nodes.map(addNode);
+    const byId = new Map(records.map((entry) => [entry.node.id, entry]));
+    const indicator = byId.get(options.indicator.id);
+    if (!indicator) throw new Error('The configured follower node must be in the SVG fixture.');
+
+    // Build the same outside-mask AST contract as a real clipped layer in FOLIO.
+    const barNode = factory.createRectNode();
+    Object.assign(barNode, {
+      id: 'dynamic-notch-bar',
+      name: 'Dynamic Notch Bar',
+      x: 20, y: 260, width: 840, height: 90,
+      clipMaskBaseId: options.indicator.id,
+      clipMaskMode: 'outside',
+      style: { ...barNode.style, fill: '#334455' },
+    });
+    const runtimeNodes = [...records.map((entry) => entry.node), barNode];
+    const runtimeNodeById = new Map(runtimeNodes.map((node) => [node.id, node]));
+    const runtimeDocument = {
+      ...factory.createEmptyDocument('Active Target Browser Fixture'),
+      id: 'active-target-browser-document',
+      nodes: runtimeNodes,
+      rigs: [],
+    };
+    const maskPrefix = 'prototype-dynamic-notch';
+    const defs = document.createElementNS(ns, 'defs');
+    const resourceUrls = performance.getEntriesByType('resource').map((entry) => entry.name);
+    const preactUrl = resourceUrls.find((url) => url.includes('/node_modules/.vite/deps/preact.js'));
+    if (!preactUrl) throw new Error('The Vite-prebundled Preact runtime was not observed in Chromium.');
+    const preact = await import(preactUrl);
+    preact.render(preact.h(MemoDocumentMaskDefs, {
+      nodes: runtimeNodes,
+      width: runtimeDocument.width,
+      height: runtimeDocument.height,
+      components: [],
+      maskPrefix,
+      nodeById: runtimeNodeById,
+      includeOffCanvasNodes: true,
+    }), defs);
+    root.insertBefore(defs, root.firstChild);
+    const maskId = buildOutsideMaskElementId(maskPrefix, options.indicator.id);
+    const mask = defs.querySelector('#' + maskId);
+    const maskIndicator = defs.querySelector(
+      '[data-folio-mask-base-shape="true"][data-mask-base-id="' + options.indicator.id + '"]',
+    );
+    if (!mask || !maskIndicator) {
+      throw new Error('DocumentMaskDefs did not emit the expected dynamic outside-mask silhouette.');
+    }
+    const cutoutBar = document.createElementNS(ns, 'rect');
+    cutoutBar.setAttribute('x', '20');
+    cutoutBar.setAttribute('y', '260');
+    cutoutBar.setAttribute('width', '840');
+    cutoutBar.setAttribute('height', '90');
+    cutoutBar.setAttribute('fill', '#334455');
+    cutoutBar.setAttribute('mask', 'url(#' + maskId + ')');
+    root.appendChild(cutoutBar);
+
+    const states = {};
+    for (const state of options.states) {
+      states[state.id] = {
+        id: state.id,
+        name: state.name || state.id,
+        layer: state.layer,
+        propertyOverrides: state.propertyOverrides || {},
+        addedNodeIds: [],
+        ...(state.activeTargetNodeId ? { activeTargetNodeId: state.activeTargetNodeId } : {}),
+        graphPosition: { x: 0, y: 0 },
+      };
+    }
+    const scope = {
+      schemaVersion: 1,
+      scopeId: 'component:active-target-nav',
+      scopeKind: 'component',
+      initialStateId: options.initialStateId,
+      states,
+      transitions: {},
+      activeTargetBindings: options.bindings || [],
+      ...(options.followActiveTarget ? { followActiveTarget: options.followActiveTarget } : {}),
+    };
+    const frameScopeKey = getCanvasAnimationFrameScopeKey('component', runtimeDocument.id);
+    const patchJobs = [];
+    const unsubscribe = subscribeCanvasAnimationFrame(frameScopeKey, (frame) => {
+      if (frame) patchJobs.push(applyCanvasAnimationFrameToSvg(root, runtimeDocument, frame));
+    });
+    let currentStateId = options.initialStateId;
+    let handle = null;
+    const eventRuntime = {
+      evaluateLayerTransitionProgress: layerTransition.evaluateLayerTransitionProgress,
+      createPrototypeScopeAnimationTracks: transitionAnimation.createPrototypeScopeAnimationTracks,
+      samplePrototypeScopeAnimationTracks: transitionAnimation.samplePrototypeScopeAnimationTracks,
+      resolvePrototypeScopeTransition: eventEvaluator.resolvePrototypeScopeTransition,
+      resolvePrototypeActiveTargetBinding: eventEvaluator.resolvePrototypeActiveTargetBinding,
+      resolvePrototypeScopeAction: eventEvaluator.resolvePrototypeScopeAction,
+      resolvePrototypeScrollTransition: eventEvaluator.resolvePrototypeScrollTransition,
+    };
+    const memory = { mode: 'interact', editPreviewStateId: null, autoRevealNodeIds: [] };
+    const hoverOriginsByScopeRef = { current: new Map() };
+    const scheduleTransition = (fromStateId, toStateId, transition, activeTargetNodeId) => {
+      currentStateId = toStateId;
+      handle && handle.setActiveStateId(toStateId, activeTargetNodeId);
+      const fromState = scope.states[fromStateId];
+      const toState = scope.states[toStateId];
+      if (!fromState || !toState) return;
+      const tracks = transitionAnimation.createPrototypeScopeAnimationTracks(runtimeDocument, fromState, toState);
+      const duration = transition.motion.durationMs;
+      const startedAt = performance.now();
+      const tick = (now) => {
+        const raw = duration <= 0 ? 1 : Math.min(1, (now - startedAt) / duration);
+        const eased = layerTransition.evaluateLayerTransitionProgress(raw, transition.motion.easing, transition.motion.spring, duration);
+        const overrides = transitionAnimation.samplePrototypeScopeAnimationTracks(tracks, eased, raw);
+        publishCanvasAnimationFrame(frameScopeKey, 'prototype', {
+          document: runtimeDocument,
+          rigs: null,
+          nodeOverrides: overrides,
+        });
+        if (raw < 1) requestAnimationFrame(tick);
+      };
+      requestAnimationFrame(tick);
+    };
+    const dispatch = (type, nodeId) => {
+      interactionBridge.dispatchPrototypeScopeEvent({
+        scopeId: scope.scopeId,
+        scope,
+        document: runtimeDocument,
+        workspace: 'component',
+        ambientOverrides: {},
+        event: { type, nodePath: [nodeId] },
+        components: [],
+        getMemory: () => memory,
+        hoverOriginsByScopeRef,
+        loadRuntime: async () => eventRuntime,
+        currentStateForScope: () => currentStateId,
+        runScopeTransition: (
+          _scopeId, _scope, _document, _workspace, _ambient,
+          fromStateId, toStateId, transition, _runtime,
+          _instancePath, _frameDocument, activeTargetNodeId,
+        ) => scheduleTransition(fromStateId, toStateId, transition, activeTargetNodeId),
+        setOverlayVisibility: () => undefined,
+        closeOverlayVisibility: () => undefined,
+      });
+    };
+    root.addEventListener('click', (event) => {
+      const node = event.target instanceof Element ? event.target.closest('[data-node-id]') : null;
+      if (node) dispatch('click', node.getAttribute('data-node-id'));
+    });
+    handle = attachPrototypePhase3Runtime({
+      scopeId: scope.scopeId,
+      scope,
+      document: runtimeDocument,
+      workspace: 'component',
+      root,
+    });
+    window.__folioActiveTargetScene = {
+      root, scope, runtimeDocument, records, byId, indicator, maskIndicator, cutoutBar, maskId,
+      handle, dispatch, get currentStateId() { return currentStateId; },
+      async flushPatches() { await Promise.all(patchJobs.splice(0)); },
+      dispose() { unsubscribe(); handle && handle.dispose(); },
+    };
+    await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+    await Promise.all(patchJobs.splice(0));
+    return {
+      rootRect: root.getBoundingClientRect().toJSON(),
+      initialStateId: currentStateId,
+      indicatorBounds: indicator.group.getBoundingClientRect().toJSON(),
+      hasDynamicMask: Boolean(root.querySelector('mask#' + maskId + ' [data-folio-mask-base-shape]')),
+    };
+  }).toString() + ')(' + JSON.stringify(settings) + ')');
+}
 describe('Prototype Canvas Phase 3 runtime (real Chromium)', () => {
+  browserIt('tracks four bound navbar items with a fixed dot and live transparent cutout in one component scope', async () => {
+    const fixture = await createFixture('folio-prototype-active-target-navbar-');
+    try {
+      await installPreactRenderCounter(fixture.browser);
+      const result = await mountBoundActiveTargetScene(fixture.browser, {
+        indicator: { id: 'nav-indicator', x: 40, y: 180, width: 24, height: 24, radius: 12 },
+        nodes: [
+          { id: 'nav-home', x: 50, y: 80, width: 100, height: 50, fill: '#555555' },
+          { id: 'nav-search', x: 220, y: 80, width: 130, height: 50, fill: '#555555' },
+          { id: 'nav-saved', x: 390, y: 80, width: 100, height: 50, fill: '#555555' },
+          { id: 'nav-profile', x: 560, y: 80, width: 100, height: 50, fill: '#555555' },
+          { id: 'nav-indicator', x: 40, y: 180, width: 24, height: 24, radius: 12, fill: '#ff6b35' },
+        ],
+        initialStateId: 'home',
+        states: [
+          { id: 'home', layer: 'base', activeTargetNodeId: 'nav-home', propertyOverrides: {
+            'nav-home': { y: 68, fill: '#ff6b35' },
+            'nav-search': { y: 80, fill: '#555555' },
+          } },
+          { id: 'search', layer: 'modifier', activeTargetNodeId: 'nav-search', propertyOverrides: {
+            'nav-home': { y: 80, fill: '#555555' },
+            'nav-search': { y: 68, fill: '#ff6b35' },
+          } },
+          { id: 'saved', layer: 'modifier', activeTargetNodeId: 'nav-saved', propertyOverrides: {
+            'nav-search': { y: 80, fill: '#555555' },
+            'nav-saved': { y: 68, fill: '#ff6b35' },
+          } },
+          { id: 'profile', layer: 'modifier', activeTargetNodeId: 'nav-profile', propertyOverrides: {
+            'nav-saved': { y: 80, fill: '#555555' },
+            'nav-profile': { y: 68, fill: '#ff6b35' },
+          } },
+        ],
+        bindings: [
+          { itemNodeId: 'nav-home', targetStateId: 'home' },
+          { itemNodeId: 'nav-search', targetStateId: 'search' },
+          { itemNodeId: 'nav-saved', targetStateId: 'saved' },
+          { itemNodeId: 'nav-profile', targetStateId: 'profile' },
+        ],
+        followActiveTarget: {
+          indicatorNodeId: 'nav-indicator',
+          followAxis: 'x',
+          widthMode: 'fixed',
+          heightMode: 'fixed',
+          fixedWidth: 24,
+          fixedHeight: 24,
+          anchorX: 'center',
+          matchBorderRadius: false,
+          motion: { easing: 'linear', durationMs: 72 },
+        },
+      });
+      expect(result.hasDynamicMask).toBe(true);
+      await fixture.browser.evaluate(`(async () => {
+        const scene = window.__folioActiveTargetScene;
+        const bridge = await import('/src/engines/canvas/animationFrameBridge.ts');
+        const key = bridge.getCanvasAnimationFrameScopeKey('component', scene.runtimeDocument.id);
+        const frames = [];
+        const unsubscribe = bridge.subscribeCanvasAnimationFrame(key, (frame) => frames.push(frame));
+        window.__folioActiveTargetFrameBridge = { frames, unsubscribe };
+      })()`);
+      const initial = await fixture.browser.evaluate('(() => ({'
+        + 'childCount: window.__folioActiveTargetScene.root.querySelectorAll("[data-node-id]").length,'
+        + 'bindingCount: window.__folioActiveTargetScene.scope.activeTargetBindings.length,'
+        + 'transitionCount: Object.keys(window.__folioActiveTargetScene.scope.transitions).length,'
+        + 'renderCount: window.__folioPhase3PreactRenderCount'
+        + '}))()');
+      expect(initial.childCount).toBe(5);
+      expect(initial.bindingCount).toBe(4);
+      expect(initial.transitionCount).toBe(0);
+      const renderCountBeforeClick = initial.renderCount;
+
+      await fixture.browser.evaluate(`(() => {
+        window.__folioActiveTargetScene.byId.get('nav-search').group
+          .dispatchEvent(new MouseEvent('click', { bubbles: true }));
+      })()`);
+      await waitFor(fixture.browser,
+        'window.__folioActiveTargetScene.currentStateId === "search"',
+        'scope-wide search item binding dispatch');
+      await waitFor(fixture.browser,
+        '(() => { const r = window.__folioActiveTargetScene.indicator.group.getBoundingClientRect(); return Math.abs(r.left - 273) < 1 && Math.abs(r.top - 180) < 1; })()',
+        'fixed dot centers on the 130px search target without following Y');
+      await delay(110);
+      await fixture.browser.evaluate('window.__folioActiveTargetScene.flushPatches()');
+      const evidence = await fixture.browser.evaluate(`(() => {
+        const scene = window.__folioActiveTargetScene;
+        const followerFrame = window.__folioActiveTargetFrameBridge.frames
+          .slice().reverse().find((frame) => frame && frame.nodeOverrides && frame.nodeOverrides['nav-indicator']);
+        const follower = followerFrame && followerFrame.nodeOverrides['nav-indicator'];
+        const dot = scene.indicator.group.getBoundingClientRect();
+        const home = scene.byId.get('nav-home');
+        const search = scene.byId.get('nav-search');
+        return {
+          currentStateId: scene.currentStateId,
+          follower: follower ? {
+            x: follower.x, y: follower.y, width: follower.width, height: follower.height,
+            scaleX: follower.transformChannels && follower.transformChannels.scaleX,
+            scaleY: follower.transformChannels && follower.transformChannels.scaleY,
+            translateY: follower.transformChannels && follower.transformChannels.translateY,
+            style: follower.style,
+          } : null,
+          dot: { left: dot.left, top: dot.top, width: dot.width, height: dot.height },
+          home: { top: home.group.getBoundingClientRect().top, fill: home.rect.getAttribute('fill') },
+          search: { top: search.group.getBoundingClientRect().top, fill: search.rect.getAttribute('fill') },
+          maskTransform: scene.maskIndicator.getAttribute('transform'),
+          indicatorTransform: scene.indicator.group.getAttribute('transform'),
+          maskRadius: scene.maskIndicator.querySelector('[data-folio-mask-radius-target]')?.getAttribute('rx') ?? null,
+          renderCount: window.__folioPhase3PreactRenderCount,
+        };
+      })()`);
+      expect(evidence.currentStateId).toBe('search');
+      expect(evidence.follower.width).toBeCloseTo(24, 0);
+      expect(evidence.follower.height).toBeCloseTo(24, 0);
+      expect(evidence.follower.scaleX).toBeCloseTo(1, 3);
+      expect(evidence.follower.scaleY).toBeCloseTo(1, 3);
+      expect(evidence.follower.translateY).toBeCloseTo(0, 3);
+      expect(evidence.follower.style).toBeUndefined();
+      expect(evidence.dot.left).toBeCloseTo(273, 0);
+      expect(evidence.dot.top).toBeCloseTo(180, 0);
+      expect(evidence.home.top).toBeCloseTo(80, 0);
+      expect(evidence.search.top).toBeCloseTo(68, 0);
+      expect(evidence.home.fill).toBe('#555555');
+      expect(evidence.search.fill).toBe('#ff6b35');
+      expect(evidence.maskTransform).toBe(evidence.indicatorTransform);
+      expect(evidence.maskRadius).toBe('12');
+      expect(evidence.renderCount).toBe(renderCountBeforeClick);
+    } finally {
+      await fixture.browser.evaluate('window.__folioActiveTargetScene && window.__folioActiveTargetScene.dispose()').catch(() => undefined);
+      await fixture.browser.evaluate('window.__folioActiveTargetFrameBridge && window.__folioActiveTargetFrameBridge.unsubscribe()').catch(() => undefined);
+      await closeFixture(fixture);
+    }
+  }, 30_000);
+
+  browserIt('locks X and follows stacked target height in a vertical sidebar', async () => {
+    const fixture = await createFixture('folio-prototype-active-target-vertical-');
+    try {
+      await mountBoundActiveTargetScene(fixture.browser, {
+        indicator: { id: 'side-indicator', x: 18, y: 45, width: 14, height: 16 },
+        nodes: [
+          { id: 'side-overview', x: 70, y: 50, width: 90, height: 40 },
+          { id: 'side-settings', x: 95, y: 200, width: 110, height: 130 },
+          { id: 'side-indicator', x: 18, y: 45, width: 14, height: 16 },
+        ],
+        initialStateId: 'overview',
+        states: [
+          { id: 'overview', layer: 'base', activeTargetNodeId: 'side-overview' },
+          { id: 'settings', layer: 'modifier', activeTargetNodeId: 'side-settings' },
+        ],
+        bindings: [
+          { itemNodeId: 'side-overview', targetStateId: 'overview' },
+          { itemNodeId: 'side-settings', targetStateId: 'settings' },
+        ],
+        followActiveTarget: {
+          indicatorNodeId: 'side-indicator',
+          followAxis: 'y',
+          widthMode: 'fixed',
+          heightMode: 'match',
+          fixedWidth: 14,
+          anchorX: 'start',
+          motion: { easing: 'linear', durationMs: 48 },
+        },
+      });
+      await fixture.browser.evaluate(`(() => {
+        window.__folioActiveTargetScene.byId.get('side-settings').group
+          .dispatchEvent(new MouseEvent('click', { bubbles: true }));
+      })()`);
+      await waitFor(fixture.browser,
+        'window.__folioActiveTargetScene.currentStateId === "settings"',
+        'vertical sidebar item binding');
+      await waitFor(fixture.browser,
+        '(() => { const r = window.__folioActiveTargetScene.indicator.group.getBoundingClientRect(); return Math.abs(r.left - 18) < 1 && Math.abs(r.top - 200) < 1 && Math.abs(r.height - 130) < 1; })()',
+        'vertical follower locks X while matching stacked target height');
+      const result = await fixture.browser.evaluate(`(() => {
+        const dot = window.__folioActiveTargetScene.indicator.group.getBoundingClientRect();
+        return { x: dot.left, y: dot.top, width: dot.width, height: dot.height };
+      })()`);
+      expect(result.x).toBeCloseTo(18, 0);
+      expect(result.y).toBeCloseTo(200, 0);
+      expect(result.width).toBeCloseTo(14, 0);
+      expect(result.height).toBeCloseTo(130, 0);
+    } finally {
+      await fixture.browser.evaluate('window.__folioActiveTargetScene && window.__folioActiveTargetScene.dispose()').catch(() => undefined);
+      await closeFixture(fixture);
+    }
+  });
+
   browserIt('follows the active stable nodeId through state changes, reorder, resize, and safe deletion fallback', async () => {
     const fixture = await createFixture('folio-prototype-phase3-follow-');
     try {

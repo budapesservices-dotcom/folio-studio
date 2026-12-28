@@ -38,7 +38,27 @@ export interface PrototypeFollowActiveTargetConfig {
   fallbackTargetNodeId?: string;
   /** Copy computed corner radius from target to the indicator when enabled. */
   matchBorderRadius?: boolean;
+  /** Geometry axes followed by the indicator. Defaults to legacy two-axis matching. */
+  followAxis?: 'xy' | 'x' | 'y';
+  /** Alignment used when a dimension is fixed instead of matching the target. */
+  anchorX?: 'start' | 'center' | 'end';
+  anchorY?: 'start' | 'center' | 'end';
+  widthMode?: 'match' | 'fixed';
+  heightMode?: 'match' | 'fixed';
+  /** Fixed dimensions; omitted values preserve the indicator's authored dimensions. */
+  fixedWidth?: number;
+  fixedHeight?: number;
+  /** Fine adjustment in document units. */
+  offsetX?: number;
+  offsetY?: number;
   motion: PrototypeMotionConfig;
+}
+
+/** Declarative item-to-state mapping. No transition edge is generated per item pair. */
+export interface PrototypeActiveTargetBinding {
+  itemNodeId: string;
+  targetStateId: string;
+  trigger?: 'click' | 'hover' | 'focus';
 }
 
 /** Normalized pointer channels are sampled imperatively; values never enter Preact state. */
@@ -164,6 +184,8 @@ export interface PrototypeScopeAST {
   transitions: Record<string, PrototypeTransitionEdge>;
   /** Optional active-target follower. No indicator node is required for pill-less navigation. */
   followActiveTarget?: PrototypeFollowActiveTargetConfig;
+  /** Directly maps interactive item nodes to states, independent of any visual follower. */
+  activeTargetBindings?: PrototypeActiveTargetBinding[];
   /** Optional numeric pointer channel source; active only behind the Interact Mode render gate. */
   mouseTracking?: PrototypeMouseTrackingConfig;
   /** Explicit inheritance from the immediate runtime parent, isolated per instance path. */
@@ -178,6 +200,7 @@ export type PrototypeScopeMutation =
   | { type: 'state.rename'; stateId: string; name: string }
   | { type: 'state.active-target.set'; stateId: string; nodeId: string | null }
   | { type: 'scope.follow-active-target.set'; config: PrototypeFollowActiveTargetConfig | null }
+  | { type: 'scope.active-target-bindings.set'; bindings: PrototypeActiveTargetBinding[] | null }
   | { type: 'scope.mouse-tracking.set'; config: PrototypeMouseTrackingConfig | null }
   | { type: 'scope.parent-inheritance.set'; config: PrototypeParentScopeInheritance | null }
   | { type: 'scope.animation-binding.upsert'; binding: PrototypeAnimationBinding }
