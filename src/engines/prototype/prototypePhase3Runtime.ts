@@ -57,7 +57,7 @@ export interface PrototypePhase3RuntimeOptions {
 }
 
 export interface PrototypePhase3RuntimeHandle {
-  setActiveStateId(stateId: string): void;
+  setActiveStateId(stateId: string, activeTargetNodeId?: string): void;
   setParentContext(context: PrototypeScopeRuntimeContext | null): void;
   getRuntimeContext(): PrototypeScopeRuntimeContext;
   dispose(): void;
@@ -356,7 +356,7 @@ export function attachPrototypePhase3Runtime(
     const targetBounds = readSvgBounds(root, target);
     const indicatorBaseBounds = readSvgBounds(root, indicator);
     if (!targetBounds || !indicatorBaseBounds) return;
-    const destination = resolvePrototypeFollowerBounds(targetBounds, indicatorBaseBounds, follower);
+    const destination = resolvePrototypeFollowerBounds(targetBounds, indicatorBaseBounds, follower!);
     const current = readSvgBounds(root, indicator) ?? indicatorBaseBounds;
     const targetNode = document.nodes.find((node) => node.id === targetId);
     const targetRadius = targetNode && 'style' in targetNode && typeof targetNode.style.radius === 'number'
