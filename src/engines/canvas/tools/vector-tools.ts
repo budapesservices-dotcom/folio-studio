@@ -22,6 +22,13 @@ import {
   type PenDraftSession,
 } from './types';
 
+function isPenDraftSession(
+  session: CanvasToolContext['session'],
+  mode: PenDraftSession['mode'],
+): session is PenDraftSession {
+  return session?.kind === 'pen-draft' && session.mode === mode;
+}
+
 function createNodeId(prefix = 'node'): string {
   const randomId = globalThis.crypto?.randomUUID?.();
   return `${prefix}-${randomId ?? `${Date.now()}-${Math.random().toString(16).slice(2)}`}`;
@@ -93,7 +100,7 @@ export const penTool: CanvasToolHandler = {
   description: 'Click for corners, drag for curves. Shift snaps 45°, Alt breaks cusp handle, Enter commits, Esc discards.',
   onPointerDown(event, context): CanvasToolTransition {
     if (event.button !== 0) return {};
-    const current = context.session?.kind === 'pen-draft' && context.session.mode === 'pen' ? context.session : null;
+    const current = isPenDraftSession(context.session, 'pen') ? context.session : null;
 
     if (!current) {
       const first: VectorAnchorPoint = {
@@ -174,7 +181,7 @@ export const penTool: CanvasToolHandler = {
   },
   onPointerMove(event, context): CanvasToolTransition {
     const session = context.session;
-    if (!session || session.kind !== 'pen-draft' || session.mode !== 'pen') return {};
+    if (!isPenDraftSession(session, 'pen')) return {};
 
     const unitsPerPx = getCanvasUnitsPerPixel(context);
     if (session.draggingHandle && session.pointerId === event.pointerId && session.points.length > 0) {
@@ -220,7 +227,9 @@ export const penTool: CanvasToolHandler = {
     };
   },
   onPointerCancel(_event, context) {
-    return context.session?.kind === 'pen-draft' ? { session: null, previewNodes: null, previewCreateNodes: null, guides: [] } : {};
+    return isPenDraftSession(context.session, 'pen')
+      ? { session: null, previewNodes: null, previewCreateNodes: null, guides: [] }
+      : {};
   },
   onKeyDown(event, context): CanvasToolTransition {
     const session = context.session;
@@ -239,7 +248,7 @@ export const penTool: CanvasToolHandler = {
   },
   renderOverlay(context) {
     const session = context.session;
-    if (!session || session.kind !== 'pen-draft' || session.mode !== 'pen') return null;
+    if (!isPenDraftSession(session, 'pen')) return null;
     const last = session.points[session.points.length - 1];
     const target = session.hoverClose && session.points.length >= 3 ? session.points[0] : session.cursor;
     const dx = last ? target.x - last.x : 0;
@@ -274,7 +283,7 @@ export const curvatureTool: CanvasToolHandler = {
   description: 'Illustrator Curvature tool: click for smooth curves, Alt+click for sharp corners, Enter commits, Esc discards.',
   onPointerDown(event, context): CanvasToolTransition {
     if (event.button !== 0) return {};
-    const current = context.session?.kind === 'pen-draft' && context.session.mode === 'curvature' ? context.session : null;
+    const current = isPenDraftSession(context.session, 'curvature') ? context.session : null;
 
     if (!current) {
       const raw = [{ x: Math.round(event.point.x * 100) / 100, y: Math.round(event.point.y * 100) / 100, corner: event.altKey }];
@@ -322,7 +331,7 @@ export const curvatureTool: CanvasToolHandler = {
   },
   onPointerMove(event, context): CanvasToolTransition {
     const session = context.session;
-    if (!session || session.kind !== 'pen-draft' || session.mode !== 'curvature') return {};
+    if (!isPenDraftSession(session, 'curvature')) return {};
     const raw = session.rawCurvaturePoints ?? [];
     const prevRaw = raw[raw.length - 1];
     const cursor = event.shiftKey && prevRaw ? snapAngle45(prevRaw, event.point) : event.point;
@@ -334,7 +343,9 @@ export const curvatureTool: CanvasToolHandler = {
     return {};
   },
   onPointerCancel(_event, context) {
-    return context.session?.kind === 'pen-draft' ? { session: null, previewNodes: null, previewCreateNodes: null, guides: [] } : {};
+    return isPenDraftSession(context.session, 'curvature')
+      ? { session: null, previewNodes: null, previewCreateNodes: null, guides: [] }
+      : {};
   },
   onKeyDown(event, context): CanvasToolTransition {
     const session = context.session;
@@ -357,7 +368,7 @@ export const curvatureTool: CanvasToolHandler = {
   },
   renderOverlay(context) {
     const session = context.session;
-    if (!session || session.kind !== 'pen-draft' || session.mode !== 'curvature') return null;
+    if (!isPenDraftSession(session, 'curvature')) return null;
     const raw = session.rawCurvaturePoints ?? [];
     let previewPoints: VectorAnchorPoint[] | undefined;
     if (raw.length >= 1) {
