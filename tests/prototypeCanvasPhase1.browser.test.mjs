@@ -285,7 +285,7 @@ describe('Prototype Canvas Phase 1 render gate and state freeze (Chromium)', () 
         const panelRect = panel?.getBoundingClientRect();
         const workspaceRect = panel?.closest('.workspace')?.getBoundingClientRect();
         const viewportRect = panel?.closest('.canvas-scroll-area')?.getBoundingClientRect();
-        const frame = panel?.querySelector('.prototype-dock-preview-frame');
+        const frame = document.querySelector('.prototype-dock-preview-frame');
         const frameRect = frame?.getBoundingClientRect();
         return {
           source: sourceRect ? { width: sourceRect.width, height: sourceRect.height } : null,
@@ -433,7 +433,7 @@ describe('Prototype Canvas Phase 1 render gate and state freeze (Chromium)', () 
           activeLayer: active?.getAttribute('data-state-layer') ?? null,
           activeStateId: active?.getAttribute('data-state-id') ?? null,
           dockStillExpanded: document.querySelector('[data-testid="prototype-floating-dock"]')?.getAttribute('data-dock-state') === 'expanded',
-          branchBadge: Boolean(panel?.querySelector('.prototype-dock-branch-badge')),
+          branchBadge: Boolean(document.querySelector('.prototype-dock-branch-badge')),
           // The branch has a Hover transition in the canonical scope; graph view exposes it below.
           stateIds: cards.map((card) => card.getAttribute('data-state-id')),
         };
@@ -451,7 +451,7 @@ describe('Prototype Canvas Phase 1 render gate and state freeze (Chromium)', () 
         const memory = JSON.parse(localStorage.getItem('folio.prototype-canvas.graph-ui-memory.v1') || '{}')[scopeId];
         return {
           path: memory?.dockPathStateIds ?? [],
-          parentAnchor: panel?.querySelector('.prototype-dock-card-wrap.is-parent-anchor [data-state-id]')?.getAttribute('data-state-id') ?? null,
+          parentAnchor: document.querySelector('.prototype-dock-card-wrap.is-parent-anchor [data-state-id]')?.getAttribute('data-state-id') ?? null,
         };
       })()`);
       expect(firstPathEvidence.path).toEqual([sourceStateId]);
@@ -469,9 +469,9 @@ describe('Prototype Canvas Phase 1 render gate and state freeze (Chromium)', () 
         const memory = JSON.parse(localStorage.getItem('folio.prototype-canvas.graph-ui-memory.v1') || '{}')[scopeId];
         return {
           path: memory?.dockPathStateIds ?? [],
-          parentAnchor: panel?.querySelector('.prototype-dock-card-wrap.is-parent-anchor [data-state-id]')?.getAttribute('data-state-id') ?? null,
+          parentAnchor: document.querySelector('.prototype-dock-card-wrap.is-parent-anchor [data-state-id]')?.getAttribute('data-state-id') ?? null,
           cards: Array.from(document.querySelectorAll('.prototype-dock-state-card')).map((card) => card.getAttribute('data-state-id')),
-          breadcrumbCount: panel?.querySelectorAll('.prototype-dock-breadcrumb button').length ?? 0,
+          breadcrumbCount: document.querySelectorAll('.prototype-dock-breadcrumb button').length,
         };
       })()`);
       expect(nestedPathEvidence.path).toEqual([sourceStateId, firstBranchId]);
