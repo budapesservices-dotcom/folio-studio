@@ -388,6 +388,12 @@ export function attachPrototypePhase3Runtime(
       const scaleY = height / Math.max(0.0001, indicatorBaseBounds.height);
       publishFollower({
         visible: true,
+        // Retain resolved document bounds for diagnostics/compatibility; the Canvas hot path
+        // consumes the numeric transform channels below and never schedules a Preact render.
+        x,
+        y,
+        width,
+        height,
         transformChannels: {
           translateX: x + width / 2 - (indicatorBaseBounds.x + indicatorBaseBounds.width / 2),
           translateY: y + height / 2 - (indicatorBaseBounds.y + indicatorBaseBounds.height / 2),
