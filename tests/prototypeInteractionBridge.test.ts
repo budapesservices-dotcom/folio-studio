@@ -212,6 +212,66 @@ describe('Prototype Active Target binding interaction dispatch', () => {
     expect(transitions).toHaveLength(5);
   });
 
+  it('returns a reversible hover preview to an already selected modifier state', async () => {
+    const scope: PrototypeScopeAST = {
+      schemaVersion: 1,
+      scopeId: 'page:active-hover-return',
+      scopeKind: 'page',
+      initialStateId: 'base',
+      states: {
+        base: { id: 'base', name: 'Base', layer: 'base', propertyOverrides: {}, addedNodeIds: [], graphPosition: { x: 0, y: 0 } },
+        selected: { id: 'selected', name: 'Selected', layer: 'modifier', propertyOverrides: {}, addedNodeIds: [], graphPosition: { x: 180, y: 0 } },
+        preview: { id: 'preview', name: 'Hover preview', layer: 'modifier', propertyOverrides: {}, addedNodeIds: [], graphPosition: { x: 360, y: 0 } },
+      },
+      transitions: {},
+      activeTargetBindings: [
+        { itemNodeId: 'item-preview', targetStateId: 'preview', trigger: 'hover' },
+      ],
+    };
+    const runtime = {
+      resolvePrototypeScopeAction,
+      resolvePrototypeScopeTransition,
+      resolvePrototypeScrollTransition,
+      resolvePrototypeActiveTargetBinding,
+    } as unknown as PrototypeScopeEventRuntime;
+    const memory = { mode: 'interact' as const, editPreviewStateId: null, autoRevealNodeIds: [] };
+    let currentState = 'selected';
+    const transitions: Array<[string, string]> = [];
+    const hoverOriginsByScopeRef = { current: new Map() };
+    const dispatch = async (type: 'pointerEnter' | 'pointerLeave') => {
+      dispatchPrototypeScopeEvent({
+        scopeId: scope.scopeId,
+        scope,
+        document: { id: 'navbar-hover-return-document', nodes: [] } as unknown as FolioDocument,
+        workspace: 'main',
+        ambientOverrides: {},
+        event: { type, nodePath: ['item-preview'] },
+        components: [],
+        getMemory: () => memory,
+        hoverOriginsByScopeRef,
+        loadRuntime: async () => runtime,
+        currentStateForScope: () => currentState,
+        runScopeTransition: (_scopeId, _scope, _document, _workspace, _ambient, from, to) => {
+          transitions.push([from, to]);
+          currentState = to;
+        },
+        setOverlayVisibility: () => undefined,
+        closeOverlayVisibility: () => undefined,
+      });
+      await Promise.resolve();
+      await Promise.resolve();
+    };
+
+    await dispatch('pointerEnter');
+    expect(currentState).toBe('preview');
+    await dispatch('pointerLeave');
+    expect(currentState).toBe('selected');
+    expect(transitions).toEqual([
+      ['selected', 'preview'],
+      ['preview', 'selected'],
+    ]);
+  });
+
   it('keeps an explicit sourceNodeId transition ahead of a scope-wide item binding', async () => {
     const scope: PrototypeScopeAST = {
       schemaVersion: 1,
