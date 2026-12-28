@@ -136,11 +136,11 @@ async function assertStableArtboardCenterAcrossSidebars(browser, workspace) {
     // These header controls can overlap the centered project-name extension in
     // a narrow test viewport. Use the real DOM click handler rather than the
     // harness's hit-test-preserving pointer helper for this geometry test.
-    await browser.evaluate(`() => {
+    await browser.evaluate(`(() => {
       const button = document.querySelector(${buttonSelector});
       if (!(button instanceof HTMLButtonElement)) throw new Error('Missing ' + ${buttonSelector});
       button.click();
-    }`);
+    })()`);
     await waitFor(
       browser,
       'document.querySelector(' + buttonSelector + ')?.getAttribute("aria-pressed") !== ' + JSON.stringify(originalPressed),
@@ -148,11 +148,11 @@ async function assertStableArtboardCenterAcrossSidebars(browser, workspace) {
     );
     await waitForStableArtboardCenter(browser, workspace, initial, workspace + ' artboard anchor after opening ' + label);
 
-    await browser.evaluate(`() => {
+    await browser.evaluate(`(() => {
       const button = document.querySelector(${buttonSelector});
       if (!(button instanceof HTMLButtonElement)) throw new Error('Missing ' + ${buttonSelector});
       button.click();
-    }`);
+    })()`);
     await waitFor(
       browser,
       'document.querySelector(' + buttonSelector + ')?.getAttribute("aria-pressed") === ' + JSON.stringify(originalPressed),

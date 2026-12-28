@@ -71,6 +71,7 @@ export function useCanvasViewportAnchor({
       previous.docWidth !== docWidth ||
       previous.zoom !== zoom
     ) {
+      pendingCorrectionRef.current = null;
       anchorRef.current = {
         centerX: center.x,
         centerY: center.y,
