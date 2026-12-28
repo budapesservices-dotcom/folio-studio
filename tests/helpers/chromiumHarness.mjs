@@ -617,11 +617,14 @@ async function launchChromiumAttempt(targetUrl, options, attemptNumber) {
 
     const drag = async (sourceSelector, targetSelector, dragOptions = {}) => {
       const points = await evaluate(
-        '(() => { const source = document.querySelector(' + JSON.stringify(sourceSelector) +
+        '(async () => { const source = document.querySelector(' + JSON.stringify(sourceSelector) +
         '), target = document.querySelector(' + JSON.stringify(targetSelector) +
         '); if (!source || !target) throw new Error("Drag source or target is missing"); ' +
         (dragOptions.preserveViewportPosition ? '' : 'target.scrollIntoView({ block: "center", inline: "center", behavior: "instant" }); ') +
-        'const a = source.getBoundingClientRect(), b = target.getBoundingClientRect(); ' +
+        'const read = () => ({ a: source.getBoundingClientRect(), b: target.getBoundingClientRect() }); ' +
+        'const same = (x, y) => x && y && Math.abs(x.left-y.left)<0.25 && Math.abs(x.top-y.top)<0.25 && Math.abs(x.right-y.right)<0.25 && Math.abs(x.bottom-y.bottom)<0.25; ' +
+        'const waitForStableLayout = await new Promise((resolve, reject) => { let previous = null, stable = 0; const deadline = performance.now() + 2500; const step = () => { if (!source.isConnected || !target.isConnected) { reject(new Error("Drag source or target was unmounted")); return; } const current = read(); let animating = false; for (let element = source; element; element = element.parentElement) { if (element.getAnimations().some(animation => animation.playState === "running")) { animating = true; break; } } if (!animating) { for (let element = target; element; element = element.parentElement) { if (element.getAnimations().some(animation => animation.playState === "running")) { animating = true; break; } } } stable = !animating && previous && same(previous.a,current.a) && same(previous.b,current.b) ? stable + 1 : 0; previous = current; if (stable >= 2) { resolve(current); return; } if (performance.now() >= deadline) { reject(new Error("Drag targets did not reach stable screen coordinates")); return; } requestAnimationFrame(step); }; requestAnimationFrame(step); }); ' +
+        'const a = waitForStableLayout.a, b = waitForStableLayout.b; ' +
         (dragOptions.preserveViewportPosition ? 'if (b.left < 0 || b.top < 0 || b.right > innerWidth || b.bottom > innerHeight) throw new Error("Position-preserving drag target is not fully visible: " + JSON.stringify(b.toJSON())); ' : '') +
         'const start = { x: a.left + a.width / 2, y: a.top + a.height / 2 }; ' +
         'const end = { x: b.left + b.width / 2, y: b.top + b.height / 2 }; ' +
