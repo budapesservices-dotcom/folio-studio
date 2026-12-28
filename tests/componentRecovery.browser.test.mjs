@@ -113,7 +113,7 @@ async function startDisposableApp() {
     );
     await waitForApp(
       browser,
-      'document.querySelector(".statusbar .status-right")?.classList.contains("save-saved")',
+      'document.querySelector(".app-shell")?.getAttribute("data-test-save-status")==="saved"',
       'initial Main Canvas project autosave',
     );
     await waitForApp(
@@ -487,7 +487,7 @@ async function waitForAppReload(browser) {
   );
   await waitForApp(
     browser,
-    'document.querySelector(".statusbar .status-right")?.classList.contains("save-saved")',
+    'document.querySelector(".app-shell")?.getAttribute("data-test-save-status")==="saved"',
     'Main Canvas persistence settles after reload',
   );
   await waitForApp(
