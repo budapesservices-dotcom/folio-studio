@@ -118,6 +118,7 @@ export function WorkspaceApplicationView({ workspace }: WorkspaceApplicationView
         '--inspector-panel-width': `${panelResize.panelWidthsRef.current.inspector}px`,
       } as JSX.CSSProperties}
       data-active-window={windows.activeWindowId}
+      data-test-save-status={import.meta.env.MODE === 'test' ? fileLifecycle.saveStatus : undefined}
       aria-busy={isHydrating}
       onMouseLeave={() => {
         if (panelResize.resizingPanelRef.current === null) toolShell.toolbarHintStore.setHint(DEFAULT_TOOLBAR_HINT);
