@@ -53,6 +53,21 @@ async function hidePropertiesInspector(browser) {
   );
 }
 
+async function hideLayersSidebar(browser) {
+  await browser.evaluate(`() => {
+    const panel = document.querySelector('.layers-panel');
+    const button = document.querySelector('.global-panel-toggle[aria-label="Show or hide Layers sidebar"]');
+    if (panel && !panel.classList.contains('is-hidden') && button instanceof HTMLButtonElement) {
+      button.click();
+    }
+  }`);
+  await waitFor(
+    browser,
+    '!document.querySelector(".layers-panel:not(.is-hidden)")',
+    'Layers sidebar hidden for unobstructed Canvas hit testing',
+  );
+}
+
 async function openSeededApp(browser, vite) {
   await browser.navigate(vite.url);
   await waitFor(
@@ -157,7 +172,7 @@ async function seedMainCanvasActions(browser) {
           layer: 'base',
           propertyOverrides: {},
           addedNodeIds: [],
-          graphPosition: { x: 40, y: 40 },
+          graphPosition: { x: 0, y: 0 },,
         },
         hovered: {
           id: 'hovered',
@@ -253,7 +268,7 @@ async function seedCustomLogicProject(browser) {
           layer: 'base',
           propertyOverrides: {},
           addedNodeIds: [],
-          graphPosition: { x: 40, y: 40 },
+          graphPosition: { x: 0, y: 0 },,
         },
         open: {
           id: 'open',
@@ -352,7 +367,7 @@ async function seedComponentInstanceScrollProject(browser) {
             layer: 'base',
             propertyOverrides: {},
             addedNodeIds: [],
-            graphPosition: { x: 40, y: 40 },
+            graphPosition: { x: 0, y: 0 },,
           },
           'after-scroll': {
             id: 'after-scroll',
@@ -412,7 +427,7 @@ async function seedComponentInstanceScrollProject(browser) {
           layer: 'base',
           propertyOverrides: {},
           addedNodeIds: [],
-          graphPosition: { x: 40, y: 40 },
+          graphPosition: { x: 0, y: 0 },,
         },
       },
       transitions: {},
@@ -701,6 +716,7 @@ describe('Prototype Canvas Phase 2 — real Chromium end-to-end', () => {
       await measure('IndexedDB project seeding', () => seedMainCanvasActions(browser));
       await measure('FOLIO app startup + hydration', () => openSeededApp(browser, vite));
       await hidePropertiesInspector(browser);
+      await hideLayersSidebar(browser);
       await measure('Prototype Canvas lazy mount', async () => {
         await browser.click('[data-testid="prototype-canvas-workspace-checkbox"]');
         await waitFor(browser, '!!document.querySelector("[data-testid=prototype-canvas-panel]")', 'Prototype Canvas mount');

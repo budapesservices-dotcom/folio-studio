@@ -66,14 +66,11 @@ async function clickPrototypeCanvasToggle(browser) {
 }
 
 async function openPrototypeDockSettings(browser, stateId) {
-  const selector = '[data-testid="prototype-dock-state-settings-' + stateId + ']';
-  await browser.evaluate(`(() => {
-    const button = document.querySelector(${JSON.stringify(selector)});
-    if (!(button instanceof HTMLButtonElement)) {
-      throw new Error('Prototype Dock settings control is missing: ' + ${JSON.stringify(stateId)});
-    }
-    button.click();
-  })()`);
+  // Open the state Inspector from the small triangle on its own artboard.
+  // Dock settings controls are only mounted while the floating Dock is expanded;
+  // the artboard control remains available in every Dock/path presentation.
+  const selector = '[data-testid="prototype-artboard-inspector-toggle-' + stateId + ']';
+  await browser.click(selector);
   await waitFor(
     browser,
     '!!document.querySelector("[data-testid=prototype-state-inspector]")',
@@ -1740,7 +1737,7 @@ describe('Prototype Canvas Phase 1 render gate and state freeze (Chromium)', () 
                   [drawer.id]: { visible: false, x: 80, opacity: 0 },
                 },
                 addedNodeIds: [],
-                graphPosition: { x: 40, y: 40 },
+                graphPosition: { x: 0, y: 0 },
               },
               open: {
                 id: 'open',
