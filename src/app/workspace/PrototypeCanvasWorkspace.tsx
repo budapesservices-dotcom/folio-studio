@@ -439,10 +439,22 @@ export function PrototypeCanvasWorkspace({
 
 
   const sourceSelectedNodeId = selectedNodeIds.find((nodeId) => nodes.some((node) => node.id === nodeId)) ?? null;
-  const selectedNodeId = sourceSelectedNodeId
-    ?? (nodes.some((node) => node.id === uiMemory.selectedNodeId)
-      ? uiMemory.selectedNodeId!
-      : (nodes[0]?.id ?? null));
+  const previousSourceSelectionRef = useRef(sourceSelectedNodeId);
+  useEffect(() => {
+    if (previousSourceSelectionRef.current === sourceSelectedNodeId) return;
+    previousSourceSelectionRef.current = sourceSelectedNodeId;
+    if (sourceSelectedNodeId) onUiMemoryChange({ selectedNodeId: sourceSelectedNodeId });
+  }, [sourceSelectedNodeId, onUiMemoryChange]);
+
+  // A deliberate choice in the Prototype Inspector must be able to override
+  // the Main Canvas selection. New source-canvas selections are synchronized
+  // into UI memory above, so they still become the new active layer normally.
+  const hasValidLocalNodeSelection = Boolean(
+    uiMemory.selectedNodeId && nodes.some((node) => node.id === uiMemory.selectedNodeId),
+  );
+  const selectedNodeId = hasValidLocalNodeSelection
+    ? uiMemory.selectedNodeId!
+    : (sourceSelectedNodeId ?? nodes[0]?.id ?? null);
   const selectedNode = nodes.find((node) => node.id === selectedNodeId);
   const selectedEdge = uiMemory.selectedEdgeId ? scope?.transitions[uiMemory.selectedEdgeId] : undefined;
   useEffect(() => {
