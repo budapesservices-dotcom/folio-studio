@@ -160,23 +160,64 @@ async function searchLayer(browser, query) {
     query + ' row in filtered Layer Tree',
   );
 
-  // The virtualized target already exists in the overscan window. Use its
-  // measured DOM position to scroll the real list, not an estimated row pitch.
-  await browser.evaluate(`(() => {
-    const row = document.querySelector(${JSON.stringify(selector)});
-    const list = row?.closest('.layer-list');
-    if (!row || !list) throw new Error('Filtered Layer Tree row or scroll container is missing.');
-    const rowRect = row.getBoundingClientRect();
-    const listRect = list.getBoundingClientRect();
-    const style = getComputedStyle(list);
-    const top = listRect.top + list.clientTop + (Number.parseFloat(style.paddingTop) || 0);
-    const bottom = listRect.top + list.clientTop + list.clientHeight - (Number.parseFloat(style.paddingBottom) || 0);
-    const rowCenter = rowRect.top + rowRect.height / 2;
-    const viewportCenter = (top + bottom) / 2;
-    const delta = rowCenter - viewportCenter;
-    const maxScroll = Math.max(0, list.scrollHeight - list.clientHeight);
-    list.scrollTop = Math.max(0, Math.min(maxScroll, list.scrollTop + delta));
-    list.dispatchEvent(new Event('scroll'));
+  // Scroll the actual virtualized list using fresh DOM measurements. Filtering
+  // can replace virtual rows between scroll events, so re-query after each frame
+  // instead of relying on one stale row rectangle.
+  await browser.evaluate(`(async () => {
+    const selector = ${JSON.stringify(selector)};
+    const nextFrame = () => new Promise((resolve) => requestAnimationFrame(() => resolve()));
+    const measure = () => {
+      const row = document.querySelector(selector);
+      const list = row?.closest('.layer-list');
+      if (!row || !list) return null;
+      const rowRect = row.getBoundingClientRect();
+      const listRect = list.getBoundingClientRect();
+      const style = getComputedStyle(list);
+      const top = listRect.top + list.clientTop + (Number.parseFloat(style.paddingTop) || 0);
+      const bottom = listRect.top + list.clientTop + list.clientHeight - (Number.parseFloat(style.paddingBottom) || 0);
+      return {
+        row, list, rowRect, top, bottom,
+        visible: rowRect.width > 0 && rowRect.height > 0
+          && rowRect.top >= top - 1 && rowRect.bottom <= bottom + 1,
+      };
+    };
+
+    for (let attempt = 0; attempt < 5; attempt += 1) {
+      let current = measure();
+      if (!current) throw new Error('Filtered Layer Tree row or scroll container disappeared.');
+      current.row.scrollIntoView({ block: 'center', inline: 'nearest', behavior: 'instant' });
+      await nextFrame();
+      await nextFrame();
+      current = measure();
+      if (!current) continue;
+      if (current.visible) return;
+
+      const centerDelta = (current.rowRect.top + current.rowRect.height / 2)
+        - (current.top + current.bottom) / 2;
+      const maxScroll = Math.max(0, current.list.scrollHeight - current.list.clientHeight);
+      const nextScroll = Math.max(0, Math.min(maxScroll, current.list.scrollTop + centerDelta));
+      if (Math.abs(nextScroll - current.list.scrollTop) < 0.5) {
+        // A virtualizer may not have published its new range yet. Let the scroll
+        // handler's scheduled render commit before attempting another measurement.
+        current.list.dispatchEvent(new Event('scroll', { bubbles: true }));
+        await nextFrame();
+        await nextFrame();
+      } else {
+        current.list.scrollTop = nextScroll;
+        current.list.dispatchEvent(new Event('scroll', { bubbles: true }));
+        await nextFrame();
+        await nextFrame();
+      }
+    }
+
+    const final = measure();
+    throw new Error('Unable to bring filtered Layer Tree row into view: ' + JSON.stringify(final && {
+      row: final.row.getBoundingClientRect().toJSON(),
+      viewport: final.list.getBoundingClientRect().toJSON(),
+      scrollTop: final.list.scrollTop,
+      scrollHeight: final.list.scrollHeight,
+      clientHeight: final.list.clientHeight,
+    }));
   })()`);
 
   await waitFor(
