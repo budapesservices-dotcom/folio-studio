@@ -65,12 +65,37 @@ async function clickPrototypeCanvasToggle(browser) {
   })()`);
 }
 
+async function ensurePrototypeDockExpanded(browser, description = 'Prototype State Dock expanded') {
+  await waitFor(browser, '!!document.querySelector("[data-testid=prototype-floating-dock]")', description + ' mounted');
+  const dockState = await browser.evaluate(
+    'document.querySelector("[data-testid=prototype-floating-dock]")?.getAttribute("data-dock-state") ?? null',
+  );
+  if (dockState === 'resting') {
+    await ensurePrototypeDockExpanded(browser);
+  }
+  await waitFor(
+    browser,
+    'document.querySelector("[data-testid=prototype-floating-dock]")?.getAttribute("data-dock-state") === "expanded"',
+    description,
+  );
+}
+
 async function openPrototypeDockSettings(browser, stateId) {
-  // Open the state Inspector from the small triangle on its own artboard.
-  // Dock settings controls are only mounted while the floating Dock is expanded;
-  // the artboard control remains available in every Dock/path presentation.
-  const selector = '[data-testid="prototype-artboard-inspector-toggle-' + stateId + ']';
-  await browser.click(selector);
+  // Prefer the artboard caret. If that artboard chrome is outside the mounted
+  // viewport, use the same state's caret in the persistent expanded Dock.
+  const artboardSelector = '[data-testid="prototype-artboard-inspector-toggle-' + stateId + ']';
+  const dockSelector = '[data-testid="prototype-dock-state-settings-' + stateId + ']';
+  await ensurePrototypeDockExpanded(browser, 'Prototype State Dock available for Inspector');
+  await waitFor(
+    browser,
+    '!!document.querySelector(' + JSON.stringify(artboardSelector) + ') || !!document.querySelector(' + JSON.stringify(dockSelector) + ')',
+    'state Inspector caret mounted for ' + stateId,
+  );
+  const selector = await browser.evaluate('document.querySelector(' + JSON.stringify(artboardSelector) + ') ? '
+    + JSON.stringify(artboardSelector) + ' : document.querySelector(' + JSON.stringify(dockSelector) + ') ? '
+    + JSON.stringify(dockSelector) + ' : null');
+  if (!selector) throw new Error('No Inspector caret is mounted for Prototype state ' + stateId);
+  await browser.click(selector, { preserveViewportPosition: true });
   await waitFor(
     browser,
     '!!document.querySelector("[data-testid=prototype-state-inspector]")',
@@ -365,7 +390,7 @@ async function assertStableArtboardCenterAcrossSidebars(browser, workspace) {
     workspace + ' dock folded without changing canvas geometry',
   );
   await waitForStableArtboardCenter(browser, workspace, dockInitial, workspace + ' canvas geometry after dock fold');
-  await browser.click('[data-testid="prototype-dock-expand"]', { preserveViewportPosition: true });
+  await ensurePrototypeDockExpanded(browser);
   await waitFor(
     browser,
     'document.querySelector("[data-testid=prototype-floating-dock]")?.getAttribute("data-dock-state") === "expanded"',
@@ -893,7 +918,7 @@ describe('Prototype Canvas Phase 1 render gate and state freeze (Chromium)', () 
         addMenuUnmounted: !document.querySelector('.prototype-dock-add-menu'),
       }))()`);
       expect(foldedEvidence).toEqual({ pillHeight: 32, stateCardsUnmounted: true, addMenuUnmounted: true });
-      await browser.click('[data-testid="prototype-dock-expand"]', { preserveViewportPosition: true });
+      await ensurePrototypeDockExpanded(browser);
       await waitFor(browser, 'document.querySelectorAll(".prototype-dock-state-card").length === 3', 'Expanded Dock after Resting Pill');
       await browser.click('[data-testid="prototype-dock-add"]', { preserveViewportPosition: true });
       await waitFor(browser, '!!document.querySelector(".prototype-dock-add-menu")', 'Prototype Dock plus menu');
@@ -905,7 +930,7 @@ describe('Prototype Canvas Phase 1 render gate and state freeze (Chromium)', () 
       await browser.click('[data-testid="prototype-dock-collapse"]', { preserveViewportPosition: true });
       await waitFor(browser, 'document.querySelector("[data-testid=prototype-floating-dock]")?.getAttribute("data-dock-state") === "resting"', 'fold the dock while Flow Graph is open');
       await waitFor(browser, '!document.querySelector("[data-testid=prototype-state-graph]")', 'unmount Flow Graph when the dock is folded');
-      await browser.click('[data-testid="prototype-dock-expand"]', { preserveViewportPosition: true });
+      await ensurePrototypeDockExpanded(browser);
       await waitFor(browser, 'document.querySelectorAll(".prototype-dock-state-card").length === 3', 'restore the expanded state dock');
       await browser.click('[data-testid="prototype-dock-add"]', { preserveViewportPosition: true });
       await waitFor(browser, '!!document.querySelector(".prototype-dock-add-menu")', 'Prototype Dock plus menu');
@@ -1336,7 +1361,7 @@ describe('Prototype Canvas Phase 1 render gate and state freeze (Chromium)', () 
       );
       await clickPrototypeCanvasToggle(browser);
       await waitFor(browser, '!!document.querySelector("[data-state-id=open]")', 'seeded prototype states');
-      await browser.click('[data-testid="prototype-dock-expand"]', { preserveViewportPosition: true });
+      await ensurePrototypeDockExpanded(browser);
       await waitFor(
         browser,
         'document.querySelector("[data-testid=prototype-floating-dock]")?.getAttribute("data-dock-state") === "expanded"',
