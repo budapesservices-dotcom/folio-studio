@@ -689,7 +689,7 @@ async function runAppAcceptance(browser) {
         if (!(inspectorToggle instanceof HTMLButtonElement)) throw new Error('Inspector sidebar toggle is missing');
         inspectorToggle.click();
       }
-    }`);
+    })()`);
     await waitForApp(
       browser,
       'document.querySelector(".layers-panel")?.classList.contains("is-hidden") === true && document.querySelector(".inspector-panel")?.classList.contains("is-hidden") === true',
