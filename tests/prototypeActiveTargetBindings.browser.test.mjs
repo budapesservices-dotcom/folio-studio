@@ -202,7 +202,7 @@ describe('Prototype Active Target Inspector — real Chromium', () => {
         setSelect('[data-testid="prototype-active-binding-state"]', 'gamma');
         setSelect('[data-testid="prototype-active-binding-trigger"]', 'click');
         document.querySelector('[data-testid="prototype-active-binding-add"]').click();
-      })()`;
+      })()`);
       await waitFor(browser,
         'document.querySelector("[data-testid=prototype-follow-axis]")?.value === "x" && document.querySelector("[data-testid=prototype-follow-enabled]")?.checked === true',
         'Underline preset is saved in Follow Active Target Inspector');
