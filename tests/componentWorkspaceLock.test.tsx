@@ -3,11 +3,13 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 const hookMocks = vi.hoisted(() => ({
   useRef: vi.fn(),
   useEffect: vi.fn(),
+  useLayoutEffect: vi.fn(),
 }));
 
 vi.mock('preact/hooks', () => ({
   useRef: hookMocks.useRef,
   useEffect: hookMocks.useEffect,
+  useLayoutEffect: hookMocks.useLayoutEffect,
 }));
 
 import { FloatingWindow } from '../src/app/FloatingWindow';
@@ -62,6 +64,7 @@ describe('Component Canvas Workspace — Resize, Move, Lock/Unlock & Persistence
     Object.defineProperty(globalThis, 'document', { value: fakeDocument, configurable: true });
     hookMocks.useRef.mockReset().mockImplementation((initial: unknown) => ({ current: initial }));
     hookMocks.useEffect.mockReset();
+    hookMocks.useLayoutEffect.mockReset();
   });
 
   afterEach(() => {
