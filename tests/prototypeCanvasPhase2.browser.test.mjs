@@ -1298,13 +1298,10 @@ describe('Prototype Canvas Phase 2 — real Chromium end-to-end', () => {
         const frame = document.querySelector('[data-testid="phase2-scroll-experience-preview"]');
         if (!frame?.contentWindow) throw new Error('Sandboxed Live Preview frame is unavailable.');
         const targetTop = window.__folioPhase2ScrollGeometry.triggerStart + window.__folioPhase2ScrollGeometry.triggerSize * 0.5;
-        let nextTop = 0;
-        window.__folioPhase2ScrollPump = window.setInterval(() => {
-          const activeFrame = document.querySelector('[data-testid="phase2-scroll-experience-preview"]');
-          if (!activeFrame?.contentWindow) return;
-          nextTop = nextTop === 0 ? targetTop : 0;
-          activeFrame.contentWindow.postMessage({type:'FOLIO_PHASE2_TEST_SCROLL',top:nextTop}, '*');
-        }, 180);
+        // One deterministic scroll reaches the midpoint. A repeating timer adds
+        // no coverage here and can starve Chromium while the iframe dispatches
+        // scroll progress back into the live app.
+        frame.contentWindow.postMessage({type:'FOLIO_PHASE2_TEST_SCROLL',top:targetTop}, '*');
       })()`);
       await waitFor(browser,'window.__folioPhase2ScrollApplied.some((entry) => Math.abs(entry.scrollTop - Math.max(0, Math.min(window.__folioPhase2ScrollGeometry.triggerStart + window.__folioPhase2ScrollGeometry.triggerSize * 0.5, entry.maxScroll))) < 2)','sandboxed preview scrolling root to apply the measured midpoint scroll offset',5_000);
       await waitFor(
