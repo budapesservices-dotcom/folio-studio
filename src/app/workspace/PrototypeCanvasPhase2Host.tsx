@@ -80,6 +80,11 @@ export function PrototypeCanvasPhase2Host({
     onZoomChange(next.zoom);
   }, [onPanChange, onZoomChange]);
   const [logicEdgeId, setLogicEdgeId] = useState<string | null>(null);
+  const [logicProjectionSession, setLogicProjectionSession] = useState(0);
+  const openCustomLogic = useCallback((edgeId: string) => {
+    setLogicProjectionSession((current) => current + 1);
+    setLogicEdgeId(edgeId);
+  }, []);
   const logicEdge = logicEdgeId ? owner?.prototypeScope?.transitions[logicEdgeId] : undefined;
   const nodes = sourceCanvasDocument?.nodes.map((node) => ({
     id: node.id,
@@ -126,7 +131,7 @@ export function PrototypeCanvasPhase2Host({
             nodes={nodes}
             commandClient={commandClient}
             onClose={onClose}
-            onOpenCustomLogic={setLogicEdgeId}
+            onOpenCustomLogic={openCustomLogic}
           />
         </Suspense>
       ) : (
@@ -139,6 +144,7 @@ export function PrototypeCanvasPhase2Host({
       {logicEdgeId && logicEdge?.customLogicPatch && typeof document !== 'undefined' && createPortal(
         <Suspense fallback={<div class="prototype-edge-logic-loading" role="status">Loading Custom Logic editor…</div>}>
           <LazyPrototypeEdgeNodeLogicProjection
+            key={logicProjectionSession}
             project={project}
             activePageId={activePageId}
             scopeKind={scopeKind}
