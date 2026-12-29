@@ -302,9 +302,12 @@ export function PrototypeCanvasWorkspace({
   const hasValidLocalSelection = Boolean(
     uiMemory.selectedStateId && stateEntries.some((state) => state.id === uiMemory.selectedStateId),
   );
+  // A persisted scope can outlive a deleted or migrated initial-state record.
+  // Never let a dangling initialStateId suppress the only live artboard renderer.
+  const validInitialStateId = stateEntries.find((state) => state.id === scope?.initialStateId)?.id ?? null;
   const activeStateId = hasValidLocalSelection
     ? uiMemory.selectedStateId!
-    : (scope?.initialStateId ?? stateEntries[0]?.id ?? null);
+    : (validInitialStateId ?? stateEntries[0]?.id ?? null);
   const activeState = activeStateId ? scope?.states[activeStateId] : undefined;
 
   const snapshotViewportHeight = Math.max(1, sourceBoard?.viewportHeight ?? 720);
