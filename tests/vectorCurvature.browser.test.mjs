@@ -332,7 +332,7 @@ describe('Curvature Tool — real Chromium Main and Component Canvas', () => {
         browser,
         \`(() => {
           const panel = document.querySelector('.component-rack-panel.is-open');
-          const button = panel?.querySelector('[data-testid="component-rack-new-btn]');
+          const button = panel?.querySelector('[data-testid="component-rack-new-btn"]');
           if (!panel || !button) return false;
           const panelRect = panel.getBoundingClientRect();
           const rect = button.getBoundingClientRect();
