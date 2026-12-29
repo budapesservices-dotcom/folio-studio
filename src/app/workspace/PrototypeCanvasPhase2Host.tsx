@@ -220,7 +220,7 @@ export function PrototypeCanvasPhase2Host({
             : 'Prototype Canvas tidak dapat menemukan Page aktif.'}
         </div>
       )}
-      {logicEdgeId && logicEdge && logicPatch && typeof document !== 'undefined' && createPortal(
+      {logicEdgeId && (logicEdge || logicPatchOverrideMatches) && logicPatch && typeof document !== 'undefined' && createPortal(
         <Suspense fallback={<div class="prototype-edge-logic-loading" role="status">Loading Custom Logic editor…</div>}>
           <LazyPrototypeEdgeNodeLogicProjection
             key={logicProjectionSession}
