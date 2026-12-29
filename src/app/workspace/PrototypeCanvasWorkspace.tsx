@@ -67,6 +67,8 @@ interface PrototypeCanvasWorkspaceProps {
   designTokens?: DesignTokenCollection;
   scope?: PrototypeScopeAST;
   previewStateId?: string | null;
+  selectedNodeIds?: readonly string[];
+  onSelectNode?: (nodeId: string) => void;
   sharedViewport: { x: number; y: number; zoom: number };
   onSharedViewportChange: (viewport: { x: number; y: number; zoom: number }) => void;
   uiMemory: PrototypeScopeUiMemory;
@@ -131,6 +133,8 @@ export function PrototypeCanvasWorkspace({
   designTokens,
   scope,
   previewStateId,
+  selectedNodeIds = [],
+  onSelectNode,
   sharedViewport,
   onSharedViewportChange,
   uiMemory,
@@ -430,9 +434,11 @@ export function PrototypeCanvasWorkspace({
   }, [snapshotJob, stateEntries]);
 
 
-  const selectedNodeId = nodes.some((node) => node.id === uiMemory.selectedNodeId)
-    ? uiMemory.selectedNodeId!
-    : (nodes[0]?.id ?? null);
+  const sourceSelectedNodeId = selectedNodeIds.find((nodeId) => nodes.some((node) => node.id === nodeId)) ?? null;
+  const selectedNodeId = sourceSelectedNodeId
+    ?? (nodes.some((node) => node.id === uiMemory.selectedNodeId)
+      ? uiMemory.selectedNodeId!
+      : (nodes[0]?.id ?? null));
   const selectedNode = nodes.find((node) => node.id === selectedNodeId);
   const selectedEdge = uiMemory.selectedEdgeId ? scope?.transitions[uiMemory.selectedEdgeId] : undefined;
   useEffect(() => {
@@ -1072,12 +1078,15 @@ export function PrototypeCanvasWorkspace({
                       components={components}
                       assets={assets}
                       designTokens={designTokens}
-                      onSelectNode={(nodeId) => onUiMemoryChange({
-                        selectedStateId: state.id,
-                        selectedNodeId: nodeId,
-                        selectedEdgeId: null,
-                        inspectorOpen: false,
-                      })}
+                      onSelectNode={(nodeId) => {
+                        onUiMemoryChange({
+                          selectedStateId: state.id,
+                          selectedNodeId: nodeId,
+                          selectedEdgeId: null,
+                          inspectorOpen: false,
+                        });
+                        onSelectNode?.(nodeId);
+                      }}
                       onMoveNode={(nodeId, position) => {
                         update({
                           type: 'override.upsert',
