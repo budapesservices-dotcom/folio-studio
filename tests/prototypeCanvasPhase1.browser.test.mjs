@@ -81,44 +81,35 @@ async function ensurePrototypeDockExpanded(browser, description = 'Prototype Sta
 }
 
 async function openPrototypeDockSettings(browser, stateId) {
-  // Prefer the artboard caret. If that artboard chrome is outside the mounted
-  // viewport, use the same state's caret in the persistent expanded Dock.
-  const artboardSelector = '[data-testid="prototype-artboard-inspector-toggle-' + stateId + ']';
-  const dockSelector = '[data-testid="prototype-dock-state-settings-' + stateId + ']';
+  // The Dock remains the stable, viewport-pinned entry point when an artboard
+  // titlebar is clipped or outside the visible source Canvas viewport.
   await ensurePrototypeDockExpanded(browser, 'Prototype State Dock available for Inspector');
+  const stateIdLiteral = JSON.stringify(stateId);
   await waitFor(
     browser,
-    '!!document.querySelector(' + JSON.stringify(artboardSelector) + ') || !!document.querySelector(' + JSON.stringify(dockSelector) + ')',
-    'state Inspector caret mounted for ' + stateId,
+    'Array.from(document.querySelectorAll(".prototype-dock-state-card")).some((card) => card.getAttribute("data-state-id") === ' + stateIdLiteral + ')',
+    'Prototype Dock card mounted for ' + stateId,
   );
   const target = await browser.evaluate('(() => {'
-    + 'const artboard = document.querySelector(' + JSON.stringify(artboardSelector) + ');'
-    + 'const artboardRect = artboard?.getBoundingClientRect();'
-    + 'const artboardVisible = Boolean(artboardRect && artboardRect.width > 0 && artboardRect.height > 0'
-    + ' && artboardRect.left >= 0 && artboardRect.top >= 0'
-    + ' && artboardRect.right <= window.innerWidth && artboardRect.bottom <= window.innerHeight);'
-    + 'const dock = document.querySelector(' + JSON.stringify(dockSelector) + ');'
-    + 'const button = artboardVisible ? artboard : dock;'
-    + 'if (!button) return null;'
-    + 'const rect = button.getBoundingClientRect();'
-    + 'return { selector: artboardVisible ? ' + JSON.stringify(artboardSelector) + ' : ' + JSON.stringify(dockSelector)
-    + ', x: rect.left + rect.width / 2, y: rect.top + rect.height / 2 };'
+    + 'const stateId = ' + stateIdLiteral + ';'
+    + 'const card = Array.from(document.querySelectorAll(".prototype-dock-state-card"))'
+    + '.find((item) => item.getAttribute("data-state-id") === stateId);'
+    + 'const settings = card?.parentElement?.querySelector(".prototype-dock-card-settings");'
+    + 'if (!card || !settings) return null;'
+    + 'card.scrollIntoView({ block: "nearest", inline: "nearest", behavior: "instant" });'
+    + 'const rect = card.getBoundingClientRect();'
+    + 'return { x: rect.left + rect.width / 2, y: rect.top + rect.height / 2, testId: settings.getAttribute("data-testid") };'
     + '})()');
-  if (!target) throw new Error('No visible Inspector caret is mounted for Prototype state ' + stateId);
-  if (target.selector === dockSelector) {
-    // Dock card settings are intentionally revealed on hover on desktop.
-    const card = '[data-testid="prototype-dock-state-card-' + stateId + ']';
-    const point = await browser.evaluate('(() => { const card = document.querySelector(' + JSON.stringify(card)
-      + '); if (!card) return null; card.scrollIntoView({ block: "nearest", inline: "nearest", behavior: "instant" });'
-      + 'const rect = card.getBoundingClientRect(); return { x: rect.left + rect.width / 2, y: rect.top + rect.height / 2 }; })()');
-    if (point) await browser.send('Input.dispatchMouseEvent', { type: 'mouseMoved', ...point });
-    await waitFor(
-      browser,
-      'getComputedStyle(document.querySelector(' + JSON.stringify(dockSelector) + ')).display !== "none"',
-      'Dock state settings caret revealed for ' + stateId,
-    );
-  }
-  await browser.click(target.selector, { preserveViewportPosition: true });
+  if (!target?.testId) throw new Error('No Dock Inspector caret is mounted for Prototype state ' + stateId);
+  // Settings are revealed on card hover on desktop.
+  await browser.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: target.x, y: target.y });
+  const settingsTestId = 'prototype-dock-state-settings-' + stateId;
+  await waitFor(
+    browser,
+    'Array.from(document.querySelectorAll(".prototype-dock-card-settings")).some((button) => button.getAttribute("data-testid") === ' + JSON.stringify(settingsTestId) + ' && getComputedStyle(button).display !== "none")',
+    'Dock state settings caret revealed for ' + stateId,
+  );
+  await browser.click('[data-testid="' + target.testId + '"]', { preserveViewportPosition: true });
   await waitFor(
     browser,
     '!!document.querySelector("[data-testid=prototype-state-inspector]")',
