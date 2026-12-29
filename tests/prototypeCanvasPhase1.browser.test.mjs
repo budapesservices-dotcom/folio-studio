@@ -1134,9 +1134,24 @@ describe('Prototype Canvas Phase 1 render gate and state freeze (Chromium)', () 
           rect.top + rect.height / 2 >= stage.top &&
           rect.top + rect.height / 2 <= stage.bottom
         );
-        return { sourceInside: centerInside(source), targetInside: centerInside(target) };
+        const describe = (rect) => rect ? {
+          left: rect.left, top: rect.top, right: rect.right, bottom: rect.bottom,
+          width: rect.width, height: rect.height,
+          centerX: rect.left + rect.width / 2, centerY: rect.top + rect.height / 2,
+        } : null;
+        return {
+          sourceInside: centerInside(source),
+          targetInside: centerInside(target),
+          stage: describe(stage),
+          source: describe(source),
+          target: describe(target),
+          zoom: document.querySelector('.prototype-graph-tools > div > span')?.textContent ?? null,
+        };
       })()`);
-      expect(graphPortBounds).toEqual({ sourceInside: true, targetInside: true });
+      expect(
+        { sourceInside: graphPortBounds.sourceInside, targetInside: graphPortBounds.targetInside },
+        JSON.stringify(graphPortBounds),
+      ).toEqual({ sourceInside: true, targetInside: true });
       const wireGesture = await browser.evaluate(`(() => {
         const scopeId = document.querySelector('.prototype-canvas-panel small')?.textContent ?? '';
         const graphMemory = JSON.parse(localStorage.getItem('folio.prototype-canvas.graph-ui-memory.v1') || '{}')[scopeId];
