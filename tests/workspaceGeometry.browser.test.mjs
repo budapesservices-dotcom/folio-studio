@@ -674,6 +674,28 @@ async function runAppAcceptance(browser) {
     expect(clearRailPosition).toBeCloseTo(afterDrag.x + 80, 0);
     expect(clearRailPosition).toBeGreaterThan(58);
 
+    // Sidebars intentionally sit above floating windows. Remove those legitimate
+    // occluders while this section verifies the real window resize hit targets.
+    await browser.evaluate(`() => {
+      const layers = document.querySelector('.layers-panel');
+      const layersToggle = document.querySelector('.global-panel-toggle[aria-label="Show or hide Layers sidebar"]');
+      if (layers && !layers.classList.contains('is-hidden')) {
+        if (!(layersToggle instanceof HTMLButtonElement)) throw new Error('Layers sidebar toggle is missing');
+        layersToggle.click();
+      }
+      const inspector = document.querySelector('.inspector-panel');
+      const inspectorToggle = document.querySelector('.inspector-header-toggle');
+      if (inspector && !inspector.classList.contains('is-hidden')) {
+        if (!(inspectorToggle instanceof HTMLButtonElement)) throw new Error('Inspector sidebar toggle is missing');
+        inspectorToggle.click();
+      }
+    }`);
+    await waitForApp(
+      browser,
+      'document.querySelector(".layers-panel")?.classList.contains("is-hidden") === true && document.querySelector(".inspector-panel")?.classList.contains("is-hidden") === true',
+      'sidebars hidden before floating-window resize hit testing',
+    );
+
     const resizeStart = await browser.evaluate(
       '(() => { const w=document.querySelector("[data-window-id=component-canvas]"); ' +
       'const h=w?.querySelector("[data-window-resize=se]"); ' +
@@ -681,7 +703,9 @@ async function runAppAcceptance(browser) {
       'const r=w.getBoundingClientRect(), p=h.getBoundingClientRect(); ' +
       'const point={x:p.left+p.width/2,y:p.top+p.height/2}; ' +
       'const hit=document.elementFromPoint(point.x,point.y); ' +
-      'if(!hit || !(hit===h || h.contains(hit))) throw new Error("South-east resize handle is occluded"); ' +
+      'if(!hit || !(hit===h || h.contains(hit))) throw new Error("South-east resize handle is occluded: "+JSON.stringify({' +
+      'point,hit:hit?.outerHTML?.slice(0,240)||null,hitStyle:hit?{position:getComputedStyle(hit).position,zIndex:getComputedStyle(hit).zIndex,pointerEvents:getComputedStyle(hit).pointerEvents}:null,' +
+      'handleRect:{left:p.left,top:p.top,width:p.width,height:p.height},handleStyle:{position:getComputedStyle(h).position,zIndex:getComputedStyle(h).zIndex,pointerEvents:getComputedStyle(h).pointerEvents},windowRect:{left:r.left,top:r.top,width:r.width,height:r.height}})); ' +
       'return {before:{x:r.left,y:r.top,width:r.width,height:r.height},point}; })()',
     );
     await dispatchMouseDrag(resizeStart.point, 45, 35);
