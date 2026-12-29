@@ -71,7 +71,7 @@ async function ensurePrototypeDockExpanded(browser, description = 'Prototype Sta
     'document.querySelector("[data-testid=prototype-floating-dock]")?.getAttribute("data-dock-state") ?? null',
   );
   if (dockState === 'resting') {
-    await ensurePrototypeDockExpanded(browser);
+    await browser.click('[data-testid="prototype-dock-expand"]', { preserveViewportPosition: true });
   }
   await waitFor(
     browser,
@@ -1872,6 +1872,20 @@ describe('Prototype Canvas Phase 1 render gate and state freeze (Chromium)', () 
       // The source-overlapping Prototype artboard is intentionally click-through.
       // Select the same layer on its native Component Canvas instead of targeting
       // the visual duplicate so normal Canvas tool routing remains authoritative.
+      const sourceHitEvidence = await browser.evaluate(`(() => {
+        const openBoard = document.querySelector('.prototype-canvas-artboard[data-state-id="open"]');
+        const surface = openBoard?.querySelector('.prototype-artboard-surface');
+        const snapshot = openBoard?.querySelector('img.prototype-artboard-snapshot');
+        return {
+          sourceOverlap: openBoard?.getAttribute('data-source-overlap') ?? null,
+          boardClass: openBoard?.className ?? null,
+          surfacePointerEvents: surface ? getComputedStyle(surface).pointerEvents : null,
+          snapshotPointerEvents: snapshot ? getComputedStyle(snapshot).pointerEvents : null,
+        };
+      })()`);
+      expect(sourceHitEvidence.sourceOverlap, JSON.stringify(sourceHitEvidence)).toBe('true');
+      expect(sourceHitEvidence.surfacePointerEvents).toBe('none');
+      expect(sourceHitEvidence.snapshotPointerEvents).toBe('none');
       await browser.click('.component-canvas-window .canvas-stage svg.artboard[data-workspace="component"] [data-node-id="component-trigger"]', { preserveViewportPosition: true });
       await waitFor(
         browser,
