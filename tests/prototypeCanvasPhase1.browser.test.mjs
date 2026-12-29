@@ -1754,10 +1754,10 @@ describe('Prototype Canvas Phase 1 render gate and state freeze (Chromium)', () 
         const trigger = factory.createRectNode();
         trigger.id = 'component-trigger';
         trigger.name = 'Component Trigger';
-        // Keep the sample node clear of the Prototype workspace toggle in the
-        // Component Canvas header so the test exercises the Canvas hit target.
+        // Keep the sample node clear of the header, State Dock, and its
+        // thumbnail hit area while testing the overlapped source artboard.
         trigger.x = 320;
-        trigger.y = 220;
+        trigger.y = 110;
         trigger.width = 64;
         trigger.height = 48;
         const drawer = factory.createFrameNode(80, 150, 260, 210, { name: 'Component Drawer' });
@@ -1929,7 +1929,7 @@ describe('Prototype Canvas Phase 1 render gate and state freeze (Chromium)', () 
       expect(sourceHitEvidence.sourceOverlap, JSON.stringify(sourceHitEvidence)).toBe('true');
       expect(sourceHitEvidence.surfacePointerEvents).toBe('none');
       expect(sourceHitEvidence.snapshotPointerEvents).toBe('none');
-      expect(sourceHitEvidence.edgeAddPointerEvents).toBe('none');
+      expect(sourceHitEvidence.edgeAddPointerEvents).toBe('auto');
       expect(sourceHitEvidence.hitInsidePrototypeBoard, JSON.stringify(sourceHitEvidence)).toBe(false);
       expect(sourceHitEvidence.hitInsideSourceCanvas, JSON.stringify(sourceHitEvidence)).toBe(true);
       await browser.click('.component-canvas-window .canvas-stage svg.artboard[data-workspace="component"] [data-node-id="component-trigger"]', { preserveViewportPosition: true });
