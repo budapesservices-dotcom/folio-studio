@@ -823,8 +823,9 @@ describe('FOLIO V2.3 — Real Chromium Full Transform E2E (Composition Scale + C
         );
 
         // The Scale Tool is scoped to the active editor. Focus Main Canvas
-        // explicitly so the global Tool Rail cannot change the other workspace.
-        await browser.click('[data-window-id="main-canvas"] .workspace-toolbar .breadcrumb strong');
+        // through the unobstructed toolbar surface; the breadcrumb label sits
+        // beneath the Layers sidebar header in compact workspace geometry.
+        await browser.click('[data-window-id="main-canvas"] .workspace-toolbar');
         await waitForCondition(
           () => document.querySelector('[data-testid="studio-tool-rail"]')?.getAttribute('data-workspace') === 'main',
           [],
