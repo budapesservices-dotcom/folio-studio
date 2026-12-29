@@ -1316,6 +1316,20 @@ describe('Prototype Canvas Phase 1 render gate and state freeze (Chromium)', () 
         button?.click();
       })()`);
       await waitFor(browser, '!!document.querySelector("[data-testid=prototype-custom-logic-badge]")', 'attach Custom Logic fragment');
+      const customLogicBadgeReachability = await browser.evaluate(`(() => {
+        const badge = document.querySelector('[data-testid="prototype-custom-logic-badge"]');
+        if (!badge) return null;
+        badge.scrollIntoView({ block: 'nearest', inline: 'nearest', behavior: 'instant' });
+        const rect = badge.getBoundingClientRect();
+        const point = { x: rect.left + rect.width / 2, y: rect.top + rect.height / 2 };
+        return {
+          fullyVisible: rect.left >= 0 && rect.top >= 0 && rect.right <= innerWidth && rect.bottom <= innerHeight,
+          realHitTarget: document.elementFromPoint(point.x, point.y)?.closest('button') === badge,
+          inspectorScrollTop: badge.closest('.prototype-state-inspector')?.scrollTop ?? null,
+          rect: rect.toJSON(),
+        };
+      })()`);
+      expect(customLogicBadgeReachability).toMatchObject({ fullyVisible: true, realHitTarget: true });
       await browser.click('[data-testid="prototype-custom-logic-badge"]', { preserveViewportPosition: true });
       await waitFor(browser, '!!document.querySelector("[role=dialog][aria-label=\\"Custom Logic editor\\"]")', 'X-Ray Node Logic projection');
       const projectionEvidence = await browser.evaluate(`(() => ({

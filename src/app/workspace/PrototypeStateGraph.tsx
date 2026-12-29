@@ -57,8 +57,6 @@ export default function PrototypeStateGraph({
   const connectionSourceRef = useRef<string | null>(null);
   const onConnectRef = useRef(onConnect);
   onConnectRef.current = onConnect;
-  const onSelectEdgeRef = useRef(onSelectEdge);
-  onSelectEdgeRef.current = onSelectEdge;
   const viewportRef = useRef({ viewport, sharedCamera });
   viewportRef.current = { viewport, sharedCamera };
   const [connectionSourceId, setConnectionSourceId] = useState<string | null>(null);
@@ -75,7 +73,7 @@ export default function PrototypeStateGraph({
 
     const layers = shell.querySelector<HTMLElement>('.layers-panel:not(.is-hidden)');
     const inspector = shell.querySelector<HTMLElement>('.inspector-panel:not(.is-hidden)');
-    const inspectorResizeHandle = shell.querySelector<HTMLElement>('[data-resize-panel="in"]');
+    const inspectorResizeHandle = shell.querySelector<HTMLElement>('[data-resize-panel="inspector"]');
     const updateSharedGraphInset = () => {
       const panelRect = panel.getBoundingClientRect();
       const layersRect = layers?.getBoundingClientRect();
@@ -264,10 +262,10 @@ export default function PrototypeStateGraph({
     const beginConnection = (event: PointerEvent) => {
       if (event.button !== 0 || !event.isPrimary || connectionSourceRef.current) return;
 
-      // Edge selection is triggered on pointerdown, not only click. The shared
-      // Canvas can retarget/cancel the compatibility click after handling pan;
-      // the native pointer event still reaches this stage and identifies the
-      // midpoint control under the actual pointer.
+      // Keep the midpoint Inspector closed through pointerdown/pointerup. Opening
+      // it on pointerdown can cover the button before Chromium synthesizes click,
+      // causing the native click to be cancelled. The button's real onClick handler
+      // selects the edge after the complete pointer sequence.
       const pointEdge = document.elementFromPoint(event.clientX, event.clientY)
         ?.closest<HTMLButtonElement>('.prototype-graph-edge-inspector-trigger[data-edge-id]');
       const pathEdge = event.composedPath().find((entry): entry is HTMLButtonElement =>
@@ -279,8 +277,6 @@ export default function PrototypeStateGraph({
       const edgeId = edgeButton?.dataset.edgeId;
       if (edgeId) {
         recordGraphInput(event, { edgeId });
-        event.stopPropagation();
-        onSelectEdgeRef.current(edgeId);
         return;
       }
 

@@ -564,7 +564,7 @@ describe('Prototype Canvas Phase 2 — real Chromium end-to-end', () => {
       await waitFor(browser, '!!document.querySelector("[data-testid=prototype-state-graph]")', 'lazy Prototype SVG state graph');
       await waitFor(
         browser,
-        '(() => { const handle = document.querySelector("[data-resize-panel=in]"); const stage = document.querySelector(".prototype-graph-stage"); if (!stage) return false; if (!handle) return true; const h = handle.getBoundingClientRect(), s = stage.getBoundingClientRect(); const style = getComputedStyle(handle); return style.display === "none" || style.visibility === "hidden" || style.pointerEvents === "none" || h.width <= 0 || s.right <= h.left - 4; })()',
+        '(() => { const handle = document.querySelector("[data-resize-panel=inspector]"); const stage = document.querySelector(".prototype-graph-stage"); if (!stage) return false; if (!handle) return true; const h = handle.getBoundingClientRect(), s = stage.getBoundingClientRect(); const style = getComputedStyle(handle); return style.display === "none" || style.visibility === "hidden" || style.pointerEvents === "none" || h.width <= 0 || s.right <= h.left - 4; })()',
         'shared Graph viewport to reserve the Inspector resize hit target',
       );
       const readConnectionHitGeometry = () => browser.evaluate(`(() => {
@@ -588,7 +588,7 @@ describe('Prototype Canvas Phase 2 — real Chromium end-to-end', () => {
           targetHit: targetHit?.closest('[data-prototype-connect-target="hovered"]') === target,
           distinctStates: source.dataset.prototypeConnectSource !== target.dataset.prototypeConnectTarget,
           stageRight: s.right,
-          resizeHandleLeft: document.querySelector('[data-resize-panel="in"]')?.getBoundingClientRect().left ?? null,
+          resizeHandleLeft: document.querySelector('[data-resize-panel="inspector"]')?.getBoundingClientRect().left ?? null,
         };
       })()`);
       let connectionHitGeometry = await readConnectionHitGeometry();
@@ -709,6 +709,8 @@ describe('Prototype Canvas Phase 2 — real Chromium end-to-end', () => {
       })()`);
       await browser.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: midpointButton.x, y: midpointButton.y });
       await browser.send('Input.dispatchMouseEvent', { type: 'mousePressed', x: midpointButton.x, y: midpointButton.y, button: 'left', buttons: 1, clickCount: 1 });
+      // The edge Inspector must not appear until the native click completes.
+      expect(await browser.evaluate('!document.querySelector("[data-testid=prototype-edge-inspector]")')).toBe(true);
       await browser.send('Input.dispatchMouseEvent', { type: 'mouseReleased', x: midpointButton.x, y: midpointButton.y, button: 'left', buttons: 0, clickCount: 1 });
       await waitFor(
         browser,

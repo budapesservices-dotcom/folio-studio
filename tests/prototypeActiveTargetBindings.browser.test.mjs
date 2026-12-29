@@ -164,11 +164,14 @@ async function seedActiveTargetInspectorProject(browser) {
   }).toString() + ')(async (path) => import(new URL(path, location.origin).href))');
 }
 
-async function readSavedProject(browser) {
-  return browser.evaluate('(' + (async function read(load) {
+async function readSavedProject(browser, phase = 'unspecified') {
+  console.info('[Active Target Inspector] IndexedDB read start: ' + phase);
+  const project = await browser.evaluate('(' + (async function read(load) {
     const persistence = await load('/src/core/persistence/indexedDb.ts');
     return persistence.loadMostRecentProject();
   }).toString() + ')(async (path) => import(new URL(path, location.origin).href))');
+  console.info('[Active Target Inspector] IndexedDB read complete: ' + phase);
+  return project;
 }
 
 describe('Prototype Active Target Inspector — real Chromium', () => {
@@ -177,7 +180,9 @@ describe('Prototype Active Target Inspector — real Chromium', () => {
     const { vite, browser } = fixture;
     try {
       const seed = await seedActiveTargetInspectorProject(browser);
+      console.info('[Active Target Inspector] fixture seeded');
       await openSeededApp(browser, vite);
+      console.info('[Active Target Inspector] app hydrated');
       await hidePropertiesInspector(browser);
       await browser.click('[data-testid="prototype-canvas-toggle"]');
       await waitFor(browser, '!!document.querySelector("[data-testid=prototype-artboard-title-alpha]")', 'Prototype Canvas and Alpha artboard');
@@ -205,6 +210,7 @@ describe('Prototype Active Target Inspector — real Chromium', () => {
       await hidePropertiesInspector(browser);
       await browser.click('[data-testid="prototype-artboard-inspector-toggle-alpha"]');
       await waitFor(browser, '!!document.querySelector("[data-testid=prototype-state-inspector]")', 'State Inspector mount');
+      console.info('[Active Target Inspector] State Inspector mounted');
 
       await browser.evaluate(`(() => {
         const activeTarget = document.querySelector('[data-testid="prototype-active-target-node"]');
@@ -258,11 +264,12 @@ describe('Prototype Active Target Inspector — real Chromium', () => {
       await waitFor(browser,
         'document.querySelector("[data-testid=prototype-follow-axis]")?.value === "x" && document.querySelector("[data-testid=prototype-follow-enabled]")?.checked === true',
         'Underline preset is saved in Follow Active Target Inspector');
+      console.info('[Active Target Inspector] UI mutations applied');
 
       const mutationDeadline = Date.now() + 30000;
       let savedProject = null;
       while (Date.now() < mutationDeadline) {
-        const latest = await readSavedProject(browser);
+        const latest = await readSavedProject(browser, 'initial Active Target edits');
         const page = latest?.pages?.find((item) => item.id === seed.pageId);
         const scope = page?.prototypeScope;
         if (
@@ -280,6 +287,7 @@ describe('Prototype Active Target Inspector — real Chromium', () => {
         await delay(100);
       }
       if (!savedProject) throw new Error('Active Target Inspector edits did not persist to the .flop project.');
+      console.info('[Active Target Inspector] initial scope persistence verified');
       const savedPage = savedProject.pages.find((item) => item.id === seed.pageId);
       expect(savedPage.prototypeScope.activeTargetBindings).toHaveLength(3);
       expect(savedPage.prototypeScope.transitions).toHaveProperty('manual-edge');
@@ -294,6 +302,7 @@ describe('Prototype Active Target Inspector — real Chromium', () => {
       );
       await browser.click('[data-testid="prototype-flow-toggle"]', { preserveViewportPosition: true });
       await waitFor(browser, '!!document.querySelector("[data-testid=prototype-state-graph]")', 'Flow graph for sourceNodeId transition test');
+      console.info('[Active Target Inspector] Flow Graph mounted');
       await browser.evaluate(`document.querySelector('[data-testid="prototype-graph-edge-inspector-manual-edge"]')?.scrollIntoView({ block: "center", behavior: "instant" })`);
       await browser.click('[data-testid="prototype-graph-edge-inspector-manual-edge"]', { preserveViewportPosition: true });
       await waitFor(browser, '!!document.querySelector("[data-testid=prototype-edge-inspector] [data-testid=prototype-source-node-id]")', 'Transition Inspector source node selector');
@@ -302,11 +311,12 @@ describe('Prototype Active Target Inspector — real Chromium', () => {
         field.value = 'nav-item-search';
         field.dispatchEvent(new Event('change', { bubbles: true }));
       })()`);
+      console.info('[Active Target Inspector] sourceNodeId mutation dispatched');
 
       let savedSourceNode = null;
       const edgeDeadline = Date.now() + 30000;
       while (Date.now() < edgeDeadline) {
-        const latest = await readSavedProject(browser);
+        const latest = await readSavedProject(browser, 'sourceNodeId transition edit');
         const page = latest?.pages?.find((item) => item.id === seed.pageId);
         const edge = page?.prototypeScope?.transitions?.['manual-edge'];
         if (edge?.sourceNodeId === 'nav-item-search') {
@@ -316,6 +326,7 @@ describe('Prototype Active Target Inspector — real Chromium', () => {
         await delay(100);
       }
       expect(savedSourceNode).toBe('nav-item-search');
+      console.info('[Active Target Inspector] sourceNodeId persistence verified');
     } finally {
       await browser.cleanup();
       await vite.close();
