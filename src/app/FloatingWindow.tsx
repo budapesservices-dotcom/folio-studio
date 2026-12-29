@@ -251,7 +251,7 @@ export function FloatingWindow({
 
   return (
     <Root
-      ref={rootRef}
+      ref={(element: HTMLElement | null) => { rootRef.current = element; }}
       class={locked ? `${className} window-locked` : className}
       style={rootStyle}
       onPointerDown={handlePointerDown}
