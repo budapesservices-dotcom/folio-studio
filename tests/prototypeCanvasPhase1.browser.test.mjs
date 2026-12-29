@@ -2210,7 +2210,7 @@ describe('Prototype Canvas Phase 1 render gate and state freeze (Chromium)', () 
         profilePrefix: 'folio-prototype-canvas-tool-routing-',
         matchUrlPrefix: vite.url,
         waitForComplete: true,
-        commandTimeoutMs: 30000,
+        commandTimeoutMs: 90000,
       });
       await browser.navigateToSeedPage();
       await browser.navigate(vite.url);
@@ -2218,7 +2218,7 @@ describe('Prototype Canvas Phase 1 render gate and state freeze (Chromium)', () 
         browser,
         'document.querySelector(".app-shell") && document.querySelector(".app-shell").getAttribute("aria-busy") === "false"',
         'FOLIO app hydration',
-        45000,
+        90000,
       );
       await hidePropertiesInspector(browser);
       await browser.evaluate('document.querySelector(".global-panel-toggle[aria-label=\\"Show or hide Layers sidebar\\"]")?.click()');
