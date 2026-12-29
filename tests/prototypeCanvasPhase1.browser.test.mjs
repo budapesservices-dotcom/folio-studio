@@ -522,7 +522,7 @@ async function assertStableArtboardCenterAcrossSidebars(browser, workspace) {
   await openPrototypeDockSettings(browser, activeStateId);
   await waitFor(browser, '!!document.querySelector("[data-testid=prototype-state-inspector]")', workspace + ' state Inspector open');
   await waitForStableArtboardCenter(browser, workspace, dockInitial, workspace + ' canvas geometry after opening state Inspector');
-  const stateInspectorHit = await browser.evaluate(`() => {
+  const stateInspectorHit = await browser.evaluate(`(() => {
     const host = document.querySelector('.prototype-canvas-overlay-host');
     const panel = document.querySelector('.prototype-canvas-panel');
     const inspector = document.querySelector('[data-testid="prototype-state-inspector"]');
