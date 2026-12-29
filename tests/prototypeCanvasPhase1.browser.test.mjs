@@ -522,6 +522,33 @@ async function assertStableArtboardCenterAcrossSidebars(browser, workspace) {
   await openPrototypeDockSettings(browser, activeStateId);
   await waitFor(browser, '!!document.querySelector("[data-testid=prototype-state-inspector]")', workspace + ' state Inspector open');
   await waitForStableArtboardCenter(browser, workspace, dockInitial, workspace + ' canvas geometry after opening state Inspector');
+  const stateInspectorHit = await browser.evaluate(`() => {
+    const host = document.querySelector('.prototype-canvas-overlay-host');
+    const panel = document.querySelector('.prototype-canvas-panel');
+    const inspector = document.querySelector('[data-testid="prototype-state-inspector"]');
+    const close = document.querySelector('[data-testid="prototype-state-inspector-close"]');
+    const source = document.querySelector('[data-window-id="component-canvas"], [data-window-id="main-canvas"]');
+    const rect = close?.getBoundingClientRect();
+    const hit = rect && rect.width > 0 && rect.height > 0
+      ? document.elementFromPoint(rect.left + rect.width / 2, rect.top + rect.height / 2)
+      : null;
+    const style = (node) => node ? {
+      position: getComputedStyle(node).position,
+      zIndex: getComputedStyle(node).zIndex,
+      pointerEvents: getComputedStyle(node).pointerEvents,
+    } : null;
+    return {
+      rect: rect ? { left: rect.left, top: rect.top, width: rect.width, height: rect.height } : null,
+      hit: hit ? { tag: hit.tagName, className: hit.className?.baseVal ?? hit.className ?? '', testId: hit.getAttribute?.('data-testid') ?? null } : null,
+      hitInsideInspector: Boolean(hit && inspector?.contains(hit)),
+      host: style(host), panel: style(panel), inspector: style(inspector), close: style(close),
+      hostRect: host?.getBoundingClientRect().toJSON() ?? null,
+      panelRect: panel?.getBoundingClientRect().toJSON() ?? null,
+      sourceRect: source?.getBoundingClientRect().toJSON() ?? null,
+      sourceZIndex: source ? getComputedStyle(source).zIndex : null,
+    };
+  }`);
+  expect(stateInspectorHit.hitInsideInspector, JSON.stringify(stateInspectorHit)).toBe(true);
   await browser.click('[data-testid="prototype-state-inspector-close"]', { preserveViewportPosition: true });
   await waitFor(browser, '!document.querySelector("[data-testid=prototype-state-inspector]")', workspace + ' state Inspector closed');
   await waitForStableArtboardCenter(browser, workspace, dockInitial, workspace + ' canvas geometry after closing state Inspector');
