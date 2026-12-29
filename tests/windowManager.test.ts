@@ -64,8 +64,11 @@ describe('Window layering policy', () => {
       (order, id) => bringWindowToFront(order, id),
       [] as WorkspaceStackTarget[],
     );
+    // The final focus action can put a floating window at the end of the entire
+    // workspace stack, so test that maximum rather than only the default order.
+    const workspaceWindowOnTop = bringWindowToFront(focused, 'component-canvas');
     const highestWorkspaceWindow = Math.max(
-      ...getWorkspaceWindowIds().map((id) => getWindowZIndex(focused, id)),
+      ...getWorkspaceWindowIds().map((id) => getWindowZIndex(workspaceWindowOnTop, id)),
     );
 
     expect(highestWorkspaceWindow).toBeLessThan(PROTOTYPE_OVERLAY_HOST_Z_INDEX);
