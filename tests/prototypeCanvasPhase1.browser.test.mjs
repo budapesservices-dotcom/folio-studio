@@ -1760,6 +1760,12 @@ describe('Prototype Canvas Phase 1 render gate and state freeze (Chromium)', () 
       expect(componentPrototypeSurface.distinctFromComponentSource).toBe(true);
       expect(componentPrototypeSurface.prototypeBounds?.width).toBeGreaterThan(0);
       expect(componentPrototypeSurface.prototypeBounds?.height).toBeGreaterThan(0);
+      await browser.click('.prototype-canvas-artboard[data-state-id] [data-node-id="component-trigger"]', { preserveViewportPosition: true });
+      await waitFor(
+        browser,
+        'document.querySelector(".layer-row.selected")?.getAttribute("title")?.includes("Component Trigger")',
+        'Component Prototype artboard selection is reflected in Component Layers',
+      );
       await assertStableArtboardCenterAcrossSidebars(browser, 'component');
       // The Prototype Canvas popover is anchored to its artboard; close the workspace before testing input.
       // The editor is toggled from the active Component Canvas workspace toolbar.
