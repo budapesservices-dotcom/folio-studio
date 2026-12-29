@@ -16,6 +16,8 @@ export interface PrototypeCanvasOverlayProps {
   /** Current Main / Component Canvas document used as the visual source for Prototype artboards. */
   sourceDocument?: FolioDocument | null;
   previewStateId?: string | null;
+  selectedNodeIds?: readonly string[];
+  onSelectNode?: (nodeId: string) => void;
   commandClient: MainCanvasCommandClient;
   onClose: () => void;
   onNotice: (message: string) => void;
@@ -51,6 +53,8 @@ export function PrototypeCanvasOverlay(
           editingComponentId={props.editingComponentId}
           sourceDocument={props.sourceDocument}
           previewStateId={props.previewStateId}
+          selectedNodeIds={props.selectedNodeIds}
+          onSelectNode={props.onSelectNode}
           commandClient={props.commandClient}
           onClose={props.onClose}
           onNotice={props.onNotice}
