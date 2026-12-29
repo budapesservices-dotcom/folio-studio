@@ -2035,6 +2035,62 @@ describe('Folio Merge Readiness browser QA regressions (WEB-01..WEB-14 + SVG)', 
       };
 
       const dragObjectToSnap = async (nodeId, worldDx, expectedGuideLabel) => {
+        // Bring the intended object into the Canvas scroll viewport before
+        // hit-testing. Native screen coordinates outside the viewport cannot
+        // be dragged, even when the corresponding SVG node is mounted.
+        await browser.evaluate(\`(() => {
+          const id = \${JSON.stringify(nodeId)};
+          const element = Array.from(document.querySelectorAll('svg.artboard [data-node-id]'))
+            .find((item) => item.getAttribute('data-node-id') === id);
+          const svg = element?.ownerSVGElement ?? null;
+          const scroll = svg?.closest('.canvas-scroll-area');
+          if (!element || !scroll) throw new Error('Canvas node or scroll viewport is missing for ' + id);
+          const rect = element.getBoundingClientRect();
+          const bounds = scroll.getBoundingClientRect();
+          const visibleTop = bounds.top + scroll.clientTop;
+          const visibleBottom = visibleTop + scroll.clientHeight;
+          const visibleLeft = bounds.left + scroll.clientLeft;
+          const visibleRight = visibleLeft + scroll.clientWidth;
+          let deltaY = 0;
+          let deltaX = 0;
+          if (rect.top < visibleTop) deltaY = rect.top - visibleTop;
+          else if (rect.bottom > visibleBottom) deltaY = rect.bottom - visibleBottom;
+          if (rect.left < visibleLeft) deltaX = rect.left - visibleLeft;
+          else if (rect.right > visibleRight) deltaX = rect.right - visibleRight;
+          if (Math.abs(deltaY) > 0.1 || Math.abs(deltaX) > 0.1) {
+            scroll.scrollTop = Math.max(0, Math.min(
+              scroll.scrollHeight - scroll.clientHeight,
+              scroll.scrollTop + deltaY,
+            ));
+            scroll.scrollLeft = Math.max(0, Math.min(
+              scroll.scrollWidth - scroll.clientWidth,
+              scroll.scrollLeft + deltaX,
+            ));
+            scroll.dispatchEvent(new Event('scroll'));
+          }
+        })()\`);
+        await waitUntil(
+          \`canvas node \${nodeId} is inside the visible scroll viewport\`,
+          () => browser.evaluate(\`(() => {
+            const id = \${JSON.stringify(nodeId)};
+            const element = Array.from(document.querySelectorAll('svg.artboard [data-node-id]'))
+              .find((item) => item.getAttribute('data-node-id') === id);
+            const svg = element?.ownerSVGElement ?? null;
+            const scroll = svg?.closest('.canvas-scroll-area');
+            if (!element || !scroll) return false;
+            const rect = element.getBoundingClientRect();
+            const bounds = scroll.getBoundingClientRect();
+            const top = bounds.top + scroll.clientTop;
+            const bottom = top + scroll.clientHeight;
+            const left = bounds.left + scroll.clientLeft;
+            const right = left + scroll.clientWidth;
+            return rect.width > 0 && rect.height > 0
+              && rect.top >= top - 1 && rect.bottom <= bottom + 1
+              && rect.left >= left - 1 && rect.right <= right + 1;
+          })()\`),
+          Boolean,
+          3000,
+        );
         // Start from an unselected object so its fixed-size resize handles do not cover
         // the entire hit area at test zoom. Pointerdown selects and starts the move session.
         // Shift is held only during movement to isolate horizontal fractional snapping.

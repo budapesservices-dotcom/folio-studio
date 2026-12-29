@@ -141,17 +141,17 @@ async function dispatchInputValue(browser, selector, value, description) {
 }
 
 async function searchLayer(browser, query) {
-  await browser.evaluate(`(() => {
+  await browser.evaluate(\`(() => {
     const input = document.querySelector('.layer-search-input');
     if (!input) throw new Error('Layer Tree search input is missing');
     const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set;
-    setter.call(input, ${JSON.stringify(query)});
+    setter.call(input, \${JSON.stringify(query)});
     input.dispatchEvent(new InputEvent('input', {
       bubbles: true,
       inputType: 'insertText',
-      data: ${JSON.stringify(query)},
+      data: \${JSON.stringify(query)},
     }));
-  })()`);
+  })()\`);
   const selector = '[role="treeitem"][title^=' + JSON.stringify(query) + ']';
   await waitFor(
     browser,
@@ -159,44 +159,43 @@ async function searchLayer(browser, query) {
       + ' && !!document.querySelector(' + JSON.stringify(selector) + ')',
     query + ' row in filtered Layer Tree',
   );
-  await browser.evaluate(`(() => {
-    const row = document.querySelector(${JSON.stringify(selector)});
+
+  // The virtualized target already exists in the overscan window. Use its
+  // measured DOM position to scroll the real list, not an estimated row pitch.
+  await browser.evaluate(\`(() => {
+    const row = document.querySelector(\${JSON.stringify(selector)});
     const list = row?.closest('.layer-list');
-    if (!row || !list) throw new Error('Filtered Layer Tree row or its scroll container is missing.');
-    const rect = row.getBoundingClientRect();
-    const viewport = list.getBoundingClientRect();
-    const position = Number(row.getAttribute('aria-posinset'));
-    const isVirtualized = list.getAttribute('data-virtualized') === 'true';
+    if (!row || !list) throw new Error('Filtered Layer Tree row or scroll container is missing.');
+    const rowRect = row.getBoundingClientRect();
+    const listRect = list.getBoundingClientRect();
+    const style = getComputedStyle(list);
+    const top = listRect.top + list.clientTop + (Number.parseFloat(style.paddingTop) || 0);
+    const bottom = listRect.top + list.clientTop + list.clientHeight - (Number.parseFloat(style.paddingBottom) || 0);
+    const rowCenter = rowRect.top + rowRect.height / 2;
+    const viewportCenter = (top + bottom) / 2;
+    const delta = rowCenter - viewportCenter;
     const maxScroll = Math.max(0, list.scrollHeight - list.clientHeight);
-    let nextScrollTop = list.scrollTop;
-    if (isVirtualized && Number.isInteger(position) && position > 0) {
-      const rowPitch = rect.height + (Number.parseFloat(getComputedStyle(list).rowGap) || 0);
-      const contentTop = Number.parseFloat(getComputedStyle(list).paddingTop) || 0;
-      const targetTop = contentTop + (position - 1) * rowPitch;
-      nextScrollTop = targetTop - Math.max(0, (list.clientHeight - rect.height) / 2);
-    } else if (rect.top < viewport.top) {
-      nextScrollTop += rect.top - viewport.top;
-    } else if (rect.bottom > viewport.bottom) {
-      nextScrollTop += rect.bottom - viewport.bottom;
-    }
-    list.scrollTop = Math.max(0, Math.min(maxScroll, nextScrollTop));
-  })()`);
+    list.scrollTop = Math.max(0, Math.min(maxScroll, list.scrollTop + delta));
+    list.dispatchEvent(new Event('scroll'));
+  })()\`);
+
   await waitFor(
     browser,
-    `(() => {
-      const row = document.querySelector(${JSON.stringify(selector)});
+    \`(() => {
+      const row = document.querySelector(\${JSON.stringify(selector)});
       const list = row?.closest('.layer-list');
       if (!row || !list) return false;
       const rect = row.getBoundingClientRect();
       const viewport = list.getBoundingClientRect();
-      return rect.width > 0 && rect.height > 0 && rect.top >= viewport.top
-        && rect.bottom <= viewport.bottom && rect.left >= viewport.left && rect.right <= viewport.right;
-    })()`,
+      const style = getComputedStyle(list);
+      const top = viewport.top + list.clientTop + (Number.parseFloat(style.paddingTop) || 0);
+      const bottom = viewport.top + list.clientTop + list.clientHeight - (Number.parseFloat(style.paddingBottom) || 0);
+      return rect.width > 0 && rect.height > 0 && rect.top >= top - 1 && rect.bottom <= bottom + 1;
+    })()\`,
     query + ' row scrolled inside the visible Layer Tree list viewport',
   );
   return selector;
 }
-
 async function readArtboardCenter(browser, workspace) {
   return browser.evaluate(`(() => {
     const svg = document.querySelector('svg.artboard[data-workspace="${workspace}"]');

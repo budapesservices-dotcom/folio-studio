@@ -614,10 +614,14 @@ async function runAppAcceptance(browser) {
       'const toolbar=w?.querySelector(".workspace-toolbar-draggable"); ' +
       'if(!w || !toolbar) throw new Error("Floating Component Canvas drag handle is missing"); ' +
       'const r=w.getBoundingClientRect(), t=toolbar.getBoundingClientRect(); ' +
-      'const point={x:t.left+Math.min(90,t.width/3),y:t.top+t.height/2}; ' +
-      'const hit=document.elementFromPoint(point.x,point.y); ' +
-      'if(!hit || !toolbar.contains(hit) || hit.closest("button,a,input,select,textarea,[role=button],[contenteditable=true]")) ' +
-      'throw new Error("Chosen drag point is not a non-interactive titlebar target"); ' +
+      'const blocked="button,a,input,select,textarea,[role=button],[contenteditable=true],[data-window-no-drag]"; ' +
+      'let point=null; ' +
+      'for(const yf of [0.35,0.5,0.65]) for(const xf of [0.12,0.2,0.3,0.4,0.5,0.6,0.7,0.8,0.88]) { ' +
+      'if(point) continue; const x=t.left+t.width*xf,y=t.top+t.height*yf; ' +
+      'if(x<0 || y<0 || x>=innerWidth || y>=innerHeight) continue; ' +
+      'const hit=document.elementFromPoint(x,y); ' +
+      'if(hit && toolbar.contains(hit) && !hit.closest(blocked)) point={x,y}; } ' +
+      'if(!point) throw new Error("No visible non-interactive titlebar point is available for dragging"); ' +
       'return {before:{x:r.left,y:r.top,width:r.width,height:r.height},point}; })()',
     );
     const dispatchMouseDrag = async (point, dx, dy) => {

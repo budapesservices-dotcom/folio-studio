@@ -983,7 +983,7 @@ export function PrototypeCanvasWorkspace({
   return (
     <div
       ref={panelRef}
-      class={'prototype-canvas-panel prototype-canvas-overlay' + (dockInteractionDisabled ? ' is-source-interacting' : '')}
+      class={'prototype-canvas-panel prototype-canvas-overlay' + (dockInteractionDisabled ? ' is-source-interacting' : '') + (uiMemory.inspectorOpen && activeState && !selectedEdge ? ' has-state-inspector' : '')}
       data-testid="prototype-canvas-panel"
       data-scope-id={scopeId}
       aria-label="Prototype Canvas"
