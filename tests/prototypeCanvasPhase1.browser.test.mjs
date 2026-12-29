@@ -91,11 +91,30 @@ async function openPrototypeDockSettings(browser, stateId) {
     '!!document.querySelector(' + JSON.stringify(artboardSelector) + ') || !!document.querySelector(' + JSON.stringify(dockSelector) + ')',
     'state Inspector caret mounted for ' + stateId,
   );
-  const selector = await browser.evaluate('document.querySelector(' + JSON.stringify(artboardSelector) + ') ? '
-    + JSON.stringify(artboardSelector) + ' : document.querySelector(' + JSON.stringify(dockSelector) + ') ? '
-    + JSON.stringify(dockSelector) + ' : null');
-  if (!selector) throw new Error('No Inspector caret is mounted for Prototype state ' + stateId);
-  await browser.click(selector, { preserveViewportPosition: true });
+  const target = await browser.evaluate('(() => {'
+    + 'const artboard = document.querySelector(' + JSON.stringify(artboardSelector) + ');'
+    + 'const dock = document.querySelector(' + JSON.stringify(dockSelector) + ');'
+    + 'const button = artboard ?? dock;'
+    + 'if (!button) return null;'
+    + 'button.scrollIntoView({ block: "nearest", inline: "nearest", behavior: "instant" });'
+    + 'const rect = button.getBoundingClientRect();'
+    + 'return { selector: artboard ? ' + JSON.stringify(artboardSelector) + ' : ' + JSON.stringify(dockSelector)
+    + ', x: rect.left + rect.width / 2, y: rect.top + rect.height / 2 };'
+    + '})()');
+  if (!target) throw new Error('No Inspector caret is mounted for Prototype state ' + stateId);
+  if (target.selector === dockSelector) {
+    // Dock card settings are intentionally revealed on hover on desktop.
+    const card = '[data-testid="prototype-dock-state-card-' + stateId + ']';
+    const point = await browser.evaluate('(() => { const card = document.querySelector(' + JSON.stringify(card)
+      + '); const rect = card?.getBoundingClientRect(); return rect ? { x: rect.left + rect.width / 2, y: rect.top + rect.height / 2 } : null; })()');
+    if (point) await browser.send('Input.dispatchMouseEvent', { type: 'mouseMoved', ...point });
+    await waitFor(
+      browser,
+      'getComputedStyle(document.querySelector(' + JSON.stringify(dockSelector) + ')).display !== "none"',
+      'Dock state settings caret revealed for ' + stateId,
+    );
+  }
+  await browser.click(target.selector, { preserveViewportPosition: true });
   await waitFor(
     browser,
     '!!document.querySelector("[data-testid=prototype-state-inspector]")',
@@ -1446,7 +1465,7 @@ describe('Prototype Canvas Phase 1 render gate and state freeze (Chromium)', () 
         };
       })()`);
       expect(sourceAfterBoardSelection).toEqual(sourceBeforeBoardSelection);
-      await browser.click('[data-testid="prototype-dock-state-settings-open"]', { preserveViewportPosition: true });
+      await openPrototypeDockSettings(browser, 'open');
       await waitFor(browser, '!!document.querySelector("[data-testid=prototype-state-inspector]")', 'explicitly open the state override inspector');
 
       const hamburgerLayerSelector = await searchLayer(browser, 'Hamburger Button');
