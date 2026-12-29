@@ -144,7 +144,7 @@ async function searchLayer(browser, query) {
   // Earlier test steps may deliberately hide Layers to expose the native
   // Canvas surface. Restore the actual sidebar before querying its virtualized
   // list; a hidden list has a zero-sized viewport and cannot be scrolled.
-  await browser.evaluate(`() => {
+  await browser.evaluate(`(() => {
     const panel = document.querySelector('.layers-panel');
     const toggle = document.querySelector('.global-panel-toggle[aria-label="Show or hide Layers sidebar"]');
     if (!panel) throw new Error('Layers sidebar is missing');
