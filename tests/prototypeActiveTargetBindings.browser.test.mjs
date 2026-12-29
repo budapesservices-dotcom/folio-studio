@@ -285,6 +285,13 @@ describe('Prototype Active Target Inspector — real Chromium', () => {
       expect(savedPage.prototypeScope.transitions).toHaveProperty('manual-edge');
       expect(savedPage.prototypeScope.followActiveTarget.indicatorNodeId).toBe('nav-indicator-b');
 
+      // Flow / Graph lives inside the Dock's + menu; open that menu before selecting it.
+      await browser.click('[data-testid="prototype-dock-add"]', { preserveViewportPosition: true });
+      await waitFor(
+        browser,
+        '!!document.querySelector("[data-testid=prototype-flow-toggle]")',
+        'Flow / Graph action available in the Dock menu',
+      );
       await browser.click('[data-testid="prototype-flow-toggle"]', { preserveViewportPosition: true });
       await waitFor(browser, '!!document.querySelector("[data-testid=prototype-state-graph]")', 'Flow graph for sourceNodeId transition test');
       await browser.evaluate(`document.querySelector('[data-testid="prototype-graph-edge-inspector-manual-edge"]')?.scrollIntoView({ block: "center", behavior: "instant" })`);

@@ -1151,7 +1151,7 @@ describe('Prototype Canvas Phase 2 — real Chromium end-to-end', () => {
         'document.querySelector("[data-testid=prototype-state-inspector] h3")?.textContent?.includes("Open")',
         'explicitly open the selected state inspector for visual override editing',
       );
-      const visibilityControlEvidence = await browser.evaluate(`() => {
+      const visibilityControlEvidence = await browser.evaluate(`(() => {
         const panel = document.querySelector('[data-testid="prototype-state-inspector"]');
         const visibility = panel?.querySelector('[data-testid="prototype-override-visible"]');
         const followActiveTarget = panel?.querySelector('[data-testid="prototype-follow-enabled"]');

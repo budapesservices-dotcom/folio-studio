@@ -155,19 +155,36 @@ async function searchLayer(browser, query) {
   await waitFor(browser, '!!document.querySelector(' + JSON.stringify(selector) + ')', query + ' row in virtualized Layer Tree');
   await browser.evaluate(`(() => {
     const row = document.querySelector(${JSON.stringify(selector)});
-    if (!row) throw new Error('Filtered Layer Tree row disappeared before it could be revealed.');
-    row.scrollIntoView({ block: 'center', inline: 'nearest', behavior: 'instant' });
+    const list = row?.closest('.layer-list');
+    if (!row || !list) throw new Error('Filtered Layer Tree row or its virtualized scroll container is missing.');
+    // The Layer Tree virtualizes rows inside .layer-list. Scroll that exact
+    // container rather than the window; outer scrollIntoView can leave the row
+    // hidden behind the clipped sidebar viewport.
+    const rowRect = row.getBoundingClientRect();
+    const listRect = list.getBoundingClientRect();
+    const delta = rowRect.top < listRect.top
+      ? rowRect.top - listRect.top
+      : rowRect.bottom > listRect.bottom
+        ? rowRect.bottom - listRect.bottom
+        : 0;
+    if (delta !== 0) {
+      const maxScroll = Math.max(0, list.scrollHeight - list.clientHeight);
+      list.scrollTop = Math.max(0, Math.min(maxScroll, list.scrollTop + delta));
+    }
+    row.scrollIntoView({ block: 'nearest', inline: 'nearest', behavior: 'instant' });
   })()`);
   await waitFor(
     browser,
     `(() => {
       const row = document.querySelector(${JSON.stringify(selector)});
-      if (!row) return false;
+      const list = row?.closest('.layer-list');
+      if (!row || !list) return false;
       const rect = row.getBoundingClientRect();
-      return rect.width > 0 && rect.height > 0 && rect.top >= 0 && rect.bottom <= window.innerHeight
-        && rect.left >= 0 && rect.right <= window.innerWidth;
+      const viewport = list.getBoundingClientRect();
+      return rect.width > 0 && rect.height > 0 && rect.top >= viewport.top
+        && rect.bottom <= viewport.bottom && rect.left >= viewport.left && rect.right <= viewport.right;
     })()`,
-    query + ' row scrolled into the visible Layer Tree viewport',
+    query + ' row scrolled inside the visible Layer Tree list viewport',
   );
   return selector;
 }
