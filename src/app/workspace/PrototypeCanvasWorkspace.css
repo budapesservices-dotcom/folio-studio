@@ -383,11 +383,11 @@
   display: flex !important;
   flex-direction: column;
   align-items: stretch;
-  flex: 1 1 auto;
+  flex: 0 0 auto;
   gap: 2px;
-  width: 82px;
+  width: 88px;
   min-width: 0;
-  height: 62px;
+  height: 74px;
   min-height: 0;
   padding: 0 !important;
   overflow: visible;
@@ -408,9 +408,9 @@
   position: relative;
   display: block;
   box-sizing: border-box;
-  flex: 0 0 44px;
-  width: 82px;
-  height: 44px;
+  flex: 0 0 56px;
+  width: 88px;
+  height: 56px;
   overflow: hidden;
   border: 1px solid rgba(255,255,255,.18);
   border-radius: 5px;
@@ -764,6 +764,11 @@
 }
 .prototype-canvas-artboard.is-source-overlap > .prototype-artboard-titlebar,
 .prototype-canvas-artboard.is-source-overlap > .prototype-artboard-titlebar * {
+  pointer-events: auto !important;
+}
+/* Small spatial controls are intentional Prototype actions; keep them clickable
+   while every pixel of the projected surface remains transparent to Canvas tools. */
+.prototype-canvas-artboard.is-source-overlap > .prototype-artboard-edge-controls .prototype-artboard-add {
   pointer-events: auto !important;
 }
 
