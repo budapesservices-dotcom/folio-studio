@@ -1013,6 +1013,10 @@ export function PrototypeCanvasWorkspace({
               width: sourceBoard.width,
               height: sourceBoard.height,
             }, state);
+            // The origin artboard mirrors the source Canvas at the same screen
+            // position. It is a visual projection, not a second tool surface.
+            const overlapsSourceCanvas = Math.abs(boardPosition.left - sourceBoard.sourceLeft) < 0.5
+              && Math.abs(boardPosition.top - sourceBoard.sourceTop) < 0.5;
             const stateHasCustomLogic = Object.values(scope.transitions).some((edge) =>
               edge.action.type === 'setState'
               && edge.action.targetStateId === state.id
@@ -1028,9 +1032,10 @@ export function PrototypeCanvasWorkspace({
                   state.id === scope.initialStateId
                     ? 'is-initial-state'
                     : state.layer === 'modifier' ? 'is-reversible-state' : 'is-base-state'
-                ) + (stateHasCustomLogic ? ' has-custom-logic' : '')}
+                ) + (stateHasCustomLogic ? ' has-custom-logic' : '') + (overlapsSourceCanvas ? ' is-source-overlap' : '')}
                 data-testid={'prototype-artboard-board-' + state.id}
                 data-state-id={state.id}
+                data-source-overlap={overlapsSourceCanvas ? 'true' : 'false'}
                 data-state-layer={state.layer}
                 data-render-mode={renderMode}
                 data-parent-width={document.width}

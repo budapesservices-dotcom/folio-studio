@@ -754,6 +754,26 @@
 
 /* Artboards share the active Canvas viewport; the floating State Dock is portaled outside this clip. */
 .prototype-canvas-panel.prototype-canvas-overlay { overflow: hidden; }
+/* The origin artboard mirrors the live Main/Component Canvas. Let the native
+   Canvas retain all editing hit targets while keeping Prototype chrome active. */
+.prototype-canvas-artboard.is-source-overlap {
+  pointer-events: none !important;
+}
+.prototype-canvas-artboard.is-source-overlap .prototype-artboard-surface,
+.prototype-canvas-artboard.is-source-overlap .prototype-artboard-surface * {
+  pointer-events: none !important;
+}
+.prototype-canvas-artboard.is-source-overlap > .prototype-artboard-titlebar,
+.prototype-canvas-artboard.is-source-overlap .prototype-state-inspector {
+  pointer-events: auto;
+}
+.prototype-canvas-artboard.is-source-overlap > .prototype-artboard-edge-controls {
+  pointer-events: none;
+}
+.prototype-canvas-artboard.is-source-overlap .prototype-artboard-edge-controls .prototype-artboard-add {
+  pointer-events: auto;
+}
+
 /* In Interact Mode, the source Canvas owns pointer input. The screen-space
    Prototype projection stays visible but must not sit on top of its hit targets. */
 .prototype-canvas-panel.is-source-interacting .prototype-canvas-artboard,

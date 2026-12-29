@@ -1969,6 +1969,149 @@ describe('Prototype Canvas Phase 1 render gate and state freeze (Chromium)', () 
     }
   }, 180000);
 
+  browserIt('keeps native Canvas drawing tools available with Prototype visible and after hiding it from Interact Mode', async () => {
+    const vite = await startViteApp();
+    let browser;
+    try {
+      browser = await launchChromiumSession(vite.url, {
+        chromiumBin: chromium,
+        profilePrefix: 'folio-prototype-canvas-tool-routing-',
+        matchUrlPrefix: vite.url,
+        waitForComplete: true,
+        commandTimeoutMs: 30000,
+      });
+      await browser.navigateToSeedPage();
+      await browser.navigate(vite.url);
+      await waitFor(
+        browser,
+        'document.querySelector(".app-shell") && document.querySelector(".app-shell").getAttribute("aria-busy") === "false"',
+        'FOLIO app hydration',
+        45000,
+      );
+      await hidePropertiesInspector(browser);
+      await browser.evaluate('document.querySelector(".global-panel-toggle[aria-label=\\"Show or hide Layers sidebar\\"]")?.click()');
+      await waitFor(browser, 'document.querySelector(".layers-panel")?.classList.contains("is-hidden") === true', 'hide Layers before native tool routing checks');
+
+      const drawRectangle = async (label) => {
+        await browser.evaluate('document.querySelector(\'button[aria-label="Shape tools"]\')?.click()');
+        await waitFor(browser, '!!document.querySelector(".tool-rack-menu .tool-rack-item")', label + ' Shape tool menu');
+        await browser.evaluate(`(() => {
+          const rectangle = Array.from(document.querySelectorAll('.tool-rack-menu .tool-rack-item'))
+            .find((item) => item.textContent?.includes('Rectangle'));
+          if (!rectangle) throw new Error('Rectangle tool is missing from Shape tools.');
+          rectangle.click();
+        })()`);
+        const geometry = await browser.evaluate(`() => {
+          const svg = document.querySelector('.canvas-stage svg.artboard[data-workspace="main"]');
+          if (!svg) throw new Error('Main Canvas SVG is missing.');
+          const rect = svg.getBoundingClientRect();
+          let point = null;
+          for (const fy of [0.22, 0.34, 0.48, 0.62]) {
+            for (const fx of [0.24, 0.34, 0.44, 0.54, 0.64]) {
+              const x = rect.left + rect.width * fx;
+              const y = rect.top + rect.height * fy;
+              const hit = document.elementFromPoint(x, y);
+              if (hit && (hit === svg || svg.contains(hit))) {
+                point = { x, y };
+                break;
+              }
+            }
+            if (point) break;
+          }
+          if (!point) throw new Error('Main Canvas has no available hit-tested drawing point.');
+          return {
+            x1: point.x,
+            y1: point.y,
+            x2: Math.min(rect.right - 8, point.x + Math.max(48, rect.width * 0.09)),
+            y2: Math.min(rect.bottom - 8, point.y + Math.max(48, rect.height * 0.09)),
+            count: svg.querySelectorAll('[data-node-id]').length,
+          };
+        }`);
+        await browser.send('Input.dispatchMouseEvent', {
+          type: 'mousePressed', x: geometry.x1, y: geometry.y1, button: 'left', buttons: 1, clickCount: 1,
+        });
+        await browser.send('Input.dispatchMouseEvent', {
+          type: 'mouseMoved', x: geometry.x2, y: geometry.y2, button: 'left', buttons: 1,
+        });
+        await browser.send('Input.dispatchMouseEvent', {
+          type: 'mouseReleased', x: geometry.x2, y: geometry.y2, button: 'left', buttons: 0,
+        });
+        await waitFor(
+          browser,
+          'document.querySelector(".canvas-stage svg.artboard[data-workspace=main]")?.querySelectorAll("[data-node-id]").length > ' + geometry.count,
+          label + ' Rectangle draw commits to the Main Canvas',
+          10000,
+        );
+      };
+
+      await drawRectangle('Baseline without Prototype');
+      await clickPrototypeCanvasToggle(browser);
+      await waitFor(
+        browser,
+        '!!document.querySelector("[data-testid=prototype-canvas-panel]") && document.querySelector(".prototype-canvas-artboard[data-source-overlap=true]")',
+        'source-overlapping Prototype artboard',
+      );
+      const hitEvidence = await browser.evaluate(`() => {
+        const source = document.querySelector('.canvas-stage svg.artboard[data-workspace="main"]');
+        const rect = source?.getBoundingClientRect();
+        if (!source || !rect) return { sourceFound: false, sourceOwnsHit: false, prototypeHit: false };
+        let hit = null;
+        for (const fy of [0.22, 0.34, 0.48, 0.62]) {
+          for (const fx of [0.24, 0.34, 0.44, 0.54, 0.64]) {
+            const candidate = document.elementFromPoint(rect.left + rect.width * fx, rect.top + rect.height * fy);
+            if (candidate && (candidate === source || source.contains(candidate))) {
+              hit = candidate;
+              break;
+            }
+          }
+          if (hit) break;
+        }
+        return {
+          sourceFound: true,
+          sourceOwnsHit: Boolean(hit),
+          hitTag: hit?.tagName ?? null,
+          hitClass: hit instanceof Element ? String(hit.className?.baseVal ?? hit.className ?? '') : null,
+          prototypeHit: Boolean(hit?.closest('.prototype-canvas-artboard-svg')),
+          overlapPointerEvents: getComputedStyle(document.querySelector('.prototype-canvas-artboard[data-source-overlap=true]')).pointerEvents,
+        };
+      }`);
+      expect(hitEvidence.sourceOwnsHit, JSON.stringify(hitEvidence)).toBe(true);
+      expect(hitEvidence.prototypeHit).toBe(false);
+      await drawRectangle('Prototype visible in Edit Mode');
+
+      await browser.click('[data-testid="main-prototype-interact-mode"]');
+      await waitFor(
+        browser,
+        'document.querySelector("[data-testid=main-prototype-interact-mode]")?.getAttribute("aria-pressed") === "true"',
+        'enter Prototype Interact Mode',
+      );
+      await clickPrototypeCanvasToggle(browser);
+      await waitFor(
+        browser,
+        '!document.querySelector("[data-testid=prototype-canvas-panel]")',
+        'Prototype overlay unmounted after hiding',
+      );
+      await waitFor(
+        browser,
+        'document.querySelector("svg.artboard[data-workspace=main]")?.getAttribute("data-prototype-mode") === "edit"',
+        'Main Canvas automatically restored to Edit Mode after hiding Prototype',
+      );
+      await drawRectangle('After Prototype is hidden from Interact Mode');
+      const finalState = await browser.evaluate(`() => {
+        const svg = document.querySelector('svg.artboard[data-workspace="main"]');
+        return {
+          mode: svg?.getAttribute('data-prototype-mode') ?? null,
+          toolSession: svg?.getAttribute('data-tool-session-kind') ?? null,
+          pointerCaptured: svg?.getAttribute('data-pointer-captured') ?? null,
+        };
+      }`);
+      expect(finalState).toEqual({ mode: 'edit', toolSession: 'idle', pointerCaptured: 'false' });
+    } finally {
+      await browser?.close();
+      await vite.close();
+    }
+  }, 90000);
+
   browserIt('creates an adjacent state artboard without changing the source Canvas viewport', async () => {
     const vite = await startViteApp();
     let browser;
