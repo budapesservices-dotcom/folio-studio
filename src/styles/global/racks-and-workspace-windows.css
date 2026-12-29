@@ -337,9 +337,9 @@
   grid-area: auto;
   /* Respect recovered inline sizes while preserving desktop minimums. */
   min-width: min(280px, 100%);
-  min-height: min(220px, max(1px, calc(100% - 56px)));
+  min-height: min(220px, max(1px, calc(100% - 62px)));
   max-width: 100%;
-  max-height: calc(100% - 56px);
+  max-height: calc(100% - 62px);
   overflow: hidden;
   border: 1px solid #444d60;
   border-radius: 8px;
