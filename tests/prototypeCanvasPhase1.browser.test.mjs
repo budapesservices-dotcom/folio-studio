@@ -326,7 +326,7 @@ async function assertStableArtboardCenterAcrossSidebars(browser, workspace) {
     'document.querySelector(".prototype-canvas-artboard.is-selected")?.getAttribute("data-state-id") ?? null',
   );
   expect(activeStateId, workspace + ' active Prototype artboard').toBeTruthy();
-  await browser.click('[data-testid="prototype-artboard-inspector-toggle-' + activeStateId + '"]', { preserveViewportPosition: true });
+  await browser.click('[data-testid="prototype-dock-state-settings-' + activeStateId + '"]', { preserveViewportPosition: true });
   await waitFor(browser, '!!document.querySelector("[data-testid=prototype-state-inspector]")', workspace + ' state Inspector open');
   await waitForStableArtboardCenter(browser, workspace, dockInitial, workspace + ' canvas geometry after opening state Inspector');
   await browser.click('[data-testid="prototype-state-inspector-close"]', { preserveViewportPosition: true });
@@ -1356,7 +1356,7 @@ describe('Prototype Canvas Phase 1 render gate and state freeze (Chromium)', () 
         };
       })()`);
       expect(sourceAfterBoardSelection).toEqual(sourceBeforeBoardSelection);
-      await browser.click('[data-testid="prototype-artboard-inspector-toggle-open"]', { preserveViewportPosition: true });
+      await browser.click('[data-testid="prototype-dock-state-settings-open"]', { preserveViewportPosition: true });
       await waitFor(browser, '!!document.querySelector("[data-testid=prototype-state-inspector]")', 'explicitly open the state override inspector');
 
       const hamburgerLayerSelector = await searchLayer(browser, 'Hamburger Button');
@@ -1745,7 +1745,8 @@ describe('Prototype Canvas Phase 1 render gate and state freeze (Chromium)', () 
       );
       const componentPrototypeSurface = await browser.evaluate(`(() => {
         const panel = document.querySelector('[data-testid="prototype-canvas-panel"]');
-        const scrollArea = panel?.closest('.canvas-scroll-area');
+        const componentWindow = document.querySelector('.component-canvas-window');
+        const scrollArea = componentWindow?.querySelector('.canvas-scroll-area');
         const source = scrollArea?.querySelector('.canvas-stage svg.artboard[data-workspace="component"]');
         const prototype = panel?.querySelector('svg.prototype-canvas-artboard-svg');
         const bounds = prototype?.getBoundingClientRect();
@@ -1984,7 +1985,7 @@ describe('Prototype Canvas Phase 1 render gate and state freeze (Chromium)', () 
       expect(after.source.height).toBeCloseTo(first.source.height, 0);
       expect(after.scroll).toEqual(first.scroll);
 
-      await browser.click('[data-dock-testid="prototype-dock-state-' + first.stateId + '"]', { preserveViewportPosition: true });
+      await browser.click('[data-testid="prototype-dock-state-card-' + first.stateId + '"]', { preserveViewportPosition: true });
       await waitFor(browser, `(() => {
         const boards = Array.from(document.querySelectorAll('.prototype-canvas-artboard[data-state-id]'));
         const live = boards.filter((board) => board.getAttribute('data-render-mode') === 'live');

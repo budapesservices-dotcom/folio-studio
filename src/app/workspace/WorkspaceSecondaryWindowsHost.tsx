@@ -164,7 +164,7 @@ export function WorkspaceSecondaryWindowsHost({
           previewStateId: componentPrototypeCanvasPreviewStateId,
           selectedNodeIds: componentSelectedNodeIds,
           onSelectNode: (nodeId) => componentCommandClient.selectNodes([nodeId], 'Select layer on Prototype artboard'),
-          commandClient: mainCommandClient,
+          commandClient: componentCommandClient,
           onClose: onToggleComponentPrototypeCanvas,
           onNotice,
         }}
