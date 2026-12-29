@@ -275,7 +275,7 @@
   width: min(360px, calc(100% - 48px));
   min-width: 190px;
   max-width: calc(100% - 32px);
-  height: 36px;
+  height: 32px;
   padding: 0 10px;
   border-radius: 11px;
 }
@@ -804,4 +804,18 @@
   width: 26px;
   min-height: 24px;
   padding: 2px !important;
+}
+
+/* Keep overlapping artboard controls compact and away from the source Canvas hit area. */
+.prototype-canvas-artboard.is-source-overlap > .prototype-artboard-titlebar {
+  left: auto;
+  right: 4px;
+  width: max-content;
+  max-width: calc(100% - 8px);
+  justify-content: flex-end;
+}
+.prototype-canvas-artboard.is-source-overlap > .prototype-artboard-titlebar .prototype-artboard-title {
+  flex: 0 1 auto;
+  width: max-content;
+  max-width: min(180px, calc(100% - 32px));
 }

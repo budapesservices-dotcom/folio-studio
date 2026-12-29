@@ -153,6 +153,22 @@ async function searchLayer(browser, query) {
   })()`);
   const selector = '[role="treeitem"][title^=' + JSON.stringify(query) + ']';
   await waitFor(browser, '!!document.querySelector(' + JSON.stringify(selector) + ')', query + ' row in virtualized Layer Tree');
+  await browser.evaluate(`(() => {
+    const row = document.querySelector(${JSON.stringify(selector)});
+    if (!row) throw new Error('Filtered Layer Tree row disappeared before it could be revealed.');
+    row.scrollIntoView({ block: 'center', inline: 'nearest', behavior: 'instant' });
+  })()`);
+  await waitFor(
+    browser,
+    `(() => {
+      const row = document.querySelector(${JSON.stringify(selector)});
+      if (!row) return false;
+      const rect = row.getBoundingClientRect();
+      return rect.width > 0 && rect.height > 0 && rect.top >= 0 && rect.bottom <= window.innerHeight
+        && rect.left >= 0 && rect.right <= window.innerWidth;
+    })()`,
+    query + ' row scrolled into the visible Layer Tree viewport',
+  );
   return selector;
 }
 

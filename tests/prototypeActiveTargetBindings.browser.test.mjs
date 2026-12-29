@@ -243,10 +243,18 @@ describe('Prototype Active Target Inspector — real Chromium', () => {
         setSelect('[data-testid="prototype-active-binding-item"]', 'nav-item-saved');
         setSelect('[data-testid="prototype-active-binding-state"]', 'gamma');
         setSelect('[data-testid="prototype-active-binding-trigger"]', 'click');
-        const add = document.querySelector('[data-testid="prototype-active-binding-add"]');
-        if (!(add instanceof HTMLButtonElement)) throw new Error('Add Active Target binding control is missing.');
-        add.click();
       })()`);
+      await waitFor(
+        browser,
+        'document.querySelector("[data-testid=prototype-active-binding-item]")?.value === "nav-item-saved" && document.querySelector("[data-testid=prototype-active-binding-state]")?.value === "gamma" && document.querySelector("[data-testid=prototype-active-binding-trigger]")?.value === "click"',
+        'Active Target binding draft reflects all selected values',
+      );
+      await browser.click('[data-testid="prototype-active-binding-add"]');
+      await waitFor(
+        browser,
+        'Array.from(document.querySelectorAll("[data-testid=prototype-active-binding-row]")).some((row) => row.querySelectorAll("select")[0]?.value === "nav-item-saved" && row.querySelectorAll("select")[1]?.value === "gamma")',
+        'new Saved Item to Gamma binding committed to the Inspector',
+      );
       await waitFor(browser,
         'document.querySelector("[data-testid=prototype-follow-axis]")?.value === "x" && document.querySelector("[data-testid=prototype-follow-enabled]")?.checked === true',
         'Underline preset is saved in Follow Active Target Inspector');

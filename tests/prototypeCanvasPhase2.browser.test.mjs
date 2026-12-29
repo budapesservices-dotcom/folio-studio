@@ -1033,7 +1033,7 @@ describe('Prototype Canvas Phase 2 — real Chromium end-to-end', () => {
         '!!document.querySelector("[data-testid=prototype-edge-logic-projection]")',
         'Custom Logic projection remounted from the current edge-owned AST',
       );
-      const reopenedProjectionEvidence = await browser.evaluate(`() => {
+      const reopenedProjectionEvidence = await browser.evaluate(`(() => {
         const projection = document.querySelector('[data-testid="prototype-edge-logic-projection"]');
         const nodeIds = (projection?.getAttribute('data-projection-node-ids') ?? '')
           .split(',')
