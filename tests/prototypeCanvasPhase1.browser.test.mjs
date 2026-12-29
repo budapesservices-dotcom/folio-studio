@@ -144,7 +144,8 @@ async function searchLayer(browser, query) {
   await browser.evaluate(`(() => {
     const input = document.querySelector('.layer-search-input');
     if (!input) throw new Error('Layer Tree search input is missing');
-    input.value = ${JSON.stringify(query)};
+    const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set;
+    setter.call(input, ${JSON.stringify(query)});
     input.dispatchEvent(new InputEvent('input', {
       bubbles: true,
       inputType: 'insertText',
@@ -152,26 +153,33 @@ async function searchLayer(browser, query) {
     }));
   })()`);
   const selector = '[role="treeitem"][title^=' + JSON.stringify(query) + ']';
-  await waitFor(browser, '!!document.querySelector(' + JSON.stringify(selector) + ')', query + ' row in virtualized Layer Tree');
+  await waitFor(
+    browser,
+    'document.querySelector(".layer-search-input")?.value === ' + JSON.stringify(query)
+      + ' && !!document.querySelector(' + JSON.stringify(selector) + ')',
+    query + ' row in filtered Layer Tree',
+  );
   await browser.evaluate(`(() => {
     const row = document.querySelector(${JSON.stringify(selector)});
     const list = row?.closest('.layer-list');
-    if (!row || !list) throw new Error('Filtered Layer Tree row or its virtualized scroll container is missing.');
-    // The Layer Tree virtualizes rows inside .layer-list. Scroll that exact
-    // container rather than the window; outer scrollIntoView can leave the row
-    // hidden behind the clipped sidebar viewport.
-    const rowRect = row.getBoundingClientRect();
-    const listRect = list.getBoundingClientRect();
-    const delta = rowRect.top < listRect.top
-      ? rowRect.top - listRect.top
-      : rowRect.bottom > listRect.bottom
-        ? rowRect.bottom - listRect.bottom
-        : 0;
-    if (delta !== 0) {
-      const maxScroll = Math.max(0, list.scrollHeight - list.clientHeight);
-      list.scrollTop = Math.max(0, Math.min(maxScroll, list.scrollTop + delta));
+    if (!row || !list) throw new Error('Filtered Layer Tree row or its scroll container is missing.');
+    const rect = row.getBoundingClientRect();
+    const viewport = list.getBoundingClientRect();
+    const position = Number(row.getAttribute('aria-posinset'));
+    const isVirtualized = list.getAttribute('data-virtualized') === 'true';
+    const maxScroll = Math.max(0, list.scrollHeight - list.clientHeight);
+    let nextScrollTop = list.scrollTop;
+    if (isVirtualized && Number.isInteger(position) && position > 0) {
+      const rowPitch = rect.height + (Number.parseFloat(getComputedStyle(list).rowGap) || 0);
+      const contentTop = Number.parseFloat(getComputedStyle(list).paddingTop) || 0;
+      const targetTop = contentTop + (position - 1) * rowPitch;
+      nextScrollTop = targetTop - Math.max(0, (list.clientHeight - rect.height) / 2);
+    } else if (rect.top < viewport.top) {
+      nextScrollTop += rect.top - viewport.top;
+    } else if (rect.bottom > viewport.bottom) {
+      nextScrollTop += rect.bottom - viewport.bottom;
     }
-    row.scrollIntoView({ block: 'nearest', inline: 'nearest', behavior: 'instant' });
+    list.scrollTop = Math.max(0, Math.min(maxScroll, nextScrollTop));
   })()`);
   await waitFor(
     browser,

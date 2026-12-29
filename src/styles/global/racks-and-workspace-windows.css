@@ -419,7 +419,7 @@
 .workspace-resize-handle.resize-n,
 .workspace-resize-handle.resize-s { left: 12px; right: 12px; height: 6px; cursor: ns-resize; }
 .workspace-resize-handle.resize-n { top: 0; }
-.workspace-resize-handle.resize-s { bottom: 0; }
+.workspace-resize-handle.resize-s { bottom: 0; left: calc(50% - 28px); right: auto; width: 56px; }
 .workspace-resize-handle.resize-e,
 .workspace-resize-handle.resize-w { top: 12px; bottom: 12px; width: 8px; cursor: ew-resize; }
 .workspace-resize-handle.resize-e { right: 0; }
@@ -434,7 +434,7 @@
 .workspace-resize-handle.resize-sw { bottom: 0; left: 0; cursor: nesw-resize; }
 .canvas-scroll-area { display: flex; flex: 1 1 auto; min-height: 0; align-items: flex-start; justify-content: flex-start; width: 100%; overflow: auto; scrollbar-gutter: stable; padding: 38px 32px 44px; touch-action: none; }
 .canvas-stage { flex: 0 0 auto; max-width: none; overflow: visible; margin: auto; }
-.artboard-label { display: flex; justify-content: space-between; margin: 0 0 9px; color: #8c96a8; font-size: 9.5px; font-weight: 600; letter-spacing: .3px; font-variant-numeric: tabular-nums; }
+.artboard-label { display: flex; justify-content: space-between; margin: 0 0 9px; color: #8c96a8; font-size: 9.5px; font-weight: 600; line-height: 12px; letter-spacing: .3px; font-variant-numeric: tabular-nums; }
 .artboard {
   display: block;
   width: 100%;

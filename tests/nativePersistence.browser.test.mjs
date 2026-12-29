@@ -189,10 +189,24 @@ async function readMainProject(browser) {
     'if(roots.length!==1)throw new Error("Expected one root project, found "+roots.length);const project=roots[0];' +
     'const page=project.pages.find((item)=>item.id===project.activePageId)||project.pages[0];' +
     'const nodes=page&&page.document&&Array.isArray(page.document.nodes)?page.document.nodes:[];' +
+    'const buffer=records.find((record)=>record&&record.metadata?.id==="folio-component-canvas")||null;' +
     'return {databaseVersion:3,projectId:project.metadata.id,formatVersion:project.formatVersion,' +
+    'componentBuffer:buffer?{id:buffer.metadata.id,pageCount:Array.isArray(buffer.pages)?buffer.pages.length:0}:null,' +
     'activePageId:page&&page.id,nodeCount:nodes.length,nodeIds:nodes.map((node)=>node.id),' +
     'nodeNames:nodes.map((node)=>node.name),nodeTypes:nodes.map((node)=>node.type)};})()',
   );
+}
+
+async function waitForComponentBuffer(browser, timeout = 20000) {
+  const deadline = Date.now() + timeout;
+  let last = null;
+  while (Date.now() < deadline) {
+    const project = await readMainProject(browser);
+    last = project.componentBuffer;
+    if (last?.id === 'folio-component-canvas' && last.pageCount > 0) return last;
+    await delay(80);
+  }
+  throw new Error('Timed out waiting for Component Canvas buffer in IndexedDB: ' + JSON.stringify(last));
 }
 
 async function getStatus(browser) {
@@ -319,11 +333,13 @@ describe('Main Canvas App autosave with native Chromium IndexedDB', () => {
           'document.querySelector(".app-shell")?.getAttribute("data-save-status")==="saved"',
           'initial Main Canvas autosave completes');
 
+        const componentBuffer = await waitForComponentBuffer(browser);
+        expect(componentBuffer.id).toBe('folio-component-canvas');
+        expect(componentBuffer.pageCount).toBeGreaterThan(0);
         const ready = await browser.evaluate(
-          '({app:!!document.querySelector("#app .app-shell"),busy:document.querySelector(".app-shell")?.getAttribute("aria-busy"),' +
-          'indexedDb:"indexedDB" in window,componentStatus:!!document.querySelector(".component-buffer-save")})',
+          '({app:!!document.querySelector("#app .app-shell"),busy:document.querySelector(".app-shell")?.getAttribute("aria-busy"),indexedDb:"indexedDB" in window})',
         );
-        expect(ready).toEqual({ app: true, busy: 'false', indexedDb: true, componentStatus: true });
+        expect(ready).toEqual({ app: true, busy: 'false', indexedDb: true });
 
         const baseline = await readMainProject(browser);
         expect(baseline.databaseVersion).toBe(3);

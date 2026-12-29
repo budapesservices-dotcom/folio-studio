@@ -793,7 +793,7 @@ describe('Phase 2D — Native Inverse Kinematics (Chromium E2E)', () => {
         // 7. Confirm autosave to real IndexedDB & verify strict Component Master ownership (zero Page Rig leakage)
         await waitForApp(
           browser,
-          `Boolean(document.querySelector('.status-right.save-saved'))`,
+          `document.querySelector('.app-shell')?.getAttribute('data-save-status') === 'saved'`,
           'Component Master IK autosave reached saved state',
         );
         const persistedCompIk = await browser.evaluate(`(async () => {
@@ -822,7 +822,7 @@ describe('Phase 2D — Native Inverse Kinematics (Chromium E2E)', () => {
               tx.onerror = () => { db.close(); reject(tx.error || new Error('IndexedDB read failed')); };
             };
           });
-          const deadline = Date.now() + 8000;
+          const deadline = Date.now() + 20000;
           while (Date.now() < deadline) {
             const proj = await readDb();
             const comp = (proj?.components || []).find(

@@ -116,10 +116,10 @@ async function startDisposableApp() {
       'document.querySelector(".app-shell")?.getAttribute("data-save-status")==="saved"',
       'initial Main Canvas project autosave',
     );
-    await waitForApp(
+    await waitForNativeProjects(
       browser,
-      'document.querySelector(".component-buffer-save")?.classList.contains("component-save-saved")',
-      'initial Component Canvas buffer autosave',
+      (value) => value.buffer?.id === 'folio-component-canvas',
+      'initial Component Canvas buffer is durably present in IndexedDB',
     );
     return { vite, browser, fixtureDirectory, origin: vite.url };
   } catch (error) {
@@ -415,12 +415,6 @@ async function createDirtyActiveMaster(browser) {
     'actual App marks the Component Canvas buffer conflicted after canonical master changes',
     15000,
   );
-  await waitForApp(
-    browser,
-    'document.querySelector(".component-buffer-save")?.classList.contains("component-save-saved")===true',
-    'dirty Component Canvas buffer is durably autosaved',
-  );
-
   const state = await waitForNativeProjects(
     browser,
     (value) => {
@@ -490,10 +484,10 @@ async function waitForAppReload(browser) {
     'document.querySelector(".app-shell")?.getAttribute("data-save-status")==="saved"',
     'Main Canvas persistence settles after reload',
   );
-  await waitForApp(
+  await waitForNativeProjects(
     browser,
-    'document.querySelector(".component-buffer-save")?.classList.contains("component-save-saved")',
-    'Component Canvas buffer persistence settles after reload',
+    (value) => value.buffer?.id === 'folio-component-canvas',
+    'Component Canvas buffer is available after reload',
   );
 }
 
