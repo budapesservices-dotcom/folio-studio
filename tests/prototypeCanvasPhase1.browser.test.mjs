@@ -1124,7 +1124,8 @@ describe('Prototype Canvas Phase 1 render gate and state freeze (Chromium)', () 
       );
       expect(finalGraphZoomPercent).toBeLessThan(initialGraphZoomPercent);
       const graphPortBounds = await browser.evaluate(`(() => {
-        const stage = document.querySelector('.prototype-graph-stage')?.getBoundingClientRect();
+        const stageElement = document.querySelector('.prototype-graph-stage');
+        const stage = stageElement?.getBoundingClientRect();
         const source = document.querySelector('[data-prototype-connect-source]')?.getBoundingClientRect();
         const target = document.querySelector('[data-prototype-connect-target]')?.getBoundingClientRect();
         const centerInside = (rect) => Boolean(
@@ -1141,7 +1142,7 @@ describe('Prototype Canvas Phase 1 render gate and state freeze (Chromium)', () 
         } : null;
         const world = document.querySelector('.prototype-graph-world');
         const graphShell = document.querySelector('.prototype-graph-shell');
-        const panel = stage?.closest('.prototype-canvas-panel');
+        const panel = stageElement?.closest('.prototype-canvas-panel');
         const overlayHost = document.querySelector('.prototype-canvas-overlay-host');
         const appShell = document.querySelector('.app-shell');
         const canvasStage = document.querySelector('.canvas-stage');
@@ -1185,7 +1186,7 @@ describe('Prototype Canvas Phase 1 render gate and state freeze (Chromium)', () 
           targetCard: describeElement(targetCard),
           world: describeElement(world),
           graphShell: describeElement(graphShell),
-          stageStyle: describeElement(stage),
+          stageStyle: describeElement(stageElement),
           panel: describeElement(panel),
           overlayHost: describeElement(overlayHost),
           appShell: describeElement(appShell),
