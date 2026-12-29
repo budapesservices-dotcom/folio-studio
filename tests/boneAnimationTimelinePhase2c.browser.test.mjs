@@ -420,7 +420,7 @@ describe('Phase 2C — Bone Animation Timeline (Chromium E2E)', () => {
         })()`);
         expect(kf2Selector).toBeTruthy();
 
-        await browser.click('[data-testid="' + kf2Selector + '"]);
+        await browser.click('[data-testid="' + kf2Selector + '"]');
         await waitForApp(
           browser,
           `document.querySelector('[data-testid="bone-timeline-kf-time"]')`,
