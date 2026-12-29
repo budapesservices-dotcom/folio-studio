@@ -1336,6 +1336,12 @@ describe('Prototype Canvas Phase 1 render gate and state freeze (Chromium)', () 
       );
       await clickPrototypeCanvasToggle(browser);
       await waitFor(browser, '!!document.querySelector("[data-state-id=open]")', 'seeded prototype states');
+      await browser.click('[data-testid="prototype-dock-expand"]', { preserveViewportPosition: true });
+      await waitFor(
+        browser,
+        'document.querySelector("[data-testid=prototype-floating-dock]")?.getAttribute("data-dock-state") === "expanded"',
+        'Prototype State Dock expanded before selecting the Open card',
+      );
       const sourceBeforeBoardSelection = await browser.evaluate(`(() => {
         const source = document.querySelector('svg.artboard[data-workspace="main"]');
         return {
@@ -1345,7 +1351,7 @@ describe('Prototype Canvas Phase 1 render gate and state freeze (Chromium)', () 
         };
       })()`);
       await browser.evaluate(`() => {
-        const button = document.querySelector('[data-testid="prototype-artboard-title-open"]');
+        const button = document.querySelector('[data-dock-testid="prototype-dock-state-open"]');
         const cards = button?.closest('.prototype-dock-cards');
         if (button && cards) {
           // The Open state is the second seeded card. Scroll the horizontal
