@@ -165,7 +165,13 @@ describe('Prototype Active Target Inspector — real Chromium', () => {
       await openSeededApp(browser, vite);
       await hidePropertiesInspector(browser);
       await browser.click('[data-testid="prototype-canvas-toggle"]');
-      await waitFor(browser, '!!document.querySelector("[data-testid=prototype-artboard-title-alpha]")', 'Prototype Canvas state dock and Alpha artboard');
+      await waitFor(browser, '!!document.querySelector("[data-testid=prototype-artboard-title-alpha]")', 'Prototype Canvas and Alpha artboard');
+      await browser.click('[data-testid="prototype-dock-expand"]', { preserveViewportPosition: true });
+      await waitFor(
+        browser,
+        'document.querySelector("[data-testid=prototype-floating-dock]")?.getAttribute("data-dock-state") === "expanded"',
+        'Prototype State Dock expanded before choosing Alpha',
+      );
       await browser.click('[data-testid="prototype-dock-state-card-alpha"]', { preserveViewportPosition: true });
       await waitFor(
         browser,
