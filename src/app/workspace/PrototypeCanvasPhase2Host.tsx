@@ -104,10 +104,17 @@ export function PrototypeCanvasPhase2Host({
     setLogicProjectionSession((current) => current + 1);
     setLogicEdgeId(edgeId);
   }, [readCurrentEdgePatch, scopeId]);
-  const logicEdge = logicEdgeId ? owner?.prototypeScope?.transitions[logicEdgeId] : undefined;
+  // Read the edge and its attached raw Logic AST from the same canonical
+  // project snapshot. The host props can lag a committed command by one render,
+  // which otherwise makes a reopened X-Ray projection disappear despite a saved patch.
+  const logicProject = commandClient.getProjectSnapshot?.() ?? project;
+  const logicOwner = scopeKind === 'component'
+    ? logicProject.components.find((item) => item.id === ownerId)
+    : logicProject.pages.find((item) => item.id === ownerId);
+  const logicEdge = logicEdgeId ? logicOwner?.prototypeScope?.transitions[logicEdgeId] : undefined;
   const logicPatchOverrideMatches = Boolean(
     logicPatchOverride
-    && logicPatchOverride.projectId === project.metadata.id
+    && logicPatchOverride.projectId === logicProject.metadata.id
     && logicPatchOverride.scopeId === scopeId
     && logicPatchOverride.transitionId === logicEdgeId,
   );
@@ -213,7 +220,7 @@ export function PrototypeCanvasPhase2Host({
         <Suspense fallback={<div class="prototype-edge-logic-loading" role="status">Loading Custom Logic editor…</div>}>
           <LazyPrototypeEdgeNodeLogicProjection
             key={logicProjectionSession}
-            project={project}
+            project={logicProject}
             activePageId={activePageId}
             scopeKind={scopeKind}
             ownerId={ownerId}
