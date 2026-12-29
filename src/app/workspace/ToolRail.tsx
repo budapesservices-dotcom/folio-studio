@@ -195,6 +195,7 @@ const ToolRailInner = memo(function ToolRailInner({
       }
       data-workspace={activeEditorId}
       data-tool-mode={workspaceMode}
+      data-active-tool={activeCanvasToolId}
       data-testid="studio-tool-rail"
       aria-label={isAnimationMode ? 'Animation Tool Rack' : 'Tool Rack'}
       onMouseEnter={() => onUpdateToolbarHint(
