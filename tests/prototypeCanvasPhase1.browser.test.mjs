@@ -1841,7 +1841,10 @@ describe('Prototype Canvas Phase 1 render gate and state freeze (Chromium)', () 
       expect(componentPrototypeSurface.prototypeBounds?.width).toBeGreaterThan(0);
       expect(componentPrototypeSurface.prototypeBounds?.height).toBeGreaterThan(0);
       await hidePropertiesInspector(browser);
-      await browser.click('.prototype-canvas-artboard[data-state-id] [data-node-id="component-trigger"]', { preserveViewportPosition: true });
+      // The source-overlapping Prototype artboard is intentionally click-through.
+      // Select the same layer on its native Component Canvas instead of targeting
+      // the visual duplicate so normal Canvas tool routing remains authoritative.
+      await browser.click('.component-canvas-window .canvas-stage svg.artboard[data-workspace="component"] [data-node-id="component-trigger"]', { preserveViewportPosition: true });
       await waitFor(
         browser,
         'document.querySelector(".layer-row.selected")?.getAttribute("title")?.includes("Component Trigger")',
@@ -2027,14 +2030,21 @@ describe('Prototype Canvas Phase 1 render gate and state freeze (Chromium)', () 
             count: svg.querySelectorAll('[data-node-id]').length,
           };
         }`);
+        // Use the same complete CDP mouse sequence as ChromiumHarness.drag.
         await browser.send('Input.dispatchMouseEvent', {
-          type: 'mousePressed', x: geometry.x1, y: geometry.y1, button: 'left', buttons: 1, clickCount: 1,
+          type: 'mouseMoved', x: geometry.x1, y: geometry.y1,
         });
         await browser.send('Input.dispatchMouseEvent', {
-          type: 'mouseMoved', x: geometry.x2, y: geometry.y2, button: 'left', buttons: 1,
+          type: 'mousePressed', x: geometry.x1, y: geometry.y1,
+          button: 'left', buttons: 1, clickCount: 1,
         });
         await browser.send('Input.dispatchMouseEvent', {
-          type: 'mouseReleased', x: geometry.x2, y: geometry.y2, button: 'left', buttons: 0,
+          type: 'mouseMoved', x: geometry.x2, y: geometry.y2,
+          button: 'left', buttons: 1,
+        });
+        await browser.send('Input.dispatchMouseEvent', {
+          type: 'mouseReleased', x: geometry.x2, y: geometry.y2,
+          button: 'left', buttons: 0, clickCount: 1,
         });
         await waitFor(
           browser,
