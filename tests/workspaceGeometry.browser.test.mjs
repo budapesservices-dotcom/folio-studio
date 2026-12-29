@@ -676,7 +676,7 @@ async function runAppAcceptance(browser) {
 
     // Sidebars intentionally sit above floating windows. Remove those legitimate
     // occluders while this section verifies the real window resize hit targets.
-    await browser.evaluate(`() => {
+    await browser.evaluate(`(() => {
       const layers = document.querySelector('.layers-panel');
       const layersToggle = document.querySelector('.global-panel-toggle[aria-label="Show or hide Layers sidebar"]');
       if (layers && !layers.classList.contains('is-hidden')) {
