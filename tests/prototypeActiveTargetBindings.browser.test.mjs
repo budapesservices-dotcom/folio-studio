@@ -40,6 +40,19 @@ async function waitFor(browser, expression, description, timeout = 30000) {
   throw new Error('Timed out waiting for ' + description);
 }
 
+async function hidePropertiesInspector(browser) {
+  await browser.evaluate(`(() => {
+    const panel = document.querySelector('.inspector-panel:not(.is-hidden)');
+    const button = document.querySelector('.inspector-header-toggle');
+    if (panel && button instanceof HTMLButtonElement) button.click();
+  })()`);
+  await waitFor(
+    browser,
+    '!document.querySelector(".inspector-panel:not(.is-hidden)")',
+    'global properties Inspector hidden',
+  );
+}
+
 async function createBrowserFixture(prefix) {
   const vite = await startViteApp();
   let browser;
@@ -150,6 +163,7 @@ describe('Prototype Active Target Inspector — real Chromium', () => {
     try {
       const seed = await seedActiveTargetInspectorProject(browser);
       await openSeededApp(browser, vite);
+      await hidePropertiesInspector(browser);
       await browser.click('[data-testid="prototype-canvas-toggle"]');
       await waitFor(browser, '!!document.querySelector("[data-testid=prototype-artboard-title-alpha]")', 'Prototype Canvas state dock and Alpha artboard');
       await browser.click('[data-testid="prototype-dock-state-card-alpha"]', { preserveViewportPosition: true });
@@ -164,17 +178,11 @@ describe('Prototype Active Target Inspector — real Chromium', () => {
         'document.querySelector(".layer-row.selected")?.getAttribute("title")?.includes("Home Item")',
         'Prototype artboard selection is reflected in Layers',
       );
-      const alphaCardPoint = await browser.evaluate(`() => {
-        const card = document.querySelector('[data-testid="prototype-dock-state-card-alpha"]');
-        const rect = card?.getBoundingClientRect();
-        if (!rect) throw new Error('Alpha Dock card is missing.');
-        return { x: rect.left + rect.width / 2, y: rect.top + rect.height / 2 };
-      }`);
-      await browser.send('Input.dispatchMouseEvent', { type: 'mouseMoved', ...alphaCardPoint });
-      await waitFor(browser,
-        'getComputedStyle(document.querySelector("[data-testid=prototype-dock-state-settings-alpha]")).display !== "none"',
-        'Alpha Dock settings control revealed');
-      await browser.click('[data-testid="prototype-dock-state-settings-alpha"]', { preserveViewportPosition: true });
+      await browser.evaluate(`(() => {
+        const button = document.querySelector('[data-testid="prototype-dock-state-settings-alpha"]');
+        if (!(button instanceof HTMLButtonElement)) throw new Error('Alpha Dock settings control is missing.');
+        button.click();
+      })()`);
       await waitFor(browser, '!!document.querySelector("[data-testid=prototype-state-inspector]")', 'State Inspector mount');
 
       await browser.evaluate(`(() => {

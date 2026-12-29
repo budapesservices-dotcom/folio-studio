@@ -40,6 +40,19 @@ async function waitFor(browser, expression, description, timeout = 30000) {
   throw new Error('Timed out waiting for ' + description);
 }
 
+async function hidePropertiesInspector(browser) {
+  await browser.evaluate(`(() => {
+    const panel = document.querySelector('.inspector-panel:not(.is-hidden)');
+    const button = document.querySelector('.inspector-header-toggle');
+    if (panel && button instanceof HTMLButtonElement) button.click();
+  })()`);
+  await waitFor(
+    browser,
+    '!document.querySelector(".inspector-panel:not(.is-hidden)")',
+    'global properties Inspector hidden',
+  );
+}
+
 async function openSeededApp(browser, vite) {
   await browser.navigate(vite.url);
   await waitFor(
@@ -687,6 +700,7 @@ describe('Prototype Canvas Phase 2 — real Chromium end-to-end', () => {
     try {
       await measure('IndexedDB project seeding', () => seedMainCanvasActions(browser));
       await measure('FOLIO app startup + hydration', () => openSeededApp(browser, vite));
+      await hidePropertiesInspector(browser);
       await measure('Prototype Canvas lazy mount', async () => {
         await browser.click('[data-testid="prototype-canvas-workspace-checkbox"]');
         await waitFor(browser, '!!document.querySelector("[data-testid=prototype-canvas-panel]")', 'Prototype Canvas mount');
@@ -895,6 +909,7 @@ describe('Prototype Canvas Phase 2 — real Chromium end-to-end', () => {
     try {
       const seed = await seedCustomLogicProject(browser);
       await openSeededApp(browser, vite);
+      await hidePropertiesInspector(browser);
       await browser.click('[data-testid="prototype-canvas-workspace-checkbox"]');
       await waitFor(browser, '!!document.querySelector("[data-testid=prototype-dock-add]")', 'Prototype Dock plus actions');
       await browser.click('[data-testid="prototype-dock-add"]', { preserveViewportPosition: true });

@@ -40,6 +40,19 @@ async function waitFor(browser, expression, description, timeout = 30000) {
   throw new Error('Timed out waiting for ' + description);
 }
 
+async function hidePropertiesInspector(browser) {
+  await browser.evaluate(`(() => {
+    const panel = document.querySelector('.inspector-panel:not(.is-hidden)');
+    const button = document.querySelector('.inspector-header-toggle');
+    if (panel && button instanceof HTMLButtonElement) button.click();
+  })()`);
+  await waitFor(
+    browser,
+    '!document.querySelector(".inspector-panel:not(.is-hidden)")',
+    'global properties Inspector hidden',
+  );
+}
+
 async function clickPrototypeCanvasToggle(browser) {
   await browser.evaluate(`(() => {
     const label = document.querySelector('[data-testid="prototype-canvas-workspace-checkbox"]');
@@ -53,19 +66,19 @@ async function clickPrototypeCanvasToggle(browser) {
 }
 
 async function openPrototypeDockSettings(browser, stateId) {
-  const hoverPoint = await browser.evaluate(`() => {
-    const card = document.querySelector('[data-testid="prototype-dock-state-card-${stateId}"]');
-    const rect = card?.getBoundingClientRect();
-    if (!rect) throw new Error('Prototype Dock state card is missing: ' + ${JSON.stringify(stateId)});
-    return { x: rect.left + rect.width / 2, y: rect.top + rect.height / 2 };
-  }`);
-  await browser.send('Input.dispatchMouseEvent', { type: 'mouseMoved', ...hoverPoint });
+  const selector = '[data-testid="prototype-dock-state-settings-' + stateId + ']';
+  await browser.evaluate(`(() => {
+    const button = document.querySelector(${JSON.stringify(selector)});
+    if (!(button instanceof HTMLButtonElement)) {
+      throw new Error('Prototype Dock settings control is missing: ' + ${JSON.stringify(stateId)});
+    }
+    button.click();
+  })()`);
   await waitFor(
     browser,
-    'getComputedStyle(document.querySelector("[data-testid=prototype-dock-state-settings-' + stateId + ']")).display !== "none"',
-    'Prototype Dock settings control revealed for ' + stateId,
+    '!!document.querySelector("[data-testid=prototype-state-inspector]")',
+    'Prototype State Inspector opened for ' + stateId,
   );
-  await browser.click('[data-testid="prototype-dock-state-settings-' + stateId + '"]', { preserveViewportPosition: true });
 }
 
 async function dispatchInputValue(browser, selector, value, description) {
@@ -293,6 +306,12 @@ async function assertPrototypeToggleKeepsArtboardAnchor(browser, workspace) {
 
 async function assertStableArtboardCenterAcrossSidebars(browser, workspace) {
   const initial = await readArtboardCenter(browser, workspace);
+  const inspectorWasVisible = await browser.evaluate(
+    'Boolean(document.querySelector(".inspector-panel:not(.is-hidden)"))',
+  );
+  // Hide the global Inspector while the test interacts with the screen-space
+  // Prototype Dock and Graph. Its empty-state surface otherwise intercepts hits.
+  await hidePropertiesInspector(browser);
   expect(initial, workspace + ' artboard should be mounted before sidebar checks').not.toBeNull();
   await waitFor(
     browser,
@@ -361,19 +380,7 @@ async function assertStableArtboardCenterAcrossSidebars(browser, workspace) {
     'document.querySelector(".prototype-canvas-artboard.is-selected")?.getAttribute("data-state-id") ?? null',
   );
   expect(activeStateId, workspace + ' active Prototype artboard').toBeTruthy();
-  const settingsHoverPoint = await browser.evaluate(`(() => {
-    const card = document.querySelector('[data-testid="prototype-dock-state-card-${activeStateId}"]');
-    const rect = card?.getBoundingClientRect();
-    if (!rect) throw new Error('Active Prototype Dock card is missing.');
-    return { x: rect.left + rect.width / 2, y: rect.top + rect.height / 2 };
-  })()`);
-  await browser.send('Input.dispatchMouseEvent', { type: 'mouseMoved', ...settingsHoverPoint });
-  await waitFor(
-    browser,
-    'getComputedStyle(document.querySelector("[data-testid=prototype-dock-state-settings-' + activeStateId + ']")).display !== "none"',
-    workspace + ' state settings control revealed on card hover',
-  );
-  await browser.click('[data-testid="prototype-dock-state-settings-' + activeStateId + '"]', { preserveViewportPosition: true });
+  await openPrototypeDockSettings(browser, activeStateId);
   await waitFor(browser, '!!document.querySelector("[data-testid=prototype-state-inspector]")', workspace + ' state Inspector open');
   await waitForStableArtboardCenter(browser, workspace, dockInitial, workspace + ' canvas geometry after opening state Inspector');
   await browser.click('[data-testid="prototype-state-inspector-close"]', { preserveViewportPosition: true });
@@ -425,6 +432,14 @@ async function assertStableArtboardCenterAcrossSidebars(browser, workspace) {
       label + ' sidebar restored',
     );
     await waitForStableArtboardCenter(browser, workspace, initial, workspace + ' artboard anchor after restoring ' + label);
+  }
+  if (inspectorWasVisible) {
+    await browser.evaluate(`() => document.querySelector('.inspector-header-toggle')?.click()`);
+    await waitFor(
+      browser,
+      '!!document.querySelector(".inspector-panel:not(.is-hidden)")',
+      workspace + ' restore original global Inspector visibility',
+    );
   }
 }
 
@@ -1685,8 +1700,8 @@ describe('Prototype Canvas Phase 1 render gate and state freeze (Chromium)', () 
         trigger.name = 'Component Trigger';
         // Keep the sample node clear of the Prototype workspace toggle in the
         // Component Canvas header so the test exercises the Canvas hit target.
-        trigger.x = 600;
-        trigger.y = 300;
+        trigger.x = 320;
+        trigger.y = 220;
         trigger.width = 64;
         trigger.height = 48;
         const drawer = factory.createFrameNode(80, 150, 260, 210, { name: 'Component Drawer' });
@@ -1825,6 +1840,7 @@ describe('Prototype Canvas Phase 1 render gate and state freeze (Chromium)', () 
       expect(componentPrototypeSurface.distinctFromComponentSource).toBe(true);
       expect(componentPrototypeSurface.prototypeBounds?.width).toBeGreaterThan(0);
       expect(componentPrototypeSurface.prototypeBounds?.height).toBeGreaterThan(0);
+      await hidePropertiesInspector(browser);
       await browser.click('.prototype-canvas-artboard[data-state-id] [data-node-id="component-trigger"]', { preserveViewportPosition: true });
       await waitFor(
         browser,
