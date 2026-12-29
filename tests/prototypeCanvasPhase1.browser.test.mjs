@@ -175,6 +175,7 @@ async function readPrototypeOverlayEvidence(browser, workspace) {
     const overlayHost = document.querySelector('.prototype-canvas-overlay-host');
     const panel = document.querySelector('[data-testid="prototype-canvas-panel"]');
     const appShell = document.querySelector('.app-shell');
+    const sourceWindow = document.querySelector('[data-window-id="' + windowId + '"]');
     const portalHost = portal?.parentElement;
     const toggleRect = toggle?.getBoundingClientRect();
     const hit = toggleRect
