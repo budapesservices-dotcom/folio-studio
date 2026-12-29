@@ -107,11 +107,12 @@ export function PrototypeEdgeNodeLogicProjection({
     },
   }), [commandClient, customLogicPatch, graphId, onClose, onDetach, onUpdate, transitionId]);
 
+  const lastLogicNode = customLogicPatch.nodes[customLogicPatch.nodes.length - 1];
   const focusIds = customLogicPatch.guardNodeIds.length + customLogicPatch.sideEffectNodeIds.length > 0
     ? [...new Set([
       ...customLogicPatch.guardNodeIds,
       ...customLogicPatch.sideEffectNodeIds,
-      ...(customLogicPatch.nodes.at(-1) ? [customLogicPatch.nodes.at(-1)!.id] : []),
+      ...(lastLogicNode ? [lastLogicNode.id] : []),
     ])]
     : customLogicPatch.nodes.map((node) => node.id);
 
