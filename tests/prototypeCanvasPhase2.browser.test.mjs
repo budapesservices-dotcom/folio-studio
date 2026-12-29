@@ -1065,16 +1065,26 @@ describe('Prototype Canvas Phase 2 — real Chromium end-to-end', () => {
       );
       await browser.click('[data-testid="prototype-graph-return-to-dock"]', { preserveViewportPosition: true });
       await waitFor(browser, '!document.querySelector("[data-testid=prototype-state-graph]")', 'return to the Artboards workspace');
-      await browser.click('[data-testid="prototype-artboard-title-open"]', { preserveViewportPosition: true });
-      await browser.evaluate(`document.querySelector('[data-testid="prototype-artboard-inspector-toggle-open"]')?.scrollIntoView({ block: 'center', inline: 'center', behavior: 'instant' })`);
-      const inspectorToggleHit = await browser.evaluate(`(() => {
-        const button = document.querySelector('[data-testid="prototype-artboard-inspector-toggle-open"]');
-        const rect = button?.getBoundingClientRect();
-        const hit = rect ? document.elementFromPoint(rect.left + rect.width / 2, rect.top + rect.height / 2) : null;
-        return Boolean(button && hit?.closest('button') === button);
-      })()`);
-      expect(inspectorToggleHit).toBe(true);
-      await browser.click('[data-testid="prototype-artboard-inspector-toggle-open"]', { preserveViewportPosition: true });
+      await browser.click('[data-testid="prototype-dock-state-card-open"]', { preserveViewportPosition: true });
+      await waitFor(
+        browser,
+        'document.querySelector(".prototype-canvas-artboard[data-state-id=open]")?.classList.contains("is-selected")',
+        'promote Open state from the persistent Dock',
+      );
+      const inspectorSettingsSelector = '[data-testid="prototype-dock-state-settings-open"]';
+      const inspectorCardPoint = await browser.evaluate(`() => {
+        const card = document.querySelector('[data-testid="prototype-dock-state-card-open"]');
+        const rect = card?.getBoundingClientRect();
+        if (!rect) throw new Error('Open Dock card is missing.');
+        return { x: rect.left + rect.width / 2, y: rect.top + rect.height / 2 };
+      }`);
+      await browser.send('Input.dispatchMouseEvent', { type: 'mouseMoved', ...inspectorCardPoint });
+      await waitFor(
+        browser,
+        'getComputedStyle(document.querySelector(' + JSON.stringify(inspectorSettingsSelector) + ')).display !== "none"',
+        'Open state Inspector control to reveal from its Dock card',
+      );
+      await browser.click(inspectorSettingsSelector, { preserveViewportPosition: true });
       await waitFor(
         browser,
         'document.querySelector("[data-testid=prototype-state-inspector] h3")?.textContent?.includes("Open")',

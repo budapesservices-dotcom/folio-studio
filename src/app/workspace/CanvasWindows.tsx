@@ -125,11 +125,14 @@ function PrototypeCanvasVisibilityPortal({
         : toolbarRect.right - 8;
       const controlWidth = 132;
       const maxLeft = Math.max(toolbarRect.left + 8, rightBoundary - controlWidth);
-      const preferredLeft = Math.min(Math.max(toolbarRect.left + 8, leftBoundary), maxLeft);
-      // A floating Component Canvas can be temporarily restored partly above
-      // the browser viewport (for example after an older saved window layout).
-      // Keep the workspace toggle reachable without changing the Canvas window
-      // geometry or its camera; normal visible toolbars retain their exact anchor.
+      const toolbarOutsideViewport = toolbarRect.bottom <= 66;
+      // When an old saved floating window leaves its toolbar above the viewport,
+      // anchor the recovery toggle at the far edge of the available toolbar lane.
+      // This keeps it clickable without covering the artboard's upper-left nodes.
+      const preferredLeft = toolbarOutsideViewport && maxLeft >= leftBoundary
+        ? maxLeft
+        : Math.min(Math.max(toolbarRect.left + 8, leftBoundary), maxLeft);
+      // Keep the workspace toggle reachable without changing Canvas geometry/camera.
       const maxVisibleLeft = Math.max(8, window.innerWidth - controlWidth - 8);
       const left = Math.max(8, Math.min(maxVisibleLeft, preferredLeft));
       const preferredTop = toolbarRect.top + Math.max(0, (toolbarRect.height - 26) / 2);
