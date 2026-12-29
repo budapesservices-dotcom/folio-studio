@@ -68,7 +68,9 @@ describe('Window layering policy', () => {
     // workspace stack, so test that maximum rather than only the default order.
     const workspaceWindowOnTop = bringWindowToFront(focused, 'component-canvas');
     const highestWorkspaceWindow = Math.max(
-      ...getWorkspaceWindowIds().map((id) => getWindowZIndex(workspaceWindowOnTop, id)),
+      ...getWorkspaceWindowIds().map((id) =>
+        getWindowZIndex(workspaceWindowOnTop, id, 1_000_000),
+      ),
     );
 
     expect(highestWorkspaceWindow).toBeLessThan(PROTOTYPE_OVERLAY_HOST_Z_INDEX);
