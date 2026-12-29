@@ -775,7 +775,10 @@
 /* In Interact Mode, the source Canvas owns pointer input. The screen-space
    Prototype projection stays visible but must not sit on top of its hit targets. */
 .prototype-canvas-panel.is-source-interacting .prototype-canvas-artboard,
-.prototype-canvas-panel.is-source-interacting .prototype-canvas-artboard * {
+.prototype-canvas-panel.is-source-interacting .prototype-canvas-artboard * ,
+.prototype-canvas-panel.is-source-interacting .prototype-canvas-artboard .prototype-artboard-titlebar,
+.prototype-canvas-panel.is-source-interacting .prototype-canvas-artboard .prototype-artboard-titlebar *,
+.prototype-canvas-panel.is-source-interacting .prototype-canvas-artboard .prototype-artboard-add {
   pointer-events: none !important;
 }
 .prototype-artboard-titlebar {
