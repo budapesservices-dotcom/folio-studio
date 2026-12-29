@@ -141,6 +141,28 @@ async function dispatchInputValue(browser, selector, value, description) {
 }
 
 async function searchLayer(browser, query) {
+  // Earlier test steps may deliberately hide Layers to expose the native
+  // Canvas surface. Restore the actual sidebar before querying its virtualized
+  // list; a hidden list has a zero-sized viewport and cannot be scrolled.
+  await browser.evaluate(`() => {
+    const panel = document.querySelector('.layers-panel');
+    const toggle = document.querySelector('.global-panel-toggle[aria-label="Show or hide Layers sidebar"]');
+    if (!panel) throw new Error('Layers sidebar is missing');
+    if (panel.classList.contains('is-hidden')) {
+      if (!(toggle instanceof HTMLButtonElement)) throw new Error('Layers sidebar toggle is missing');
+      toggle.click();
+    }
+  }`);
+  await waitFor(
+    browser,
+    '!document.querySelector(".layers-panel")?.classList.contains("is-hidden")',
+    'Layers sidebar visible before Layer Tree search',
+  );
+  await waitFor(
+    browser,
+    '(() => { const panel=document.querySelector(".layers-panel"); const list=panel?.querySelector(".layer-list"); const rect=list?.getBoundingClientRect(); return Boolean(list && rect && rect.width>0 && rect.height>0 && list.clientHeight>0); })()',
+    'Layer Tree viewport has measurable dimensions',
+  );
   await browser.evaluate(`(() => {
     const input = document.querySelector('.layer-search-input');
     if (!input) throw new Error('Layer Tree search input is missing');
