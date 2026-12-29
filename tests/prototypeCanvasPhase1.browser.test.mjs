@@ -1881,6 +1881,11 @@ describe('Prototype Canvas Phase 1 render gate and state freeze (Chromium)', () 
         'document.querySelector(".prototype-canvas-panel small")?.textContent === "component:component-prototype-menu"',
         'component-scoped Prototype Canvas mounted',
       );
+      await waitFor(
+        browser,
+        '(() => { const rect = document.querySelector(".app-shell")?.getBoundingClientRect(); return !!rect && Math.abs(rect.top) < 1 && Math.abs(rect.left) < 1 && Math.abs(rect.bottom - window.innerHeight) < 1; })()',
+        'application workspace remains anchored to the viewport',
+      );
       const componentPrototypeSurface = await browser.evaluate(`(() => {
         const panel = document.querySelector('[data-testid="prototype-canvas-panel"]');
         const componentWindow = document.querySelector('.component-canvas-window');
