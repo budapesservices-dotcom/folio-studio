@@ -575,14 +575,15 @@ describe('FOLIO V2.3 — Real Chromium Full Transform E2E (Composition Scale + C
 
       const measureArtboardRects = (ids) =>
         browser.evaluate(`((nodeIds) => {
-          const svg = document.querySelector('svg.artboard');
-          const sRect = svg?.getBoundingClientRect() || { left: 0, top: 0 };
+          const svg = document.querySelector('svg.artboard[data-workspace="main"]');
+          if (!svg) throw new Error('Main Canvas artboard is missing while measuring transforms');
+          const sRect = svg.getBoundingClientRect();
           const out = {};
           for (const id of nodeIds) {
-            const el = document.querySelector('svg.artboard [data-node-id="' + CSS.escape(id) + '"]');
+            const el = svg.querySelector('[data-node-id="' + CSS.escape(id) + '"]');
             const r = el?.getBoundingClientRect();
             if (!r || r.width <= 0 || r.height <= 0) {
-              throw new Error('Expected rendered SVG element with non-zero bounds for ' + id);
+              throw new Error('Expected rendered Main Canvas SVG element with non-zero bounds for ' + id);
             }
             out[id] = {
               left: r.left - sRect.left,
@@ -816,12 +817,21 @@ describe('FOLIO V2.3 — Real Chromium Full Transform E2E (Composition Scale + C
         await waitForCondition(
           (ids) =>
             document.querySelector('.app-shell')?.getAttribute('aria-busy') === 'false' &&
-            ids.every((id) => Boolean(document.querySelector('svg.artboard [data-node-id="' + CSS.escape(id) + '"]'))),
+            ids.every((id) => Boolean(document.querySelector('svg.artboard[data-workspace="main"] [data-node-id="' + CSS.escape(id) + '"]'))),
           [trackedUiIds],
-          'reloaded FOLIO UI with V2.3 parent & all children',
+          'reloaded FOLIO UI with V2.3 parent & all children on Main Canvas',
         );
 
-        // 1. Measure baseline 1:1 rendered SVG bounding boxes on the Canvas
+        // The Scale Tool is scoped to the active editor. Focus Main Canvas
+        // explicitly so the global Tool Rail cannot change the other workspace.
+        await browser.click('[data-window-id="main-canvas"] .workspace-toolbar .breadcrumb strong');
+        await waitForCondition(
+          () => document.querySelector('[data-testid="studio-tool-rail"]')?.getAttribute('data-workspace') === 'main',
+          [],
+          'Main Canvas is active in the Tool Rail before Scale selection',
+        );
+
+        // 1. Measure baseline 1:1 rendered SVG bounding boxes on the Main Canvas
         const rectsInitial = await measureArtboardRects(trackedUiIds);
 
         // 2. Select parent FIRST via Layers panel, then verify active selection & resize handle
@@ -843,7 +853,7 @@ describe('FOLIO V2.3 — Real Chromium Full Transform E2E (Composition Scale + C
 
         await waitForCondition(
           (parentId) =>
-            Boolean(document.querySelector('svg.artboard [data-resize-handle="se"]')) &&
+            Boolean(document.querySelector('svg.artboard[data-workspace="main"] [data-resize-handle="se"]')) &&
             Array.from(document.querySelectorAll('.layer-row.selected')).some((r) =>
               (r.getAttribute('title') || '').includes('(' + parentId + ')'),
             ),
@@ -851,26 +861,26 @@ describe('FOLIO V2.3 — Real Chromium Full Transform E2E (Composition Scale + C
           'parent selected in Layers and resize handles mounted on artboard',
         );
 
-        // 3. Activate Scale Tool via ToolRail flyout (Select group -> Scale item) and verify SE scale handle
+        // 3. Activate Scale Tool only from the Main Canvas Tool Rail.
         await waitForSelector(
-          '[data-testid="tool-rack-btn-select"]',
-          'Select tool group trigger in ToolRail',
+          '[data-testid="studio-tool-rail"][data-workspace="main"] [data-testid="tool-rack-btn-select"]',
+          'Main Canvas Select tool group trigger in ToolRail',
         );
-        await browser.click('[data-testid="tool-rack-btn-select"]');
+        await browser.click('[data-testid="studio-tool-rail"][data-workspace="main"] [data-testid="tool-rack-btn-select"]');
         await waitForSelector(
           '[data-testid="tool-rack-item-scale"]',
           'Scale tool item inside Select ToolRail flyout',
         );
         await browser.click('[data-testid="tool-rack-item-scale"]');
         await waitForSelector(
-          'svg.artboard [data-resize-handle="se"].is-scale',
-          'Scale Tool active with SE scale handle on selected parent',
+          'svg.artboard[data-workspace="main"] [data-resize-handle="se"].is-scale',
+          'Scale Tool active on Main Canvas with SE scale handle on selected parent',
         );
 
         // 4. Locate real SE scale handle screen coordinates & compute exact 1:4 drag target via SVG screen CTM
         const dragPoints = await browser.evaluate(`((targetSvg) => {
-          const svg = document.querySelector('svg.artboard');
-          const handle = document.querySelector('svg.artboard [data-resize-handle="se"].is-scale');
+          const svg = document.querySelector('svg.artboard[data-workspace="main"]');
+          const handle = svg?.querySelector('[data-resize-handle="se"].is-scale');
           if (!svg || !handle) throw new Error('Expected artboard SVG and SE scale handle');
           const scrollArea = svg.closest('.canvas-scroll-area') || svg.parentElement;
           if (scrollArea) {
