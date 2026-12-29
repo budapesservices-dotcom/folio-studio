@@ -135,7 +135,9 @@
 @media(max-width:700px){.prototype-canvas-header{max-width:45%}.prototype-canvas-header small{display:none}.prototype-canvas-state-strip{max-width:calc(100% - 20px)}.prototype-canvas-panel .prototype-state-inspector{width:min(240px,calc(100% - 20px))}}
 
 /* The Prototype editor is portaled to the app-shell overlay layer and aligned in screen space. */
-.prototype-canvas-overlay-host { position: absolute; inset: 0; z-index: 28; pointer-events: none; overflow: visible; }
+/* Keep the screen-space Prototype layer above its source Canvas window (max 319)
+   while leaving Layers/Inspector panels (320) and the State Dock (360) above it. */
+.prototype-canvas-overlay-host { position: absolute; inset: 0; z-index: 319; pointer-events: none; overflow: visible; }
 .prototype-canvas-panel { overflow: visible; }
 .prototype-canvas-chrome {
   position: absolute;
