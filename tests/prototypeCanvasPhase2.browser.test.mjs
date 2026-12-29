@@ -1016,13 +1016,33 @@ describe('Prototype Canvas Phase 2 — real Chromium end-to-end', () => {
         const page = saved?.pages?.find((item) => item.id === seed.pageId);
         const patch = page?.prototypeScope?.transitions?.['logic-edge']?.customLogicPatch;
         if (patch && patch.nodes.length > seed.originalNodeCount) {
-          persisted = { nodeCount: patch.nodes.length, newNodeId: patch.nodes[patch.nodes.length - 1].id, logicGraphCount: saved.logicGraphs.length };
+          persisted = {
+            nodeCount: patch.nodes.length,
+            newNodeId: patch.nodes[patch.nodes.length - 1].id,
+            nodeIds: patch.nodes.map((node) => node.id),
+            logicGraphCount: saved.logicGraphs.length,
+          };
           break;
         }
         await delay(120);
       }
       expect(persisted).not.toBeNull();
       expect(persisted.logicGraphCount).toBe(0);
+      const activeProjectionEvidence = await browser.evaluate(`(() => {
+        const projection = document.querySelector('[data-testid="prototype-edge-logic-projection"]');
+        return {
+          mounted: Boolean(projection),
+          projectedNodeIds: (projection?.getAttribute('data-projection-node-ids') ?? '').split(',').filter(Boolean),
+          projectedNodeCount: Number(projection?.getAttribute('data-projection-node-count') ?? 0),
+          transitionId: projection?.querySelector('.prototype-edge-logic-header small')?.textContent ?? null,
+        };
+      })()`);
+      console.info('[Prototype Custom Logic active projection evidence] ' + JSON.stringify({
+        persistedNodeIds: persisted.nodeIds,
+        ...activeProjectionEvidence,
+      }));
+      expect(activeProjectionEvidence.mounted).toBe(true);
+      expect(activeProjectionEvidence.projectedNodeIds).toEqual(persisted.nodeIds);
 
       await browser.evaluate('document.querySelector("[data-testid=prototype-edge-logic-close]")?.scrollIntoView({ block: "center", behavior: "instant" })');
       await browser.click('[data-testid="prototype-edge-logic-close"]', { preserveViewportPosition: true });
