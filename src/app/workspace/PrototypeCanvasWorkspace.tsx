@@ -77,7 +77,7 @@ interface PrototypeCanvasWorkspaceProps {
   nodes: readonly PrototypeNodeOption[];
   commandClient: MainCanvasCommandClient;
   onClose: () => void;
-  onOpenCustomLogic?: (transitionId: string) => void;
+  onOpenCustomLogic?: (transitionId: string, patch?: import('../../core/document/types').PrototypeCustomLogicPatch) => void;
 }
 
 
