@@ -677,7 +677,9 @@ describe('Prototype Canvas Phase 1 render gate and state freeze (Chromium)', () 
       );
       const dockEvidence = await browser.evaluate(`(() => {
         const panel = document.querySelector('[data-testid="prototype-canvas-panel"]');
-        const source = panel?.closest('.canvas-scroll-area')?.querySelector('.canvas-stage svg.artboard[data-workspace="main"]');
+        // The Prototype panel is portaled to .app-shell by design, so it is not a descendant of the source scroll viewport.
+        // Resolve the native Canvas independently from the panel before comparing screen-space projection bounds.
+        const source = document.querySelector('[data-window-id="main-canvas"] .canvas-scroll-area .canvas-stage svg.artboard[data-workspace="main"]');
         const projection = panel?.querySelector('svg.prototype-canvas-artboard-svg');
         const sourceRect = source?.getBoundingClientRect();
         const projectionRect = projection?.getBoundingClientRect();
@@ -711,6 +713,8 @@ describe('Prototype Canvas Phase 1 render gate and state freeze (Chromium)', () 
             .map((button) => button.getAttribute('data-direction')).sort(),
         };
       })()`);
+      expect(dockEvidence.source, 'native Main Canvas artboard remains mounted outside the Prototype portal').not.toBeNull();
+      expect(dockEvidence.projection, 'selected Prototype state renders its SVG projection').not.toBeNull();
       expect(dockEvidence.source).toEqual(dockEvidence.projection);
       expect(dockEvidence.parentDimensions).toEqual([
         String(await browser.evaluate('Number(document.querySelector(".canvas-stage svg.artboard[data-workspace=main]")?.getAttribute("viewBox")?.split(" ")[2] ?? 0)')),
