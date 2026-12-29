@@ -1663,6 +1663,9 @@ describe('Prototype Canvas Phase 1 render gate and state freeze (Chromium)', () 
         'Array.from(document.querySelectorAll("[data-testid=prototype-dock-initial-marker]")).map((node)=>node.textContent)',
       );
       expect(initialMarkerBeforeReset).toEqual(['●']);
+      // The standard Inspector can remain open after editing a Prototype
+      // override and visually cover the Main Canvas Reset control.
+      await hidePropertiesInspector(browser);
       await browser.click('[data-testid="main-reset-prototype-state"]');
       await waitFor(browser, '!document.querySelector(".canvas-stage svg.artboard[data-workspace=main] [data-node-id=drawer-panel]")', 'reset to Closed initial state');
       const resetEvidence = await browser.evaluate(`(() => ({
