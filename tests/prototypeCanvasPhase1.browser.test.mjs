@@ -670,6 +670,14 @@ describe('Prototype Canvas Phase 1 render gate and state freeze (Chromium)', () 
       expect(chunksAfter.length).toBeGreaterThan(0);
 
       await waitFor(browser, 'document.querySelectorAll(".prototype-canvas-artboard[data-state-id]").length === 1', 'automatic first visual artboard');
+      // A Dock thumbnail is rendered by its own offscreen capture surface; it
+      // does not prove that the selected on-canvas artboard has mounted its live SVG.
+      await waitFor(
+        browser,
+        '!!document.querySelector("[data-testid=prototype-canvas-panel] .prototype-dock-active-artboard .prototype-artboard-surface > svg.prototype-canvas-artboard-svg")',
+        'selected Prototype artboard SVG projection',
+        15000,
+      );
       await waitFor(
         browser,
         '!!document.querySelector(' + JSON.stringify('.prototype-dock-state-card img[src^="data:image/svg+xml"]') + ')',
@@ -680,7 +688,8 @@ describe('Prototype Canvas Phase 1 render gate and state freeze (Chromium)', () 
         // The Prototype panel is portaled to .app-shell by design, so it is not a descendant of the source scroll viewport.
         // Resolve the native Canvas independently from the panel before comparing screen-space projection bounds.
         const source = document.querySelector('[data-window-id="main-canvas"] .canvas-scroll-area .canvas-stage svg.artboard[data-workspace="main"]');
-        const projection = panel?.querySelector('svg.prototype-canvas-artboard-svg');
+        const activeBoard = panel?.querySelector('.prototype-dock-active-artboard');
+        const projection = activeBoard?.querySelector(':scope > .prototype-artboard-surface > svg.prototype-canvas-artboard-svg');
         const sourceRect = source?.getBoundingClientRect();
         const projectionRect = projection?.getBoundingClientRect();
         const dock = document.querySelector('[data-testid="prototype-floating-dock"]');
