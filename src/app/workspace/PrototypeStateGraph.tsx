@@ -477,7 +477,7 @@ export default function PrototypeStateGraph({
                 onSelectEdge(edge.id);
               }}
             >
-              <span aria-hidden="true" />
+              <span aria-hidden="true" style={{ pointerEvents: 'none' }} />
             </button>
           ))}
           {states.map((state) => {
