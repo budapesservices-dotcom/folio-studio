@@ -198,6 +198,8 @@ async function readPrototypeOverlayEvidence(browser, workspace) {
       overlayHostFound: Boolean(overlayHost),
       overlayHostParentIsAppShell: Boolean(overlayHost && overlayHost.parentElement === appShell),
       overlayHostPosition: overlayStyle?.position ?? null,
+      overlayHostZIndex: Number.parseInt(overlayStyle?.zIndex ?? '0', 10),
+      sourceWindowZIndex: Number.parseInt(sourceWindow ? getComputedStyle(sourceWindow).zIndex : '0', 10),
       overlayHostPointerEvents: overlayStyle?.pointerEvents ?? null,
       panelFound: Boolean(panel),
       panelPosition: panelStyle?.position ?? null,
@@ -220,6 +222,8 @@ async function assertPrototypeOverlayUsesPortalLayer(browser, workspace) {
   expect(evidence.overlayHostFound).toBe(true);
   expect(evidence.overlayHostParentIsAppShell).toBe(true);
   expect(evidence.overlayHostPosition).toBe('absolute');
+  expect(evidence.overlayHostZIndex).toBe(319);
+  expect(evidence.overlayHostZIndex).toBeGreaterThan(evidence.sourceWindowZIndex);
   expect(evidence.overlayHostPointerEvents).toBe('none');
   expect(evidence.panelFound).toBe(true);
   expect(evidence.panelPosition).toBe('absolute');
@@ -509,18 +513,19 @@ describe('Prototype Canvas Phase 1 render gate and state freeze (Chromium)', () 
       const prototypeHostEvidence = await browser.evaluate(`(() => {
         const panel = document.querySelector('[data-testid="prototype-canvas-panel"]');
         const host = document.querySelector('[data-testid="prototype-canvas-overlay-host"]');
+        const shell = document.querySelector('.app-shell');
         return {
-          mountedInsideArtboardStack: Boolean(panel && host && host.parentElement === panel.closest('.artboard-stack')),
-          insideTransformedStage: Boolean(panel && panel.closest('.canvas-stage')),
-          sharedScrollViewport: Boolean(panel?.closest('.canvas-scroll-area')),
+          mountedInAppShell: Boolean(panel && host && host.parentElement === shell),
+          outsideTransformedStage: Boolean(panel && !panel.closest('.canvas-stage')),
+          outsideSourceScrollViewport: Boolean(panel && !panel.closest('.canvas-scroll-area')),
           separateDock: Boolean(document.querySelector('.prototype-canvas-dock-pane')),
           separateArtboardViewport: Boolean(document.querySelector('.prototype-artboard-viewport')),
         };
       })()`);
       expect(prototypeHostEvidence).toEqual({
-        mountedInsideArtboardStack: true,
-        insideTransformedStage: true,
-        sharedScrollViewport: true,
+        mountedInAppShell: true,
+        outsideTransformedStage: true,
+        outsideSourceScrollViewport: true,
         separateDock: false,
         separateArtboardViewport: false,
       });
@@ -1280,7 +1285,7 @@ describe('Prototype Canvas Phase 1 render gate and state freeze (Chromium)', () 
         }
       }`);
       const openTitleEvidence = await browser.evaluate(`(() => {
-        const button = document.querySelector('[data-testid="prototype-artboard-title-open"]');
+        const button = document.querySelector('[data-dock-testid="prototype-dock-state-open"]');
         const rect = button?.getBoundingClientRect();
         const hit = rect ? document.elementFromPoint(rect.left + rect.width / 2, rect.top + rect.height / 2) : null;
         const cards = button?.closest('.prototype-dock-cards');
@@ -1304,7 +1309,7 @@ describe('Prototype Canvas Phase 1 render gate and state freeze (Chromium)', () 
           hitTag: hit?.tagName ?? null,
           hitClassName: hit instanceof Element ? String(hit.className?.baseVal ?? hit.className ?? '') : null,
           hitOuterHTML: hit instanceof Element ? hit.outerHTML.slice(0, 420) : null,
-          hitTestId: hit?.closest('button')?.getAttribute('data-testid') ?? null,
+          hitTestId: hit?.closest('button')?.getAttribute('data-dock-testid') ?? null,
           dockRect: document.querySelector('[data-testid="prototype-floating-dock"]')?.getBoundingClientRect().toJSON() ?? null,
           panelRect: document.querySelector('[data-testid="prototype-canvas-panel"]')?.getBoundingClientRect().toJSON() ?? null,
           preactClickHandler: typeof button?._listeners?.click === 'function',
@@ -1312,8 +1317,8 @@ describe('Prototype Canvas Phase 1 render gate and state freeze (Chromium)', () 
       })()`);
       expect(openTitleEvidence.present).toBe(true);
       expect(openTitleEvidence.pointerEvents).toBe('auto');
-      expect(openTitleEvidence.hitTestId, JSON.stringify(openTitleEvidence)).toBe('prototype-artboard-title-open');
-      await browser.click('[data-testid="prototype-artboard-title-open"]', { preserveViewportPosition: true });
+      expect(openTitleEvidence.hitTestId, JSON.stringify(openTitleEvidence)).toBe('prototype-dock-state-open');
+      await browser.click('[data-dock-testid="prototype-dock-state-open"]', { preserveViewportPosition: true });
       await waitFor(
         browser,
         'document.querySelector("[data-testid=prototype-artboard-title-open]")?.getAttribute("aria-pressed") === "true"',
