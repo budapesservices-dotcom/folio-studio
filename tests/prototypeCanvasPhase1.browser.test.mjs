@@ -1909,16 +1909,29 @@ describe('Prototype Canvas Phase 1 render gate and state freeze (Chromium)', () 
         const openBoard = document.querySelector('.prototype-canvas-artboard[data-state-id="open"]');
         const surface = openBoard?.querySelector('.prototype-artboard-surface');
         const snapshot = openBoard?.querySelector('img.prototype-artboard-snapshot');
+        const source = document.querySelector('.component-canvas-window .canvas-stage svg.artboard[data-workspace="component"]');
+        const trigger = source?.querySelector('[data-node-id="component-trigger"]');
+        const rect = trigger?.getBoundingClientRect();
+        const hit = rect ? document.elementFromPoint(rect.left + rect.width / 2, rect.top + rect.height / 2) : null;
         return {
           sourceOverlap: openBoard?.getAttribute('data-source-overlap') ?? null,
           boardClass: openBoard?.className ?? null,
           surfacePointerEvents: surface ? getComputedStyle(surface).pointerEvents : null,
           snapshotPointerEvents: snapshot ? getComputedStyle(snapshot).pointerEvents : null,
+          edgeAddPointerEvents: openBoard?.querySelector('.prototype-artboard-add')
+            ? getComputedStyle(openBoard.querySelector('.prototype-artboard-add')).pointerEvents
+            : null,
+          hitInsidePrototypeBoard: Boolean(hit?.closest('.prototype-canvas-artboard')),
+          hitInsideSourceCanvas: Boolean(source && hit && source.contains(hit)),
+          hitElement: hit?.outerHTML?.slice(0, 220) ?? null,
         };
       })()`);
       expect(sourceHitEvidence.sourceOverlap, JSON.stringify(sourceHitEvidence)).toBe('true');
       expect(sourceHitEvidence.surfacePointerEvents).toBe('none');
       expect(sourceHitEvidence.snapshotPointerEvents).toBe('none');
+      expect(sourceHitEvidence.edgeAddPointerEvents).toBe('none');
+      expect(sourceHitEvidence.hitInsidePrototypeBoard, JSON.stringify(sourceHitEvidence)).toBe(false);
+      expect(sourceHitEvidence.hitInsideSourceCanvas, JSON.stringify(sourceHitEvidence)).toBe(true);
       await browser.click('.component-canvas-window .canvas-stage svg.artboard[data-workspace="component"] [data-node-id="component-trigger"]', { preserveViewportPosition: true });
       await waitFor(
         browser,
