@@ -125,6 +125,7 @@ export function PrototypeEdgeNodeLogicProjection({
       data-testid="prototype-edge-logic-projection"
       data-projection-node-count={customLogicPatch.nodes.length}
       data-projection-node-ids={customLogicPatch.nodes.map((node) => node.id).join(',')}
+      data-projection-session={projectionSession}
     >
       <header class="prototype-edge-logic-header">
         <div>

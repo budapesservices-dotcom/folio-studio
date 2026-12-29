@@ -562,14 +562,54 @@ describe('Prototype Canvas Phase 2 — real Chromium end-to-end', () => {
       console.info('[Prototype Flow Graph click evidence] ' + JSON.stringify(flowToggleEvidence));
       await waitFor(browser, '!!document.querySelector("[data-testid=prototype-state-graph]")', 'Flow / Graph menu activation');
       await waitFor(browser, '!!document.querySelector("[data-testid=prototype-state-graph]")', 'lazy Prototype SVG state graph');
-      // Zoom out to bring both ports inside the narrow real panel viewport.
-      // The harness also verifies elementFromPoint hits the actual target port.
-      for (let index = 0; index < 6; index += 1) {
+      await waitFor(
+        browser,
+        '(() => { const handle = document.querySelector("[data-resize-panel=in]"); const stage = document.querySelector(".prototype-graph-stage"); if (!stage) return false; if (!handle) return true; const h = handle.getBoundingClientRect(), s = stage.getBoundingClientRect(); const style = getComputedStyle(handle); return style.display === "none" || style.visibility === "hidden" || style.pointerEvents === "none" || h.width <= 0 || s.right <= h.left - 4; })()',
+        'shared Graph viewport to reserve the Inspector resize hit target',
+      );
+      const readConnectionHitGeometry = () => browser.evaluate(`(() => {
+        const stage = document.querySelector('.prototype-graph-stage');
+        const source = document.querySelector('[data-prototype-connect-source="base"]');
+        const target = document.querySelector('[data-prototype-connect-target="hovered"]');
+        if (!stage || !source || !target) return null;
+        const s = stage.getBoundingClientRect();
+        const sourceRect = source.getBoundingClientRect();
+        const targetRect = target.getBoundingClientRect();
+        const center = (rect) => ({ x: rect.left + rect.width / 2, y: rect.top + rect.height / 2 });
+        const sourcePoint = center(sourceRect);
+        const targetPoint = center(targetRect);
+        const inside = (point) => point.x >= s.left && point.x <= s.right && point.y >= s.top && point.y <= s.bottom;
+        const sourceHit = document.elementFromPoint(sourcePoint.x, sourcePoint.y);
+        const targetHit = document.elementFromPoint(targetPoint.x, targetPoint.y);
+        return {
+          sourceInside: inside(sourcePoint),
+          targetInside: inside(targetPoint),
+          sourceHit: sourceHit?.closest('[data-prototype-connect-source="base"]') === source,
+          targetHit: targetHit?.closest('[data-prototype-connect-target="hovered"]') === target,
+          distinctStates: source.dataset.prototypeConnectSource !== target.dataset.prototypeConnectTarget,
+          stageRight: s.right,
+          resizeHandleLeft: document.querySelector('[data-resize-panel="in"]')?.getBoundingClientRect().left ?? null,
+        };
+      })()`);
+      let connectionHitGeometry = await readConnectionHitGeometry();
+      for (let attempt = 0; attempt < 12 && !(
+        connectionHitGeometry?.sourceInside
+        && connectionHitGeometry?.targetInside
+        && connectionHitGeometry?.sourceHit
+        && connectionHitGeometry?.targetHit
+      ); attempt += 1) {
         await browser.click('[aria-label="Zoom out prototype graph"]', { preserveViewportPosition: true });
+        connectionHitGeometry = await readConnectionHitGeometry();
       }
-      // Flow view shares the active Canvas camera. Zooming keeps both ports inside
-      // the visible stage; synthetic middle-button panning is not supported by the
-      // shared-camera graph and is intentionally not dispatched here.
+      expect(connectionHitGeometry, 'both graph connector buttons must exist').not.toBeNull();
+      expect(connectionHitGeometry).toMatchObject({
+        sourceInside: true,
+        targetInside: true,
+        sourceHit: true,
+        targetHit: true,
+        distinctStates: true,
+      });
+      // Synthetic middle-button panning is not supported by the shared-camera graph.
       await browser.drag(
         '[data-prototype-connect-source="base"]',
         '[data-prototype-connect-target="hovered"]',
@@ -1034,6 +1074,7 @@ describe('Prototype Canvas Phase 2 — real Chromium end-to-end', () => {
           mounted: Boolean(projection),
           projectedNodeIds: (projection?.getAttribute('data-projection-node-ids') ?? '').split(',').filter(Boolean),
           projectedNodeCount: Number(projection?.getAttribute('data-projection-node-count') ?? 0),
+          projectionSession: Number(projection?.getAttribute('data-projection-session') ?? 0),
           transitionId: projection?.querySelector('.prototype-edge-logic-header small')?.textContent ?? null,
         };
       })()`);
@@ -1062,6 +1103,7 @@ describe('Prototype Canvas Phase 2 — real Chromium end-to-end', () => {
           .map((node) => node.getAttribute('data-logic-node-id'));
         return {
           projectedNodeCount: Number(projection?.getAttribute('data-projection-node-count') ?? 0),
+          projectionSession: Number(projection?.getAttribute('data-projection-session') ?? 0),
           projectedNodeIds: nodeIds,
           visibleNodeIds,
           newNodeIncludedInProjection: nodeIds.includes(${JSON.stringify(persisted.newNodeId)}),
@@ -1070,6 +1112,7 @@ describe('Prototype Canvas Phase 2 — real Chromium end-to-end', () => {
       })()`);
       console.info('[Prototype Custom Logic reopen evidence] ' + JSON.stringify(reopenedProjectionEvidence));
       expect(reopenedProjectionEvidence.projectedNodeCount).toBe(persisted.nodeCount);
+      expect(reopenedProjectionEvidence.projectionSession).toBeGreaterThan(activeProjectionEvidence.projectionSession);
       expect(reopenedProjectionEvidence.newNodeIncludedInProjection).toBe(true);
       await waitFor(
         browser,

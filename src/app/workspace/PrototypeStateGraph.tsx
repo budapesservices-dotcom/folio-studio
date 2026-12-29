@@ -75,6 +75,7 @@ export default function PrototypeStateGraph({
 
     const layers = shell.querySelector<HTMLElement>('.layers-panel:not(.is-hidden)');
     const inspector = shell.querySelector<HTMLElement>('.inspector-panel:not(.is-hidden)');
+    const inspectorResizeHandle = shell.querySelector<HTMLElement>('[data-resize-panel="in"]');
     const updateSharedGraphInset = () => {
       const panelRect = panel.getBoundingClientRect();
       const layersRect = layers?.getBoundingClientRect();
@@ -110,7 +111,25 @@ export default function PrototypeStateGraph({
       const prototypeInspectorInset = prototypeInspectorVisible
         ? Math.max(0, Math.ceil(panelRect.right - prototypeInspectorRect!.left + 16))
         : 0;
-      const nextRightInset = Math.max(globalInspectorInset, prototypeInspectorInset);
+      const resizeHandleRect = inspectorResizeHandle?.getBoundingClientRect();
+      const resizeHandleStyle = inspectorResizeHandle ? getComputedStyle(inspectorResizeHandle) : null;
+      const resizeHandleVisible = Boolean(
+        resizeHandleRect
+        && resizeHandleStyle
+        && resizeHandleStyle.display !== 'none'
+        && resizeHandleStyle.visibility !== 'hidden'
+        && resizeHandleStyle.pointerEvents !== 'none'
+        && resizeHandleRect.width > 0
+        && resizeHandleRect.height > 0
+        && resizeHandleRect.left < panelRect.right
+        && resizeHandleRect.right > panelRect.left
+        && resizeHandleRect.bottom > panelRect.top
+        && resizeHandleRect.top < panelRect.bottom,
+      );
+      const resizeHandleInset = resizeHandleVisible
+        ? Math.max(0, Math.ceil(panelRect.right - resizeHandleRect!.left + 8))
+        : 0;
+      const nextRightInset = Math.max(globalInspectorInset, prototypeInspectorInset, resizeHandleInset);
 
       setSharedGraphLeftInset((current) => current === nextLeftInset ? current : nextLeftInset);
       setSharedGraphRightInset((current) => current === nextRightInset ? current : nextRightInset);
@@ -123,12 +142,14 @@ export default function PrototypeStateGraph({
     resizeObserver?.observe(panel);
     if (layers) resizeObserver?.observe(layers);
     if (inspector) resizeObserver?.observe(inspector);
+    if (inspectorResizeHandle) resizeObserver?.observe(inspectorResizeHandle);
     const mutationObserver = typeof MutationObserver !== 'undefined'
       ? new MutationObserver(updateSharedGraphInset)
       : null;
     mutationObserver?.observe(shell, { attributes: true, attributeFilter: ['class'] });
     if (layers) mutationObserver?.observe(layers, { attributes: true, attributeFilter: ['class', 'style'] });
     if (inspector) mutationObserver?.observe(inspector, { attributes: true, attributeFilter: ['class', 'style'] });
+    if (inspectorResizeHandle) mutationObserver?.observe(inspectorResizeHandle, { attributes: true, attributeFilter: ['class', 'style'] });
     window.addEventListener('resize', updateSharedGraphInset);
     return () => {
       resizeObserver?.disconnect();

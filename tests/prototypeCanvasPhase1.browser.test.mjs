@@ -1126,8 +1126,13 @@ describe('Prototype Canvas Phase 1 render gate and state freeze (Chromium)', () 
       const graphPortBounds = await browser.evaluate(`(() => {
         const stageElement = document.querySelector('.prototype-graph-stage');
         const stage = stageElement?.getBoundingClientRect();
-        const source = document.querySelector('[data-prototype-connect-source]')?.getBoundingClientRect();
-        const target = document.querySelector('[data-prototype-connect-target]')?.getBoundingClientRect();
+        const sourcePort = document.querySelector('[data-prototype-connect-source]');
+        const sourceStateId = sourcePort?.getAttribute('data-prototype-connect-source') ?? null;
+        const targetPort = Array.from(document.querySelectorAll('[data-prototype-connect-target]'))
+          .find((candidate) => candidate.getAttribute('data-prototype-connect-target') !== sourceStateId);
+        const targetStateId = targetPort?.getAttribute('data-prototype-connect-target') ?? null;
+        const source = sourcePort?.getBoundingClientRect();
+        const target = targetPort?.getBoundingClientRect();
         const centerInside = (rect) => Boolean(
           stage && rect && rect.width > 0 && rect.height > 0 &&
           rect.left + rect.width / 2 >= stage.left &&
@@ -1146,8 +1151,8 @@ describe('Prototype Canvas Phase 1 render gate and state freeze (Chromium)', () 
         const overlayHost = document.querySelector('.prototype-canvas-overlay-host');
         const appShell = document.querySelector('.app-shell');
         const canvasStage = document.querySelector('.canvas-stage');
-        const sourceCard = document.querySelector('[data-prototype-connect-source]')?.closest('.prototype-graph-state');
-        const targetCard = document.querySelector('[data-prototype-connect-target]')?.closest('.prototype-graph-state');
+        const sourceCard = sourcePort?.closest('.prototype-graph-state');
+        const targetCard = targetPort?.closest('.prototype-graph-state');
         const describeElement = (element) => {
           if (!element) return null;
           const style = getComputedStyle(element);
@@ -1177,6 +1182,8 @@ describe('Prototype Canvas Phase 1 render gate and state freeze (Chromium)', () 
           };
         };
         return {
+          sourceStateId,
+          targetStateId,
           sourceInside: centerInside(source),
           targetInside: centerInside(target),
           stage: describe(stage),
@@ -1198,9 +1205,17 @@ describe('Prototype Canvas Phase 1 render gate and state freeze (Chromium)', () 
         };
       })()`);
       expect(
-        { sourceInside: graphPortBounds.sourceInside, targetInside: graphPortBounds.targetInside },
+        {
+          sourceInside: graphPortBounds.sourceInside,
+          targetInside: graphPortBounds.targetInside,
+          distinctStates: Boolean(
+            graphPortBounds.sourceStateId
+            && graphPortBounds.targetStateId
+            && graphPortBounds.sourceStateId !== graphPortBounds.targetStateId
+          ),
+        },
         JSON.stringify(graphPortBounds),
-      ).toEqual({ sourceInside: true, targetInside: true });
+      ).toEqual({ sourceInside: true, targetInside: true, distinctStates: true });
       const wireGesture = await browser.evaluate(`(() => {
         const scopeId = document.querySelector('.prototype-canvas-panel small')?.textContent ?? '';
         const graphMemory = JSON.parse(localStorage.getItem('folio.prototype-canvas.graph-ui-memory.v1') || '{}')[scopeId];
