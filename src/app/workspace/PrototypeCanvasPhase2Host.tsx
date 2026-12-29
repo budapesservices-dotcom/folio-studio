@@ -96,14 +96,18 @@ export function PrototypeCanvasPhase2Host({
     const patch = currentOwner?.prototypeScope?.transitions[edgeId]?.customLogicPatch ?? null;
     return patch ? { projectId: currentProject.metadata.id, patch } : null;
   }, [commandClient, ownerId, project, scopeKind]);
-  const openCustomLogic = useCallback((edgeId: string) => {
+  const openCustomLogic = useCallback((edgeId: string, attachedPatch?: PrototypeCustomLogicPatch) => {
     const latest = readCurrentEdgePatch(edgeId);
-    setLogicPatchOverride(latest
-      ? { projectId: latest.projectId, scopeId, transitionId: edgeId, patch: latest.patch }
+    // The edge Inspector already owns the current edge AST. Keep that canonical
+    // fragment as a fallback when the workspace-level project snapshot is one
+    // render behind the just-committed Native Command update.
+    const patch = latest?.patch ?? attachedPatch ?? null;
+    setLogicPatchOverride(patch
+      ? { projectId: latest?.projectId ?? project.metadata.id, scopeId, transitionId: edgeId, patch }
       : null);
     setLogicProjectionSession((current) => current + 1);
     setLogicEdgeId(edgeId);
-  }, [readCurrentEdgePatch, scopeId]);
+  }, [project.metadata.id, readCurrentEdgePatch, scopeId]);
   // Read the edge and its attached raw Logic AST from the same canonical
   // project snapshot. The host props can lag a committed command by one render,
   // which otherwise makes a reopened X-Ray projection disappear despite a saved patch.
