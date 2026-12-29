@@ -17,6 +17,7 @@ import type {
 import {
   createAdjacentPrototypeArtboardState,
   createInitialPrototypeArtboardState,
+  doesPrototypeArtboardOverlapSourceCanvas,
   getAvailablePrototypeArtboardDirections,
   getPrototypeArtboardScreenPosition,
 } from './prototypeArtboardLayout';
@@ -1015,8 +1016,20 @@ export function PrototypeCanvasWorkspace({
             }, state);
             // The origin artboard mirrors the source Canvas at the same screen
             // position. It is a visual projection, not a second tool surface.
-            const overlapsSourceCanvas = Math.abs(boardPosition.left - sourceBoard.sourceLeft) < 0.5
-              && Math.abs(boardPosition.top - sourceBoard.sourceTop) < 0.5;
+            const overlapsSourceCanvas = doesPrototypeArtboardOverlapSourceCanvas(
+              {
+                left: sourceBoard.sourceLeft,
+                top: sourceBoard.sourceTop,
+                width: sourceBoard.width,
+                height: sourceBoard.height,
+              },
+              {
+                left: boardPosition.left,
+                top: boardPosition.top,
+                width: sourceBoard.width,
+                height: sourceBoard.height,
+              },
+            );
             const stateHasCustomLogic = Object.values(scope.transitions).some((edge) =>
               edge.action.type === 'setState'
               && edge.action.targetStateId === state.id

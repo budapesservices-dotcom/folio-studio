@@ -3,6 +3,7 @@ import type { PrototypeStateDef } from '../src/core/document/types';
 import {
   createAdjacentPrototypeArtboardState,
   createInitialPrototypeArtboardState,
+  doesPrototypeArtboardOverlapSourceCanvas,
   getAvailablePrototypeArtboardDirections,
   fitPrototypeArtboardViewport,
   getPrototypeArtboardScreenPosition,
@@ -29,6 +30,19 @@ describe('Prototype artboard layout', () => {
       addedNodeIds: [],
       graphPosition: { x: 0, y: 0 },
     });
+  });
+
+  it.each([
+    ['same bounds', { left: 100, top: 100, width: 400, height: 300 }, true],
+    ['legacy partial offset', { left: 140, top: 140, width: 400, height: 300 }, true],
+    ['overlap on one axis only', { left: 140, top: 410, width: 400, height: 300 }, false],
+    ['touching horizontal edge', { left: 500, top: 100, width: 400, height: 300 }, false],
+    ['separated with intended gutter', { left: 548, top: 100, width: 400, height: 300 }, false],
+  ] as const)('detects source Canvas overlap for %s', (_label, artboard, expected) => {
+    expect(doesPrototypeArtboardOverlapSourceCanvas(
+      { left: 100, top: 100, width: 400, height: 300 },
+      artboard,
+    )).toBe(expected);
   });
 
   it.each([

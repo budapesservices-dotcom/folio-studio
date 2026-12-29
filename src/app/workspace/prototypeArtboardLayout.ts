@@ -73,6 +73,24 @@ export function getPrototypeArtboardScreenPosition(
   };
 }
 
+/**
+ * True when a Prototype artboard occupies any part of the source Canvas.
+ * Legacy or manually positioned states can partially overlap the source even
+ * when their top-left coordinates are not identical. Such a visual duplicate
+ * must not intercept the source Canvas's tool hit targets.
+ */
+export function doesPrototypeArtboardOverlapSourceCanvas(
+  source: { left: number; top: number; width: number; height: number },
+  artboard: { left: number; top: number; width: number; height: number },
+  tolerance = 0.5,
+): boolean {
+  const safeTolerance = Number.isFinite(tolerance) ? Math.max(0, tolerance) : 0.5;
+  return artboard.left < source.left + source.width - safeTolerance
+    && artboard.left + artboard.width > source.left + safeTolerance
+    && artboard.top < source.top + source.height - safeTolerance
+    && artboard.top + artboard.height > source.top + safeTolerance;
+}
+
 export function createInitialPrototypeArtboardState(id: string): PrototypeStateDef {
   return {
     id,
