@@ -154,6 +154,12 @@ describe('Prototype Active Target Inspector — real Chromium', () => {
       await waitFor(browser, '!!document.querySelector("[data-testid=prototype-artboard-title-alpha]")', 'Prototype Canvas state dock and Alpha artboard');
       await browser.click('[data-testid="prototype-artboard-title-alpha"]', { preserveViewportPosition: true });
       await waitFor(browser, '!!document.querySelector("[data-testid=prototype-artboard-inspector-toggle-alpha]")', 'Alpha state inspector toggle');
+      await browser.click('.prototype-canvas-artboard[data-state-id="alpha"] [data-node-id="nav-item-home"]', { preserveViewportPosition: true });
+      await waitFor(
+        browser,
+        'document.querySelector(".layer-row.selected")?.getAttribute("title")?.includes("Home Item")',
+        'Prototype artboard selection is reflected in Layers',
+      );
       await browser.evaluate('document.querySelector("[data-testid=prototype-artboard-inspector-toggle-alpha]")?.scrollIntoView({ block: "center", behavior: "instant" })');
       await browser.click('[data-testid="prototype-artboard-inspector-toggle-alpha"]', { preserveViewportPosition: true });
       await waitFor(browser, '!!document.querySelector("[data-testid=prototype-state-inspector]")', 'State Inspector mount');
