@@ -3,6 +3,7 @@ import { useCallback, useEffect, useState } from 'preact/hooks';
 import type {
   FolioDocument,
   FolioProject,
+  PrototypeCustomLogicPatch,
   PrototypeScopeKind,
 } from '../../core/document/types';
 import type { MainCanvasCommandClient } from '../mainCanvasCommandClient';
@@ -81,11 +82,63 @@ export function PrototypeCanvasPhase2Host({
   }, [onPanChange, onZoomChange]);
   const [logicEdgeId, setLogicEdgeId] = useState<string | null>(null);
   const [logicProjectionSession, setLogicProjectionSession] = useState(0);
+  const [logicPatchOverride, setLogicPatchOverride] = useState<{
+    scopeId: string;
+    transitionId: string;
+    patch: PrototypeCustomLogicPatch;
+  } | null>(null);
+  const readCurrentEdgePatch = useCallback((edgeId: string) => {
+    const currentProject = commandClient.getProjectSnapshot?.() ?? project;
+    const currentOwner = scopeKind === 'component'
+      ? currentProject.components.find((item) => item.id === ownerId)
+      : currentProject.pages.find((item) => item.id === ownerId);
+    return currentOwner?.prototypeScope?.transitions[edgeId]?.customLogicPatch ?? null;
+  }, [commandClient, ownerId, project, scopeKind]);
   const openCustomLogic = useCallback((edgeId: string) => {
+    const latestPatch = readCurrentEdgePatch(edgeId);
+    setLogicPatchOverride(latestPatch
+      ? { scopeId, transitionId: edgeId, patch: latestPatch }
+      : null);
     setLogicProjectionSession((current) => current + 1);
     setLogicEdgeId(edgeId);
-  }, []);
+  }, [readCurrentEdgePatch, scopeId]);
   const logicEdge = logicEdgeId ? owner?.prototypeScope?.transitions[logicEdgeId] : undefined;
+  const logicPatchOverrideMatches = Boolean(
+    logicPatchOverride
+    && logicPatchOverride.scopeId === scopeId
+    && logicPatchOverride.transitionId === logicEdgeId,
+  );
+  const logicPatch = logicPatchOverrideMatches
+    ? logicPatchOverride!.patch
+    : logicEdge?.customLogicPatch;
+  const updateCustomLogicPatch = useCallback((edgeId: string, patch: PrototypeCustomLogicPatch) => {
+    const result = commandClient.updatePrototypeScope(
+      scopeKind,
+      ownerId,
+      { type: 'transition.custom-logic.update', transitionId: edgeId, customLogicPatch: patch },
+      'Update edge Custom Logic',
+    );
+    if (result.status === 'applied') {
+      // The workspace host may still hold the previous project prop for this render.
+      // Read the canonical store immediately so closing/reopening X-Ray never projects
+      // a stale copy of the edge-owned Logic AST.
+      const latestPatch = readCurrentEdgePatch(edgeId) ?? patch;
+      setLogicPatchOverride({ scopeId, transitionId: edgeId, patch: latestPatch });
+    }
+    return result;
+  }, [commandClient, ownerId, readCurrentEdgePatch, scopeId, scopeKind]);
+  const detachCustomLogic = useCallback((edgeId: string) => {
+    const result = commandClient.updatePrototypeScope(
+      scopeKind,
+      ownerId,
+      { type: 'transition.custom-logic.detach', transitionId: edgeId },
+      'Detach edge Custom Logic',
+    );
+    if (result.status === 'applied') {
+      setLogicPatchOverride((current) => current?.scopeId === scopeId && current.transitionId === edgeId ? null : current);
+    }
+    return result;
+  }, [commandClient, ownerId, scopeId, scopeKind]);
   const nodes = sourceCanvasDocument?.nodes.map((node) => ({
     id: node.id,
     name: node.name,
@@ -101,8 +154,13 @@ export function PrototypeCanvasPhase2Host({
   })) ?? [];
 
   useEffect(() => {
-    if (!logicEdge?.customLogicPatch) setLogicEdgeId(null);
-  }, [scopeId, logicEdge?.customLogicPatch]);
+    setLogicPatchOverride(null);
+    setLogicEdgeId(null);
+  }, [scopeId]);
+
+  useEffect(() => {
+    if (!logicPatch && !logicPatchOverrideMatches) setLogicEdgeId(null);
+  }, [logicPatch, logicPatchOverrideMatches]);
 
   return (
     <>
@@ -141,7 +199,7 @@ export function PrototypeCanvasPhase2Host({
             : 'Prototype Canvas tidak dapat menemukan Page aktif.'}
         </div>
       )}
-      {logicEdgeId && logicEdge?.customLogicPatch && typeof document !== 'undefined' && createPortal(
+      {logicEdgeId && logicEdge && logicPatch && typeof document !== 'undefined' && createPortal(
         <Suspense fallback={<div class="prototype-edge-logic-loading" role="status">Loading Custom Logic editor…</div>}>
           <LazyPrototypeEdgeNodeLogicProjection
             key={logicProjectionSession}
@@ -150,20 +208,11 @@ export function PrototypeCanvasPhase2Host({
             scopeKind={scopeKind}
             ownerId={ownerId}
             transitionId={logicEdgeId}
-            customLogicPatch={logicEdge.customLogicPatch}
+            projectionSession={logicProjectionSession}
+            customLogicPatch={logicPatch}
             commandClient={commandClient}
-            onUpdate={(customLogicPatch) => commandClient.updatePrototypeScope(
-              scopeKind,
-              ownerId,
-              { type: 'transition.custom-logic.update', transitionId: logicEdgeId, customLogicPatch },
-              'Update edge Custom Logic',
-            )}
-            onDetach={() => commandClient.updatePrototypeScope(
-              scopeKind,
-              ownerId,
-              { type: 'transition.custom-logic.detach', transitionId: logicEdgeId },
-              'Detach edge Custom Logic',
-            )}
+            onUpdate={(customLogicPatch) => updateCustomLogicPatch(logicEdgeId, customLogicPatch)}
+            onDetach={() => detachCustomLogic(logicEdgeId)}
             onClose={() => setLogicEdgeId(null)}
             onNotice={onNotice}
           />
