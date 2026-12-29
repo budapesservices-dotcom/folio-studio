@@ -1,4 +1,4 @@
-import { lazy, Suspense } from 'preact/compat';
+import { createPortal, lazy, Suspense } from 'preact/compat';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'preact/hooks';
 import type {
   AssetReference,
@@ -637,7 +637,7 @@ export function PrototypeCanvasWorkspace({
       && transition.action.targetStateId === stateId
       && Boolean(transition.customLogicPatch),
     );
-    if (edge?.customLogicPatch) onOpenCustomLogic?.(edge.id);
+    if (edge?.customLogicPatch) onOpenCustomLogic?.(edge.id, edge.customLogicPatch);
   };
 
   const openDockSettings = (stateId: string) => {
@@ -1253,8 +1253,19 @@ export function PrototypeCanvasWorkspace({
         );
       })()}
 
-            {uiMemory.inspectorOpen && activeState && !selectedEdge && (
-        <section ref={inspectorRef} class="prototype-state-inspector prototype-floating-inspector" data-testid="prototype-state-inspector">
+            {uiMemory.inspectorOpen && activeState && !selectedEdge && dockPortalTarget && createPortal(
+        <section
+          ref={inspectorRef}
+          class="prototype-state-inspector prototype-floating-inspector"
+          data-testid="prototype-state-inspector"
+          style={{
+            top: ((sourceBoard?.overlayTop ?? 0) + 48) + 'px',
+            right: Math.max(12, window.innerWidth - ((sourceBoard?.overlayLeft ?? 0) + (sourceBoard?.viewportWidth ?? window.innerWidth)) + 12) + 'px',
+            zIndex: 319,
+            maxHeight: Math.max(120, (sourceBoard?.viewportHeight ?? window.innerHeight) - 168) + 'px',
+            pointerEvents: 'auto',
+          }}
+        >
           <div class="prototype-state-title-row">
             <div>
               <span class="prototype-canvas-eyebrow">SELECTED STATE</span>
@@ -1543,11 +1554,22 @@ export function PrototypeCanvasWorkspace({
           )}
           {!selectedNode && <p class="prototype-muted">No master layers are available in this scope.</p>}
           <button type="button" class="prototype-delete-state" disabled={stateEntries.length <= 1} onClick={deleteState}>Delete state</button>
-        </section>
+        </section>,
+        dockPortalTarget,
       )}
 
-            {uiMemory.inspectorOpen && selectedEdge && (
-        <section class="prototype-state-inspector prototype-floating-inspector" data-testid="prototype-edge-inspector">
+            {uiMemory.inspectorOpen && selectedEdge && dockPortalTarget && createPortal(
+        <section
+          class="prototype-state-inspector prototype-floating-inspector"
+          data-testid="prototype-edge-inspector"
+          style={{
+            top: ((sourceBoard?.overlayTop ?? 0) + 48) + 'px',
+            right: Math.max(12, window.innerWidth - ((sourceBoard?.overlayLeft ?? 0) + (sourceBoard?.viewportWidth ?? window.innerWidth)) + 12) + 'px',
+            zIndex: 319,
+            maxHeight: Math.max(120, (sourceBoard?.viewportHeight ?? window.innerHeight) - 168) + 'px',
+            pointerEvents: 'auto',
+          }}
+        >
           <div class="prototype-state-title-row">
             <div>
               <span class="prototype-canvas-eyebrow">SELECTED TRANSITION</span>
@@ -1710,7 +1732,7 @@ export function PrototypeCanvasWorkspace({
               data-testid="prototype-custom-logic-badge"
               onClick={() => {
                 onUiMemoryChange({ selectedEdgeId: selectedEdge.id, inspectorOpen: true });
-                onOpenCustomLogic?.(selectedEdge.id);
+                onOpenCustomLogic?.(selectedEdge.id, selectedEdge.customLogicPatch);
               }}
               title="Custom Logic fragment is attached to this transition"
             >⚡ Custom Logic · {selectedEdge.customLogicPatch.nodes.length} nodes</button>
@@ -1720,7 +1742,8 @@ export function PrototypeCanvasWorkspace({
           {selectedEdge.customLogicPatch && (
             <button type="button" class="prototype-reset-override" onClick={detachCustomLogic}>Detach Custom Logic</button>
           )}
-        </section>
+        </section>,
+        dockPortalTarget,
       )}
 
     </div>
