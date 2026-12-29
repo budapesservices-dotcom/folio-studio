@@ -200,6 +200,9 @@ describe('Prototype Active Target Inspector — real Chromium', () => {
         'document.querySelector(".layer-row.selected")?.getAttribute("title")?.includes("Home Item")',
         'Prototype artboard selection is reflected in Layers',
       );
+      // Selecting a native Canvas layer opens the standard Inspector. Hide it
+      // again before clicking the Prototype artboard's own Inspector control.
+      await hidePropertiesInspector(browser);
       await browser.click('[data-testid="prototype-artboard-inspector-toggle-alpha"]');
       await waitFor(browser, '!!document.querySelector("[data-testid=prototype-state-inspector]")', 'State Inspector mount');
 
