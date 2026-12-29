@@ -1456,7 +1456,11 @@ export function PrototypeCanvasWorkspace({
             <>
               <label class="prototype-field">
                 <span>Master layer</span>
-                <select value={selectedNodeId ?? ''} onChange={(event) => onUiMemoryChange({ selectedNodeId: event.currentTarget.value })}>
+                <select
+                  data-testid="prototype-delta-override-node"
+                  value={selectedNodeId ?? ''}
+                  onChange={(event) => onUiMemoryChange({ selectedNodeId: event.currentTarget.value })}
+                >
                   {nodes.map((node) => <option key={node.id} value={node.id}>{node.name} · {node.type}</option>)}
                 </select>
               </label>
