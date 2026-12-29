@@ -123,7 +123,7 @@
 .prototype-canvas-panel .prototype-canvas-empty{position:absolute;inset:78px 0 0;display:grid;place-content:center;pointer-events:auto}
 .prototype-canvas-overlay .prototype-graph-shell.is-shared-camera{position:absolute;inset:78px 0 0;display:block;min-height:0;overflow:visible}
 .prototype-canvas-overlay .prototype-graph-shell.is-shared-camera .prototype-graph-tools{position:absolute;top:0;left:50%;transform:translateX(-50%);width:max-content;max-width:calc(100% - 20px);z-index:52;padding:5px 8px;border:1px solid var(--panel-border,rgba(255,255,255,.16));border-radius:7px;background:rgba(23,25,31,.96);pointer-events:auto}
-.prototype-canvas-overlay .prototype-graph-shell.is-shared-camera .prototype-graph-stage{position:absolute;inset:28px 0 0;z-index:60;min-height:0;overflow:visible;border:0;border-radius:0;background:transparent;cursor:default;touch-action:auto;pointer-events:auto}
+.prototype-canvas-overlay .prototype-graph-shell.is-shared-camera .prototype-graph-stage{position:absolute;inset:28px 0 0;z-index:60;min-height:0;overflow:hidden;border:0;border-radius:0;background:transparent;cursor:default;touch-action:auto;pointer-events:auto}
 .prototype-canvas-overlay .prototype-graph-shell.is-shared-camera .prototype-graph-wires{pointer-events:none}
 /* Shared Graph computes its stage inset from the actual sidebar overlap in
    PrototypeStateGraph; do not hard-code a gutter here. */

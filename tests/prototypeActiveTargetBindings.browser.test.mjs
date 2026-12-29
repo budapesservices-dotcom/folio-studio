@@ -152,16 +152,29 @@ describe('Prototype Active Target Inspector — real Chromium', () => {
       await openSeededApp(browser, vite);
       await browser.click('[data-testid="prototype-canvas-toggle"]');
       await waitFor(browser, '!!document.querySelector("[data-testid=prototype-artboard-title-alpha]")', 'Prototype Canvas state dock and Alpha artboard');
-      await browser.click('[data-testid="prototype-artboard-title-alpha"]', { preserveViewportPosition: true });
-      await waitFor(browser, '!!document.querySelector("[data-testid=prototype-artboard-inspector-toggle-alpha]")', 'Alpha state inspector toggle');
+      await browser.click('[data-testid="prototype-dock-state-card-alpha"]', { preserveViewportPosition: true });
+      await waitFor(
+        browser,
+        'document.querySelector(".prototype-canvas-artboard[data-state-id=alpha]")?.classList.contains("is-selected")',
+        'Alpha state promoted from the Dock without depending on its offscreen titlebar',
+      );
       await browser.click('.prototype-canvas-artboard[data-state-id="alpha"] [data-node-id="nav-item-home"]', { preserveViewportPosition: true });
       await waitFor(
         browser,
         'document.querySelector(".layer-row.selected")?.getAttribute("title")?.includes("Home Item")',
         'Prototype artboard selection is reflected in Layers',
       );
-      await browser.evaluate('document.querySelector("[data-testid=prototype-artboard-inspector-toggle-alpha]")?.scrollIntoView({ block: "center", behavior: "instant" })');
-      await browser.click('[data-testid="prototype-artboard-inspector-toggle-alpha"]', { preserveViewportPosition: true });
+      const alphaCardPoint = await browser.evaluate(`() => {
+        const card = document.querySelector('[data-testid="prototype-dock-state-card-alpha"]');
+        const rect = card?.getBoundingClientRect();
+        if (!rect) throw new Error('Alpha Dock card is missing.');
+        return { x: rect.left + rect.width / 2, y: rect.top + rect.height / 2 };
+      }`);
+      await browser.send('Input.dispatchMouseEvent', { type: 'mouseMoved', ...alphaCardPoint });
+      await waitFor(browser,
+        'getComputedStyle(document.querySelector("[data-testid=prototype-dock-state-settings-alpha]")).display !== "none"',
+        'Alpha Dock settings control revealed');
+      await browser.click('[data-testid="prototype-dock-state-settings-alpha"]', { preserveViewportPosition: true });
       await waitFor(browser, '!!document.querySelector("[data-testid=prototype-state-inspector]")', 'State Inspector mount');
 
       await browser.evaluate(`(() => {

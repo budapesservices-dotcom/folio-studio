@@ -52,6 +52,22 @@ async function clickPrototypeCanvasToggle(browser) {
   })()`);
 }
 
+async function openPrototypeDockSettings(browser, stateId) {
+  const hoverPoint = await browser.evaluate(`() => {
+    const card = document.querySelector('[data-testid="prototype-dock-state-card-${stateId}"]');
+    const rect = card?.getBoundingClientRect();
+    if (!rect) throw new Error('Prototype Dock state card is missing: ' + ${JSON.stringify(stateId)});
+    return { x: rect.left + rect.width / 2, y: rect.top + rect.height / 2 };
+  }`);
+  await browser.send('Input.dispatchMouseEvent', { type: 'mouseMoved', ...hoverPoint });
+  await waitFor(
+    browser,
+    'getComputedStyle(document.querySelector("[data-testid=prototype-dock-state-settings-' + stateId + ']")).display !== "none"',
+    'Prototype Dock settings control revealed for ' + stateId,
+  );
+  await browser.click('[data-testid="prototype-dock-state-settings-' + stateId + '"]', { preserveViewportPosition: true });
+}
+
 async function dispatchInputValue(browser, selector, value, description) {
   const selectorLiteral = JSON.stringify(selector);
   const valueLiteral = JSON.stringify(value);
@@ -256,14 +272,20 @@ async function assertPrototypeToggleKeepsArtboardAnchor(browser, workspace) {
   await browser.click(toggle, { preserveViewportPosition: true });
   await waitFor(browser, '!!document.querySelector("[data-testid=prototype-canvas-panel]")', workspace + ' Prototype Canvas open');
   await assertPrototypeOverlayUsesPortalLayer(browser, workspace);
-  await waitForStableArtboardCenter(browser, workspace, initial, workspace + ' artboard anchor after opening Prototype Canvas');
+  try {
+    await waitForStableArtboardCenter(browser, workspace, initial, workspace + ' artboard anchor after opening Prototype Canvas');
+  } catch (error) {
+    const current = await readArtboardCenter(browser, workspace).catch(() => null);
+    console.error('[PrototypeCanvasAnchorEvidence] ' + workspace + ' ' + JSON.stringify({ expected: initial, current }));
+    throw error;
+  }
 
-  await browser.click(toggle);
+  await browser.click(toggle, { preserveViewportPosition: true });
   await waitFor(browser, '!document.querySelector("[data-testid=prototype-canvas-panel]")', workspace + ' Prototype Canvas closed');
   await waitFor(browser, 'document.querySelector(' + JSON.stringify(checkbox) + ')?.checked === false', workspace + ' portal toggle unchecked after closing');
   await waitForStableArtboardCenter(browser, workspace, initial, workspace + ' artboard anchor after closing Prototype Canvas');
 
-  await browser.click(toggle);
+  await browser.click(toggle, { preserveViewportPosition: true });
   await waitFor(browser, '!!document.querySelector("[data-testid=prototype-canvas-panel]")', workspace + ' Prototype Canvas reopened');
   await assertPrototypeOverlayUsesPortalLayer(browser, workspace);
   await waitForStableArtboardCenter(browser, workspace, initial, workspace + ' artboard anchor after reopening Prototype Canvas');
@@ -1484,7 +1506,7 @@ describe('Prototype Canvas Phase 1 render gate and state freeze (Chromium)', () 
         'document.querySelector("[data-testid=prototype-artboard-title-open]")?.getAttribute("aria-pressed") === "true" && !document.querySelector("[data-testid=prototype-state-inspector]")',
         'frozen Open state is selected without auto-opening its inspector',
       );
-      await browser.click('[data-testid="prototype-artboard-inspector-toggle-open"]', { preserveViewportPosition: true });
+      await openPrototypeDockSettings(browser, 'open');
       await waitFor(
         browser,
         'document.querySelector(".prototype-state-inspector h3")?.textContent === "Open"',
@@ -1663,8 +1685,8 @@ describe('Prototype Canvas Phase 1 render gate and state freeze (Chromium)', () 
         trigger.name = 'Component Trigger';
         // Keep the sample node clear of the Prototype workspace toggle in the
         // Component Canvas header so the test exercises the Canvas hit target.
-        trigger.x = 420;
-        trigger.y = 160;
+        trigger.x = 600;
+        trigger.y = 300;
         trigger.width = 64;
         trigger.height = 48;
         const drawer = factory.createFrameNode(80, 150, 260, 210, { name: 'Component Drawer' });

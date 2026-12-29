@@ -65,6 +65,7 @@ export default function PrototypeStateGraph({
   const [connectionPointer, setConnectionPointer] = useState<{ x: number; y: number } | null>(null);
 
   const [sharedGraphLeftInset, setSharedGraphLeftInset] = useState(0);
+  const [sharedGraphRightInset, setSharedGraphRightInset] = useState(0);
 
   useLayoutEffect(() => {
     if (!sharedCamera) return;
@@ -73,32 +74,38 @@ export default function PrototypeStateGraph({
       const layers = document.querySelector<HTMLElement>(
         '.app-shell:not(.layers-hidden) .layers-panel:not(.is-hidden)',
       );
-      if (!panel || !layers) {
-        setSharedGraphLeftInset((current) => current === 0 ? current : 0);
-        return;
-      }
+      const inspector = document.querySelector<HTMLElement>('.app-shell .inspector-panel:not(.is-hidden)');
+      if (!panel) return;
       const panelRect = panel.getBoundingClientRect();
-      const layersRect = layers.getBoundingClientRect();
-      const nextInset = layersRect.width > 0
+      const layersRect = layers?.getBoundingClientRect();
+      const nextLeftInset = layersRect && layersRect.width > 0
         ? Math.max(0, Math.ceil(layersRect.right - panelRect.left + 16))
         : 0;
-      setSharedGraphLeftInset((current) => current === nextInset ? current : nextInset);
+      const inspectorRect = inspector?.getBoundingClientRect();
+      const nextRightInset = inspectorRect && inspectorRect.width > 0
+        ? Math.max(0, Math.ceil(panelRect.right - inspectorRect.left + 16))
+        : 0;
+      setSharedGraphLeftInset((current) => current === nextLeftInset ? current : nextLeftInset);
+      setSharedGraphRightInset((current) => current === nextRightInset ? current : nextRightInset);
     };
 
     updateSharedGraphInset();
     const panel = stageRef.current?.closest<HTMLElement>('.prototype-canvas-panel');
     const layers = document.querySelector<HTMLElement>('.layers-panel');
+    const inspector = document.querySelector<HTMLElement>('.inspector-panel');
     const shell = document.querySelector<HTMLElement>('.app-shell');
     const resizeObserver = typeof ResizeObserver !== 'undefined'
       ? new ResizeObserver(updateSharedGraphInset)
       : null;
     if (panel) resizeObserver?.observe(panel);
     if (layers) resizeObserver?.observe(layers);
+    if (inspector) resizeObserver?.observe(inspector);
     const mutationObserver = typeof MutationObserver !== 'undefined'
       ? new MutationObserver(updateSharedGraphInset)
       : null;
     if (shell) mutationObserver?.observe(shell, { attributes: true, attributeFilter: ['class'] });
     if (layers) mutationObserver?.observe(layers, { attributes: true, attributeFilter: ['class', 'style'] });
+    if (inspector) mutationObserver?.observe(inspector, { attributes: true, attributeFilter: ['class', 'style'] });
     window.addEventListener('resize', updateSharedGraphInset);
     return () => {
       resizeObserver?.disconnect();
@@ -375,6 +382,12 @@ export default function PrototypeStateGraph({
     };
   }).filter((entry): entry is NonNullable<typeof entry> => entry !== null);
 
+  const sharedGraphPanelWidth = stageRef.current?.closest<HTMLElement>('.prototype-canvas-panel')?.clientWidth ?? 0;
+  const sharedGraphAvailableWidth = Math.max(0, sharedGraphPanelWidth - sharedGraphLeftInset - sharedGraphRightInset);
+  const sharedGraphMaxEdgeX = sharedCamera
+    ? Math.max(14, sharedGraphAvailableWidth / Math.max(0.01, viewport.zoom) - 14)
+    : Number.POSITIVE_INFINITY;
+
   const connectionStart = connectionSourceId ? positions.get(connectionSourceId) : undefined;
   const connectionPreviewPath = connectionStart && connectionPointer
     ? `M ${connectionStart.x + CARD_WIDTH} ${connectionStart.y + CARD_HEIGHT / 2} C ${connectionStart.x + CARD_WIDTH + 64} ${connectionStart.y + CARD_HEIGHT / 2}, ${connectionPointer.x - 64} ${connectionPointer.y}, ${connectionPointer.x} ${connectionPointer.y}`
@@ -403,7 +416,10 @@ export default function PrototypeStateGraph({
         ref={stageRef}
         class="prototype-graph-stage"
         data-testid="prototype-graph-stage"
-        style={sharedCamera ? { left: sharedGraphLeftInset + 'px' } : undefined}
+        style={sharedCamera ? {
+          left: sharedGraphLeftInset + 'px',
+          right: sharedGraphRightInset + 'px',
+        } : undefined}
         onPointerDown={handlePointerDown}
         onPointerMove={handlePointerMove}
         onPointerUp={finishPointer}
@@ -455,7 +471,7 @@ export default function PrototypeStateGraph({
               data-testid={`prototype-graph-edge-inspector-${edge.id}`}
               aria-label={`Open settings for transition ${edge.id}`}
               title="Configure transition"
-              style={{ left: midpoint.x, top: midpoint.y }}
+              style={{ left: Math.min(midpoint.x, sharedGraphMaxEdgeX), top: midpoint.y }}
               onClick={(event) => {
                 event.stopPropagation();
                 onSelectEdge(edge.id);

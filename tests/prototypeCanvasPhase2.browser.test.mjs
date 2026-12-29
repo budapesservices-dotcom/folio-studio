@@ -737,7 +737,7 @@ describe('Prototype Canvas Phase 2 — real Chromium end-to-end', () => {
         };
       })()`);
       expect(hoverPoint.eventHandler).toBe('connected');
-      expect(hoverPoint.hitNodeId).toBe('hover-trigger');
+      expect(hoverPoint.hitNodeId, JSON.stringify(hoverPoint)).toBe('hover-trigger');
       await browser.evaluate(`(() => {
         window.__folioHoverPointerTrace = [];
         for (const type of ['pointerover', 'pointermove', 'mousemove', 'pointerout', 'mouseout']) {
