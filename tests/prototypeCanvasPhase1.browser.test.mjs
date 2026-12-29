@@ -1757,9 +1757,9 @@ describe('Prototype Canvas Phase 1 render gate and state freeze (Chromium)', () 
         const trigger = factory.createRectNode();
         trigger.id = 'component-trigger';
         trigger.name = 'Component Trigger';
-        // Keep the sample node clear of the header, State Dock, and its
-        // thumbnail hit area while testing the overlapped source artboard.
-        trigger.x = 320;
+        // Keep the sample node clear of the State Dock's centered card row
+        // while testing click-through on the overlapped source artboard.
+        trigger.x = 640;
         trigger.y = 110;
         trigger.width = 64;
         trigger.height = 48;
