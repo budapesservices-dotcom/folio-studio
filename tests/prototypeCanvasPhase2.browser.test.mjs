@@ -1065,6 +1065,14 @@ describe('Prototype Canvas Phase 2 — real Chromium end-to-end', () => {
       );
       await browser.click('[data-testid="prototype-graph-return-to-dock"]', { preserveViewportPosition: true });
       await waitFor(browser, '!document.querySelector("[data-testid=prototype-state-graph]")', 'return to the Artboards workspace');
+      // Flow view can leave the Dock inside a nested branch. Reopen its root
+      // before selecting Open so this regression does not depend on stale path UI.
+      await browser.evaluate('document.querySelector(".prototype-dock-breadcrumb button")?.click()');
+      await waitFor(
+        browser,
+        '!!document.querySelector("[data-testid=prototype-dock-state-card-open]")',
+        'Open state visible from the root State Dock',
+      );
       await browser.click('[data-testid="prototype-dock-state-card-open"]', { preserveViewportPosition: true });
       await waitFor(
         browser,
