@@ -1069,6 +1069,9 @@ describe('Prototype Canvas Phase 1 render gate and state freeze (Chromium)', () 
       await waitFor(browser, '!!document.querySelector("[data-testid=prototype-state-graph]")', 'reopen Flow Graph from the expanded dock');
       // Keep the three dock-created states, but remove both Dock-created transitions
       // so the existing graph connection scenario starts with zero edges.
+      // The empty global Properties Inspector can cover the shared-camera graph
+      // in compact layouts even when no layer is selected.
+      await hidePropertiesInspector(browser);
       for (let index = 0; index < 2; index += 1) {
         await browser.click('[data-edge-id]');
         await waitFor(browser, '!!document.querySelector("[data-testid=prototype-edge-inspector]")', 'select a Dock-created transition');
