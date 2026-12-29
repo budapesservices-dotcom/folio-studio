@@ -388,6 +388,66 @@ export default function PrototypeStateGraph({
     ? Math.max(14, sharedGraphAvailableWidth / Math.max(0.01, viewport.zoom) - 14)
     : Number.POSITIVE_INFINITY;
 
+  // Midpoint inspector buttons are independent controls. Several transitions can
+  // share the same midpoint (especially reverse edges), so fan their hit targets
+  // out deterministically instead of allowing the last DOM button to cover the rest.
+  const edgeInspectorPositions = new Map<string, { x: number; y: number }>();
+  const occupiedEdgeInspectorPositions: Array<{ x: number; y: number }> = [];
+  const edgeInspectorOffsets = [
+    [0, 0], [0, -28], [0, 28], [0, -56], [0, 56],
+    [-28, 0], [28, 0], [-28, -28], [28, -28],
+    [-28, 28], [28, 28], [0, -84], [0, 84],
+    [-56, 0], [56, 0], [-56, -28], [56, -28],
+    [-56, 28], [56, 28], [0, -112], [0, 112],
+  ] as const;
+  const edgeInspectorMaxX = Math.max(14, Math.min(width - 14, sharedGraphMaxEdgeX));
+  const edgeInspectorMaxY = Math.max(14, height - 14);
+  for (const entry of [...edgePaths].sort((a, b) => a.edge.id.localeCompare(b.edge.id))) {
+    const baseX = Math.max(14, Math.min(edgeInspectorMaxX, entry.midpoint.x));
+    const baseY = Math.max(14, Math.min(edgeInspectorMaxY, entry.midpoint.y));
+    let placed: { x: number; y: number } | null = null;
+    for (const [offsetX, offsetY] of edgeInspectorOffsets) {
+      const candidate = {
+        x: Math.max(14, Math.min(edgeInspectorMaxX, baseX + offsetX)),
+        y: Math.max(14, Math.min(edgeInspectorMaxY, baseY + offsetY)),
+      };
+      const overlaps = occupiedEdgeInspectorPositions.some((point) =>
+        Math.abs(point.x - candidate.x) < 25 && Math.abs(point.y - candidate.y) < 25,
+      );
+      if (!overlaps) {
+        placed = candidate;
+        break;
+      }
+    }
+    // Very dense graphs can exhaust the preferred offsets. Continue scanning
+    // the world on a 28px grid so every transition remains independently clickable.
+    if (!placed) {
+      const columns = Math.max(1, Math.floor((edgeInspectorMaxX - 14) / 28) + 1);
+      const rows = Math.max(1, Math.floor((edgeInspectorMaxY - 14) / 28) + 1);
+      for (let index = 0; index < columns * rows && !placed; index += 1) {
+        const candidate = {
+          x: 14 + (index % columns) * 28,
+          y: 14 + Math.floor(index / columns) * 28,
+        };
+        const overlaps = occupiedEdgeInspectorPositions.some((point) =>
+          Math.abs(point.x - candidate.x) < 25 && Math.abs(point.y - candidate.y) < 25,
+        );
+        if (!overlaps) placed = candidate;
+      }
+    }
+    if (!placed) {
+      // If the graph viewport is physically smaller than the control grid, retain
+      // a stable distinct position even though the controls may need scrolling.
+      const index = occupiedEdgeInspectorPositions.length;
+      placed = {
+        x: Math.max(14, Math.min(edgeInspectorMaxX, 14 + (index % 4) * 28)),
+        y: Math.max(14, Math.min(edgeInspectorMaxY, 14 + Math.floor(index / 4) * 28)),
+      };
+    }
+    edgeInspectorPositions.set(entry.edge.id, placed);
+    occupiedEdgeInspectorPositions.push(placed);
+  }
+
   const connectionStart = connectionSourceId ? positions.get(connectionSourceId) : undefined;
   const connectionPreviewPath = connectionStart && connectionPointer
     ? `M ${connectionStart.x + CARD_WIDTH} ${connectionStart.y + CARD_HEIGHT / 2} C ${connectionStart.x + CARD_WIDTH + 64} ${connectionStart.y + CARD_HEIGHT / 2}, ${connectionPointer.x - 64} ${connectionPointer.y}, ${connectionPointer.x} ${connectionPointer.y}`
@@ -471,7 +531,10 @@ export default function PrototypeStateGraph({
               data-testid={`prototype-graph-edge-inspector-${edge.id}`}
               aria-label={`Open settings for transition ${edge.id}`}
               title="Configure transition"
-              style={{ left: Math.min(midpoint.x, sharedGraphMaxEdgeX), top: midpoint.y }}
+              style={{
+                left: edgeInspectorPositions.get(edge.id)?.x ?? Math.min(midpoint.x, sharedGraphMaxEdgeX),
+                top: edgeInspectorPositions.get(edge.id)?.y ?? midpoint.y,
+              }}
               onClick={(event) => {
                 event.stopPropagation();
                 onSelectEdge(edge.id);
