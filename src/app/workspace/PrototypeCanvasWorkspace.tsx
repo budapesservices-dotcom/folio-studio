@@ -1465,7 +1465,12 @@ export function PrototypeCanvasWorkspace({
                 </select>
               </label>
               <label class="prototype-check-field">
-                <input type="checkbox" checked={overrideVisible} onInput={(event) => saveVisibleOverride(event.currentTarget.checked)} />
+                <input
+                  data-testid="prototype-override-visible"
+                  type="checkbox"
+                  checked={overrideVisible}
+                  onInput={(event) => saveVisibleOverride(event.currentTarget.checked)}
+                />
                 <span>Visible in this state</span>
               </label>
               <div class="prototype-canvas-section-label">POSITION & SIZE</div>
