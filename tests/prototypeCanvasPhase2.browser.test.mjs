@@ -1146,8 +1146,8 @@ describe('Prototype Canvas Phase 2 — real Chromium end-to-end', () => {
       await browser.click('[data-testid="prototype-override-visible"]');
       await waitFor(
         browser,
-        'document.querySelector("[data-testid=prototype-override-visible]")?.checked === false',
-        'the selected layer visibility checkbox is unchecked',
+        'document.querySelector("[data-testid=prototype-override-visible]")?.checked === false && document.querySelector("[data-testid=prototype-follow-enabled]")?.checked === false',
+        'the selected layer is hidden without enabling Follow Active Target',
       );
       const mutationDeadline = Date.now() + 30000;
       let postEditProject = null;
@@ -1187,6 +1187,7 @@ describe('Prototype Canvas Phase 2 — real Chromium end-to-end', () => {
         }));
       }
       const postEditPage = postEditProject.pages.find((item) => item.id === seed.pageId);
+      expect(postEditPage.prototypeScope.followActiveTarget).toBeUndefined();
       const postEditEdge = postEditPage.prototypeScope.transitions['logic-edge'];
       expect(JSON.stringify(postEditEdge.customLogicPatch)).toBe(expectedPatch);
       expect(postEditEdge.customLogicPatch.nodes).toEqual(finalPatch.nodes);
