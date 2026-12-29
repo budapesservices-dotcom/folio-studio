@@ -109,7 +109,7 @@
 .prototype-canvas-artboard:not(.is-selected) .prototype-artboard-surface{border-color:rgba(255,255,255,.22)}
 .prototype-canvas-artboard-svg{display:block;width:100%;height:100%;touch-action:none;cursor:crosshair}
 .prototype-artboard-snapshot-trigger{display:block;width:100%;height:100%;min-width:0;min-height:0;padding:0!important;overflow:hidden;border:0!important;border-radius:0!important;background:transparent!important;box-shadow:none!important;cursor:pointer}
-.prototype-artboard-snapshot{display:block;width:100%;height:100%;object-fit:fill;pointer-events:none;user-select:none}
+.prototype-artboard-snapshot{display:block;width:100%;height:100%;object-fit:fill;pointer-events:none!important;user-select:none}
 .prototype-artboard-snapshot-placeholder{display:block;width:100%;height:100%;background-color:#20242e;background-image:linear-gradient(45deg,rgba(255,255,255,.035) 25%,transparent 25%),linear-gradient(-45deg,rgba(255,255,255,.035) 25%,transparent 25%),linear-gradient(45deg,transparent 75%,rgba(255,255,255,.035) 75%),linear-gradient(-45deg,transparent 75%,rgba(255,255,255,.035) 75%);background-size:18px 18px;background-position:0 0,0 9px,9px -9px,-9px 0}
 .prototype-canvas-artboard[data-render-mode="snapshot"] .prototype-artboard-surface{background:#20242e}
 .prototype-artboard-edge-controls{position:absolute;inset:0;z-index:31;pointer-events:none}
@@ -757,6 +757,11 @@
 /* The origin artboard mirrors the live Main/Component Canvas. Let the native
    Canvas retain all editing hit targets while keeping Prototype chrome active. */
 .prototype-canvas-artboard.is-source-overlap {
+  pointer-events: none !important;
+}
+.prototype-canvas-artboard[data-source-overlap="true"],
+.prototype-canvas-artboard[data-source-overlap="true"] .prototype-artboard-surface,
+.prototype-canvas-artboard[data-source-overlap="true"] .prototype-artboard-surface * {
   pointer-events: none !important;
 }
 .prototype-canvas-artboard.is-source-overlap .prototype-artboard-surface,
