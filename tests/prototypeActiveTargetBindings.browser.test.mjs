@@ -188,6 +188,10 @@ describe('Prototype Active Target Inspector — real Chromium', () => {
         'document.querySelector(".prototype-canvas-artboard[data-state-id=alpha]")?.classList.contains("is-selected")',
         'Alpha state promoted from the Dock without depending on its offscreen titlebar',
       );
+      // State promotion can restore the global Inspector for an existing selection.
+      // Hide that intentional overlay before routing a real pointer click to the source Canvas;
+      // the Inspector will reopen automatically after the target layer is selected.
+      await hidePropertiesInspector(browser);
       // The source-overlapping artboard is a visual mirror and intentionally click-through.
       // Use the native Main Canvas layer as the real pointer target.
       await browser.click('.main-canvas-window .canvas-stage svg.artboard[data-workspace="main"] [data-node-id="nav-item-home"]', { preserveViewportPosition: true });
