@@ -1349,8 +1349,14 @@ describe('Prototype Canvas Phase 1 render gate and state freeze (Chromium)', () 
       await waitFor(browser, '!document.querySelector("[data-testid=prototype-custom-logic-badge]")', 'detach edge Custom Logic');
 
       await browser.evaluate(`(() => {
-        const trigger = document.querySelector('[data-testid="prototype-edge-inspector"] select');
-        if (!trigger) throw new Error('Transition trigger control is missing.');
+        const inspector = document.querySelector('[data-testid="prototype-edge-inspector"]');
+        const trigger = inspector?.querySelector('[data-testid="prototype-edge-trigger-type"]');
+        if (!(trigger instanceof HTMLSelectElement)) {
+          throw new Error('Transition Trigger selector is missing from the Edge Inspector.');
+        }
+        if (trigger.closest('label')?.querySelector('span')?.textContent?.trim() !== 'Trigger') {
+          throw new Error('Transition Trigger selector resolved to a different Inspector field.');
+        }
         trigger.value = 'scrollTrigger';
         trigger.dispatchEvent(new Event('change', { bubbles: true }));
       })()`);
