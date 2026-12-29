@@ -1030,6 +1030,29 @@ describe('Prototype Canvas Phase 2 — real Chromium end-to-end', () => {
       await browser.click('[data-testid="prototype-custom-logic-badge"]', { preserveViewportPosition: true });
       await waitFor(
         browser,
+        '!!document.querySelector("[data-testid=prototype-edge-logic-projection]")',
+        'Custom Logic projection remounted from the current edge-owned AST',
+      );
+      const reopenedProjectionEvidence = await browser.evaluate(`() => {
+        const projection = document.querySelector('[data-testid="prototype-edge-logic-projection"]');
+        const nodeIds = (projection?.getAttribute('data-projection-node-ids') ?? '')
+          .split(',')
+          .filter(Boolean);
+        const visibleNodeIds = Array.from(projection?.querySelectorAll('[data-logic-node-id]') ?? [])
+          .map((node) => node.getAttribute('data-logic-node-id'));
+        return {
+          projectedNodeCount: Number(projection?.getAttribute('data-projection-node-count') ?? 0),
+          projectedNodeIds: nodeIds,
+          visibleNodeIds,
+          newNodeIncludedInProjection: nodeIds.includes(${JSON.stringify(persisted.newNodeId)}),
+          newNodeRendered: visibleNodeIds.includes(${JSON.stringify(persisted.newNodeId)}),
+        };
+      })()`);
+      console.info('[Prototype Custom Logic reopen evidence] ' + JSON.stringify(reopenedProjectionEvidence));
+      expect(reopenedProjectionEvidence.projectedNodeCount).toBe(persisted.nodeCount);
+      expect(reopenedProjectionEvidence.newNodeIncludedInProjection).toBe(true);
+      await waitFor(
+        browser,
         '!!document.querySelector("[data-logic-node-id=' + persisted.newNodeId + ']")',
         'Prototype AST projection to restore the newly authored Logic node',
       );
