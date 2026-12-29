@@ -184,7 +184,7 @@ export function PrototypeFloatingStateDock({
         <button
           type="button"
           class={'prototype-dock-state-card' + (selected ? ' is-selected' : '') + (parentAnchor ? ' is-muted-anchor' : '')}
-          data-testid={'prototype-artboard-title-' + state.id}
+          data-testid={'prototype-dock-state-card-' + state.id}
           data-dock-testid={'prototype-dock-state-' + state.id}
           data-state-id={state.id}
           aria-label={'Select ' + state.name + ', parent canvas ' + dimensions}
@@ -248,7 +248,7 @@ export function PrototypeFloatingStateDock({
         <button
           type="button"
           class="prototype-dock-card-settings"
-          data-testid={'prototype-artboard-inspector-toggle-' + state.id}
+          data-testid={'prototype-dock-state-settings-' + state.id}
           aria-label={'State settings for ' + state.name}
           title={'State settings for ' + state.name}
           onClick={() => onOpenSettings(state.id)}
