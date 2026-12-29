@@ -642,6 +642,9 @@ describe('FOLIO V2.3 — Real Chromium Full Transform E2E (Composition Scale + C
           profilePrefix: 'folio-v23-ui-chromium-',
           matchUrlPrefix: 'file://',
           waitForStableClick: true,
+          // The full-flow test contains 45s lazy-tool waits. Keep the CDP
+          // transport alive longer than those application-level predicates.
+          commandTimeoutMs: 90000,
         });
         await browser.send('Emulation.setDeviceMetricsOverride', {
           width: 1440,
