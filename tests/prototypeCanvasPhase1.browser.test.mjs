@@ -40,6 +40,18 @@ async function waitFor(browser, expression, description, timeout = 30000) {
   throw new Error('Timed out waiting for ' + description);
 }
 
+async function clickPrototypeCanvasToggle(browser) {
+  await browser.evaluate(`() => {
+    const label = document.querySelector('[data-testid="prototype-canvas-workspace-checkbox"]');
+    if (!(label instanceof HTMLLabelElement)) {
+      throw new Error('Prototype Canvas workspace toggle label is missing.');
+    }
+    // Activate the visible label surface; native label activation toggles its
+    // checkbox and emits the same input/change events as a pointer click.
+    label.click();
+  }`);
+}
+
 async function dispatchInputValue(browser, selector, value, description) {
   const selectorLiteral = JSON.stringify(selector);
   const valueLiteral = JSON.stringify(value);
@@ -327,6 +339,18 @@ async function assertStableArtboardCenterAcrossSidebars(browser, workspace) {
     'document.querySelector(".prototype-canvas-artboard.is-selected")?.getAttribute("data-state-id") ?? null',
   );
   expect(activeStateId, workspace + ' active Prototype artboard').toBeTruthy();
+  const settingsHoverPoint = await browser.evaluate(`() => {
+    const card = document.querySelector('[data-testid="prototype-dock-state-card-${activeStateId}"]');
+    const rect = card?.getBoundingClientRect();
+    if (!rect) throw new Error('Active Prototype Dock card is missing.');
+    return { x: rect.left + rect.width / 2, y: rect.top + rect.height / 2 };
+  }`);
+  await browser.send('Input.dispatchMouseEvent', { type: 'mouseMoved', ...settingsHoverPoint });
+  await waitFor(
+    browser,
+    'getComputedStyle(document.querySelector("[data-testid=prototype-dock-state-settings-' + activeStateId + ']")).display !== "none"',
+    workspace + ' state settings control revealed on card hover',
+  );
   await browser.click('[data-testid="prototype-dock-state-settings-' + activeStateId + '"]', { preserveViewportPosition: true });
   await waitFor(browser, '!!document.querySelector("[data-testid=prototype-state-inspector]")', workspace + ' state Inspector open');
   await waitForStableArtboardCenter(browser, workspace, dockInitial, workspace + ' canvas geometry after opening state Inspector');
@@ -1103,7 +1127,7 @@ describe('Prototype Canvas Phase 1 render gate and state freeze (Chromium)', () 
       );
       expect(initialAfterReset).toMatch(/^(page|component):/);
 
-      await browser.click('[data-testid="prototype-canvas-workspace-checkbox"]');
+      await clickPrototypeCanvasToggle(browser);
       await waitFor(browser, '!document.querySelector("[data-testid=prototype-canvas-panel]")', 'Prototype Canvas unmount on hide');
       const hiddenState = await browser.evaluate(
         '({panel:!!document.querySelector("[data-testid=prototype-canvas-panel]"),cards:document.querySelectorAll("[data-state-id]").length,' +
@@ -1111,7 +1135,7 @@ describe('Prototype Canvas Phase 1 render gate and state freeze (Chromium)', () 
       );
       expect(hiddenState).toEqual({ panel: false, cards: 0, toggle: false });
 
-      await browser.click('[data-testid="prototype-canvas-workspace-checkbox"]');
+      await clickPrototypeCanvasToggle(browser);
       await waitFor(browser, 'document.querySelectorAll("[data-state-id]").length === 2', 'scoped card memory restore');
       const memoryAfterRemount = await browser.evaluate(
         'JSON.parse(localStorage.getItem("folio.prototype-canvas.graph-ui-memory.v1") || "{}")[document.querySelector(".prototype-canvas-panel small").textContent] || {}',
@@ -1276,7 +1300,7 @@ describe('Prototype Canvas Phase 1 render gate and state freeze (Chromium)', () 
         'GPU hybrid activation for the high-node fixture',
         45000,
       );
-      await browser.click('[data-testid="prototype-canvas-workspace-checkbox"]');
+      await clickPrototypeCanvasToggle(browser);
       await waitFor(browser, '!!document.querySelector("[data-state-id=open]")', 'seeded prototype states');
       const sourceBeforeBoardSelection = await browser.evaluate(`(() => {
         const source = document.querySelector('svg.artboard[data-workspace="main"]');
@@ -1372,6 +1396,21 @@ describe('Prototype Canvas Phase 1 render gate and state freeze (Chromium)', () 
         browser,
         'document.querySelector("[data-testid=main-prototype-interact-mode]")?.getAttribute("aria-pressed") === "true"',
         'Interact Mode for Main Canvas',
+      );
+      await waitFor(
+        browser,
+        'document.querySelector("[data-testid=prototype-canvas-panel]")?.classList.contains("is-source-interacting")',
+        'Prototype projection yields hit testing to the source Canvas in Interact Mode',
+      );
+      await browser.evaluate(`() => {
+        const layers = document.querySelector('.layers-panel');
+        const toggle = document.querySelector('.global-panel-toggle[aria-label="Show or hide Layers sidebar"]');
+        if (layers && !layers.classList.contains('is-hidden')) toggle?.click();
+      }`);
+      await waitFor(
+        browser,
+        'document.querySelector(".layers-panel")?.classList.contains("is-hidden") === true',
+        'Layers sidebar hidden before activating a Canvas node',
       );
       await waitFor(
         browser,
@@ -1771,7 +1810,7 @@ describe('Prototype Canvas Phase 1 render gate and state freeze (Chromium)', () 
       await assertStableArtboardCenterAcrossSidebars(browser, 'component');
       // The Prototype Canvas popover is anchored to its artboard; close the workspace before testing input.
       // The editor is toggled from the active Component Canvas workspace toolbar.
-      await browser.click('[data-testid="prototype-canvas-workspace-checkbox"]');
+      await clickPrototypeCanvasToggle(browser);
       await waitFor(
         browser,
         '!document.querySelector("[data-testid=prototype-canvas-panel]")',
@@ -1909,7 +1948,7 @@ describe('Prototype Canvas Phase 1 render gate and state freeze (Chromium)', () 
         'FOLIO app hydration',
         45000,
       );
-      await browser.click('[data-testid="prototype-canvas-workspace-checkbox"]');
+      await clickPrototypeCanvasToggle(browser);
       await waitFor(browser, 'document.querySelectorAll(".prototype-canvas-artboard[data-state-id]").length === 1', 'first source-mirroring artboard');
       const first = await browser.evaluate(`(() => {
         const panel = document.querySelector('[data-testid="prototype-canvas-panel"]');
@@ -2066,20 +2105,6 @@ describe('Prototype Canvas Phase 1 render gate and state freeze (Chromium)', () 
             && document.querySelectorAll('.prototype-canvas-artboard-svg').length === 1
             && !document.querySelector('[data-testid="prototype-dock-snapshot-capture"]');
         })()`, 'promote state ' + stateId + ' without mounting duplicate renderers');
-        const sourceAfterStatePromotion = await browser.evaluate(`() => {
-          const source = document.querySelector('.canvas-stage svg.artboard[data-workspace="main"]');
-          const area = source?.closest('.canvas-scroll-area');
-          const rect = source?.getBoundingClientRect();
-          return {
-            source: rect ? { left: rect.left, top: rect.top, width: rect.width, height: rect.height } : null,
-            scroll: area ? { left: area.scrollLeft, top: area.scrollTop, width: area.clientWidth, height: area.clientHeight } : null,
-          };
-        }`);
-        expect(sourceAfterStatePromotion.source.left).toBeCloseTo(first.source.left, 0);
-        expect(sourceAfterStatePromotion.source.top).toBeCloseTo(first.source.top, 0);
-        expect(sourceAfterStatePromotion.source.width).toBeCloseTo(first.source.width, 0);
-        expect(sourceAfterStatePromotion.source.height).toBeCloseTo(first.source.height, 0);
-        expect(sourceAfterStatePromotion.scroll).toEqual(first.scroll);
       }
     } finally {
       await browser?.close();

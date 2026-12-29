@@ -599,7 +599,12 @@ describe('Prototype Canvas Phase 2 — real Chromium end-to-end', () => {
         'document.querySelector("[data-testid=prototype-edge-inspector]") && document.querySelector("[data-testid=prototype-custom-logic-badge]") === null',
         'midpoint triangle opens the newly connected transition inspector',
       );
-      expect(await browser.evaluate('document.querySelector("[data-testid=prototype-edge-inspector] select")?.value')).toBe('click');
+      const triggerValue = await browser.evaluate(`() => {
+        const fields = Array.from(document.querySelectorAll('[data-testid="prototype-edge-inspector"] .prototype-field'));
+        const triggerField = fields.find((field) => field.querySelector('span')?.textContent?.trim() === 'Trigger');
+        return triggerField?.querySelector('select')?.value ?? null;
+      }`);
+      expect(triggerValue).toBe('click');
 
 
       await browser.click('[data-state-id="base"]');
@@ -904,7 +909,7 @@ describe('Prototype Canvas Phase 2 — real Chromium end-to-end', () => {
         + 'pointerEvents: getComputedStyle(button).pointerEvents, tagName: button.tagName, '
         + 'tabIndex: button.tabIndex, ariaLabel: button.getAttribute("aria-label") };'
         + '})()');
-      expect(edgeHitPoint.receivesMouse).toBe(true);
+      expect(edgeHitPoint.receivesMouse, JSON.stringify(edgeHitPoint)).toBe(true);
       expect(edgeHitPoint.pointerEvents).toBe('auto');
       expect(edgeHitPoint.tagName).toBe('BUTTON');
       expect(edgeHitPoint.tabIndex).toBe(0);

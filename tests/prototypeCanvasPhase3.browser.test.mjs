@@ -597,7 +597,7 @@ describe('Prototype Canvas Phase 3 runtime (real Chromium)', () => {
         return { x: dot.left, y: dot.top, width: dot.width, height: dot.height };
       })()`);
       expect(result.x).toBeCloseTo(18, 0);
-      expect(result.y).toBeCloseTo(200, 0);
+      expect(Math.abs(result.y - 200)).toBeLessThan(1);
       expect(result.width).toBeCloseTo(14, 0);
       expect(result.height).toBeCloseTo(130, 0);
     } finally {

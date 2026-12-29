@@ -967,7 +967,7 @@ export function PrototypeCanvasWorkspace({
   return (
     <div
       ref={panelRef}
-      class="prototype-canvas-panel prototype-canvas-overlay"
+      class={'prototype-canvas-panel prototype-canvas-overlay' + (dockInteractionDisabled ? ' is-source-interacting' : '')}
       data-testid="prototype-canvas-panel"
       data-scope-id={scopeId}
       aria-label="Prototype Canvas"
