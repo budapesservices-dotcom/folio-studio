@@ -1086,6 +1086,7 @@ export function PrototypeCanvasWorkspace({
                   style={{
                     width: sourceBoard.width + 'px',
                     height: sourceBoard.height + 'px',
+                    pointerEvents: overlapsSourceCanvas ? 'none' : 'auto',
                   }}
                 >
                   {isSelected ? (
@@ -1126,6 +1127,7 @@ export function PrototypeCanvasWorkspace({
                       class="prototype-artboard-snapshot-trigger"
                       data-testid={'prototype-artboard-snapshot-' + state.id}
                       aria-label={'Select ' + state.name + ' snapshot'}
+                      style={{ pointerEvents: overlapsSourceCanvas ? 'none' : 'auto' }}
                       onClick={() => selectState(state.id)}
                     >
                       {artboardSnapshot ? (
@@ -1545,7 +1547,7 @@ export function PrototypeCanvasWorkspace({
           </label>
           <label class="prototype-field">
             <span>Trigger</span>
-            <select value={selectedEdge.trigger.type} onInput={(event) => setSelectedEdgeTrigger(event.currentTarget.value)}>
+            <select data-testid="prototype-edge-trigger-type" value={selectedEdge.trigger.type} onChange={(event) => setSelectedEdgeTrigger(event.currentTarget.value)}>
               <option value="click">Click</option>
               <option value="doubleClick">Double click</option>
               <option value="hover">Hover (reversible)</option>
