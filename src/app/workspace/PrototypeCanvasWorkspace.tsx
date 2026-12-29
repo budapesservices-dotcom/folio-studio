@@ -359,7 +359,10 @@ export function PrototypeCanvasWorkspace({
     const scrollRect = scrollArea?.getBoundingClientRect();
     const inspectorRect = globalInspector?.getBoundingClientRect();
     const inspectorVisible = Boolean(
-      globalInspector
+      shell
+      && !shell.classList.contains('inspector-hidden')
+      && globalInspector
+      && !globalInspector.classList.contains('is-hidden')
       && getComputedStyle(globalInspector).display !== 'none'
       && inspectorRect
       && inspectorRect.width > 0,

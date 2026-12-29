@@ -92,7 +92,13 @@ export function useWorkspaceChromeEffects({
   useLayoutEffect(() => {
     if (!toolRackOpen) return;
     const handlePointerDown = (event: PointerEvent) => {
-      if (event.target instanceof Node && toolRailRef.current?.contains(event.target)) return;
+      const target = event.target;
+      const insideToolRail = target instanceof Node && toolRailRef.current?.contains(target);
+      // Tool flyouts are portaled to document.body, outside the ToolRail DOM subtree.
+      // Treat the active menu as part of the control so pointerdown does not unmount
+      // its item before the browser can dispatch the corresponding click.
+      const insideToolMenu = target instanceof Element && target.closest('.tool-rack-menu') !== null;
+      if (insideToolRail || insideToolMenu) return;
       setToolRackOpen(null);
     };
     const handleKeyDown = (event: KeyboardEvent) => {
