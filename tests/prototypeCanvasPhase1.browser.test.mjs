@@ -237,8 +237,9 @@ async function assertPrototypeToggleKeepsArtboardAnchor(browser, workspace) {
 
   const windowId = workspace === 'main' ? 'main-canvas' : 'component-canvas';
   const portalSelector = '.prototype-canvas-toggle-portal[data-window-id="' + windowId + '"]';
-  const toggle = portalSelector + ' [data-testid="prototype-canvas-toggle"]';
-  await waitFor(browser, '!!document.querySelector(' + JSON.stringify(toggle) + ')', workspace + ' portal toggle mounted');
+  const toggle = portalSelector + ' [data-testid="prototype-canvas-workspace-checkbox"]';
+  const checkbox = portalSelector + ' [data-testid="prototype-canvas-toggle"]';
+  await waitFor(browser, '!!document.querySelector(' + JSON.stringify(checkbox) + ')', workspace + ' portal toggle mounted');
 
   await browser.click(toggle);
   await waitFor(browser, '!!document.querySelector("[data-testid=prototype-canvas-panel]")', workspace + ' Prototype Canvas open');
@@ -247,7 +248,7 @@ async function assertPrototypeToggleKeepsArtboardAnchor(browser, workspace) {
 
   await browser.click(toggle);
   await waitFor(browser, '!document.querySelector("[data-testid=prototype-canvas-panel]")', workspace + ' Prototype Canvas closed');
-  await waitFor(browser, 'document.querySelector(' + JSON.stringify(toggle) + ')?.checked === false', workspace + ' portal toggle unchecked after closing');
+  await waitFor(browser, 'document.querySelector(' + JSON.stringify(checkbox) + ')?.checked === false', workspace + ' portal toggle unchecked after closing');
   await waitForStableArtboardCenter(browser, workspace, initial, workspace + ' artboard anchor after closing Prototype Canvas');
 
   await browser.click(toggle);
@@ -1102,7 +1103,7 @@ describe('Prototype Canvas Phase 1 render gate and state freeze (Chromium)', () 
       );
       expect(initialAfterReset).toMatch(/^(page|component):/);
 
-      await browser.click('[data-testid="prototype-canvas-toggle"]');
+      await browser.click('[data-testid="prototype-canvas-workspace-checkbox"]');
       await waitFor(browser, '!document.querySelector("[data-testid=prototype-canvas-panel]")', 'Prototype Canvas unmount on hide');
       const hiddenState = await browser.evaluate(
         '({panel:!!document.querySelector("[data-testid=prototype-canvas-panel]"),cards:document.querySelectorAll("[data-state-id]").length,' +
@@ -1110,7 +1111,7 @@ describe('Prototype Canvas Phase 1 render gate and state freeze (Chromium)', () 
       );
       expect(hiddenState).toEqual({ panel: false, cards: 0, toggle: false });
 
-      await browser.click('[data-testid="prototype-canvas-toggle"]');
+      await browser.click('[data-testid="prototype-canvas-workspace-checkbox"]');
       await waitFor(browser, 'document.querySelectorAll("[data-state-id]").length === 2', 'scoped card memory restore');
       const memoryAfterRemount = await browser.evaluate(
         'JSON.parse(localStorage.getItem("folio.prototype-canvas.graph-ui-memory.v1") || "{}")[document.querySelector(".prototype-canvas-panel small").textContent] || {}',
@@ -1275,7 +1276,7 @@ describe('Prototype Canvas Phase 1 render gate and state freeze (Chromium)', () 
         'GPU hybrid activation for the high-node fixture',
         45000,
       );
-      await browser.click('[data-testid="prototype-canvas-toggle"]');
+      await browser.click('[data-testid="prototype-canvas-workspace-checkbox"]');
       await waitFor(browser, '!!document.querySelector("[data-state-id=open]")', 'seeded prototype states');
       const sourceBeforeBoardSelection = await browser.evaluate(`(() => {
         const source = document.querySelector('svg.artboard[data-workspace="main"]');
@@ -1770,7 +1771,7 @@ describe('Prototype Canvas Phase 1 render gate and state freeze (Chromium)', () 
       await assertStableArtboardCenterAcrossSidebars(browser, 'component');
       // The Prototype Canvas popover is anchored to its artboard; close the workspace before testing input.
       // The editor is toggled from the active Component Canvas workspace toolbar.
-      await browser.click('[data-testid="prototype-canvas-toggle"]');
+      await browser.click('[data-testid="prototype-canvas-workspace-checkbox"]');
       await waitFor(
         browser,
         '!document.querySelector("[data-testid=prototype-canvas-panel]")',
@@ -1908,7 +1909,7 @@ describe('Prototype Canvas Phase 1 render gate and state freeze (Chromium)', () 
         'FOLIO app hydration',
         45000,
       );
-      await browser.click('[data-testid="prototype-canvas-toggle"]');
+      await browser.click('[data-testid="prototype-canvas-workspace-checkbox"]');
       await waitFor(browser, 'document.querySelectorAll(".prototype-canvas-artboard[data-state-id]").length === 1', 'first source-mirroring artboard');
       const first = await browser.evaluate(`(() => {
         const panel = document.querySelector('[data-testid="prototype-canvas-panel"]');
@@ -1996,7 +1997,7 @@ describe('Prototype Canvas Phase 1 render gate and state freeze (Chromium)', () 
           && snapshots.length === 1
           && snapshots[0].querySelector('img.prototype-artboard-snapshot');
       })()`, 'snapshot state promoted to the only live editable artboard');
-      const afterPromotion = await browser.evaluate(`() => {
+      const afterPromotion = await browser.evaluate(`(() => {
         const source = document.querySelector('.canvas-stage svg.artboard[data-workspace="main"]');
         const area = source?.closest('.canvas-scroll-area');
         const rect = source?.getBoundingClientRect();
@@ -2007,7 +2008,7 @@ describe('Prototype Canvas Phase 1 render gate and state freeze (Chromium)', () 
           scroll: area ? { left: area.scrollLeft, top: area.scrollTop, width: area.clientWidth, height: area.clientHeight } : null,
           liveSurfaceRendererCount: document.querySelectorAll('.prototype-artboard-surface > .prototype-canvas-artboard-svg').length,
         };
-      }`);
+      })()`);
       expect(afterPromotion.activeStateId).toBe(first.stateId);
       expect(afterPromotion.liveSurfaceRendererCount).toBe(1);
       expect(afterPromotion.source.left).toBeCloseTo(first.source.left, 0);

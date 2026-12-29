@@ -76,14 +76,14 @@ export function FloatingWindow({
 }: FloatingWindowProps) {
   const sessionRef = useRef<PointerSession | null>(null);
   const cleanupRef = useRef<(() => void) | null>(null);
-  const rootRef = useRef<HTMLElement | null>(null);
-
   // Saved floating-window coordinates can outlive the viewport they were
   // created in. Recover them on mount and viewport resize without touching
   // the Canvas camera or its document-space geometry.
   useLayoutEffect(() => {
     if (!floating) return;
-    const shell = rootRef.current?.closest<HTMLElement>('.app-shell') ?? null;
+    const shell = typeof document !== 'undefined'
+      ? document.querySelector<HTMLElement>('.app-shell')
+      : null;
     const constrainPosition = () => {
       const effectiveSize = minimized ? { width: 238, height: 34 } : size;
       const next = clampWindowPosition(position, effectiveSize, readViewport(shell));
@@ -251,7 +251,6 @@ export function FloatingWindow({
 
   return (
     <Root
-      ref={(element: HTMLElement | null) => { rootRef.current = element; }}
       class={locked ? `${className} window-locked` : className}
       style={rootStyle}
       onPointerDown={handlePointerDown}

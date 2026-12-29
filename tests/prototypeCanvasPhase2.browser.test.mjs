@@ -435,12 +435,12 @@ describe('Prototype Canvas Phase 2 — real Chromium end-to-end', () => {
     try {
       await seedMainCanvasActions(browser);
       await openSeededApp(browser, vite);
-      await browser.click('[data-testid="prototype-canvas-toggle"]');
+      await browser.click('[data-testid="prototype-canvas-workspace-checkbox"]');
       await waitFor(browser, '!!document.querySelector("[data-testid=prototype-dock-add]")', 'Prototype Dock plus actions');
       await browser.click('[data-testid="prototype-dock-add"]', { preserveViewportPosition: true });
       await waitFor(browser, '!!document.querySelector("[data-testid=prototype-flow-toggle]")', 'Prototype Dock Flow / Graph menu item');
       await waitFor(browser, 'getComputedStyle(document.querySelector("[data-testid=prototype-floating-dock]")).position === "absolute" && document.querySelector("[data-testid=prototype-floating-dock]")?.parentElement?.classList.contains("app-shell")', 'Prototype State Dock mounted inside app shell');
-      const dockViewportEvidence = await browser.evaluate('() => {
+      const dockViewportEvidence = await browser.evaluate(`(() => {
         const dock = document.querySelector("[data-testid=prototype-floating-dock]");
         const appShell = dock?.parentElement?.classList.contains("app-shell") ? dock.parentElement : null;
         const workspace = document.querySelector(".main-canvas-window.workspace") ?? document.querySelector(".component-canvas-window.workspace");
@@ -462,7 +462,7 @@ describe('Prototype Canvas Phase 2 — real Chromium end-to-end', () => {
           toolRailBottomGap: toolRailRect ? shellRect.bottom - toolRailRect.bottom : null,
           fullscreenAncestorContainsDock: !document.fullscreenElement || document.fullscreenElement.contains(dock),
         };
-      }');
+      })()`);
       if (!dockViewportEvidence
         || dockViewportEvidence.position !== 'absolute'
         || !dockViewportEvidence.parentIsAppShell
@@ -653,7 +653,7 @@ describe('Prototype Canvas Phase 2 — real Chromium end-to-end', () => {
         'document.querySelector(\'[data-testid="prototype-canvas-toggle"]\')?.checked === true',
       );
       expect(prototypeCanvasToggleChecked).toBe(true);
-      await browser.click('[data-testid="prototype-canvas-toggle"]');
+      await browser.click('[data-testid="prototype-canvas-workspace-checkbox"]');
       await waitFor(
         browser,
         '!document.querySelector("[data-testid=prototype-canvas-panel]") && !document.querySelector("[data-testid=prototype-state-graph]")',
@@ -683,7 +683,7 @@ describe('Prototype Canvas Phase 2 — real Chromium end-to-end', () => {
       await measure('IndexedDB project seeding', () => seedMainCanvasActions(browser));
       await measure('FOLIO app startup + hydration', () => openSeededApp(browser, vite));
       await measure('Prototype Canvas lazy mount', async () => {
-        await browser.click('[data-testid="prototype-canvas-toggle"]');
+        await browser.click('[data-testid="prototype-canvas-workspace-checkbox"]');
         await waitFor(browser, '!!document.querySelector("[data-testid=prototype-canvas-panel]")', 'Prototype Canvas mount');
       });
       await measure('Interact Mode activation', async () => {
@@ -880,7 +880,7 @@ describe('Prototype Canvas Phase 2 — real Chromium end-to-end', () => {
     try {
       const seed = await seedCustomLogicProject(browser);
       await openSeededApp(browser, vite);
-      await browser.click('[data-testid="prototype-canvas-toggle"]');
+      await browser.click('[data-testid="prototype-canvas-workspace-checkbox"]');
       await waitFor(browser, '!!document.querySelector("[data-testid=prototype-dock-add]")', 'Prototype Dock plus actions');
       await browser.click('[data-testid="prototype-dock-add"]', { preserveViewportPosition: true });
       await waitFor(browser, '!!document.querySelector("[data-testid=prototype-flow-toggle]")', 'Prototype Dock Flow / Graph menu item');
