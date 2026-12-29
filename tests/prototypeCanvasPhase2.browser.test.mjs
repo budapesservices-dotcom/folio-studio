@@ -1128,7 +1128,27 @@ describe('Prototype Canvas Phase 2 — real Chromium end-to-end', () => {
         'document.querySelector("[data-testid=prototype-state-inspector] h3")?.textContent?.includes("Open")',
         'explicitly open the selected state inspector for visual override editing',
       );
-      await browser.click('[data-testid=prototype-state-inspector] input[type=checkbox]');
+      const visibilityControlEvidence = await browser.evaluate(`() => {
+        const panel = document.querySelector('[data-testid="prototype-state-inspector"]');
+        const visibility = panel?.querySelector('[data-testid="prototype-override-visible"]');
+        const followActiveTarget = panel?.querySelector('[data-testid="prototype-follow-enabled"]');
+        return {
+          visibilityControlLabel: visibility?.closest('label')?.textContent?.trim() ?? null,
+          visibilityInitiallyChecked: visibility?.checked ?? null,
+          followActiveTargetLabel: followActiveTarget?.closest('label')?.textContent?.trim() ?? null,
+          followActiveTargetInitiallyChecked: followActiveTarget?.checked ?? null,
+        };
+      })()`);
+      expect(visibilityControlEvidence.visibilityControlLabel).toBe('Visible in this state');
+      expect(visibilityControlEvidence.visibilityInitiallyChecked).toBe(true);
+      expect(visibilityControlEvidence.followActiveTargetLabel).toContain('Enable visual follower');
+      expect(visibilityControlEvidence.followActiveTargetInitiallyChecked).toBe(false);
+      await browser.click('[data-testid="prototype-override-visible"]');
+      await waitFor(
+        browser,
+        'document.querySelector("[data-testid=prototype-override-visible]")?.checked === false',
+        'the selected layer visibility checkbox is unchecked',
+      );
       const mutationDeadline = Date.now() + 30000;
       let postEditProject = null;
       while (Date.now() < mutationDeadline) {
@@ -1146,12 +1166,14 @@ describe('Prototype Canvas Phase 2 — real Chromium end-to-end', () => {
       if (!postEditProject) {
         const postEditFailureEvidence = await browser.evaluate(`(() => {
           const panel = document.querySelector('[data-testid="prototype-state-inspector"]');
-          const checkbox = panel?.querySelector('input[type="checkbox"]');
+          const visibilityCheckbox = panel?.querySelector('[data-testid="prototype-override-visible"]');
+          const followActiveTargetCheckbox = panel?.querySelector('[data-testid="prototype-follow-enabled"]');
           const scopeId = document.querySelector('.prototype-canvas-scope-identity')?.textContent ?? '';
           const memory = JSON.parse(localStorage.getItem('folio.prototype-canvas.graph-ui-memory.v1') || '{}')[scopeId] ?? null;
           return {
             inspectorHeading: panel?.querySelector('h3')?.textContent ?? null,
-            checkbox: checkbox ? { checked: checkbox.checked, outerHTML: checkbox.outerHTML } : null,
+            visibilityCheckbox: visibilityCheckbox ? { checked: visibilityCheckbox.checked, outerHTML: visibilityCheckbox.outerHTML } : null,
+            followActiveTargetCheckbox: followActiveTargetCheckbox ? { checked: followActiveTargetCheckbox.checked, outerHTML: followActiveTargetCheckbox.outerHTML } : null,
             memory,
             graphInputTrace: window.__folioPrototypeGraphInputTrace ?? [],
           };
