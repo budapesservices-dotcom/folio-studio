@@ -249,7 +249,7 @@
   z-index: var(--z-prototype-dock, 360);
   box-sizing: border-box;
   width: min(980px, calc(100% - 24px));
-  height: 76px;
+  height: 88px;
   max-width: calc(100% - 24px);
   padding: 5px 10px 3px;
   border: 1px solid rgba(255,255,255,.24);
@@ -343,7 +343,7 @@
   display: flex;
   align-items: center;
   gap: 10px;
-  height: 64px;
+  height: 76px;
   min-width: 0;
   /* Empty flex gaps must not intercept clicks meant for the active Canvas. */
   pointer-events: none;
@@ -358,10 +358,10 @@
   gap: 9px;
   flex: 1 1 auto;
   min-width: 0;
-  height: 62px;
+  height: 76px;
   overflow-x: auto;
-  overflow-y: visible;
-  padding: 0 2px 2px;
+  overflow-y: hidden;
+  padding: 0 2px;
   scrollbar-width: thin;
   scrollbar-color: rgba(255,255,255,.22) transparent;
 }
@@ -369,9 +369,9 @@
   position: relative;
   display: flex;
   align-items: flex-start;
-  flex: 0 0 82px;
-  width: 82px;
-  height: 62px;
+  flex: 0 0 88px;
+  width: 88px;
+  height: 74px;
 }
 .prototype-dock-card-wrap.is-parent-anchor {
   padding-right: 8px;
