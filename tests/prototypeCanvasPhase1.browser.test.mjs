@@ -2008,6 +2008,71 @@ describe('Prototype Canvas Phase 1 render gate and state freeze (Chromium)', () 
       expect(afterPromotion.source.width).toBeCloseTo(first.source.width, 0);
       expect(afterPromotion.source.height).toBeCloseTo(first.source.height, 0);
       expect(afterPromotion.scroll).toEqual(first.scroll);
+
+      // Stress the single-live-renderer gate with several states. Empty states
+      // avoid coupling this render test to transition semantics.
+      for (let index = 0; index < 3; index += 1) {
+        await browser.click('[data-testid="prototype-dock-add"]', { preserveViewportPosition: true });
+        await waitFor(browser, '!!document.querySelector(".prototype-dock-add-menu")', 'multi-state Dock menu');
+        await browser.click('.prototype-dock-add-menu button:nth-child(5)', { preserveViewportPosition: true });
+        const expectedCount = 3 + index;
+        await waitFor(
+          browser,
+          'document.querySelectorAll(".prototype-canvas-artboard[data-state-id]").length === ' + expectedCount,
+          'create Prototype state ' + expectedCount,
+        );
+      }
+
+      await waitFor(browser, `(() => {
+        const boards = Array.from(document.querySelectorAll('.prototype-canvas-artboard[data-state-id]'));
+        const live = boards.filter((board) => board.getAttribute('data-render-mode') === 'live');
+        const snapshots = boards.filter((board) => board.getAttribute('data-render-mode') === 'snapshot');
+        return boards.length === 5
+          && live.length === 1
+          && live[0].querySelector('.prototype-canvas-artboard-svg')
+          && snapshots.length === 4
+          && snapshots.every((board) => board.querySelector('img.prototype-artboard-snapshot'))
+          && document.querySelectorAll('.prototype-canvas-artboard-svg').length === 1
+          && !document.querySelector('[data-testid="prototype-dock-snapshot-capture"]');
+      })()`, 'five states settle to one live renderer and four static snapshots');
+
+      const stateIds = await browser.evaluate(
+        'Array.from(document.querySelectorAll(".prototype-dock-state-card")).map((card) => card.getAttribute("data-state-id"))',
+      );
+      expect(stateIds).toHaveLength(5);
+      for (const stateId of stateIds) {
+        await browser.evaluate(`(() => {
+          const card = document.querySelector('[data-dock-testid="prototype-dock-state-' + ${JSON.stringify(stateId)} + '"]');
+          card?.scrollIntoView({ block: 'nearest', inline: 'center', behavior: 'instant' });
+        })()`);
+        await browser.click('[data-dock-testid="prototype-dock-state-' + stateId + '"]', { preserveViewportPosition: true });
+        await waitFor(browser, `(() => {
+          const boards = Array.from(document.querySelectorAll('.prototype-canvas-artboard[data-state-id]'));
+          const live = boards.filter((board) => board.getAttribute('data-render-mode') === 'live');
+          const snapshots = boards.filter((board) => board.getAttribute('data-render-mode') === 'snapshot');
+          return live.length === 1
+            && live[0].getAttribute('data-state-id') === ${JSON.stringify(stateId)}
+            && live[0].querySelector('.prototype-canvas-artboard-svg')
+            && snapshots.length === 4
+            && snapshots.every((board) => board.querySelector('img.prototype-artboard-snapshot'))
+            && document.querySelectorAll('.prototype-canvas-artboard-svg').length === 1
+            && !document.querySelector('[data-testid="prototype-dock-snapshot-capture"]');
+        })()`, 'promote state ' + stateId + ' without mounting duplicate renderers');
+        const sourceAfterStatePromotion = await browser.evaluate(`() => {
+          const source = document.querySelector('.canvas-stage svg.artboard[data-workspace="main"]');
+          const area = source?.closest('.canvas-scroll-area');
+          const rect = source?.getBoundingClientRect();
+          return {
+            source: rect ? { left: rect.left, top: rect.top, width: rect.width, height: rect.height } : null,
+            scroll: area ? { left: area.scrollLeft, top: area.scrollTop, width: area.clientWidth, height: area.clientHeight } : null,
+          };
+        }`);
+        expect(sourceAfterStatePromotion.source.left).toBeCloseTo(first.source.left, 0);
+        expect(sourceAfterStatePromotion.source.top).toBeCloseTo(first.source.top, 0);
+        expect(sourceAfterStatePromotion.source.width).toBeCloseTo(first.source.width, 0);
+        expect(sourceAfterStatePromotion.source.height).toBeCloseTo(first.source.height, 0);
+        expect(sourceAfterStatePromotion.scroll).toEqual(first.scroll);
+      }
     } finally {
       await browser?.close();
       await vite.close();
