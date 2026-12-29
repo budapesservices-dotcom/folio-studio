@@ -125,13 +125,17 @@ export default function PrototypeStateGraph({
   );
   const minX = Math.min(0, ...states.map((state) => state.graphPosition.x));
   const minY = Math.min(0, ...states.map((state) => state.graphPosition.y));
-  const width = Math.max(480, ...states.map((state) => state.graphPosition.x - minX + CARD_WIDTH + 100));
-  const height = Math.max(320, ...states.map((state) => state.graphPosition.y - minY + CARD_HEIGHT + 100));
+  // Connector circles extend 7px outside each state card. Reserve a small
+  // world-space gutter so the first state's input port remains inside the
+  // clipped Graph stage and can be targeted at every supported zoom level.
+  const connectorGutter = 14;
+  const width = Math.max(480, ...states.map((state) => state.graphPosition.x - minX + CARD_WIDTH + 100 + connectorGutter * 2));
+  const height = Math.max(320, ...states.map((state) => state.graphPosition.y - minY + CARD_HEIGHT + 100 + connectorGutter * 2));
   const positions = useMemo(() => new Map(states.map((state) => [
     state.id,
     {
-      x: state.graphPosition.x - minX,
-      y: state.graphPosition.y - minY,
+      x: state.graphPosition.x - minX + connectorGutter,
+      y: state.graphPosition.y - minY + connectorGutter,
     },
   ])), [states, minX, minY]);
 
