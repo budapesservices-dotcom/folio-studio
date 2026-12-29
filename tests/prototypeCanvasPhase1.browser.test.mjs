@@ -1872,6 +1872,11 @@ describe('Prototype Canvas Phase 1 render gate and state freeze (Chromium)', () 
       // The source-overlapping Prototype artboard is intentionally click-through.
       // Select the same layer on its native Component Canvas instead of targeting
       // the visual duplicate so normal Canvas tool routing remains authoritative.
+      await waitFor(
+        browser,
+        '!!document.querySelector(\'.prototype-canvas-artboard[data-state-id="open"] img.prototype-artboard-snapshot\')',
+        'Open state snapshot ready for source-overlap pointer test',
+      );
       const sourceHitEvidence = await browser.evaluate(`(() => {
         const openBoard = document.querySelector('.prototype-canvas-artboard[data-state-id="open"]');
         const surface = openBoard?.querySelector('.prototype-artboard-surface');
