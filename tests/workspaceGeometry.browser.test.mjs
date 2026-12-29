@@ -655,10 +655,13 @@ async function runAppAcceptance(browser) {
       'const t=w?.querySelector(".workspace-toolbar-draggable"); ' +
       'if(!w || !t) throw new Error("Floating Component Canvas titlebar is missing"); ' +
       'const blocked="button,a,input,select,textarea,[role=button],[contenteditable=true],[data-window-no-drag]"; ' +
+      'const rect=t.getBoundingClientRect(); ' +
+      'if(!Number.isFinite(rect.left) || !Number.isFinite(rect.top) || rect.width<=0 || rect.height<=0) ' +
+      'throw new Error("Floating Component Canvas titlebar has invalid screen bounds: "+JSON.stringify(rect.toJSON())); ' +
       'let point=null; ' +
       'for(const yf of [0.35,0.5,0.65]) for(const xf of [0.94,0.88,0.82,0.76,0.68,0.55,0.4]) { ' +
-      'if(point) continue; const x=t.left+t.width*xf,y=t.top+t.height*yf; ' +
-      'if(x<0 || y<0 || x>=innerWidth || y>=innerHeight) continue; ' +
+      'if(point) continue; const x=rect.left+rect.width*xf,y=rect.top+rect.height*yf; ' +
+      'if(!Number.isFinite(x) || !Number.isFinite(y) || x<0 || y<0 || x>=innerWidth || y>=innerHeight) continue; ' +
       'const hit=document.elementFromPoint(x,y); ' +
       'if(hit && t.contains(hit) && !hit.closest(blocked)) point={x,y}; } ' +
       'if(!point) throw new Error("No unobstructed titlebar point exists beyond the Tool Rail"); ' +
