@@ -698,6 +698,11 @@ describe('Prototype Canvas Phase 2 — real Chromium end-to-end', () => {
           'document.querySelector("[data-testid=main-prototype-interact-mode]")?.getAttribute("aria-pressed") === "true"',
           'Main Canvas Interact Mode',
         );
+        await waitFor(
+          browser,
+          'document.querySelector("[data-testid=prototype-canvas-panel]")?.classList.contains("is-source-interacting")',
+          'Prototype artboard releases pointer hits to the source Canvas',
+        );
       });
 
       // Opening Prototype Canvas can trigger the shared camera's CSS transform.
@@ -724,6 +729,11 @@ describe('Prototype Canvas Phase 2 — real Chromium end-to-end', () => {
           x, y,
           eventHandler: artboard.getAttribute('data-prototype-event-handler'),
           hitNodeId: hitNode?.getAttribute('data-node-id') ?? null,
+          prototypeInteractionClass: document.querySelector('[data-testid="prototype-canvas-panel"]')?.className ?? null,
+          hitTag: hit?.tagName ?? null,
+          hitClass: hit instanceof Element ? String(hit.className?.baseVal ?? hit.className ?? '') : null,
+          hitTestId: hit instanceof Element ? hit.getAttribute('data-testid') : null,
+          hitHtml: hit instanceof Element ? hit.outerHTML.slice(0, 220) : null,
         };
       })()`);
       expect(hoverPoint.eventHandler).toBe('connected');
@@ -905,7 +915,10 @@ describe('Prototype Canvas Phase 2 — real Chromium end-to-end', () => {
         + 'if (!button) throw new Error("Transition midpoint triangle is missing.");'
         + 'const rect = button.getBoundingClientRect();'
         + 'const x = rect.left + rect.width / 2, y = rect.top + rect.height / 2;'
-        + 'return { x, y, receivesMouse: document.elementFromPoint(x, y)?.closest("button") === button, '
+        + 'const hit = document.elementFromPoint(x, y); '
+        + 'return { x, y, receivesMouse: hit?.closest("button") === button, '
+        + 'hitTag: hit?.tagName ?? null, hitClass: hit instanceof Element ? String(hit.className?.baseVal ?? hit.className ?? "") : null, '
+        + 'hitTestId: hit instanceof Element ? hit.getAttribute("data-testid") : null, hitHtml: hit instanceof Element ? hit.outerHTML.slice(0, 220) : null, '
         + 'pointerEvents: getComputedStyle(button).pointerEvents, tagName: button.tagName, '
         + 'tabIndex: button.tabIndex, ariaLabel: button.getAttribute("aria-label") };'
         + '})()');

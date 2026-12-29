@@ -253,7 +253,7 @@ async function assertPrototypeToggleKeepsArtboardAnchor(browser, workspace) {
   const checkbox = portalSelector + ' [data-testid="prototype-canvas-toggle"]';
   await waitFor(browser, '!!document.querySelector(' + JSON.stringify(checkbox) + ')', workspace + ' portal toggle mounted');
 
-  await browser.click(toggle);
+  await browser.click(toggle, { preserveViewportPosition: true });
   await waitFor(browser, '!!document.querySelector("[data-testid=prototype-canvas-panel]")', workspace + ' Prototype Canvas open');
   await assertPrototypeOverlayUsesPortalLayer(browser, workspace);
   await waitForStableArtboardCenter(browser, workspace, initial, workspace + ' artboard anchor after opening Prototype Canvas');
@@ -1661,8 +1661,10 @@ describe('Prototype Canvas Phase 1 render gate and state freeze (Chromium)', () 
         const trigger = factory.createRectNode();
         trigger.id = 'component-trigger';
         trigger.name = 'Component Trigger';
-        trigger.x = 80;
-        trigger.y = 80;
+        // Keep the sample node clear of the Prototype workspace toggle in the
+        // Component Canvas header so the test exercises the Canvas hit target.
+        trigger.x = 420;
+        trigger.y = 160;
         trigger.width = 64;
         trigger.height = 48;
         const drawer = factory.createFrameNode(80, 150, 260, 210, { name: 'Component Drawer' });
