@@ -625,13 +625,9 @@
 .prototype-floating-inspector button {
   pointer-events: auto !important;
 }
-/* The state Inspector is a first-class floating control in Edit Mode. Keep its
-   own hit surface above the source Canvas while the surrounding overlay remains
-   transparent, so the Canvas keeps receiving input everywhere else. */
-.prototype-canvas-overlay-host .prototype-canvas-panel.has-state-inspector:not(.is-source-interacting) > .prototype-floating-inspector {
-  z-index: 200 !important;
-  pointer-events: auto !important;
-}
+/* State and transition Inspectors are portaled as app-shell siblings so
+   floating Canvas windows cannot trap their hit targets in a lower stacking context.
+   They share the Prototype overlay layer and remain below side panels. */
 .prototype-canvas-overlay .prototype-graph-shell.is-shared-camera {
   z-index: 39;
 }
