@@ -114,12 +114,12 @@ async function seedActiveTargetInspectorProject(browser) {
       node.height = height;
       return node;
     };
-    const home = makeNode('nav-item-home', 'Home Item', 80, 90);
-    const search = makeNode('nav-item-search', 'Search Item', 190, 90);
-    const saved = makeNode('nav-item-saved', 'Saved Item', 300, 90);
-    const profile = makeNode('nav-item-profile', 'Profile Item', 410, 90);
-    const indicatorA = makeNode('nav-indicator-a', 'Indicator A', 80, 150, 24, 24);
-    const indicatorB = makeNode('nav-indicator-b', 'Indicator B', 80, 150, 24, 24);
+    const home = makeNode('nav-item-home', 'Home Item', 520, 90);
+    const search = makeNode('nav-item-search', 'Search Item', 630, 90);
+    const saved = makeNode('nav-item-saved', 'Saved Item', 740, 90);
+    const profile = makeNode('nav-item-profile', 'Profile Item', 850, 90);
+    const indicatorA = makeNode('nav-indicator-a', 'Indicator A', 520, 150, 24, 24);
+    const indicatorB = makeNode('nav-indicator-b', 'Indicator B', 520, 150, 24, 24);
     page.document.nodes = [home, search, saved, profile, indicatorA, indicatorB];
     const makeState = (id, name, layer, activeTargetNodeId, graphPosition) => ({
       id, name, layer, activeTargetNodeId,
