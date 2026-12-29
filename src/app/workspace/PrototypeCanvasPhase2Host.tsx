@@ -28,6 +28,8 @@ export interface PrototypeCanvasPhase2HostProps {
   editingComponentId?: string | null;
   sourceDocument?: FolioDocument | null;
   previewStateId?: string | null;
+  selectedNodeIds?: readonly string[];
+  onSelectNode?: (nodeId: string) => void;
   commandClient: MainCanvasCommandClient;
   onClose: () => void;
   onNotice: (message: string) => void;
@@ -45,6 +47,8 @@ export function PrototypeCanvasPhase2Host({
   editingComponentId,
   sourceDocument,
   previewStateId,
+  selectedNodeIds = [],
+  onSelectNode,
   commandClient,
   onClose,
   onNotice,
@@ -113,6 +117,8 @@ export function PrototypeCanvasPhase2Host({
             designTokens={project.designTokens}
             scope={owner.prototypeScope}
             previewStateId={previewStateId}
+            selectedNodeIds={selectedNodeIds}
+            onSelectNode={onSelectNode}
             sharedViewport={sharedViewport}
             onSharedViewportChange={onSharedViewportChange}
             uiMemory={graphUiMemory}
