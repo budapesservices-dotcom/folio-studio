@@ -825,3 +825,11 @@
 .prototype-canvas-panel.has-state-inspector .prototype-artboard-edge-controls .prototype-artboard-add {
   pointer-events: none !important;
 }
+
+/* Source-overlap previews are click-through, except for an inspector the user
+   explicitly opened. Match the important selector specificity so its controls
+   remain reachable without re-enabling the visual artboard underneath. */
+.prototype-canvas-artboard.is-source-overlap .prototype-floating-inspector,
+.prototype-canvas-artboard.is-source-overlap .prototype-floating-inspector * {
+  pointer-events: auto !important;
+}
