@@ -83,6 +83,7 @@ export function PrototypeCanvasPhase2Host({
   const [logicEdgeId, setLogicEdgeId] = useState<string | null>(null);
   const [logicProjectionSession, setLogicProjectionSession] = useState(0);
   const [logicPatchOverride, setLogicPatchOverride] = useState<{
+    projectId: string;
     scopeId: string;
     transitionId: string;
     patch: PrototypeCustomLogicPatch;
@@ -92,12 +93,13 @@ export function PrototypeCanvasPhase2Host({
     const currentOwner = scopeKind === 'component'
       ? currentProject.components.find((item) => item.id === ownerId)
       : currentProject.pages.find((item) => item.id === ownerId);
-    return currentOwner?.prototypeScope?.transitions[edgeId]?.customLogicPatch ?? null;
+    const patch = currentOwner?.prototypeScope?.transitions[edgeId]?.customLogicPatch ?? null;
+    return patch ? { projectId: currentProject.metadata.id, patch } : null;
   }, [commandClient, ownerId, project, scopeKind]);
   const openCustomLogic = useCallback((edgeId: string) => {
-    const latestPatch = readCurrentEdgePatch(edgeId);
-    setLogicPatchOverride(latestPatch
-      ? { scopeId, transitionId: edgeId, patch: latestPatch }
+    const latest = readCurrentEdgePatch(edgeId);
+    setLogicPatchOverride(latest
+      ? { projectId: latest.projectId, scopeId, transitionId: edgeId, patch: latest.patch }
       : null);
     setLogicProjectionSession((current) => current + 1);
     setLogicEdgeId(edgeId);
@@ -105,6 +107,7 @@ export function PrototypeCanvasPhase2Host({
   const logicEdge = logicEdgeId ? owner?.prototypeScope?.transitions[logicEdgeId] : undefined;
   const logicPatchOverrideMatches = Boolean(
     logicPatchOverride
+    && logicPatchOverride.projectId === project.metadata.id
     && logicPatchOverride.scopeId === scopeId
     && logicPatchOverride.transitionId === logicEdgeId,
   );
@@ -122,11 +125,16 @@ export function PrototypeCanvasPhase2Host({
       // The workspace host may still hold the previous project prop for this render.
       // Read the canonical store immediately so closing/reopening X-Ray never projects
       // a stale copy of the edge-owned Logic AST.
-      const latestPatch = readCurrentEdgePatch(edgeId) ?? patch;
-      setLogicPatchOverride({ scopeId, transitionId: edgeId, patch: latestPatch });
+      const latest = readCurrentEdgePatch(edgeId);
+      setLogicPatchOverride({
+        projectId: latest?.projectId ?? project.metadata.id,
+        scopeId,
+        transitionId: edgeId,
+        patch: latest?.patch ?? patch,
+      });
     }
     return result;
-  }, [commandClient, ownerId, readCurrentEdgePatch, scopeId, scopeKind]);
+  }, [commandClient, ownerId, project.metadata.id, readCurrentEdgePatch, scopeId, scopeKind]);
   const detachCustomLogic = useCallback((edgeId: string) => {
     const result = commandClient.updatePrototypeScope(
       scopeKind,
@@ -135,10 +143,12 @@ export function PrototypeCanvasPhase2Host({
       'Detach edge Custom Logic',
     );
     if (result.status === 'applied') {
-      setLogicPatchOverride((current) => current?.scopeId === scopeId && current.transitionId === edgeId ? null : current);
+      setLogicPatchOverride((current) => current?.projectId === project.metadata.id
+        && current.scopeId === scopeId
+        && current.transitionId === edgeId ? null : current);
     }
     return result;
-  }, [commandClient, ownerId, scopeId, scopeKind]);
+  }, [commandClient, ownerId, project.metadata.id, scopeId, scopeKind]);
   const nodes = sourceCanvasDocument?.nodes.map((node) => ({
     id: node.id,
     name: node.name,
@@ -156,7 +166,7 @@ export function PrototypeCanvasPhase2Host({
   useEffect(() => {
     setLogicPatchOverride(null);
     setLogicEdgeId(null);
-  }, [scopeId]);
+  }, [project.metadata.id, scopeId]);
 
   useEffect(() => {
     if (!logicPatch && !logicPatchOverrideMatches) setLogicEdgeId(null);
@@ -213,7 +223,10 @@ export function PrototypeCanvasPhase2Host({
             commandClient={commandClient}
             onUpdate={(customLogicPatch) => updateCustomLogicPatch(logicEdgeId, customLogicPatch)}
             onDetach={() => detachCustomLogic(logicEdgeId)}
-            onClose={() => setLogicEdgeId(null)}
+            onClose={() => {
+              setLogicEdgeId(null);
+              setLogicPatchOverride(null);
+            }}
             onNotice={onNotice}
           />
         </Suspense>,
