@@ -547,7 +547,7 @@ async function assertStableArtboardCenterAcrossSidebars(browser, workspace) {
       sourceRect: source?.getBoundingClientRect().toJSON() ?? null,
       sourceZIndex: source ? getComputedStyle(source).zIndex : null,
     };
-  }`);
+  })()`);
   expect(stateInspectorHit.hitInsideInspector, JSON.stringify(stateInspectorHit)).toBe(true);
   await browser.click('[data-testid="prototype-state-inspector-close"]', { preserveViewportPosition: true });
   await waitFor(browser, '!document.querySelector("[data-testid=prototype-state-inspector]")', workspace + ' state Inspector closed');
