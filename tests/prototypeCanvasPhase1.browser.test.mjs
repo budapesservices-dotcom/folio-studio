@@ -2186,6 +2186,30 @@ describe('Prototype Canvas Phase 1 render gate and state freeze (Chromium)', () 
         'document.querySelector("[data-testid=main-prototype-interact-mode]")?.getAttribute("aria-pressed") === "true"',
         'enter Prototype Interact Mode',
       );
+      await waitFor(
+        browser,
+        'document.querySelector("[data-testid=prototype-canvas-panel]")?.classList.contains("is-source-interacting")',
+        'Prototype artboards yield pointer ownership to the runtime Canvas',
+      );
+      const interactionHitEvidence = await browser.evaluate(`() => {
+        const panel = document.querySelector('[data-testid="prototype-canvas-panel"]');
+        const board = panel?.querySelector('.prototype-canvas-artboard[data-source-overlap="true"]');
+        const titlebar = board?.querySelector('.prototype-artboard-titlebar');
+        const add = board?.querySelector('.prototype-artboard-add');
+        const surface = board?.querySelector('.prototype-artboard-surface');
+        return {
+          panelInteracting: panel?.classList.contains('is-source-interacting') ?? false,
+          titlebarPointerEvents: titlebar ? getComputedStyle(titlebar).pointerEvents : null,
+          plusPointerEvents: add ? getComputedStyle(add).pointerEvents : null,
+          surfacePointerEvents: surface ? getComputedStyle(surface).pointerEvents : null,
+        };
+      })()`);
+      expect(interactionHitEvidence).toEqual({
+        panelInteracting: true,
+        titlebarPointerEvents: 'none',
+        plusPointerEvents: 'none',
+        surfacePointerEvents: 'none',
+      });
       await clickPrototypeCanvasToggle(browser);
       await waitFor(
         browser,
