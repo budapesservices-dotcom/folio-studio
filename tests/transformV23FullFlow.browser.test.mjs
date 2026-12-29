@@ -873,9 +873,16 @@ describe('FOLIO V2.3 — Real Chromium Full Transform E2E (Composition Scale + C
           'Scale tool item inside Select ToolRail flyout',
         );
         await browser.click('[data-testid="tool-rack-item-scale"]');
+        await waitForCondition(
+          () => document.querySelector('[data-testid="studio-tool-rail"]')?.getAttribute('data-active-tool') === 'scale',
+          [],
+          'Scale tool committed to the Main Canvas ToolRail after lazy loading',
+          45000,
+        );
         await waitForSelector(
           'svg.artboard[data-workspace="main"] [data-resize-handle="se"].is-scale',
           'Scale Tool active on Main Canvas with SE scale handle on selected parent',
+          45000,
         );
 
         // 4. Locate real SE scale handle screen coordinates & compute exact 1:4 drag target via SVG screen CTM
