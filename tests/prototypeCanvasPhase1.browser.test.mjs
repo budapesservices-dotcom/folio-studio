@@ -431,7 +431,7 @@ async function assertStableArtboardCenterAcrossSidebars(browser, workspace) {
     await waitForStableArtboardCenter(browser, workspace, initial, workspace + ' artboard anchor after restoring ' + label);
   }
   if (inspectorWasVisible) {
-    await browser.evaluate(`() => document.querySelector('.inspector-header-toggle')?.click()`);
+    await browser.evaluate(`document.querySelector('.inspector-header-toggle')?.click()`);
     await waitFor(
       browser,
       '!!document.querySelector(".inspector-panel:not(.is-hidden)")',
@@ -782,7 +782,7 @@ describe('Prototype Canvas Phase 1 render gate and state freeze (Chromium)', () 
       await browser.click('[data-testid="prototype-dock-add"]', { preserveViewportPosition: true });
       console.info('[Prototype Dock quick-add input trace] ' + JSON.stringify(await browser.evaluate('window.__prototypeDockInputTrace ?? []')));
       await waitFor(browser, '!!document.querySelector(".prototype-dock-add-menu")', 'dock quick-add menu before Escape');
-      const dockMenuItems = await browser.evaluate(`() => Array.from(document.querySelectorAll('.prototype-dock-add-menu [role="menuitem"]')).map((item) => item.textContent?.trim())`);
+      const dockMenuItems = await browser.evaluate(`Array.from(document.querySelectorAll('.prototype-dock-add-menu [role="menuitem"]')).map((item) => item.textContent?.trim())`);
       expect(dockMenuItems).toEqual([
         'Saat Hover · Reversibel',
         'Saat Klik · Modifier',
@@ -1350,7 +1350,7 @@ describe('Prototype Canvas Phase 1 render gate and state freeze (Chromium)', () 
           visibleOverrides: source?.getAttribute('data-test-visible-override-ids') ?? null,
         };
       })()`);
-      await browser.evaluate(`() => {
+      await browser.evaluate(`(() => {
         const button = document.querySelector('[data-dock-testid="prototype-dock-state-open"]');
         const cards = button?.closest('.prototype-dock-cards');
         if (button && cards) {
@@ -1371,7 +1371,7 @@ describe('Prototype Canvas Phase 1 render gate and state freeze (Chromium)', () 
               }));
           }
         }
-      }`);
+      })()`);
       const openTitleEvidence = await browser.evaluate(`(() => {
         const button = document.querySelector('[data-dock-testid="prototype-dock-state-open"]');
         const rect = button?.getBoundingClientRect();
@@ -1789,7 +1789,7 @@ describe('Prototype Canvas Phase 1 render gate and state freeze (Chromium)', () 
       );
       await browser.evaluate('(() => { const button = document.querySelector("[aria-label=\\\"Open Component Rack\\\"]"); if (!button) throw new Error("Open Component Rack control missing"); button.click(); })()');
       await waitFor(browser, '!!document.querySelector(".component-rack-panel.is-open")', 'Component Rack open');
-      await browser.evaluate(`() => {
+      await browser.evaluate(`(() => {
         window.__prototypeEditMasterClicks = [];
         document.addEventListener('click', (event) => {
           const target = event.target instanceof Element ? event.target.closest('button[title="Edit Prototype Menu master"]') : null;
@@ -1799,7 +1799,7 @@ describe('Prototype Canvas Phase 1 render gate and state freeze (Chromium)', () 
             activeElement: document.activeElement?.getAttribute?.('title') ?? document.activeElement?.tagName ?? null,
           });
         }, true);
-      }`);
+      })()`);
       await browser.click('button[title="Edit Prototype Menu master"]');
       await waitFor(
         browser,
@@ -2007,7 +2007,7 @@ describe('Prototype Canvas Phase 1 render gate and state freeze (Chromium)', () 
           if (!rectangle) throw new Error('Rectangle tool is missing from Shape tools.');
           rectangle.click();
         })()`);
-        const geometry = await browser.evaluate(`() => {
+        const geometry = await browser.evaluate(`(() => {
           const svg = document.querySelector('.canvas-stage svg.artboard[data-workspace="main"]');
           if (!svg) throw new Error('Main Canvas SVG is missing.');
           const rect = svg.getBoundingClientRect();
@@ -2032,7 +2032,7 @@ describe('Prototype Canvas Phase 1 render gate and state freeze (Chromium)', () 
             y2: Math.min(rect.bottom - 8, point.y + Math.max(48, rect.height * 0.09)),
             count: svg.querySelectorAll('[data-node-id]').length,
           };
-        }`);
+        })()`);
         // Use the same complete CDP mouse sequence as ChromiumHarness.drag.
         await browser.send('Input.dispatchMouseEvent', {
           type: 'mouseMoved', x: geometry.x1, y: geometry.y1,
@@ -2064,7 +2064,7 @@ describe('Prototype Canvas Phase 1 render gate and state freeze (Chromium)', () 
         '!!document.querySelector("[data-testid=prototype-canvas-panel]") && document.querySelector(".prototype-canvas-artboard[data-source-overlap=true]")',
         'source-overlapping Prototype artboard',
       );
-      const hitEvidence = await browser.evaluate(`() => {
+      const hitEvidence = await browser.evaluate(`(() => {
         const source = document.querySelector('.canvas-stage svg.artboard[data-workspace="main"]');
         const rect = source?.getBoundingClientRect();
         if (!source || !rect) return { sourceFound: false, sourceOwnsHit: false, prototypeHit: false };
@@ -2087,7 +2087,7 @@ describe('Prototype Canvas Phase 1 render gate and state freeze (Chromium)', () 
           prototypeHit: Boolean(hit?.closest('.prototype-canvas-artboard-svg')),
           overlapPointerEvents: getComputedStyle(document.querySelector('.prototype-canvas-artboard[data-source-overlap=true]')).pointerEvents,
         };
-      }`);
+      })()`);
       expect(hitEvidence.sourceOwnsHit, JSON.stringify(hitEvidence)).toBe(true);
       expect(hitEvidence.prototypeHit).toBe(false);
       await drawRectangle('Prototype visible in Edit Mode');
@@ -2110,14 +2110,14 @@ describe('Prototype Canvas Phase 1 render gate and state freeze (Chromium)', () 
         'Main Canvas automatically restored to Edit Mode after hiding Prototype',
       );
       await drawRectangle('After Prototype is hidden from Interact Mode');
-      const finalState = await browser.evaluate(`() => {
+      const finalState = await browser.evaluate(`(() => {
         const svg = document.querySelector('svg.artboard[data-workspace="main"]');
         return {
           mode: svg?.getAttribute('data-prototype-mode') ?? null,
           toolSession: svg?.getAttribute('data-tool-session-kind') ?? null,
           pointerCaptured: svg?.getAttribute('data-pointer-captured') ?? null,
         };
-      }`);
+      })()`);
       expect(finalState).toEqual({ mode: 'edit', toolSession: 'idle', pointerCaptured: 'false' });
     } finally {
       await browser?.close();

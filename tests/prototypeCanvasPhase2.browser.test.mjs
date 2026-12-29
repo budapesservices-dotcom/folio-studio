@@ -1111,12 +1111,12 @@ describe('Prototype Canvas Phase 2 — real Chromium end-to-end', () => {
         'promote Open state from the persistent Dock',
       );
       const inspectorSettingsSelector = '[data-testid="prototype-dock-state-settings-open"]';
-      const inspectorCardPoint = await browser.evaluate(`() => {
+      const inspectorCardPoint = await browser.evaluate(`(() => {
         const card = document.querySelector('[data-testid="prototype-dock-state-card-open"]');
         const rect = card?.getBoundingClientRect();
         if (!rect) throw new Error('Open Dock card is missing.');
         return { x: rect.left + rect.width / 2, y: rect.top + rect.height / 2 };
-      }`);
+      })()`);
       await browser.send('Input.dispatchMouseEvent', { type: 'mouseMoved', ...inspectorCardPoint });
       await waitFor(
         browser,
