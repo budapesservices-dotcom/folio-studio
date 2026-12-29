@@ -54,13 +54,13 @@ async function hidePropertiesInspector(browser) {
 }
 
 async function hideLayersSidebar(browser) {
-  await browser.evaluate(`() => {
+  await browser.evaluate(`(() => {
     const panel = document.querySelector('.layers-panel');
     const button = document.querySelector('.global-panel-toggle[aria-label="Show or hide Layers sidebar"]');
     if (panel && !panel.classList.contains('is-hidden') && button instanceof HTMLButtonElement) {
       button.click();
     }
-  }`);
+  })()`);
   await waitFor(
     browser,
     '!document.querySelector(".layers-panel:not(.is-hidden)")',
