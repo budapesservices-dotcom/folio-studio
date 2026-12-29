@@ -952,7 +952,7 @@ describe('FOLIO V2.3 — Real Chromium Full Transform E2E (Composition Scale + C
               : null,
             trace: window.__folioScaleSelectionTrace ?? [],
             scriptResources: performance.getEntriesByType('resource')
-              .filter((entry) => /\.js(?:\?|$)/.test(entry.name))
+              .filter((entry) => entry.name.split('?')[0].endsWith('.js'))
               .slice(-20)
               .map((entry) => ({ name: entry.name, duration: entry.duration, transferSize: entry.transferSize })),
           }))()`);
