@@ -330,7 +330,7 @@ describe('Curvature Tool — real Chromium Main and Component Canvas', () => {
       await waitFor(browser, 'Boolean(document.querySelector(".component-rack-panel.is-open"))', 'Component Rack opened');
       await waitFor(
         browser,
-        \`(() => {
+        `(() => {
           const panel = document.querySelector('.component-rack-panel.is-open');
           const button = panel?.querySelector('[data-testid="component-rack-new-btn"]');
           if (!panel || !button) return false;
@@ -341,7 +341,7 @@ describe('Curvature Tool — real Chromium Main and Component Canvas', () => {
             && panelRect.top >= 0 && panelRect.top < innerHeight
             && rect.top >= 0 && rect.bottom <= innerHeight
             && rect.left >= 0 && rect.right <= innerWidth;
-        })()\`,
+        })()`,
         'Component Rack entrance animation completed with the New Component button visible',
       );
       await browser.click('[data-testid="component-rack-new-btn"]');

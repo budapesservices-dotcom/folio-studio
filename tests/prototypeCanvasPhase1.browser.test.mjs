@@ -141,17 +141,17 @@ async function dispatchInputValue(browser, selector, value, description) {
 }
 
 async function searchLayer(browser, query) {
-  await browser.evaluate(\`(() => {
+  await browser.evaluate(`(() => {
     const input = document.querySelector('.layer-search-input');
     if (!input) throw new Error('Layer Tree search input is missing');
     const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set;
-    setter.call(input, \${JSON.stringify(query)});
+    setter.call(input, ${JSON.stringify(query)});
     input.dispatchEvent(new InputEvent('input', {
       bubbles: true,
       inputType: 'insertText',
-      data: \${JSON.stringify(query)},
+      data: ${JSON.stringify(query)},
     }));
-  })()\`);
+  })()`);
   const selector = '[role="treeitem"][title^=' + JSON.stringify(query) + ']';
   await waitFor(
     browser,
@@ -162,8 +162,8 @@ async function searchLayer(browser, query) {
 
   // The virtualized target already exists in the overscan window. Use its
   // measured DOM position to scroll the real list, not an estimated row pitch.
-  await browser.evaluate(\`(() => {
-    const row = document.querySelector(\${JSON.stringify(selector)});
+  await browser.evaluate(`(() => {
+    const row = document.querySelector(${JSON.stringify(selector)});
     const list = row?.closest('.layer-list');
     if (!row || !list) throw new Error('Filtered Layer Tree row or scroll container is missing.');
     const rowRect = row.getBoundingClientRect();
@@ -177,12 +177,12 @@ async function searchLayer(browser, query) {
     const maxScroll = Math.max(0, list.scrollHeight - list.clientHeight);
     list.scrollTop = Math.max(0, Math.min(maxScroll, list.scrollTop + delta));
     list.dispatchEvent(new Event('scroll'));
-  })()\`);
+  })()`);
 
   await waitFor(
     browser,
-    \`(() => {
-      const row = document.querySelector(\${JSON.stringify(selector)});
+    `(() => {
+      const row = document.querySelector(${JSON.stringify(selector)});
       const list = row?.closest('.layer-list');
       if (!row || !list) return false;
       const rect = row.getBoundingClientRect();
@@ -191,7 +191,7 @@ async function searchLayer(browser, query) {
       const top = viewport.top + list.clientTop + (Number.parseFloat(style.paddingTop) || 0);
       const bottom = viewport.top + list.clientTop + list.clientHeight - (Number.parseFloat(style.paddingBottom) || 0);
       return rect.width > 0 && rect.height > 0 && rect.top >= top - 1 && rect.bottom <= bottom + 1;
-    })()\`,
+    })()`,
     query + ' row scrolled inside the visible Layer Tree list viewport',
   );
   return selector;

@@ -2038,8 +2038,8 @@ describe('Folio Merge Readiness browser QA regressions (WEB-01..WEB-14 + SVG)', 
         // Bring the intended object into the Canvas scroll viewport before
         // hit-testing. Native screen coordinates outside the viewport cannot
         // be dragged, even when the corresponding SVG node is mounted.
-        await browser.evaluate(\`(() => {
-          const id = \${JSON.stringify(nodeId)};
+        await browser.evaluate(`(() => {
+          const id = ${JSON.stringify(nodeId)};
           const element = Array.from(document.querySelectorAll('svg.artboard [data-node-id]'))
             .find((item) => item.getAttribute('data-node-id') === id);
           const svg = element?.ownerSVGElement ?? null;
@@ -2068,11 +2068,11 @@ describe('Folio Merge Readiness browser QA regressions (WEB-01..WEB-14 + SVG)', 
             ));
             scroll.dispatchEvent(new Event('scroll'));
           }
-        })()\`);
+        })()`);
         await waitUntil(
-          \`canvas node \${nodeId} is inside the visible scroll viewport\`,
-          () => browser.evaluate(\`(() => {
-            const id = \${JSON.stringify(nodeId)};
+          `canvas node ${nodeId} is inside the visible scroll viewport`,
+          () => browser.evaluate(`(() => {
+            const id = ${JSON.stringify(nodeId)};
             const element = Array.from(document.querySelectorAll('svg.artboard [data-node-id]'))
               .find((item) => item.getAttribute('data-node-id') === id);
             const svg = element?.ownerSVGElement ?? null;
@@ -2087,7 +2087,7 @@ describe('Folio Merge Readiness browser QA regressions (WEB-01..WEB-14 + SVG)', 
             return rect.width > 0 && rect.height > 0
               && rect.top >= top - 1 && rect.bottom <= bottom + 1
               && rect.left >= left - 1 && rect.right <= right + 1;
-          })()\`),
+          })()`),
           Boolean,
           3000,
         );
