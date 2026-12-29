@@ -350,6 +350,28 @@ export function PrototypeCanvasWorkspace({
     setSnapshotJob((current) => current?.stateId === stateId ? null : current);
   }, []);
 
+  const inspectorRightInset = (() => {
+    const shell = panelRef.current?.closest<HTMLElement>('.app-shell');
+    const scrollArea = shell?.querySelector<HTMLElement>(
+      `[data-window-id="${workspace === 'main' ? 'main-canvas' : 'component-canvas'}"] .canvas-scroll-area`,
+    );
+    const globalInspector = shell?.querySelector<HTMLElement>('.inspector-panel:not(.is-hidden)');
+    const scrollRect = scrollArea?.getBoundingClientRect();
+    const inspectorRect = globalInspector?.getBoundingClientRect();
+    const inspectorVisible = Boolean(
+      globalInspector
+      && getComputedStyle(globalInspector).display !== 'none'
+      && inspectorRect
+      && inspectorRect.width > 0,
+    );
+    const rightBoundary = Math.min(
+      window.innerWidth,
+      scrollRect?.right ?? window.innerWidth,
+      inspectorVisible ? inspectorRect!.left : window.innerWidth,
+    );
+    return Math.max(12, window.innerWidth - rightBoundary + 12);
+  })();
+
   const hasSourceBoard = Boolean(sourceBoard);
   const activeSnapshotCacheKey = activeStateId ? snapshotCacheKeys.get(activeStateId) : undefined;
   useEffect(() => {
@@ -1260,7 +1282,7 @@ export function PrototypeCanvasWorkspace({
           data-testid="prototype-state-inspector"
           style={{
             top: ((sourceBoard?.overlayTop ?? 0) + 48) + 'px',
-            right: Math.max(12, window.innerWidth - ((sourceBoard?.overlayLeft ?? 0) + (sourceBoard?.viewportWidth ?? window.innerWidth)) + 12) + 'px',
+            right: inspectorRightInset + 'px',
             zIndex: 319,
             maxHeight: Math.max(120, (sourceBoard?.viewportHeight ?? window.innerHeight) - 168) + 'px',
             pointerEvents: 'auto',
@@ -1564,7 +1586,7 @@ export function PrototypeCanvasWorkspace({
           data-testid="prototype-edge-inspector"
           style={{
             top: ((sourceBoard?.overlayTop ?? 0) + 48) + 'px',
-            right: Math.max(12, window.innerWidth - ((sourceBoard?.overlayLeft ?? 0) + (sourceBoard?.viewportWidth ?? window.innerWidth)) + 12) + 'px',
+            right: inspectorRightInset + 'px',
             zIndex: 319,
             maxHeight: Math.max(120, (sourceBoard?.viewportHeight ?? window.innerHeight) - 168) + 'px',
             pointerEvents: 'auto',
