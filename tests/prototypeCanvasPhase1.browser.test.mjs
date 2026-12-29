@@ -152,7 +152,7 @@ async function searchLayer(browser, query) {
       if (!(toggle instanceof HTMLButtonElement)) throw new Error('Layers sidebar toggle is missing');
       toggle.click();
     }
-  }`);
+  })()`);
   await waitFor(
     browser,
     '!document.querySelector(".layers-panel")?.classList.contains("is-hidden")',
