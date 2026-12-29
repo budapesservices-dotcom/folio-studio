@@ -2191,7 +2191,7 @@ describe('Prototype Canvas Phase 1 render gate and state freeze (Chromium)', () 
         'document.querySelector("[data-testid=prototype-canvas-panel]")?.classList.contains("is-source-interacting")',
         'Prototype artboards yield pointer ownership to the runtime Canvas',
       );
-      const interactionHitEvidence = await browser.evaluate(`() => {
+      const interactionHitEvidence = await browser.evaluate(`(() => {
         const panel = document.querySelector('[data-testid="prototype-canvas-panel"]');
         const board = panel?.querySelector('.prototype-canvas-artboard[data-source-overlap="true"]');
         const titlebar = board?.querySelector('.prototype-artboard-titlebar');
