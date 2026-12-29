@@ -172,7 +172,7 @@ async function seedMainCanvasActions(browser) {
           layer: 'base',
           propertyOverrides: {},
           addedNodeIds: [],
-          graphPosition: { x: 0, y: 0 },,
+          graphPosition: { x: 0, y: 0 },
         },
         hovered: {
           id: 'hovered',
@@ -268,7 +268,7 @@ async function seedCustomLogicProject(browser) {
           layer: 'base',
           propertyOverrides: {},
           addedNodeIds: [],
-          graphPosition: { x: 0, y: 0 },,
+          graphPosition: { x: 0, y: 0 },
         },
         open: {
           id: 'open',
@@ -367,7 +367,7 @@ async function seedComponentInstanceScrollProject(browser) {
             layer: 'base',
             propertyOverrides: {},
             addedNodeIds: [],
-            graphPosition: { x: 0, y: 0 },,
+            graphPosition: { x: 0, y: 0 },
           },
           'after-scroll': {
             id: 'after-scroll',
@@ -427,7 +427,7 @@ async function seedComponentInstanceScrollProject(browser) {
           layer: 'base',
           propertyOverrides: {},
           addedNodeIds: [],
-          graphPosition: { x: 0, y: 0 },,
+          graphPosition: { x: 0, y: 0 },
         },
       },
       transitions: {},
