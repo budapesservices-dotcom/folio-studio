@@ -41,7 +41,7 @@ async function waitFor(browser, expression, description, timeout = 30000) {
 }
 
 async function clickPrototypeCanvasToggle(browser) {
-  await browser.evaluate(`() => {
+  await browser.evaluate(`(() => {
     const label = document.querySelector('[data-testid="prototype-canvas-workspace-checkbox"]');
     if (!(label instanceof HTMLLabelElement)) {
       throw new Error('Prototype Canvas workspace toggle label is missing.');
@@ -49,7 +49,7 @@ async function clickPrototypeCanvasToggle(browser) {
     // Activate the visible label surface; native label activation toggles its
     // checkbox and emits the same input/change events as a pointer click.
     label.click();
-  }`);
+  })()`);
 }
 
 async function dispatchInputValue(browser, selector, value, description) {
@@ -339,12 +339,12 @@ async function assertStableArtboardCenterAcrossSidebars(browser, workspace) {
     'document.querySelector(".prototype-canvas-artboard.is-selected")?.getAttribute("data-state-id") ?? null',
   );
   expect(activeStateId, workspace + ' active Prototype artboard').toBeTruthy();
-  const settingsHoverPoint = await browser.evaluate(`() => {
+  const settingsHoverPoint = await browser.evaluate(`(() => {
     const card = document.querySelector('[data-testid="prototype-dock-state-card-${activeStateId}"]');
     const rect = card?.getBoundingClientRect();
     if (!rect) throw new Error('Active Prototype Dock card is missing.');
     return { x: rect.left + rect.width / 2, y: rect.top + rect.height / 2 };
-  }`);
+  })()`);
   await browser.send('Input.dispatchMouseEvent', { type: 'mouseMoved', ...settingsHoverPoint });
   await waitFor(
     browser,
@@ -1402,11 +1402,11 @@ describe('Prototype Canvas Phase 1 render gate and state freeze (Chromium)', () 
         'document.querySelector("[data-testid=prototype-canvas-panel]")?.classList.contains("is-source-interacting")',
         'Prototype projection yields hit testing to the source Canvas in Interact Mode',
       );
-      await browser.evaluate(`() => {
+      await browser.evaluate(`(() => {
         const layers = document.querySelector('.layers-panel');
         const toggle = document.querySelector('.global-panel-toggle[aria-label="Show or hide Layers sidebar"]');
         if (layers && !layers.classList.contains('is-hidden')) toggle?.click();
-      }`);
+      })()`);
       await waitFor(
         browser,
         'document.querySelector(".layers-panel")?.classList.contains("is-hidden") === true',

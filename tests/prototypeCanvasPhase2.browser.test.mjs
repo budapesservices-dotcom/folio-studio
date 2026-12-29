@@ -599,11 +599,11 @@ describe('Prototype Canvas Phase 2 — real Chromium end-to-end', () => {
         'document.querySelector("[data-testid=prototype-edge-inspector]") && document.querySelector("[data-testid=prototype-custom-logic-badge]") === null',
         'midpoint triangle opens the newly connected transition inspector',
       );
-      const triggerValue = await browser.evaluate(`() => {
+      const triggerValue = await browser.evaluate(`(() => {
         const fields = Array.from(document.querySelectorAll('[data-testid="prototype-edge-inspector"] .prototype-field'));
         const triggerField = fields.find((field) => field.querySelector('span')?.textContent?.trim() === 'Trigger');
         return triggerField?.querySelector('select')?.value ?? null;
-      }`);
+      })()`);
       expect(triggerValue).toBe('click');
 
 
