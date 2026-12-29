@@ -1052,17 +1052,16 @@ describe('Prototype Canvas Phase 2 — real Chromium end-to-end', () => {
       await waitFor(browser, '!!document.querySelector("[data-testid=prototype-edge-inspector]")', 'return to the editable Prototype Edge inspector');
 
       await browser.evaluate(`(() => {
-        const trigger = document.querySelector('[data-testid=prototype-edge-inspector] select');
-        if (!trigger) throw new Error('Prototype edge trigger control is missing.');
+        const trigger = document.querySelector('[data-testid="prototype-edge-trigger-type"]');
+        if (!(trigger instanceof HTMLSelectElement)) throw new Error('Prototype edge trigger control is missing.');
         const setValue = Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, 'value')?.set;
         if (!setValue) throw new Error('Native select value setter is unavailable.');
         setValue.call(trigger, 'doubleClick');
-        trigger.dispatchEvent(new Event('input', { bubbles: true }));
         trigger.dispatchEvent(new Event('change', { bubbles: true }));
       })()`);
       await waitFor(
         browser,
-        'document.querySelector("[data-testid=prototype-edge-inspector] select")?.value === "doubleClick"',
+        'document.querySelector("[data-testid=prototype-edge-trigger-type]")?.value === "doubleClick"',
         'double-click trigger update to reach the selected Prototype edge',
       );
       await browser.evaluate(`(() => {
@@ -1076,7 +1075,7 @@ describe('Prototype Canvas Phase 2 — real Chromium end-to-end', () => {
       })()`);
       await waitFor(
         browser,
-        'document.querySelector("[data-testid=prototype-edge-inspector] select")?.value === "doubleClick" && document.querySelector("[data-testid=prototype-edge-inspector] input[type=number]")?.value === "640"',
+        'document.querySelector("[data-testid=prototype-edge-trigger-type]")?.value === "doubleClick" && document.querySelector("[data-testid=prototype-edge-inspector] input[type=number]")?.value === "640"',
         'trigger and motion updates to reach the selected Prototype edge',
       );
 
