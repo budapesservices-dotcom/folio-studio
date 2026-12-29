@@ -1139,13 +1139,61 @@ describe('Prototype Canvas Phase 1 render gate and state freeze (Chromium)', () 
           width: rect.width, height: rect.height,
           centerX: rect.left + rect.width / 2, centerY: rect.top + rect.height / 2,
         } : null;
+        const world = document.querySelector('.prototype-graph-world');
+        const graphShell = document.querySelector('.prototype-graph-shell');
+        const panel = stage?.closest('.prototype-canvas-panel');
+        const overlayHost = document.querySelector('.prototype-canvas-overlay-host');
+        const appShell = document.querySelector('.app-shell');
+        const canvasStage = document.querySelector('.canvas-stage');
+        const sourceCard = document.querySelector('[data-prototype-connect-source]')?.closest('.prototype-graph-state');
+        const targetCard = document.querySelector('[data-prototype-connect-target]')?.closest('.prototype-graph-state');
+        const describeElement = (element) => {
+          if (!element) return null;
+          const style = getComputedStyle(element);
+          return {
+            rect: describe(element.getBoundingClientRect()),
+            tag: element.tagName,
+            className: typeof element.className === 'string' ? element.className : element.className?.baseVal ?? '',
+            position: style.position,
+            zIndex: style.zIndex,
+            left: style.left,
+            top: style.top,
+            right: style.right,
+            bottom: style.bottom,
+            display: style.display,
+            justifyContent: style.justifyContent,
+            alignItems: style.alignItems,
+            transform: style.transform,
+            transformOrigin: style.transformOrigin,
+            overflow: style.overflow,
+            overflowX: style.overflowX,
+            overflowY: style.overflowY,
+            pointerEvents: style.pointerEvents,
+            isolation: style.isolation,
+            offsetParent: element.offsetParent
+              ? { tag: element.offsetParent.tagName, className: element.offsetParent.className ?? '' }
+              : null,
+          };
+        };
         return {
           sourceInside: centerInside(source),
           targetInside: centerInside(target),
           stage: describe(stage),
           source: describe(source),
           target: describe(target),
+          sourceCard: describeElement(sourceCard),
+          targetCard: describeElement(targetCard),
+          world: describeElement(world),
+          graphShell: describeElement(graphShell),
+          stageStyle: describeElement(stage),
+          panel: describeElement(panel),
+          overlayHost: describeElement(overlayHost),
+          appShell: describeElement(appShell),
+          canvasStage: describeElement(canvasStage),
+          canvasStageTransform: canvasStage ? getComputedStyle(canvasStage).transform : null,
           zoom: document.querySelector('.prototype-graph-tools > div > span')?.textContent ?? null,
+          devicePixelRatio: window.devicePixelRatio,
+          viewport: { width: innerWidth, height: innerHeight },
         };
       })()`);
       expect(
