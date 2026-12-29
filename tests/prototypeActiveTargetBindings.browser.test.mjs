@@ -53,6 +53,21 @@ async function hidePropertiesInspector(browser) {
   );
 }
 
+async function ensurePrototypeDockExpanded(browser) {
+  await waitFor(browser, '!!document.querySelector("[data-testid=prototype-floating-dock]")', 'Prototype State Dock mount');
+  const dockState = await browser.evaluate(
+    'document.querySelector("[data-testid=prototype-floating-dock]")?.getAttribute("data-dock-state") ?? null',
+  );
+  if (dockState === 'resting') {
+    await browser.click('[data-testid="prototype-dock-expand"]', { preserveViewportPosition: true });
+  }
+  await waitFor(
+    browser,
+    'document.querySelector("[data-testid=prototype-floating-dock]")?.getAttribute("data-dock-state") === "expanded"',
+    'Prototype State Dock expanded',
+  );
+}
+
 async function createBrowserFixture(prefix) {
   const vite = await startViteApp();
   let browser;
@@ -166,12 +181,7 @@ describe('Prototype Active Target Inspector — real Chromium', () => {
       await hidePropertiesInspector(browser);
       await browser.click('[data-testid="prototype-canvas-toggle"]');
       await waitFor(browser, '!!document.querySelector("[data-testid=prototype-artboard-title-alpha]")', 'Prototype Canvas and Alpha artboard');
-      await browser.click('[data-testid="prototype-dock-expand"]', { preserveViewportPosition: true });
-      await waitFor(
-        browser,
-        'document.querySelector("[data-testid=prototype-floating-dock]")?.getAttribute("data-dock-state") === "expanded"',
-        'Prototype State Dock expanded before choosing Alpha',
-      );
+      await ensurePrototypeDockExpanded(browser);
       await browser.click('[data-testid="prototype-dock-state-card-alpha"]', { preserveViewportPosition: true });
       await waitFor(
         browser,
