@@ -453,7 +453,7 @@ async function launchChromiumAttempt(targetUrl, options, attemptNumber) {
             'throw new Error("Position-preserving click target is not fully visible: " + ' + JSON.stringify(selector) + '); ' +
             'const p = { x: rect.left + rect.width / 2, y: rect.top + rect.height / 2 }; ' +
             'const hit = document.elementFromPoint(p.x, p.y); ' +
-            'if (!hit || !(hit === element || element.contains(hit))) throw new Error("Position-preserving click target is occluded by: " + (hit?.outerHTML?.slice(0, 180) || "nothing")); ' +
+            'if (!hit || !(hit === element || element.contains(hit))) { const describe = (node) => { if (!(node instanceof Element)) return null; const s = getComputedStyle(node); const r = node.getBoundingClientRect(); return { tag: node.tagName, id: node.id, className: typeof node.className === "string" ? node.className : node.className?.baseVal ?? "", testId: node.getAttribute("data-testid"), windowId: node.getAttribute("data-window-id"), rect: r.toJSON(), position: s.position, zIndex: s.zIndex, pointerEvents: s.pointerEvents, overflow: s.overflow, transform: s.transform, opacity: s.opacity, isolation: s.isolation }; }; const stack = document.elementsFromPoint(p.x, p.y).slice(0, 10).map(describe); const ancestors = []; for (let node = element; node && ancestors.length < 12; node = node.parentElement) ancestors.push(describe(node)); throw new Error("Position-preserving click target is occluded: " + JSON.stringify({ selector: ${JSON.stringify(selector)}, point: p, target: describe(element), hitStack: stack, targetAncestors: ancestors })); } ' +
             'return p; })()',
         );
       } else if (options.waitForStableClick) {
@@ -555,6 +555,30 @@ async function launchChromiumAttempt(targetUrl, options, attemptNumber) {
                   ? `${hit.tagName.toLowerCase()}.${typeof hit.className === 'string' ? hit.className.trim().replace(/\\s+/g, '.') : ''} [z=${getComputedStyle(hit).zIndex}] ${hit.outerHTML.slice(0, 220)}`
                   : 'no element';
                 const blockerRect = hit instanceof Element ? hit.getBoundingClientRect().toJSON() : null;
+                const describeElement = (node) => {
+                  if (!(node instanceof Element)) return null;
+                  const style = getComputedStyle(node);
+                  return {
+                    tag: node.tagName,
+                    id: node.id,
+                    className: typeof node.className === 'string' ? node.className : node.className?.baseVal ?? '',
+                    testId: node.getAttribute('data-testid'),
+                    windowId: node.getAttribute('data-window-id'),
+                    rect: node.getBoundingClientRect().toJSON(),
+                    position: style.position,
+                    zIndex: style.zIndex,
+                    pointerEvents: style.pointerEvents,
+                    overflow: style.overflow,
+                    transform: style.transform,
+                    opacity: style.opacity,
+                    isolation: style.isolation,
+                  };
+                };
+                const hitStack = document.elementsFromPoint(pt.x, pt.y).slice(0, 10).map(describeElement);
+                const targetAncestors = [];
+                for (let ancestor = element; ancestor && targetAncestors.length < 12; ancestor = ancestor.parentElement) {
+                  targetAncestors.push(describeElement(ancestor));
+                }
                 const rack = document.querySelector('.component-rack-panel');
                 const list = element.closest('.component-rack-list');
                 const scrollDiagnostics = {
@@ -572,7 +596,7 @@ async function launchChromiumAttempt(targetUrl, options, attemptNumber) {
                 reject(new Error(
                   `Click target occluded: ${targetSelector}; targetRect=${JSON.stringify(rect)}; ` +
                   `blockerRect=${JSON.stringify(blockerRect)}; viewport=${innerWidth}x${innerHeight}; ` +
-                  `scrollDiagnostics=${JSON.stringify(scrollDiagnostics)}; blocker: ${blocker}`,
+                  `scrollDiagnostics=${JSON.stringify(scrollDiagnostics)}; hitTest=${JSON.stringify({ point: pt, hitStack, targetAncestors })}; blocker: ${blocker}`,
                 ));
                 return;
               }
@@ -594,7 +618,7 @@ async function launchChromiumAttempt(targetUrl, options, attemptNumber) {
             'if (right <= left || bottom <= top) throw new Error("Click target outside viewport"); ' +
             'const p = { x: left + (right - left) / 2, y: top + (bottom - top) / 2 }; ' +
             'const hit = document.elementFromPoint(p.x, p.y); ' +
-            'if (!hit || !(hit === element || element.contains(hit))) throw new Error("Click target occluded by: " + (hit?.outerHTML?.slice(0, 160) || "nothing")); ' +
+            'if (!hit || !(hit === element || element.contains(hit))) { const describe = (node) => { if (!(node instanceof Element)) return null; const s = getComputedStyle(node); const r = node.getBoundingClientRect(); return { tag: node.tagName, id: node.id, className: typeof node.className === "string" ? node.className : node.className?.baseVal ?? "", testId: node.getAttribute("data-testid"), windowId: node.getAttribute("data-window-id"), rect: r.toJSON(), position: s.position, zIndex: s.zIndex, pointerEvents: s.pointerEvents, overflow: s.overflow, transform: s.transform, opacity: s.opacity, isolation: s.isolation }; }; const stack = document.elementsFromPoint(p.x, p.y).slice(0, 10).map(describe); const ancestors = []; for (let node = element; node && ancestors.length < 12; node = node.parentElement) ancestors.push(describe(node)); throw new Error("Click target occluded: " + JSON.stringify({ selector: ${JSON.stringify(selector)}, point: p, target: describe(element), hitStack: stack, targetAncestors: ancestors })); } ' +
             'return p; })()',
         );
       }
