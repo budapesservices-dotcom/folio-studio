@@ -172,17 +172,15 @@ describe('Prototype Active Target Inspector — real Chromium', () => {
         'document.querySelector(".prototype-canvas-artboard[data-state-id=alpha]")?.classList.contains("is-selected")',
         'Alpha state promoted from the Dock without depending on its offscreen titlebar',
       );
-      await browser.click('.prototype-canvas-artboard[data-state-id="alpha"] [data-node-id="nav-item-home"]', { preserveViewportPosition: true });
+      // The source-overlapping artboard is a visual mirror and intentionally click-through.
+      // Use the native Main Canvas layer as the real pointer target.
+      await browser.click('.main-canvas-window .canvas-stage svg.artboard[data-workspace="main"] [data-node-id="nav-item-home"]', { preserveViewportPosition: true });
       await waitFor(
         browser,
         'document.querySelector(".layer-row.selected")?.getAttribute("title")?.includes("Home Item")',
         'Prototype artboard selection is reflected in Layers',
       );
-      await browser.evaluate(`(() => {
-        const button = document.querySelector('[data-testid="prototype-dock-state-settings-alpha"]');
-        if (!(button instanceof HTMLButtonElement)) throw new Error('Alpha Dock settings control is missing.');
-        button.click();
-      })()`);
+      await browser.click('[data-testid="prototype-artboard-inspector-toggle-alpha"]');
       await waitFor(browser, '!!document.querySelector("[data-testid=prototype-state-inspector]")', 'State Inspector mount');
 
       await browser.evaluate(`(() => {
@@ -212,7 +210,7 @@ describe('Prototype Active Target Inspector — real Chromium', () => {
       await waitFor(browser,
         'document.querySelector("[data-testid=prototype-follow-axis]")?.value === "x"',
         'apply Underline preset');
-      await browser.evaluate(`() => {
+      await browser.evaluate(`(() => {
         const setSelect = (selector, value) => {
           const element = document.querySelector(selector);
           if (!element) throw new Error('Missing Inspector field: ' + selector);
@@ -222,7 +220,9 @@ describe('Prototype Active Target Inspector — real Chromium', () => {
         setSelect('[data-testid="prototype-active-binding-item"]', 'nav-item-saved');
         setSelect('[data-testid="prototype-active-binding-state"]', 'gamma');
         setSelect('[data-testid="prototype-active-binding-trigger"]', 'click');
-        document.querySelector('[data-testid="prototype-active-binding-add"]').click();
+        const add = document.querySelector('[data-testid="prototype-active-binding-add"]');
+        if (!(add instanceof HTMLButtonElement)) throw new Error('Add Active Target binding control is missing.');
+        add.click();
       })()`);
       await waitFor(browser,
         'document.querySelector("[data-testid=prototype-follow-axis]")?.value === "x" && document.querySelector("[data-testid=prototype-follow-enabled]")?.checked === true',
