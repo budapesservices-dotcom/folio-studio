@@ -80,7 +80,7 @@
 
 
 /* Prototype artboards share the Canvas camera; the State Dock is app-shell chrome. */
-.prototype-canvas-overlay-host{position:absolute;inset:0;z-index:28;pointer-events:none}
+.prototype-canvas-overlay-host{position:absolute;inset:0;z-index:319;pointer-events:none}
 .prototype-canvas-overlay-host>.prototype-canvas-loading{position:absolute;top:8px;left:12px;z-index:32;padding:7px 10px;border:1px solid var(--panel-border,rgba(255,255,255,.16));border-radius:7px;background:var(--panel-bg,#17191f);color:var(--panel-fg,#f3f4f6);pointer-events:auto}
 .prototype-canvas-header{position:absolute;top:8px;left:10px;z-index:32;display:flex;align-items:center;gap:9px;justify-content:flex-start;width:auto;max-width:42%;min-height:28px;padding:5px 9px;border:1px solid var(--panel-border,rgba(255,255,255,.18));border-radius:8px;background:rgba(23,25,31,.94);box-shadow:0 4px 14px rgba(0,0,0,.28);pointer-events:auto;backdrop-filter:blur(8px)}
 .prototype-canvas-header>div{display:flex;align-items:center;gap:8px;min-width:0}
