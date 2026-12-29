@@ -654,7 +654,15 @@ async function runAppAcceptance(browser) {
       '(() => { const w=document.querySelector("[data-window-id=component-canvas]"); ' +
       'const t=w?.querySelector(".workspace-toolbar-draggable"); ' +
       'if(!w || !t) throw new Error("Floating Component Canvas titlebar is missing"); ' +
-      'const r=t.getBoundingClientRect(); return {x:r.left+Math.min(90,r.width/3),y:r.top+r.height/2}; })()',
+      'const blocked="button,a,input,select,textarea,[role=button],[contenteditable=true],[data-window-no-drag]"; ' +
+      'let point=null; ' +
+      'for(const yf of [0.35,0.5,0.65]) for(const xf of [0.94,0.88,0.82,0.76,0.68,0.55,0.4]) { ' +
+      'if(point) continue; const x=t.left+t.width*xf,y=t.top+t.height*yf; ' +
+      'if(x<0 || y<0 || x>=innerWidth || y>=innerHeight) continue; ' +
+      'const hit=document.elementFromPoint(x,y); ' +
+      'if(hit && t.contains(hit) && !hit.closest(blocked)) point={x,y}; } ' +
+      'if(!point) throw new Error("No unobstructed titlebar point exists beyond the Tool Rail"); ' +
+      'return point; })()',
     );
     await dispatchMouseDrag(clearRailDragStart, 80, 0);
     const clearRailPosition = await browser.evaluate(
