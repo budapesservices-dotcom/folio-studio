@@ -99,7 +99,11 @@ button:focus-visible, input:focus-visible, textarea:focus-visible { outline: 2px
 }
 
 .app-shell {
-  position: relative;
+  /* The editor is a viewport workspace, not a document-flow page. Keep the
+     Canvas windows and Prototype Dock anchored when descendants are revealed
+     or focused by browser-native scroll-into-view behavior. */
+  position: fixed;
+  inset: 0;
   display: grid;
   width: 100%;
   height: 100%;
