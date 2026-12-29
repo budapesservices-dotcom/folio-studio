@@ -408,6 +408,8 @@ export function WorkspaceApplicationView({ workspace }: WorkspaceApplicationView
           activePageId,
           activeEditorId: 'main',
           previewStateId: prototypeBridge.secondaryHostProps.prototypeCanvasPreviewStateId,
+          selectedNodeIds: state.selectedNodeIds,
+          onSelectNode: (nodeId) => mainCommandClient.selectNodes([nodeId], 'Select layer on Prototype artboard'),
           commandClient: mainCommandClient,
           onClose: prototypeBridge.toggleVisibility,
           onNotice: setNotice,
