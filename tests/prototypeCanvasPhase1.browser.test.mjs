@@ -582,7 +582,8 @@ function prototypeEventDiagnosticsExpression(workspace, nodeId) {
           labelHtml: label?.outerHTML.slice(0, 1800) ?? null,
           stateInspector: {
             activeState: document.querySelector('.prototype-state-inspector h3')?.textContent ?? null,
-            selectedNodeId: document.querySelector('.prototype-state-inspector select')?.value ?? null,
+            activeTargetNodeId: document.querySelector('[data-testid="prototype-active-target-node"]')?.value ?? null,
+            selectedNodeId: document.querySelector('[data-testid="prototype-delta-override-node"]')?.value ?? null,
             textInputValue: Array.from(document.querySelectorAll('.prototype-field')).find((field) =>
               field.querySelector('span')?.textContent === 'Text override',
             )?.querySelector('input')?.value ?? null,
@@ -1615,7 +1616,7 @@ describe('Prototype Canvas Phase 1 render gate and state freeze (Chromium)', () 
       expect(overlayEvidence.drawerBox.width).toBeGreaterThan(0);
       expect(overlayEvidence.navbarBox.width).toBeGreaterThan(0);
       await browser.evaluate(`(() => {
-        const select = document.querySelector('.prototype-state-inspector select');
+        const select = document.querySelector('[data-testid="prototype-delta-override-node"]');
         select.value = 'drawer-label';
         select.dispatchEvent(new Event('change', { bubbles: true }));
       })()`);
@@ -1637,7 +1638,7 @@ describe('Prototype Canvas Phase 1 render gate and state freeze (Chromium)', () 
         'edited label text rendered on the Prototype artboard',
       );
       await browser.evaluate(`(() => {
-        const select = document.querySelector('.prototype-state-inspector select');
+        const select = document.querySelector('[data-testid="prototype-delta-override-node"]');
         select.value = 'drawer-panel';
         select.dispatchEvent(new Event('change', { bubbles: true }));
       })()`);
