@@ -286,6 +286,7 @@ async function assertStableArtboardCenterAcrossSidebars(browser, workspace) {
       dockPortalIsAppShellChild: dock.parentElement === shell,
       prototypeOverlayPortalIsAppShellChild: overlayHost.parentElement === shell,
       prototypeOverlayInsideCanvasScrollArea: Boolean(overlayHost.closest('.canvas-scroll-area')),
+      prototypeOverlayZ: Number(getComputedStyle(overlayHost).zIndex),
       canvasZ: Number(getComputedStyle(canvas).zIndex),
       legacyStatusBarMounted: Boolean(document.querySelector('.statusbar')),
     };
@@ -297,7 +298,9 @@ async function assertStableArtboardCenterAcrossSidebars(browser, workspace) {
   expect(panelLayout.dockPortalIsAppShellChild).toBe(true);
   expect(panelLayout.prototypeOverlayPortalIsAppShellChild).toBe(true);
   expect(panelLayout.prototypeOverlayInsideCanvasScrollArea).toBe(false);
-  expect(panelLayout.dockZ).toBeGreaterThan(panelLayout.canvasZ);
+  expect(panelLayout.prototypeOverlayZ).toBeGreaterThan(panelLayout.canvasZ);
+  expect(panelLayout.prototypeOverlayZ).toBeLessThan(panelLayout.layersZ);
+  expect(panelLayout.dockZ).toBeGreaterThan(panelLayout.prototypeOverlayZ);
   expect(panelLayout.legacyStatusBarMounted).toBe(false);
 
   const dockInitial = await readArtboardCenter(browser, workspace);
@@ -318,6 +321,26 @@ async function assertStableArtboardCenterAcrossSidebars(browser, workspace) {
     workspace + ' dock expanded without changing canvas geometry',
   );
   await waitForStableArtboardCenter(browser, workspace, dockInitial, workspace + ' canvas geometry after dock expand');
+
+  const activeStateId = await browser.evaluate(
+    'document.querySelector(".prototype-canvas-artboard.is-selected")?.getAttribute("data-state-id") ?? null',
+  );
+  expect(activeStateId, workspace + ' active Prototype artboard').toBeTruthy();
+  await browser.click('[data-testid="prototype-artboard-inspector-toggle-' + activeStateId + '"]', { preserveViewportPosition: true });
+  await waitFor(browser, '!!document.querySelector("[data-testid=prototype-state-inspector]")', workspace + ' state Inspector open');
+  await waitForStableArtboardCenter(browser, workspace, dockInitial, workspace + ' canvas geometry after opening state Inspector');
+  await browser.click('[data-testid="prototype-state-inspector-close"]', { preserveViewportPosition: true });
+  await waitFor(browser, '!document.querySelector("[data-testid=prototype-state-inspector]")', workspace + ' state Inspector closed');
+  await waitForStableArtboardCenter(browser, workspace, dockInitial, workspace + ' canvas geometry after closing state Inspector');
+
+  await browser.click('[data-testid="prototype-dock-add"]', { preserveViewportPosition: true });
+  await waitFor(browser, '!!document.querySelector(".prototype-dock-add-menu")', workspace + ' Dock Graph menu');
+  await browser.click('[data-testid="prototype-flow-toggle"]', { preserveViewportPosition: true });
+  await waitFor(browser, '!!document.querySelector("[data-testid=prototype-state-graph]")', workspace + ' shared-camera Graph open');
+  await waitForStableArtboardCenter(browser, workspace, dockInitial, workspace + ' canvas geometry after opening Graph');
+  await browser.click('[data-testid="prototype-graph-return-to-dock"]', { preserveViewportPosition: true });
+  await waitFor(browser, '!document.querySelector("[data-testid=prototype-state-graph]")', workspace + ' Graph closed');
+  await waitForStableArtboardCenter(browser, workspace, dockInitial, workspace + ' canvas geometry after closing Graph');
 
   for (const [label, selector] of [
     ['Layers', '.global-panel-toggle[aria-label="Show or hide Layers sidebar"]'],
