@@ -405,7 +405,8 @@ export function PrototypeFloatingStateDock({
           </button>
           <label class="prototype-dock-reparent-label">
             Pindahkan ke…
-            <select aria-label={'Pindahkan ' + contextMenuState.name + ' ke parent'} value=""
+            <select disabled={contextMenuState.id === scope.initialStateId}
+              aria-label={'Pindahkan ' + contextMenuState.name + ' ke parent'} value=""
               onChange={(event) => {
                 const parentId = event.currentTarget.value;
                 if (parentId) onReparentState(contextMenuState.id, parentId);

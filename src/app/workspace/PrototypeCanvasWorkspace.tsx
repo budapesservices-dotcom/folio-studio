@@ -550,6 +550,13 @@ export function PrototypeCanvasWorkspace({
     return commandClient.executeTransaction(commands);
   }, [commandClient, ownerId, scopeId, scopeKind]);
 
+  useEffect(() => {
+    const activeBranchParentId = uiMemory.activeBranchParentId;
+    if (activeBranchParentId && !scope?.states[activeBranchParentId]) {
+      onUiMemoryChange({ activeBranchParentId: null });
+    }
+  }, [scope, uiMemory.activeBranchParentId, onUiMemoryChange]);
+
   const selectState = (stateId: string) => {
     // Selecting a state changes the graph focus, not the inspector visibility.
     // In Flow view, only the midpoint transition control may open an inspector.
@@ -1108,6 +1115,11 @@ export function PrototypeCanvasWorkspace({
             viewport={sharedViewport}
             sharedCamera
             onSelectState={selectState}
+            onEditState={(stateId) => {
+              selectState(stateId);
+              setShowFlowGraph(false);
+              onUiMemoryChange({ selectedStateId: stateId, selectedEdgeId: null, inspectorOpen: false });
+            }}
             onSelectEdge={(edgeId) => onUiMemoryChange({ selectedEdgeId: edgeId, inspectorOpen: true })}
             onViewportChange={onSharedViewportChange}
             onMoveState={(stateId, position) => {

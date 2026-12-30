@@ -14,6 +14,7 @@ interface PrototypeStateGraphProps {
   selectedEdgeId: string | null;
   viewport: PrototypeGraphViewport;
   onSelectState: (stateId: string) => void;
+  onEditState: (stateId: string) => void;
   onSelectEdge: (edgeId: string) => void;
   onViewportChange: (viewport: PrototypeGraphViewport) => void;
   onMoveState: (stateId: string, position: { x: number; y: number }) => void;
@@ -32,6 +33,7 @@ export default function PrototypeStateGraph({
   selectedEdgeId,
   viewport,
   onSelectState,
+  onEditState,
   onSelectEdge,
   onViewportChange,
   onMoveState,
@@ -555,7 +557,7 @@ export default function PrototypeStateGraph({
               <g key={edge.id} class="prototype-graph-edge-group">
                 <path
                   d={d}
-                  class={`prototype-graph-edge ${selectedEdgeId === edge.id ? 'is-selected' : ''}`}
+                  class={`prototype-graph-edge ${selectedEdgeId === edge.id ? 'is-selected' : ''} ${selectedStateId === edge.sourceStateId || selectedStateId === edge.targetStateId ? 'is-related' : ''}`}
                   markerEnd="url(#prototype-edge-arrow)"
                   data-testid="prototype-graph-edge-visual"
                   data-edge-visual-id={edge.id}
@@ -599,6 +601,7 @@ export default function PrototypeStateGraph({
                 data-testid="prototype-state-card"
                 style={{ left: point.x, top: point.y, width: CARD_WIDTH, height: CARD_HEIGHT }}
                 onClick={() => onSelectState(state.id)}
+                onDblClick={() => onEditState(state.id)}
               >
                 <button
                   type="button"
@@ -613,6 +616,11 @@ export default function PrototypeStateGraph({
                 <div class="prototype-graph-state-meta">
                   <span>{state.layer}</span>
                   <span>{Object.keys(state.propertyOverrides).length} overrides</span>
+                  <button type="button" class="prototype-graph-state-edit"
+                    aria-label={'Edit ' + state.name + ' on Active Canvas'}
+                    onClick={(event) => { event.stopPropagation(); onEditState(state.id); }}>
+                    Edit
+                  </button>
                 </div>
                 <button
                   type="button"

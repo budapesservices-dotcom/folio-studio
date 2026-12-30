@@ -335,10 +335,10 @@ function removePrototypeScopeStates(
     .filter((binding) => !removedStateIds.has(binding.targetStateId));
   let parentInheritance = scope.parentInheritance;
   if (parentInheritance?.stateMap) {
+    // Parent keys belong to the owning scope and may coincidentally share an
+    // ID with a removed child state; only local child IDs are removed here.
     const stateMap = Object.fromEntries(Object.entries(parentInheritance.stateMap)
-      .filter(([parentStateId, childStateId]) =>
-        !removedStateIds.has(parentStateId) && !removedStateIds.has(childStateId),
-      ));
+      .filter(([, childStateId]) => !removedStateIds.has(childStateId)));
     parentInheritance = { ...parentInheritance, stateMap };
   }
 
