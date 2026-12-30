@@ -301,7 +301,7 @@ export function computeFitViewTransform(
   viewportHeight: number,
 ): LogicViewportTransform {
   if (nodes.length === 0 || viewportWidth <= 0 || viewportHeight <= 0) {
-    return { panX: 48, panY: 48, zoom: 1 };
+    return { panX: 48, panY: 48, zoom: 0.6 };
   }
   let minX = Infinity;
   let minY = Infinity;
@@ -321,7 +321,7 @@ export function computeFitViewTransform(
     (viewportWidth - padding * 2) / contentW,
     (viewportHeight - padding * 2) / contentH,
   );
-  const zoom = Math.max(0.15, Math.min(1.15, Math.round(rawZoom * 100) / 100));
+  const zoom = Math.max(0.15, Math.min(0.6, Math.round(rawZoom * 100) / 100));
   const panX = Math.round((viewportWidth - contentW * zoom) / 2 - minX * zoom);
   const panY = Math.round((viewportHeight - contentH * zoom) / 2 - minY * zoom);
   return { panX, panY, zoom };

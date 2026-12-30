@@ -198,7 +198,7 @@ export default function NodeLogicWorkspace({
   const [transformPreviewNodeId, setTransformPreviewNodeId] = useState<string | null>(null);
   const [renamingGraph, setRenamingGraph] = useState(false);
   const [graphNameDraft, setGraphNameDraft] = useState('');
-  const [viewport, setViewport] = useState<LogicViewportTransform>({ panX: 32, panY: 32, zoom: 0.85 });
+  const [viewport, setViewport] = useState<LogicViewportTransform>({ panX: 32, panY: 32, zoom: 0.6 });
   const [nodeDrag, setNodeDrag] = useState<NodeDragState | null>(null);
   const [marqueeDrag, setMarqueeDrag] = useState<MarqueeDragState | null>(null);
   const [frameDrag, setFrameDrag] = useState<FrameDragState | null>(null);

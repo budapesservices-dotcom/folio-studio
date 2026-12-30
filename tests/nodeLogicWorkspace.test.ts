@@ -209,12 +209,12 @@ describe('Node Logic Workspace Helpers & Starter Experience', () => {
     const graph = starter.logicGraphs![0];
     const fit = computeFitViewTransform(graph.nodes, 960, 600);
     expect(fit.zoom).toBeGreaterThanOrEqual(0.45);
-    expect(fit.zoom).toBeLessThanOrEqual(1.15);
+    expect(fit.zoom).toBeLessThanOrEqual(0.6);
     expect(Number.isFinite(fit.panX)).toBe(true);
     expect(Number.isFinite(fit.panY)).toBe(true);
 
     const empty = createLogicGraph({ id: 'empty', name: 'Empty', scope: 'page', targetId: 'page-1' });
-    expect(computeFitViewTransform(empty.nodes, 960, 600)).toEqual({ panX: 48, panY: 48, zoom: 1 });
+    expect(computeFitViewTransform(empty.nodes, 960, 600)).toEqual({ panX: 48, panY: 48, zoom: 0.6 });
   });
 
   it('creates an interactive starter project that validates cleanly and executes live card interactions', () => {
