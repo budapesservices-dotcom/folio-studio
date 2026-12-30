@@ -153,8 +153,13 @@ jobs:
           BUILD_RESULT: ${{ needs.build.result }}
         run: |
           failed=0
-          for gate in QUALITY UNIT BROWSER BUILD; do
-            result="${!gate}_RESULT"
+          for gate_result in \
+            "QUALITY:$QUALITY_RESULT" \
+            "UNIT:$UNIT_RESULT" \
+            "BROWSER:$BROWSER_RESULT" \
+            "BUILD:$BUILD_RESULT"; do
+            gate="${gate_result%%:*}"
+            result="${gate_result#*:}"
             echo "$gate: $result"
             if [[ "$result" != "success" ]]; then
               echo "::error title=Required quality gate failed::$gate finished with $result"
