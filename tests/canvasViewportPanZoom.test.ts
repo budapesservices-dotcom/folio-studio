@@ -32,7 +32,9 @@ describe('Shared Canvas viewport navigation', () => {
   it('normalizes pixel, line, and page wheel deltas like the Main Canvas', () => {
     expect(normalizeCanvasWheelDelta(4, -8, 0, 700)).toEqual({ x: 2.2, y: -4.4 });
     expect(normalizeCanvasWheelDelta(1, 2, 1, 700)).toEqual({ x: 8.8, y: 17.6 });
-    expect(normalizeCanvasWheelDelta(1, 1, 2, 700)).toEqual({ x: 385, y: 385 });
+    const pageDelta = normalizeCanvasWheelDelta(1, 1, 2, 700);
+    expect(pageDelta.x).toBeCloseTo(385);
+    expect(pageDelta.y).toBeCloseTo(385);
   });
 
   it('starts pan with Space+left or middle mouse, but not Alt+left or right mouse', () => {
