@@ -125,9 +125,14 @@ export function PrototypeFloatingStateDock({
   const activeState = selectedStateId ? stateById.get(selectedStateId) : undefined;
   const dockClassName = 'prototype-floating-dock' + (interactionDisabled ? ' is-interaction-locked' : '');
   const visibleCardCount = visibleStates.length + (parentState ? 1 : 0);
-  const naturalDockWidth = Math.min(980, Math.max(190,
-    56 + Math.min(5, visibleCardCount) * 98 + (visibleCardCount > 5 ? 24 : 0),
-  ));
+  const visibleCardCapacity = Math.min(5, visibleCardCount);
+  const visibleCardWidth = visibleCardCapacity * 88
+    + Math.max(0, visibleCardCapacity - 1) * 9
+    + (parentState ? 12 : 0);
+  // Reserve the two 30px action buttons, their gap, the Dock's horizontal
+  // padding and the card-list gap before calculating the full visible width.
+  const dockChromeWidth = 95 + (visibleCardCount > 5 ? 24 : 0);
+  const naturalDockWidth = Math.min(980, Math.max(190, dockChromeWidth + visibleCardWidth));
   // The Dock is portaled to app-shell, not constrained to the artboard's width.
   // Keep enough room for its visible cards and action controls, then cap at viewport width.
   const availableDockWidth = Math.max(190, window.innerWidth - 24);
