@@ -370,6 +370,28 @@
   border-radius: 0;
   box-shadow: none;
 }
+
+/* Node Logic spans the complete workspace row, then reserves only the space
+   occupied by its active shared sidebars. This prevents the graph viewport
+   from measuring the hidden/overlapped tool-rail and panel strips. */
+.app-shell.is-node-logic-active > .workspace.node-logic-docked {
+  grid-column: 1 / -1;
+  box-sizing: border-box;
+}
+
+.app-shell.is-node-logic-active:not(.layers-hidden) > .workspace.node-logic-docked {
+  padding-left: var(--layers-panel-width);
+}
+
+.app-shell.is-node-logic-active:not(.inspector-hidden) > .workspace.node-logic-docked {
+  padding-right: var(--inspector-panel-width);
+}
+
+@media (max-width: 700px) {
+  .app-shell.is-node-logic-active > .workspace.node-logic-docked {
+    padding-left: 0;
+  }
+}
 .node-logic-workspace {
   position: relative;
   display: flex;
