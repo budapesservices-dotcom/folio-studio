@@ -252,12 +252,15 @@
   height: 88px;
   max-width: calc(100% - 24px);
   padding: 5px 10px 3px;
-  border: 1px solid rgba(255,255,255,.24);
+  border: 1px solid rgba(255,255,255,.08);
   border-bottom: 0;
   border-radius: 16px 16px 0 0;
   color: #f4f6fb;
-  background: rgba(22,26,35,.98);
-  box-shadow: 0 -8px 24px rgba(0,0,0,.24), inset 0 1px 0 rgba(255,255,255,.08);
+  background: rgba(22,25,33,.66);
+  -webkit-backdrop-filter: blur(24px) saturate(165%);
+  backdrop-filter: blur(24px) saturate(165%);
+  transition: transform 230ms cubic-bezier(.22,1,.36,1), opacity 230ms cubic-bezier(.22,1,.36,1);
+  box-shadow: 0 -8px 24px rgba(0,0,0,.24), inset 0 1px 0 rgba(255,255,255,.16);
   pointer-events: auto;
 }
 .prototype-floating-dock button { font: inherit; }
@@ -323,7 +326,7 @@
   background: rgba(22,26,35,.8);
   color: rgba(237,241,249,.72);
   white-space: nowrap;
-  backdrop-filter: blur(12px);
+  backdrop-filter: none;
 }
 .prototype-dock-breadcrumb > button,
 .prototype-dock-breadcrumb span button {
@@ -363,8 +366,12 @@
   overflow-x: auto;
   overflow-y: hidden;
   padding: 0 2px;
-  scrollbar-width: thin;
-  scrollbar-color: rgba(255,255,255,.22) transparent;
+  scrollbar-width: none;
+  scrollbar-color: transparent transparent;
+}
+.prototype-dock-cards.is-overflowing {
+  mask-image: linear-gradient(90deg, #000 0%, #000 calc(100% - 24px), transparent 100%);
+  -webkit-mask-image: linear-gradient(90deg, #000 0%, #000 calc(100% - 24px), transparent 100%);
 }
 .prototype-dock-card-wrap {
   position: relative;
@@ -535,7 +542,7 @@
 .prototype-dock-card-settings:focus-visible { display: grid; }
 .prototype-dock-context-menu {
   position: fixed;
-  z-index: 100;
+  z-index: 1450;
   display: flex;
   flex-direction: column;
   gap: 2px;
@@ -546,8 +553,8 @@
   background: rgba(22,26,35,.97);
   color: rgba(247,249,253,.96);
   box-shadow: 0 10px 28px rgba(0,0,0,.36);
-  backdrop-filter: blur(16px);
-  -webkit-backdrop-filter: blur(16px);
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
   bottom: auto;
   left: auto;
 }
@@ -565,7 +572,7 @@
   border-radius: 8px;
   background: rgba(22,26,35,.97);
   box-shadow: 0 10px 28px rgba(0,0,0,.36);
-  backdrop-filter: blur(16px);
+  backdrop-filter: none;
 }
 .prototype-dock-context-menu button,
 .prototype-dock-add-menu button {
@@ -837,4 +844,41 @@
 /* Keep edge controls from overlapping the state Inspector's own controls. */
 .prototype-canvas-panel.has-state-inspector .prototype-artboard-edge-controls .prototype-artboard-add {
   pointer-events: none !important;
+}
+
+.prototype-dock-reparent-label {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 5px 7px;
+  color: rgba(245,247,251,.66);
+  font-size: 9px;
+}
+.prototype-dock-reparent-label select {
+  width: 100%;
+  min-height: 26px;
+  padding: 3px 6px;
+  border: 1px solid rgba(255,255,255,.16);
+  border-radius: 5px;
+  background: rgba(12,15,22,.92);
+  color: rgba(247,249,253,.96);
+  font-size: 10px;
+}
+@media (hover: hover) and (pointer: fine) {
+  .prototype-dock-state-card {
+    transition: transform 230ms cubic-bezier(.22,1,.36,1);
+    transform-origin: center bottom;
+  }
+  .prototype-dock-card-wrap:hover .prototype-dock-state-card {
+    transform: translateY(-7px) scale(1.12);
+  }
+  .prototype-dock-card-wrap {
+    overflow: visible;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .prototype-floating-dock,
+  .prototype-dock-state-card {
+    transition-duration: 0ms !important;
+  }
 }
