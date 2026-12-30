@@ -99,6 +99,59 @@ describe('Prototype scope Native Command Engine', () => {
     expect(scope.initialStateId).toBe('closed');
   });
 
+
+  it('upgrades v1 scope on first mutation and keeps Dock hierarchy separate from transitions', () => {
+    const f = createFixture();
+    expect(f.mutate({ type: 'state.rename', stateId: 'open', name: 'Open renamed' }).status).toBe('applied');
+    const scope = f.store.getSnapshot().editorState.project.pages[0].prototypeScope!;
+    expect(scope.schemaVersion).toBe(2);
+    expect(scope.states.closed.parentStateId).toBeNull();
+    expect(scope.states.open.parentStateId).toBeNull();
+    expect(scope.transitions).toEqual({});
+  });
+
+  it('reparents without mutating transitions or graph coordinates and rejects cycles', () => {
+    const f = createFixture();
+    f.mutate({ type: 'state.create', state: { id: 'child', name: 'Child', layer: 'modifier', propertyOverrides: {}, addedNodeIds: [], parentStateId: 'open', graphPosition: { x: 480, y: 0 } } });
+    f.mutate({ type: 'transition.create', edge: { id: 'edge-child', sourceStateId: 'closed', targetStateId: 'child', trigger: { type: 'click' }, action: { type: 'setState', targetStateId: 'child' }, motion: { easing: 'ease-out', durationMs: 120 } } });
+    const before = f.store.getSnapshot().editorState.project.pages[0].prototypeScope!;
+    expect(f.mutate({ type: 'state.reparent', stateId: 'open', parentStateId: 'child' }).status).not.toBe('applied');
+    expect(f.mutate({ type: 'state.reparent', stateId: 'child', parentStateId: null }).status).toBe('applied');
+    const after = f.store.getSnapshot().editorState.project.pages[0].prototypeScope!;
+    expect(after.transitions).toEqual(before.transitions);
+    expect(after.states.child.graphPosition).toEqual({ x: 480, y: 0 });
+    expect(after.states.child.parentStateId).toBeNull();
+  });
+
+  it('promotes direct children on state delete and removes complete subtrees only on explicit branch delete', () => {
+    const f = createFixture();
+    f.mutate({ type: 'state.create', state: { id: 'child', name: 'Child', layer: 'modifier', propertyOverrides: {}, addedNodeIds: [], parentStateId: 'open', graphPosition: { x: 480, y: 0 } } });
+    f.mutate({ type: 'state.create', state: { id: 'grandchild', name: 'Grandchild', layer: 'modifier', propertyOverrides: {}, addedNodeIds: [], parentStateId: 'child', graphPosition: { x: 720, y: 0 } } });
+    expect(f.mutate({ type: 'state.delete', stateId: 'child' }).status).toBe('applied');
+    let scope = f.store.getSnapshot().editorState.project.pages[0].prototypeScope!;
+    expect(scope.states.grandchild.parentStateId).toBe('open');
+    f.mutate({ type: 'state.create', state: { id: 'leaf', name: 'Leaf', layer: 'modifier', propertyOverrides: {}, addedNodeIds: [], parentStateId: 'grandchild', graphPosition: { x: 960, y: 0 } } });
+    expect(f.mutate({ type: 'state.delete-branch', stateId: 'grandchild' }).status).toBe('applied');
+    scope = f.store.getSnapshot().editorState.project.pages[0].prototypeScope!;
+    expect(scope.states.grandchild).toBeUndefined();
+    expect(scope.states.leaf).toBeUndefined();
+    expect(scope.states.open).toBeDefined();
+  });
+
+  it('can replace the Base State and refuses to delete the final remaining state', () => {
+    const f = createFixture();
+    expect(f.mutate({ type: 'initial.set', stateId: 'open' }).status).toBe('applied');
+    let scope = f.store.getSnapshot().editorState.project.pages[0].prototypeScope!;
+    expect(scope.initialStateId).toBe('open');
+    expect(scope.states.open.layer).toBe('base');
+    expect(scope.states.closed.layer).toBe('modifier');
+    expect(f.mutate({ type: 'state.delete', stateId: 'open' }).status).toBe('applied');
+    scope = f.store.getSnapshot().editorState.project.pages[0].prototypeScope!;
+    expect(scope.initialStateId).toBe('closed');
+    expect(scope.states.closed.layer).toBe('base');
+    expect(f.mutate({ type: 'state.delete', stateId: 'closed' }).status).not.toBe('applied');
+  });
+
   it('coalesces repeated card drag updates into a single history entry', () => {
     const f = createFixture();
     const initialPast = f.store.getSnapshot().editorState.past.length;

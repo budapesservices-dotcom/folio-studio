@@ -256,8 +256,12 @@
   border-bottom: 0;
   border-radius: 16px 16px 0 0;
   color: #f4f6fb;
-  background: rgba(22,26,35,.98);
-  box-shadow: 0 -8px 24px rgba(0,0,0,.24), inset 0 1px 0 rgba(255,255,255,.08);
+  background: rgba(22,25,33,.66);
+  box-shadow: 0 -8px 24px rgba(0,0,0,.20), inset 0 1px 0 rgba(255,255,255,.16);
+  border-color: rgba(255,255,255,.08);
+  backdrop-filter: blur(24px) saturate(165%);
+  -webkit-backdrop-filter: blur(24px) saturate(165%);
+  transition: transform 230ms cubic-bezier(.22,1,.36,1), opacity 230ms cubic-bezier(.22,1,.36,1);
   pointer-events: auto;
 }
 .prototype-floating-dock button { font: inherit; }
@@ -535,7 +539,7 @@
 .prototype-dock-card-settings:focus-visible { display: grid; }
 .prototype-dock-context-menu {
   position: fixed;
-  z-index: 100;
+  z-index: 368;
   display: flex;
   flex-direction: column;
   gap: 2px;
@@ -565,7 +569,22 @@
   border-radius: 8px;
   background: rgba(22,26,35,.97);
   box-shadow: 0 10px 28px rgba(0,0,0,.36);
-  backdrop-filter: blur(16px);
+  backdrop-filter: none;
+}
+.prototype-dock-menu-group {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  max-height: min(220px, 38vh);
+  overflow: auto;
+  padding: 2px 0;
+}
+.prototype-dock-menu-group > span {
+  padding: 3px 7px;
+  color: rgba(236,240,248,.62);
+  font-size: 9px;
+  font-weight: 700;
+  letter-spacing: .04em;
 }
 .prototype-dock-context-menu button,
 .prototype-dock-add-menu button {
