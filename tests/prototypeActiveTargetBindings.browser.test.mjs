@@ -187,6 +187,17 @@ describe('Prototype Active Target Inspector — real Chromium', () => {
       await browser.click('[data-testid="prototype-canvas-toggle"]');
       await waitFor(browser, '!!document.querySelector("[data-testid=prototype-artboard-title-alpha]")', 'Prototype Canvas and Alpha artboard');
       await ensurePrototypeDockExpanded(browser);
+      await waitFor(
+        browser,
+        '!!document.querySelector("[data-testid=prototype-dock-branch-base]")',
+        'Base branch in the root Prototype State Dock',
+      );
+      await browser.click('[data-testid="prototype-dock-branch-base"]', { preserveViewportPosition: true });
+      await waitFor(
+        browser,
+        '!!document.querySelector("[data-testid=prototype-dock-state-card-alpha]")',
+        'Alpha child state in the Base branch',
+      );
       await browser.click('[data-testid="prototype-dock-state-card-alpha"]', { preserveViewportPosition: true });
       await waitFor(
         browser,
