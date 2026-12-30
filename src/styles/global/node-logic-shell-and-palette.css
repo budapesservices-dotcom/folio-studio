@@ -23,14 +23,21 @@
 }
 
 .nl-topbar {
-  flex: 0 0 auto;
+  box-sizing: border-box;
+  flex: 0 0 40px;
   display: flex;
-  flex-wrap: wrap;
+  flex-wrap: nowrap;
   align-items: center;
-  justify-content: space-between;
-  gap: 6px 8px;
+  justify-content: flex-start;
+  gap: 8px;
+  min-width: 0;
   min-height: 40px;
-  padding: 5px 10px;
+  height: 40px;
+  padding: 5px 8px;
+  overflow-x: auto;
+  overflow-y: hidden;
+  scrollbar-width: thin;
+  white-space: nowrap;
   background: #161b26;
   border-bottom: 1px solid #283040;
 }
@@ -38,10 +45,15 @@
 .nl-topbar-left,
 .nl-topbar-right {
   display: flex;
-  flex-wrap: wrap;
+  flex: 0 0 auto;
+  flex-wrap: nowrap;
   align-items: center;
   gap: 5px;
-  min-width: 0;
+  min-width: max-content;
+}
+
+.nl-topbar-right {
+  margin-left: auto;
 }
 
 .nl-owner-breadcrumb {

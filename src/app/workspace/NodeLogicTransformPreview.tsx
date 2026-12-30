@@ -986,6 +986,13 @@ export function NodeLogicTransformPreview({
         role="region"
         aria-label="Set in Canvas preview. Space or middle mouse to pan, mouse wheel to pan, Ctrl or Command plus wheel to zoom."
         onWheel={handleWheel}
+        onPointerDownCapture={handlePointerDown}
+        onPointerMoveCapture={handlePointerMove}
+        onPointerUpCapture={(event) => finishDrag(event, true)}
+        onPointerCancelCapture={(event) => finishDrag(event, false)}
+        onAuxClick={(event) => {
+          if (event.button === 1) event.preventDefault();
+        }}
         onKeyDown={handlePreviewKeyDown}
         onKeyUp={(event) => {
           if (event.code === 'Space') {
@@ -1008,10 +1015,6 @@ export function NodeLogicTransformPreview({
             marginBottom: `${pasteboardInsets.bottom / Math.max(0.001, invZoom)}px`,
           }}
           preserveAspectRatio="xMidYMid meet"
-          onPointerDown={handlePointerDown}
-          onPointerMove={handlePointerMove}
-          onPointerUp={(event) => finishDrag(event, true)}
-          onPointerCancel={(event) => finishDrag(event, false)}
         >
           <g transform={`translate(${viewport.panX} ${viewport.panY}) scale(${viewport.zoom})`}>
           <DocumentArtworkContent
