@@ -117,10 +117,10 @@ describe('Prototype State Dock local memory', () => {
       activeBranchParentId: 'active',
     });
     expect(memory['page:home'].dockExpanded).toBe(false);
-    expect(memory['page:home'].activeBranchParentId).toEqual(['default', 'active']);
+    expect(memory['page:home'].activeBranchParentId).toBe('active');
     const parsed = parsePrototypeScopeUiMemory(JSON.stringify(memory));
     expect(parsed['page:home'].dockExpanded).toBe(false);
-    expect(parsed['page:home'].activeBranchParentId).toEqual(['default', 'active']);
+    expect(parsed['page:home'].activeBranchParentId).toBe('active');
   });
 
   it('migrates legacy breadcrumb memory to one safe branch anchor', () => {
@@ -130,6 +130,6 @@ describe('Prototype State Dock local memory', () => {
     }));
     expect(parsed['page:home'].dockExpanded).toBe(true);
     expect(parsed['page:home'].activeBranchParentId).toBe('ok');
-    expect(parsed['page:old'].activeBranchParentId).toEqual([]);
+    expect(parsed['page:old'].activeBranchParentId).toBeNull();
   });
 });
