@@ -56,14 +56,6 @@ export interface FrameDragState {
   readonly dy: number;
 }
 
-export interface PanDragState {
-  readonly pointerId: number;
-  readonly startClientX: number;
-  readonly startClientY: number;
-  readonly originPanX: number;
-  readonly originPanY: number;
-}
-
 export interface StageContextMenuState {
   readonly x: number;
   readonly y: number;

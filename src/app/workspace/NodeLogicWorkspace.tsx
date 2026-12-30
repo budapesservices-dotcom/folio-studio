@@ -67,6 +67,8 @@ import {
 } from './nodeLogicGraphHelpers';
 import { NodeLogicBrowser } from './NodeLogicBrowser';
 import { NodeLogicCanvasWorld } from './NodeLogicCanvasWorld';
+import { computePanForViewportZoom, useCanvasViewportPanZoom } from '../../engines/canvas/useCanvasViewportPanZoom';
+import { DEFAULT_CANVAS_ZOOM, stepCanvasZoom } from './canvasViewState';
 import { buildNodeLogicContextMenuItems } from './nodeLogicContextMenuItems';
 import { NodeLogicGuidePopover } from './NodeLogicGuidePopover';
 import { NodeLogicInspector, type NodeLogicInspectorTab } from './NodeLogicInspector';
@@ -82,7 +84,6 @@ import type {
   FrameDragState,
   MarqueeDragState,
   NodeDragState,
-  PanDragState,
   StageContextMenuState,
   WireLiftCandidate,
   WirePatchState,
@@ -198,12 +199,34 @@ export default function NodeLogicWorkspace({
   const [transformPreviewNodeId, setTransformPreviewNodeId] = useState<string | null>(null);
   const [renamingGraph, setRenamingGraph] = useState(false);
   const [graphNameDraft, setGraphNameDraft] = useState('');
-  const [viewport, setViewport] = useState<LogicViewportTransform>({ panX: 32, panY: 32, zoom: 0.6 });
+  const [viewport, setViewport] = useState<LogicViewportTransform>({ panX: 0, panY: 0, zoom: DEFAULT_CANVAS_ZOOM });
   const [nodeDrag, setNodeDrag] = useState<NodeDragState | null>(null);
   const [marqueeDrag, setMarqueeDrag] = useState<MarqueeDragState | null>(null);
   const [frameDrag, setFrameDrag] = useState<FrameDragState | null>(null);
-  const [panDrag, setPanDrag] = useState<PanDragState | null>(null);
   const [spacePanHeld, setSpacePanHeld] = useState(false);
+  const viewportUpdateRef = useRef<(update: { pan?: { x: number; y: number }; zoom?: number }) => void>(() => {});
+  viewportUpdateRef.current = (update) => {
+    setViewport((current) => ({
+      ...current,
+      ...(update.pan ? { panX: update.pan.x, panY: update.pan.y } : {}),
+      ...(update.zoom !== undefined ? { zoom: update.zoom } : {}),
+    }));
+  };
+  const {
+    isPanning,
+    handleWheel,
+    handlePanPointerDown,
+    handlePanPointerMove,
+    finishPan,
+    cancelPan,
+    shouldStartPan,
+  } = useCanvasViewportPanZoom({
+    zoom: viewport.zoom,
+    pan: { x: viewport.panX, y: viewport.panY },
+    spaceHeld: spacePanHeld,
+    emitViewportUpdateRef: viewportUpdateRef,
+    panOrigin: 'top-left',
+  });
   const [wirePatch, setWirePatch] = useState<WirePatchState | null>(null);
   const [wireLiftCandidate, setWireLiftCandidate] = useState<WireLiftCandidate | null>(null);
   const suppressNextPortClickRef = useRef(false);
@@ -895,10 +918,16 @@ export default function NodeLogicWorkspace({
   }, [autoArrangeRequestNonce, handleAutoArrange]);
 
   const stepZoom = (direction: 'in' | 'out') => {
+    const rect = stageRef.current?.getBoundingClientRect();
+    const center = { x: (rect?.width ?? 0) / 2, y: (rect?.height ?? 0) / 2 };
     setViewport((current) => {
-      const factor = direction === 'in' ? 1.15 : 1 / 1.15;
-      const nextZoom = Math.max(0.4, Math.min(1.6, Math.round(current.zoom * factor * 100) / 100));
-      return { ...current, zoom: nextZoom };
+      const nextZoom = stepCanvasZoom(current.zoom, direction);
+      const nextPan = computePanForViewportZoom(
+        { x: current.panX, y: current.panY },
+        center,
+        nextZoom / current.zoom,
+      );
+      return { panX: nextPan.x, panY: nextPan.y, zoom: nextZoom };
     });
   };
 
@@ -1022,7 +1051,6 @@ export default function NodeLogicWorkspace({
   } = useNodeLogicStageInteractions({
     activeGraph,
     viewport,
-    setViewport,
     displayNodes,
     displayNodesById,
     displayFrames,
@@ -1033,8 +1061,6 @@ export default function NodeLogicWorkspace({
     setMarqueeDrag,
     frameDrag,
     setFrameDrag,
-    panDrag,
-    setPanDrag,
     setSpacePanHeld,
     wirePatch,
     setWirePatch,
@@ -1324,8 +1350,20 @@ export default function NodeLogicWorkspace({
         {/* Center Pan/Zoom Node-Wire Graph Canvas */}
         <div
           ref={stageRef}
-          class={`nl-canvas-stage ${panDrag ? 'is-panning' : ''} ${spacePanHeld && !panDrag ? 'is-space-pan' : ''} ${marqueeDrag?.hasDragged ? 'is-marquee-selecting' : ''} ${isWireActivelyShown ? 'is-connecting' : ''}`}
+          class={`nl-canvas-stage ${isPanning ? 'is-panning' : ''} ${spacePanHeld && !isPanning ? 'is-space-pan' : ''} ${marqueeDrag?.hasDragged ? 'is-marquee-selecting' : ''} ${isWireActivelyShown ? 'is-connecting' : ''}`}
           data-testid="node-logic-canvas"
+          onPointerDownCapture={(event) => {
+            if (!shouldStartPan(event) || (event.button === 0 && wirePatch)) return;
+            setPresetsOpen(false);
+            setOpenGuideNodeId(null);
+            setStageContextMenu(null);
+            handlePanPointerDown(event);
+            event.stopPropagation();
+          }}
+          onWheel={handleWheel}
+          onPointerMove={handlePanPointerMove}
+          onPointerUp={finishPan}
+          onPointerCancel={cancelPan}
           onContextMenu={(event) => {
             event.preventDefault();
             if (suppressContextMenuRef.current) {
@@ -1347,32 +1385,12 @@ export default function NodeLogicWorkspace({
             setStageContextMenu({ x: event.clientX, y: event.clientY, nodeId: hitNodeId });
           }}
           onPointerDown={(event) => {
-            if (event.button !== 0 && event.button !== 1 && event.button !== 2) return;
+            if (event.button !== 0) return;
             setPresetsOpen(false);
             setOpenGuideNodeId(null);
             setStageContextMenu(null);
             if (wirePatch) {
               setWirePatch(null);
-              return;
-            }
-            const wantsPan =
-              event.button === 1
-              || event.button === 2
-              || (event.button === 0 && (spacePanHeld || event.altKey));
-            if (wantsPan) {
-              if (event.button === 1 || event.button === 2) {
-                event.preventDefault();
-              }
-              if (event.button === 2) {
-                suppressContextMenuRef.current = false;
-              }
-              setPanDrag({
-                pointerId: event.pointerId,
-                startClientX: event.clientX,
-                startClientY: event.clientY,
-                originPanX: viewport.panX,
-                originPanY: viewport.panY,
-              });
               return;
             }
             const startWorld = screenToWorld(event.clientX, event.clientY);
@@ -1398,19 +1416,6 @@ export default function NodeLogicWorkspace({
               additive: event.shiftKey,
               baseSelection,
             });
-          }}
-          onWheel={(event) => {
-            if (event.ctrlKey || event.metaKey) {
-              event.preventDefault();
-              stepZoom(event.deltaY < 0 ? 'in' : 'out');
-              return;
-            }
-            event.preventDefault();
-            setViewport((current) => ({
-              ...current,
-              panX: Math.round(current.panX - event.deltaX),
-              panY: Math.round(current.panY - event.deltaY),
-            }));
           }}
         >
           {!activeGraph ? (
@@ -1549,7 +1554,7 @@ export default function NodeLogicWorkspace({
             handleAddNodeFromPalette,
             handleAutoArrange,
             handleFitView,
-            handleResetZoom: () => setViewport((current) => ({ ...current, zoom: 1 })),
+            handleResetZoom: () => setViewport({ panX: 0, panY: 0, zoom: 1 }),
           })}
         />
       )}

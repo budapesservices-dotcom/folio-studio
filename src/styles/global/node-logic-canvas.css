@@ -5,6 +5,8 @@
   min-width: 0;
   min-height: 0;
   overflow: hidden;
+  touch-action: none;
+  overscroll-behavior: contain;
   background-color: #11151f;
   background-image: radial-gradient(rgba(128, 145, 178, 0.22) 1px, transparent 1px);
   background-size: 22px 22px;
@@ -33,7 +35,12 @@
   width: 0;
   height: 0;
   transform-origin: 0 0;
+  transition: transform 110ms ease-out;
   will-change: transform;
+}
+
+.nl-canvas-stage.is-panning .nl-canvas-world {
+  transition: none;
 }
 
 .nl-marquee-box {

@@ -1,5 +1,5 @@
 /**
- * Pointer drag, marquee selection, frame dragging, canvas panning, wire patching/unplugging,
+ * Pointer drag, marquee selection, frame dragging, wire patching/unplugging,
  * and keyboard shortcut handlers for NodeLogicWorkspace.
  */
 
@@ -29,7 +29,6 @@ import {
   type FrameDragState,
   type MarqueeDragState,
   type NodeDragState,
-  type PanDragState,
   type WireLiftCandidate,
   type WirePatchState,
 } from './nodeLogicWorkspaceTypes';
@@ -39,7 +38,6 @@ type SetState<T> = (value: StateUpdater<T>) => void;
 export interface UseNodeLogicStageInteractionsArgs {
   readonly activeGraph: LogicGraph | null;
   readonly viewport: LogicViewportTransform;
-  readonly setViewport: SetState<LogicViewportTransform>;
   readonly displayNodes: readonly LogicNode[];
   readonly displayNodesById: ReadonlyMap<string, LogicNode>;
   readonly displayFrames: readonly LogicFrame[];
@@ -50,8 +48,6 @@ export interface UseNodeLogicStageInteractionsArgs {
   readonly setMarqueeDrag: SetState<MarqueeDragState | null>;
   readonly frameDrag: FrameDragState | null;
   readonly setFrameDrag: SetState<FrameDragState | null>;
-  readonly panDrag: PanDragState | null;
-  readonly setPanDrag: SetState<PanDragState | null>;
   readonly setSpacePanHeld: SetState<boolean>;
   readonly wirePatch: WirePatchState | null;
   readonly setWirePatch: SetState<WirePatchState | null>;
@@ -82,7 +78,6 @@ export interface UseNodeLogicStageInteractionsArgs {
 export function useNodeLogicStageInteractions({
   activeGraph,
   viewport,
-  setViewport,
   displayNodes,
   displayNodesById,
   displayFrames,
@@ -93,8 +88,6 @@ export function useNodeLogicStageInteractions({
   setMarqueeDrag,
   frameDrag,
   setFrameDrag,
-  panDrag,
-  setPanDrag,
   setSpacePanHeld,
   wirePatch,
   setWirePatch,
@@ -151,7 +144,7 @@ export function useNodeLogicStageInteractions({
 
   // Global pointer tracking for smooth multi-node dragging, marquee selection, frame dragging, panning, and wires
   useEffect(() => {
-    if (!nodeDrag && !marqueeDrag && !frameDrag && !panDrag && !wirePatch && !wireLiftCandidate) return;
+    if (!nodeDrag && !marqueeDrag && !frameDrag && !wirePatch && !wireLiftCandidate) return;
 
     const handlePointerMove = (event: PointerEvent) => {
       if (nodeDrag && event.pointerId === nodeDrag.pointerId) {
@@ -196,20 +189,6 @@ export function useNodeLogicStageInteractions({
         const dx = Math.round((event.clientX - frameDrag.startClientX) / viewport.zoom);
         const dy = Math.round((event.clientY - frameDrag.startClientY) / viewport.zoom);
         setFrameDrag((current) => (current ? { ...current, dx, dy } : null));
-        return;
-      }
-
-      if (panDrag && event.pointerId === panDrag.pointerId) {
-        const dx = event.clientX - panDrag.startClientX;
-        const dy = event.clientY - panDrag.startClientY;
-        if (Math.hypot(dx, dy) > 4) {
-          suppressContextMenuRef.current = true;
-        }
-        setViewport((current) => ({
-          ...current,
-          panX: Math.round(panDrag.originPanX + dx),
-          panY: Math.round(panDrag.originPanY + dy),
-        }));
         return;
       }
 
@@ -311,10 +290,6 @@ export function useNodeLogicStageInteractions({
           commitGraphUpdate(nextGraph, 'Move Smart Logic Frame');
         }
         setFrameDrag(null);
-      }
-
-      if (panDrag && event.pointerId === panDrag.pointerId) {
-        setPanDrag(null);
       }
 
       if (wireLiftCandidate && event.pointerId === wireLiftCandidate.pointerId) {
@@ -426,7 +401,6 @@ export function useNodeLogicStageInteractions({
     nodeDrag,
     marqueeDrag,
     frameDrag,
-    panDrag,
     wirePatch,
     wireLiftCandidate,
     viewport.zoom,
@@ -440,8 +414,6 @@ export function useNodeLogicStageInteractions({
     setNodeDrag,
     setMarqueeDrag,
     setFrameDrag,
-    setPanDrag,
-    setViewport,
     setWireLiftCandidate,
     setWirePatch,
     setSelectedNodeIds,
