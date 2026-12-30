@@ -76,7 +76,12 @@ function setup(nodes: DesignNode[]) {
     const end = { x: start.x + dx, y: start.y + dy };
     const ctx = toolContext(before);
     const down = selectTool.onPointerDown(pointer(start, { targetNodeId: id }), ctx);
-    const moved = selectTool.onPointerMove(pointer(end, { ctrlKey: true, altKey: true }), { ...ctx, session: down.session ?? null });
+    const parent = n.parentId ? before.find((node) => node.id === n.parentId) : undefined;
+    const isStackOrGridChild = parent?.layout?.mode === 'flex' || parent?.layout?.mode === 'grid';
+    const moved = selectTool.onPointerMove(
+      pointer(end, isStackOrGridChild ? { ctrlKey: true, altKey: true } : {}),
+      { ...ctx, session: down.session ?? null },
+    );
     const up = selectTool.onPointerUp(pointer(end), { ...ctx, session: moved.session ?? down.session ?? null });
     const doc = getActiveDocument(store.getSnapshot().editorState.project);
     const ops = extractToolOperationsFromTransition('select', 'main', up);

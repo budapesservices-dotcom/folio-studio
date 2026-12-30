@@ -1231,7 +1231,13 @@ function createSelectTool(id: CanvasToolId, exactLayer: boolean, uniformScale = 
       const deadzone = Math.min(0.25, 0.25 * unitsPerPx);
       if (Math.abs(dx) + Math.abs(dy) < deadzone && !session.previewNodes) return {};
 
-      const bypassSnap = event.ctrlKey || event.metaKey;
+      const visualOffsetModifier = Boolean(
+        session.flowLayoutDragLocked &&
+        session.visualOffsetDrag &&
+        event.altKey &&
+        (event.ctrlKey || event.metaKey),
+      );
+      const bypassSnap = (event.ctrlKey || event.metaKey) && !visualOffsetModifier;
       const artboardWidth = context.effectiveDocWidth ?? context.document.width;
       const artboard = { x: 0, y: 0, width: artboardWidth, height: context.document.height };
       const snapProfile = context.workspace === 'component' ? 'component' : 'main';
@@ -1427,12 +1433,6 @@ function createSelectTool(id: CanvasToolId, exactLayer: boolean, uniformScale = 
 
       // Alt remains the established clone gesture for freeform/root selections.
       // Ctrl+Alt is a visual-translate override only for in-flow Stack/Grid children.
-      const visualOffsetModifier = Boolean(
-        session.flowLayoutDragLocked &&
-        session.visualOffsetDrag &&
-        event.altKey &&
-        (event.ctrlKey || event.metaKey),
-      );
       const cloneMode = Boolean(event.altKey && !visualOffsetModifier);
 
       // In normal layout mode, in-flow Stack/Grid children are moved by reordering their
