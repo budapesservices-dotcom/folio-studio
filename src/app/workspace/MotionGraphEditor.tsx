@@ -1,3 +1,4 @@
+import { NumericInput } from './NumericInput';
 import { createPortal } from 'preact/compat';
 import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
 import type { JSX } from 'preact';
@@ -1233,8 +1234,7 @@ export function MotionGraphEditor({
                 </span>
                 <label class="mge-tg-field">
                   <span>Time</span>
-                  <input
-                    type="number"
+                  <NumericInput
                     min={0}
                     max={effectiveDurationMs}
                     step={10}
@@ -1251,8 +1251,7 @@ export function MotionGraphEditor({
                 </label>
                 <label class="mge-tg-field">
                   <span>Value</span>
-                  <input
-                    type="number"
+                  <NumericInput
                     step={trackMeta?.step ?? 1}
                     aria-label="Keyframe value"
                     value={round2(Number(activeKf.value))}
@@ -1523,8 +1522,7 @@ export function MotionGraphEditor({
               ).map((field) => (
                 <label key={field.key} class="mge-coord-field">
                   <span>{field.label}</span>
-                  <input
-                    type="number"
+                  <NumericInput
                     step="0.01"
                     min={field.min}
                     max={field.max}

@@ -619,6 +619,12 @@ export function NodeLogicTransformPreview({
   const handlePointerDown = (event: PointerEvent) => {
     if (!svgRef.current) return;
     const svg = svgRef.current;
+    const rawEl = event.target as Element | null;
+
+    // This handler runs in capture phase on the viewport so middle-mouse pan
+    // works over artwork. Ignore interactive dock controls to prevent their
+    // clicks from being interpreted as a canvas gesture.
+    if (rawEl?.closest?.('button, input, textarea, select, a, [role="button"]')) return;
 
     const isPanGesture =
       event.button === 1 ||
@@ -652,7 +658,7 @@ export function NodeLogicTransformPreview({
       return;
     }
 
-    if (event.button !== 0) return;
+    if (event.button !== 0 || !rawEl || !svg.contains(rawEl)) return;
     stageRef.current?.focus();
     const docPoint = getSvgDocumentPoint(
       svg,
@@ -665,8 +671,7 @@ export function NodeLogicTransformPreview({
     setInvZoom(docPoint.unitsPerPixel);
 
     // Check if the user grabbed a direct Scale/Resize or Rotate handle via data attributes
-    const rawEl = event.target as Element | null;
-    const scaleHandleAttr = rawEl?.getAttribute?.('data-nl-scale-handle') as TransformPreviewScaleHandle | null;
+    const scaleHandleAttr = rawEl.getAttribute('data-nl-scale-handle') as TransformPreviewScaleHandle | null;
     if (targetNode && rawEl?.closest?.('[data-nl-origin-handle="true"]')) {
       startHandleDrag(event, { kind: 'origin' }, targetNode);
       return;
@@ -986,6 +991,13 @@ export function NodeLogicTransformPreview({
         role="region"
         aria-label="Set in Canvas preview. Space or middle mouse to pan, mouse wheel to pan, Ctrl or Command plus wheel to zoom."
         onWheel={handleWheel}
+        onPointerDownCapture={handlePointerDown}
+        onPointerMoveCapture={handlePointerMove}
+        onPointerUpCapture={(event) => finishDrag(event, true)}
+        onPointerCancelCapture={(event) => finishDrag(event, false)}
+        onAuxClick={(event) => {
+          if (event.button === 1) event.preventDefault();
+        }}
         onKeyDown={handlePreviewKeyDown}
         onKeyUp={(event) => {
           if (event.code === 'Space') {
@@ -1008,10 +1020,6 @@ export function NodeLogicTransformPreview({
             marginBottom: `${pasteboardInsets.bottom / Math.max(0.001, invZoom)}px`,
           }}
           preserveAspectRatio="xMidYMid meet"
-          onPointerDown={handlePointerDown}
-          onPointerMove={handlePointerMove}
-          onPointerUp={(event) => finishDrag(event, true)}
-          onPointerCancel={(event) => finishDrag(event, false)}
         >
           <g transform={`translate(${viewport.panX} ${viewport.panY}) scale(${viewport.zoom})`}>
           <DocumentArtworkContent

@@ -1,3 +1,4 @@
+import { NumericInput } from '../../NumericInput';
 import type { JSX } from 'preact';
 import { NumericTextInput } from '../../NumericTextInput';
 import type { LogicValueType } from '../../../../core/document/types';
@@ -296,9 +297,8 @@ export function renderStateNodeFields(ctx: NodeLogicFieldContext): JSX.Element |
                   onValueChange={(next) => onUpdateNodeData(node.id, { value: next ?? 0 })}
                 />
               ) : varType === 'list' && effectiveOp === 'remove' && removeMode === 'index' ? (
-                <input
+                <NumericInput
                   class="nl-input nl-tabular"
-                  type="number"
                   min={0}
                   step={1}
                   inputMode="numeric"

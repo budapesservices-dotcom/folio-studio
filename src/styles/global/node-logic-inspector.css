@@ -752,3 +752,31 @@
   font-variant-numeric: tabular-nums;
   text-align: center;
 }
+
+ 
+/* Set Layer canvas is docked above the Node Logic inspector. */
+.node-logic-right-sidebar-portal-host > .nl-transform-preview-pane {
+  box-sizing: border-box;
+  flex: 0 1 min(40vh, 360px);
+  width: 100%;
+  min-width: 0;
+  min-height: 220px;
+  max-width: none;
+  border-left: 0;
+  border-bottom: 1px solid var(--line);
+  overflow: hidden;
+}
+
+.node-logic-right-sidebar-portal-host > .nl-transform-preview-pane .nl-transform-preview-stage {
+  flex: 1 1 auto;
+  min-width: 0;
+  min-height: 150px;
+  overflow: hidden;
+  padding: 8px;
+  cursor: default;
+}
+
+.node-logic-right-sidebar-portal-host > .nl-transform-preview-pane .nl-transform-preview-svg {
+  width: 100%;
+  max-width: 100%;
+}

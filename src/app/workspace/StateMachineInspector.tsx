@@ -1,3 +1,4 @@
+import { NumericInput } from './NumericInput';
 import {
   STATE_MACHINE_ANY_STATE_ID,
   STATE_MACHINE_EXIT_STATE_ID,
@@ -376,8 +377,7 @@ export function StateMachineInspector({
           <div class="sm-field-row">
             <label class="sm-field">
               <span class="sm-field-label">Blend (ms)</span>
-              <input
-                type="number"
+              <NumericInput
                 class="sm-input sm-input-num"
                 aria-label="Transition blend duration ms"
                 data-testid="sm-transition-duration-input"
@@ -395,8 +395,7 @@ export function StateMachineInspector({
 
             <label class="sm-field sm-field-narrow">
               <span class="sm-field-label">Priority</span>
-              <input
-                type="number"
+              <NumericInput
                 class="sm-input sm-input-num"
                 aria-label="Transition priority"
                 min={-100}
@@ -1033,8 +1032,7 @@ export function StateMachineInspector({
                 <>
                   <label class="sm-field">
                     <span class="sm-field-label">Weight Transition Duration (ms)</span>
-                    <input
-                      type="number"
+                    <NumericInput
                       class="sm-input"
                       aria-label="Animation layer weight transition duration"
                       data-testid="sm-layer-weight-transition-ms"
@@ -1071,8 +1069,7 @@ export function StateMachineInspector({
               )}
               <label class="sm-field">
                 <span class="sm-field-label">Layer Priority</span>
-                <input
-                  type="number"
+                <NumericInput
                   class="sm-input"
                   aria-label="Animation layer priority"
                   data-testid="sm-layer-priority"
@@ -1276,7 +1273,7 @@ export function StateMachineInspector({
                     <div class="sm-field-row">
                       <label class="sm-field">
                         <span class="sm-field-label">Chain length</span>
-                        <input type="number" class="sm-input sm-input-num" min={1} max={256} step={1}
+                        <NumericInput class="sm-input sm-input-num" min={1} max={256} step={1}
                           aria-label={`IK chain length ${constraint.name}`} value={constraint.chainLength ?? 0}
                           onChange={(event) => {
                             const value = Number.parseInt(event.currentTarget.value, 10);
@@ -1285,7 +1282,7 @@ export function StateMachineInspector({
                       </label>
                       <label class="sm-field">
                         <span class="sm-field-label">Iterations</span>
-                        <input type="number" class="sm-input sm-input-num" min={1} max={128} step={1}
+                        <NumericInput class="sm-input sm-input-num" min={1} max={128} step={1}
                           aria-label={`IK iterations ${constraint.name}`} value={constraint.maxIterations ?? 24}
                           onChange={(event) => {
                             const value = Number.parseInt(event.currentTarget.value, 10);
@@ -1536,7 +1533,7 @@ export function StateMachineInspector({
                       </label>
                       <label class="sm-field">
                         <span class="sm-field-label">Iterations</span>
-                        <input type="number" class="sm-input sm-input-num" min={1} max={128} step={1}
+                        <NumericInput class="sm-input sm-input-num" min={1} max={128} step={1}
                           aria-label={`Follow iterations ${constraint.name}`} value={constraint.maxIterations ?? 24}
                           onChange={(event) => {
                             const value = Number.parseInt(event.currentTarget.value, 10);

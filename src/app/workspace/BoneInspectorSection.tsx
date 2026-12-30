@@ -1,3 +1,4 @@
+import { NumericInput } from './NumericInput';
 import type { JSX } from 'preact';
 import { useEffect, useState } from 'preact/hooks';
 import { NumericTextInput } from './NumericTextInput';
@@ -555,31 +556,31 @@ export function BoneInspectorSection({
             <div class="bone-field-grid" data-testid="bone-secondary-motion-settings">
               <label class="bone-field">
                 <span>Stiffness</span>
-                <input type="number" min={0.1} max={500} step={1} data-testid="bone-secondary-stiffness"
+                <NumericInput min={0.1} max={500} step={1} data-testid="bone-secondary-stiffness"
                   value={bone.secondaryMotion?.stiffness ?? 90}
                   onInput={(event) => { const value = Number(event.currentTarget.value); if (Number.isFinite(value)) updateSecondaryMotion('stiffness', value); }} />
               </label>
               <label class="bone-field">
                 <span>Damping</span>
-                <input type="number" min={0} max={100} step={0.5} data-testid="bone-secondary-damping"
+                <NumericInput min={0} max={100} step={0.5} data-testid="bone-secondary-damping"
                   value={bone.secondaryMotion?.damping ?? 16}
                   onInput={(event) => { const value = Number(event.currentTarget.value); if (Number.isFinite(value)) updateSecondaryMotion('damping', value); }} />
               </label>
               <label class="bone-field">
                 <span>Angular Inertia (s)</span>
-                <input type="number" min={0} max={1} step={0.01} data-testid="bone-secondary-inertia"
+                <NumericInput min={0} max={1} step={0.01} data-testid="bone-secondary-inertia"
                   value={bone.secondaryMotion?.inertiaSeconds ?? 0.12}
                   onInput={(event) => { const value = Number(event.currentTarget.value); if (Number.isFinite(value)) updateSecondaryMotion('inertiaSeconds', value); }} />
               </label>
               <label class="bone-field">
                 <span>Linear Inertia (s)</span>
-                <input type="number" min={0} max={1} step={0.01} data-testid="bone-secondary-linear-inertia"
+                <NumericInput min={0} max={1} step={0.01} data-testid="bone-secondary-linear-inertia"
                   value={bone.secondaryMotion?.linearInertiaSeconds ?? 0.06}
                   onInput={(event) => { const value = Number(event.currentTarget.value); if (Number.isFinite(value)) updateSecondaryMotion('linearInertiaSeconds', value); }} />
               </label>
               <label class="bone-field">
                 <span>Max Angle (°)</span>
-                <input type="number" min={0} max={90} step={1} data-testid="bone-secondary-max-angle"
+                <NumericInput min={0} max={90} step={1} data-testid="bone-secondary-max-angle"
                   value={bone.secondaryMotion?.maxAngleDeg ?? 40}
                   onInput={(event) => { const value = Number(event.currentTarget.value); if (Number.isFinite(value)) updateSecondaryMotion('maxAngleDeg', value); }} />
               </label>
@@ -593,8 +594,7 @@ export function BoneInspectorSection({
           <div class="bone-field-grid">
             <label class="bone-field">
               <span>Min Stretch</span>
-              <input
-                type="number"
+              <NumericInput
                 min={0.1}
                 max={4}
                 step={0.05}
@@ -609,8 +609,7 @@ export function BoneInspectorSection({
             </label>
             <label class="bone-field">
               <span>Max Stretch</span>
-              <input
-                type="number"
+              <NumericInput
                 min={0.2}
                 max={5}
                 step={0.05}

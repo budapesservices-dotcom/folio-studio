@@ -1,3 +1,4 @@
+import { NumericInput } from '../NumericInput';
 import { useRef, useState } from 'preact/hooks';
 import {
   formatAssetByteSize,
@@ -326,8 +327,7 @@ export function MediaFillControls({
           <div class="folio-focal-inputs">
             <label class="folio-focal-field">
               <span>X</span>
-              <input
-                type="number"
+              <NumericInput
                 class="number-field"
                 min="0"
                 max="100"
@@ -345,8 +345,7 @@ export function MediaFillControls({
             </label>
             <label class="folio-focal-field">
               <span>Y</span>
-              <input
-                type="number"
+              <NumericInput
                 class="number-field"
                 min="0"
                 max="100"

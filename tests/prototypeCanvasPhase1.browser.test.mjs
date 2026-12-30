@@ -1364,7 +1364,7 @@ describe('Prototype Canvas Phase 1 render gate and state freeze (Chromium)', () 
       const scrollConfig = await browser.evaluate(`(() => {
         const fields = document.querySelector('[data-testid="prototype-scroll-trigger-fields"]');
         const section = fields?.querySelector('select');
-        const range = fields?.querySelectorAll('input[type="number"]');
+        const range = fields?.querySelectorAll('input[role="spinbutton"]');
         if (!section || !range || range.length !== 2 || !section.value) throw new Error('Scroll trigger section/range controls are incomplete.');
         range[0].value = '0.2';
         range[0].dispatchEvent(new Event('input', { bubbles: true }));

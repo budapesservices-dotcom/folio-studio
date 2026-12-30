@@ -1,3 +1,4 @@
+import { NumericInput } from './NumericInput';
 import { createPortal } from 'preact/compat';
 import type { JSX, RefObject } from 'preact';
 import type {
@@ -411,8 +412,7 @@ export function MotionTimelineView({
           {header.activeClip && (
             <label class="mt-duration-field" title="Clip duration in milliseconds">
               <span>Dur</span>
-              <input
-                type="number"
+              <NumericInput
                 min={100}
                 max={60000}
                 step={100}
@@ -712,8 +712,7 @@ export function MotionTimelineView({
 
             <label class="mt-inspector-field">
               <span>Time</span>
-              <input
-                type="number"
+              <NumericInput
                 min={0}
                 max={inspector.durationMs}
                 step={10}
@@ -754,8 +753,7 @@ export function MotionTimelineView({
             ) : (
               <label class="mt-inspector-field">
                 <span>Value</span>
-                <input
-                  type="number"
+                <NumericInput
                   step={inspectorState.propertyMeta.step}
                   min={inspectorState.propertyMeta.min}
                   max={inspectorState.propertyMeta.max}
@@ -803,8 +801,7 @@ export function MotionTimelineView({
 
             <label class="mt-inspector-field">
               <span>Time</span>
-              <input
-                type="number"
+              <NumericInput
                 min={0}
                 max={inspector.durationMs}
                 step={10}
@@ -851,8 +848,7 @@ export function MotionTimelineView({
 
             <label class="mt-inspector-field">
               <span>Time</span>
-              <input
-                type="number"
+              <NumericInput
                 min={0}
                 max={inspector.durationMs}
                 step={10}

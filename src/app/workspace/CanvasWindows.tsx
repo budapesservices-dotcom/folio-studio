@@ -1,3 +1,4 @@
+import { NumericInput } from './NumericInput';
 import { createPortal, lazy, Suspense } from 'preact/compat';
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks';
 import type { AssetReference, BreakpointId, ComponentDefinition, DesignNode, DesignTokenCollection, FolioDocument, FolioProject, MotionPathBinding } from '../../core/document/types';
@@ -243,8 +244,7 @@ function ComponentCanvasSizeControl({ width, height, onResize }: ComponentCanvas
     >
       <label class="component-size-field" title="Component canvas width (64–8192 px)">
         <span>W</span>
-        <input
-          type="number"
+        <NumericInput
           min="64"
           max="8192"
           step="10"
@@ -268,8 +268,7 @@ function ComponentCanvasSizeControl({ width, height, onResize }: ComponentCanvas
       <span class="component-size-times" aria-hidden="true">×</span>
       <label class="component-size-field" title="Component canvas height (64–8192 px)">
         <span>H</span>
-        <input
-          type="number"
+        <NumericInput
           min="64"
           max="8192"
           step="10"

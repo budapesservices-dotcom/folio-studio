@@ -1,3 +1,4 @@
+import { NumericInput } from '../../NumericInput';
 import type { JSX } from 'preact';
 import { NumericTextInput } from '../../NumericTextInput';
 import type { Dispatch, StateUpdater } from 'preact/hooks';
@@ -325,9 +326,8 @@ export function renderSetLayerPropertyCard({
           <div class="nl-field-grid nl-field-grid-2">
             <label class="nl-field">
               <span>Transition (ms)</span>
-              <input
+              <NumericInput
                 class="nl-input nl-tabular"
-                type="number"
                 min={0}
                 max={5000}
                 step={50}
@@ -369,9 +369,8 @@ export function renderSetLayerPropertyCard({
             >
               <label class="nl-field">
                 <span>Stiffness</span>
-                <input
+                <NumericInput
                   class="nl-input nl-tabular"
-                  type="number"
                   min={10}
                   max={2000}
                   step={10}
@@ -393,9 +392,8 @@ export function renderSetLayerPropertyCard({
               </label>
               <label class="nl-field">
                 <span>Damping</span>
-                <input
+                <NumericInput
                   class="nl-input nl-tabular"
-                  type="number"
                   min={1}
                   max={200}
                   step={1}

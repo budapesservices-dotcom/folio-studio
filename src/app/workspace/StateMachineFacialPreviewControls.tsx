@@ -1,3 +1,4 @@
+import { NumericInput } from './NumericInput';
 import { ANIMATION_PHONEME_SYMBOLS, type AnimationClip, type AnimationPhonemeSymbol, type RigDefinition } from '../../core/document/types';
 import { PhonemeTimelineLane } from './PhonemeTimelineLane';
 export { PhonemeTimelineLane } from './PhonemeTimelineLane';
@@ -290,8 +291,7 @@ export function StateMachineFacialPreviewControls({
                       </select>
                       <label class="sm-phoneme-time-field">
                         <span>Start</span>
-                        <input
-                          type="number"
+                        <NumericInput
                           min={0}
                           max={activeClip.durationMs}
                           step={1}
@@ -309,8 +309,7 @@ export function StateMachineFacialPreviewControls({
                       </label>
                       <label class="sm-phoneme-time-field">
                         <span>End</span>
-                        <input
-                          type="number"
+                        <NumericInput
                           min={token.startMs + 0.01}
                           max={activeClip.durationMs}
                           step={1}

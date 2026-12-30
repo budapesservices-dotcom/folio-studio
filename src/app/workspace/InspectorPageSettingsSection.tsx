@@ -1,3 +1,4 @@
+import { NumericInput } from './NumericInput';
 import { useEffect, useMemo, useState } from 'preact/hooks';
 import type { FolioDocument } from '../../core/document/types';
 import {
@@ -137,8 +138,7 @@ export function InspectorPageSettingsSection({
       <div class="inspector-page-dim-grid">
         <label class="field-label">
           <span>Width (px)</span>
-          <input
-            type="number"
+          <NumericInput
             class="text-field"
             min={MIN_PAGE_HEIGHT}
             max={MAX_PAGE_DIMENSION}
@@ -163,8 +163,7 @@ export function InspectorPageSettingsSection({
 
         <label class="field-label">
           <span>{metrics.mode === 'auto' ? 'Min Height (px)' : 'Height (px)'}</span>
-          <input
-            type="number"
+          <NumericInput
             class="text-field"
             min={MIN_PAGE_HEIGHT_FLOOR}
             max={MAX_PAGE_DIMENSION}

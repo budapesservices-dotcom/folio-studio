@@ -47,6 +47,10 @@ function collectElements(node: unknown, out: MockVNode[] = []): MockVNode[] {
     return out;
   }
   const v = node as MockVNode;
+  if (typeof v.type === 'function' && v.type.name === 'NumericInput') {
+    collectElements((v.type as (props: Record<string, unknown>) => unknown)(v.props ?? {}), out);
+    return out;
+  }
   out.push(v);
   if (v.props?.children) collectElements(v.props.children, out);
   return out;

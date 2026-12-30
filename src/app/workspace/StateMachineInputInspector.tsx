@@ -1,3 +1,4 @@
+import { NumericInput } from './NumericInput';
 import type {
   AnimationStateMachine,
   StateMachineInputAction,
@@ -178,8 +179,7 @@ export function StateMachineInputInspector({
                   )}
                   <label class="sm-field">
                     <span class="sm-field-label">{action.isAxis ? 'Gamepad Axis' : 'Gamepad Button'}</span>
-                    <input
-                      type="number"
+                    <NumericInput
                       class="sm-input"
                       aria-label={`${action.label} gamepad ${action.isAxis ? 'axis' : 'button'}`}
                       data-testid={`sm-input-gamepad-${action.id}`}
@@ -209,8 +209,7 @@ export function StateMachineInputInspector({
                   {gamepadBinding && (
                     <label class="sm-field">
                       <span class="sm-field-label">Gamepad Index</span>
-                      <input
-                        type="number"
+                      <NumericInput
                         class="sm-input"
                         aria-label={`${action.label} gamepad index`}
                         data-testid={`sm-input-gamepad-index-${action.id}`}

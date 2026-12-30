@@ -1,3 +1,4 @@
+import { NumericInput } from '../../NumericInput';
 import type { JSX } from 'preact';
 import type { DesignNode } from '../../../../core/document/types';
 import {
@@ -541,8 +542,7 @@ export function renderActionNodeFields(ctx: NodeLogicFieldContext): JSX.Element 
             {smAction === 'set-param' && selectedParam?.type === 'number' && (
               <label class="nl-field">
                 <span>Number Value</span>
-                <input
-                  type="number"
+                <NumericInput
                   step="any"
                   class="input-field"
                   data-testid="nl-sm-num-value"

@@ -1,3 +1,4 @@
+import { NumericInput } from '../../NumericInput';
 import type { JSX } from 'preact';
 import type { NodeLogicFieldContext } from '../shared/types';
 
@@ -11,9 +12,8 @@ export function renderFlowNodeFields(ctx: NodeLogicFieldContext): JSX.Element | 
           <div class="nl-field-grid nl-field-grid-2">
             <label class="nl-field">
               <span>Duration</span>
-              <input
+              <NumericInput
                 class="nl-input nl-tabular"
-                type="number"
                 min={0}
                 value={typeof node.data.duration === 'number' ? node.data.duration : 300}
                 onInput={(event) => {
@@ -64,9 +64,8 @@ export function renderFlowNodeFields(ctx: NodeLogicFieldContext): JSX.Element | 
           {mode === 'for-each' ? (
             <label class="nl-field">
               <span>Max iterations safety cap</span>
-              <input
+              <NumericInput
                 class="nl-input nl-tabular"
-                type="number"
                 min={1}
                 max={200}
                 value={typeof node.data.maxIterations === 'number' ? node.data.maxIterations : 50}
@@ -87,9 +86,8 @@ export function renderFlowNodeFields(ctx: NodeLogicFieldContext): JSX.Element | 
               {mode === 'interval-start' && (
                 <label class="nl-field">
                   <span>Interval (ms)</span>
-                  <input
+                  <NumericInput
                     class="nl-input nl-tabular"
-                    type="number"
                     min={50}
                     step={50}
                     value={typeof node.data.intervalMs === 'number' ? node.data.intervalMs : 1000}

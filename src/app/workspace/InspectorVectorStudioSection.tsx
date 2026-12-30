@@ -1,3 +1,4 @@
+import { NumericInput } from './NumericInput';
 /**
  * Pure presentation sub-modules for the Adobe Illustrator & CorelDRAW
  * right-hand Inspector Studio:
@@ -192,9 +193,8 @@ export function InspectorTransformActions({
             <div class="step-repeat-grid">
               <label class="field-label">
                 Copies
-                <input
+                <NumericInput
                   class="number-field"
-                  type="number"
                   min="1"
                   max="24"
                   value={copies}
@@ -206,27 +206,24 @@ export function InspectorTransformActions({
               </label>
               <label class="field-label">
                 ΔX
-                <input
+                <NumericInput
                   class="number-field"
-                  type="number"
                   value={offsetX}
                   onInput={(event) => setOffsetX(Number(event.currentTarget.value) || 0)}
                 />
               </label>
               <label class="field-label">
                 ΔY
-                <input
+                <NumericInput
                   class="number-field"
-                  type="number"
                   value={offsetY}
                   onInput={(event) => setOffsetY(Number(event.currentTarget.value) || 0)}
                 />
               </label>
               <label class="field-label">
                 Rot°
-                <input
+                <NumericInput
                   class="number-field"
-                  type="number"
                   value={rotateDeg}
                   onInput={(event) => setRotateDeg(Number(event.currentTarget.value) || 0)}
                 />
@@ -852,9 +849,8 @@ export function InspectorVectorShapingSection({
           {selectedNode.shapeMeta.kind === 'polygon' ? (
             <label class="field-label">
               Sides
-              <input
+              <NumericInput
                 class="number-field"
-                type="number"
                 min="3"
                 max="24"
                 value={selectedNode.shapeMeta.sides}
@@ -868,9 +864,8 @@ export function InspectorVectorShapingSection({
             <div class="field-grid single-row">
               <label class="field-label">
                 Spikes
-                <input
+                <NumericInput
                   class="number-field"
-                  type="number"
                   min="3"
                   max="24"
                   value={selectedNode.shapeMeta.spikes}
@@ -887,9 +882,8 @@ export function InspectorVectorShapingSection({
               </label>
               <label class="field-label">
                 Inner Ratio %
-                <input
+                <NumericInput
                   class="number-field"
-                  type="number"
                   min="15"
                   max="90"
                   value={Math.round(selectedNode.shapeMeta.innerRatio * 100)}
@@ -923,9 +917,8 @@ export function InspectorVectorShapingSection({
             </label>
           </div>
           <div class="offset-path-row">
-            <input
+            <NumericInput
               class="number-field"
-              type="number"
               min="-64"
               max="64"
               step="1"

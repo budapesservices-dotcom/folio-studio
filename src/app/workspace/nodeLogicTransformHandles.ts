@@ -162,83 +162,144 @@ export function solveTransformPreviewScaleDrag(
 ): TransformVisualValues {
   const canonicalOrigin = normalizeReferenceOrigin(input.origin, 'center');
   const baseOrigin = resolveOriginPointInBox(input.targetNode, canonicalOrigin);
-  const pivotX = baseOrigin.x + input.startValues.translateX;
-  const pivotY = baseOrigin.y + input.startValues.translateY;
-
-  const rad = (-input.startValues.rotate * Math.PI) / 180;
-  const cos = Math.cos(rad);
-  const sin = Math.sin(rad);
-
-  const toLocalRel = (pt: Point2D): Point2D => {
-    const dx = pt.x - pivotX;
-    const dy = pt.y - pivotY;
-    return {
-      x: dx * cos - dy * sin,
-      y: dx * sin + dy * cos,
-    };
-  };
-
-  const startRel = toLocalRel(input.startWorldPoint);
-  const currRel = toLocalRel(input.currentWorldPoint);
-
-  const minRefX = Math.max(4, input.targetNode.width * 0.05);
-  const minRefY = Math.max(4, input.targetNode.height * 0.05);
-
   const affectsX = input.handle.includes('e') || input.handle.includes('w');
   const affectsY = input.handle.includes('n') || input.handle.includes('s');
   const isCorner = affectsX && affectsY;
 
-  const startSx = input.startValues.scaleX;
-  const startSy = input.startValues.uniformScale ? input.startValues.scaleX : input.startValues.scaleY;
+  if (isCorner) {
+    // Preserve the established corner-handle solver; side-handle changes must
+    // not alter uniform scaling around the active transform origin.
+    const pivotX = baseOrigin.x + input.startValues.translateX;
+    const pivotY = baseOrigin.y + input.startValues.translateY;
+    const rad = (-input.startValues.rotate * Math.PI) / 180;
+    const cos = Math.cos(rad);
+    const sin = Math.sin(rad);
+    const toLocalRel = (pt: Point2D): Point2D => {
+      const dx = pt.x - pivotX;
+      const dy = pt.y - pivotY;
+      return {
+        x: dx * cos - dy * sin,
+        y: dx * sin + dy * cos,
+      };
+    };
+    const startRel = toLocalRel(input.startWorldPoint);
+    const currRel = toLocalRel(input.currentWorldPoint);
+    const minRefX = Math.max(4, input.targetNode.width * 0.05);
+    const minRefY = Math.max(4, input.targetNode.height * 0.05);
+    const startSx = input.startValues.scaleX;
+    const startSy = input.startValues.uniformScale ? input.startValues.scaleX : input.startValues.scaleY;
+    let nextSx = startSx;
+    let nextSy = startSy;
 
-  let nextSx = startSx;
-  let nextSy = startSy;
-
-  if (affectsX) {
-    if (Math.abs(startRel.x) >= minRefX) {
-      nextSx = clampScaleFactor(startSx * (currRel.x / startRel.x));
-    } else {
-      const sign = input.handle.includes('e') ? 1 : -1;
-      const deltaScale = ((currRel.x - startRel.x) * sign) / Math.max(1, input.targetNode.width);
-      nextSx = clampScaleFactor(startSx + deltaScale);
+    if (affectsX) {
+      if (Math.abs(startRel.x) >= minRefX) {
+        nextSx = clampScaleFactor(startSx * (currRel.x / startRel.x));
+      } else {
+        const sign = input.handle.includes('e') ? 1 : -1;
+        const deltaScale = ((currRel.x - startRel.x) * sign) / Math.max(1, input.targetNode.width);
+        nextSx = clampScaleFactor(startSx + deltaScale);
+      }
     }
-  }
-
-  if (affectsY) {
-    if (Math.abs(startRel.y) >= minRefY) {
-      nextSy = clampScaleFactor(startSy * (currRel.y / startRel.y));
-    } else {
-      const sign = input.handle.includes('s') ? 1 : -1;
-      const deltaScale = ((currRel.y - startRel.y) * sign) / Math.max(1, input.targetNode.height);
-      nextSy = clampScaleFactor(startSy + deltaScale);
+    if (affectsY) {
+      if (Math.abs(startRel.y) >= minRefY) {
+        nextSy = clampScaleFactor(startSy * (currRel.y / startRel.y));
+      } else {
+        const sign = input.handle.includes('s') ? 1 : -1;
+        const deltaScale = ((currRel.y - startRel.y) * sign) / Math.max(1, input.targetNode.height);
+        nextSy = clampScaleFactor(startSy + deltaScale);
+      }
     }
-  }
 
-  const shouldLockUniform =
-    input.startValues.uniformScale || (isCorner && !input.shiftKey);
-
-  if (shouldLockUniform) {
-    const chosen =
-      !affectsX
-        ? nextSy
-        : !affectsY
-          ? nextSx
-          : Math.abs(nextSx - startSx) >= Math.abs(nextSy - startSy)
-            ? nextSx
-            : nextSy;
+    const shouldLockUniform = input.startValues.uniformScale || !input.shiftKey;
+    if (shouldLockUniform) {
+      const chosen = Math.abs(nextSx - startSx) >= Math.abs(nextSy - startSy) ? nextSx : nextSy;
+      return {
+        ...input.startValues,
+        scaleX: chosen,
+        scaleY: chosen,
+        uniformScale: true,
+      };
+    }
     return {
       ...input.startValues,
-      scaleX: chosen,
-      scaleY: chosen,
-      uniformScale: true,
+      scaleX: nextSx,
+      scaleY: nextSy,
+      uniformScale: Math.abs(nextSx - nextSy) < 0.0005,
     };
   }
 
+  const startSx = input.startValues.scaleX;
+  const startSy = input.startValues.uniformScale ? input.startValues.scaleX : input.startValues.scaleY;
+  let nextSx = startSx;
+  let nextSy = startSy;
+
+  // Anchor the opposite edge/corner so a side drag does not move both sides.
+  const anchorLocal: Point2D = {
+    x: input.handle.includes('w')
+      ? input.targetNode.x + input.targetNode.width
+      : input.handle.includes('e')
+        ? input.targetNode.x
+        : input.targetNode.x + input.targetNode.width / 2,
+    y: input.handle.includes('n')
+      ? input.targetNode.y + input.targetNode.height
+      : input.handle.includes('s')
+        ? input.targetNode.y
+        : input.targetNode.y + input.targetNode.height / 2,
+  };
+  const startMatrix = buildNodeLogicPreviewMatrix(input.targetNode, input.startValues, canonicalOrigin);
+  const anchorWorld = applyMatrixToPoint(startMatrix, anchorLocal);
+
+  const inverseRotation = (-input.startValues.rotate * Math.PI) / 180;
+  const cos = Math.cos(inverseRotation);
+  const sin = Math.sin(inverseRotation);
+  const toLocalVector = (point: Point2D): Point2D => ({
+    x: point.x * cos - point.y * sin,
+    y: point.x * sin + point.y * cos,
+  });
+  const startDelta = toLocalVector({
+    x: input.startWorldPoint.x - anchorWorld.x,
+    y: input.startWorldPoint.y - anchorWorld.y,
+  });
+  const currentDelta = toLocalVector({
+    x: input.currentWorldPoint.x - anchorWorld.x,
+    y: input.currentWorldPoint.y - anchorWorld.y,
+  });
+
+  if (affectsX && Math.abs(startDelta.x) > 0.0001) {
+    nextSx = clampScaleFactor(startSx * (currentDelta.x / startDelta.x));
+  }
+  if (affectsY && Math.abs(startDelta.y) > 0.0001) {
+    nextSy = clampScaleFactor(startSy * (currentDelta.y / startDelta.y));
+  }
+
+  // Edge handles stay single-axis even when the initial scale was uniform.
+  const shouldLockUniform = isCorner && (input.startValues.uniformScale || !input.shiftKey);
+  if (shouldLockUniform) {
+    const chosen = Math.abs(nextSx - startSx) >= Math.abs(nextSy - startSy) ? nextSx : nextSy;
+    nextSx = chosen;
+    nextSy = chosen;
+  }
+
+  // Offset translation so the opposite anchor remains at its original world point.
+  const offsetX = anchorLocal.x - baseOrigin.x;
+  const offsetY = anchorLocal.y - baseOrigin.y;
+  const rotation = (input.startValues.rotate * Math.PI) / 180;
+  const rotationCos = Math.cos(rotation);
+  const rotationSin = Math.sin(rotation);
+  const scaledX = nextSx * offsetX;
+  const scaledY = nextSy * offsetY;
+  const rotatedX = rotationCos * scaledX - rotationSin * scaledY;
+  const rotatedY = rotationSin * scaledX + rotationCos * scaledY;
+  const translateX = roundTransformNum(anchorWorld.x - baseOrigin.x - rotatedX, 3);
+  const translateY = roundTransformNum(anchorWorld.y - baseOrigin.y - rotatedY, 3);
+
   return {
     ...input.startValues,
+    translateX,
+    translateY,
     scaleX: nextSx,
     scaleY: nextSy,
-    uniformScale: Math.abs(nextSx - nextSy) < 0.0005,
+    uniformScale: shouldLockUniform || Math.abs(nextSx - nextSy) < 0.0005,
   };
 }
 
