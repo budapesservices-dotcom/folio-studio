@@ -68,7 +68,7 @@ function createFixture() {
 }
 
 describe('Prototype scope Native Command Engine', () => {
-  it('creates and edits Modifiers, tracks graph position, and prevents deleting the Base State', () => {
+  it('creates and edits Modifiers, tracks graph position, and preserves the final remaining state', () => {
     const f = createFixture();
     const create = f.mutate({
       type: 'state.create',
@@ -381,5 +381,51 @@ describe('Prototype Canvas Phase 3 Native Command mutations', () => {
     expect(scope.followActiveTarget).toBeUndefined();
     expect(scope.states.open.activeTargetNodeId).toBeUndefined();
     expect(f.store.getSnapshot().editorState.project.pages[0].document.nodes).toHaveLength(1);
+  });
+});
+
+describe('Prototype scope branch organization mutations', () => {
+  it('promotes direct children when deleting one state and preserves the organization tree', () => {
+    const f = createFixture();
+    expect(f.mutate({
+      type: 'state.create',
+      state: { id: 'branch', name: 'Branch', layer: 'modifier', parentStateId: 'open', propertyOverrides: {}, addedNodeIds: [], graphPosition: { x: 20, y: 30 } },
+    }).status).toBe('applied');
+    expect(f.mutate({
+      type: 'state.create',
+      state: { id: 'leaf', name: 'Leaf', layer: 'modifier', parentStateId: 'branch', propertyOverrides: {}, addedNodeIds: [], graphPosition: { x: 40, y: 60 } },
+    }).status).toBe('applied');
+
+    expect(f.mutate({ type: 'state.delete', stateId: 'branch' }).status).toBe('applied');
+    const scope = f.store.getSnapshot().editorState.project.pages[0].prototypeScope!;
+    expect(scope.schemaVersion).toBe(2);
+    expect(scope.states.leaf.parentStateId).toBe('open');
+    expect(scope.states.open.parentStateId).toBe('closed');
+    expect(scope.states.branch).toBeUndefined();
+  });
+
+  it('reparents without changing graph coordinates or transition behavior and rejects cycles', () => {
+    const f = createFixture();
+    f.mutate({
+      type: 'state.create',
+      state: { id: 'branch', name: 'Branch', layer: 'modifier', parentStateId: null, propertyOverrides: {}, addedNodeIds: [], graphPosition: { x: 240, y: 160 } },
+    });
+    f.mutate({
+      type: 'state.create',
+      state: { id: 'leaf', name: 'Leaf', layer: 'modifier', parentStateId: 'open', propertyOverrides: {}, addedNodeIds: [], graphPosition: { x: 440, y: 260 } },
+    });
+    const before = f.store.getSnapshot().editorState.project.pages[0].prototypeScope!;
+    expect(f.mutate({ type: 'state.reparent', stateId: 'open', parentStateId: 'leaf' }).status).not.toBe('applied');
+    expect(f.mutate({ type: 'state.reparent', stateId: 'leaf', parentStateId: 'branch' }).status).toBe('applied');
+    const after = f.store.getSnapshot().editorState.project.pages[0].prototypeScope!;
+    expect(after.states.leaf.parentStateId).toBe('branch');
+    expect(after.states.leaf.graphPosition).toEqual(before.states.leaf.graphPosition);
+    expect(after.transitions).toEqual(before.transitions);
+  });
+
+  it('rejects subtree deletion that would remove the entire scope', () => {
+    const f = createFixture();
+    expect(f.mutate({ type: 'state.delete-branch', stateId: 'closed' }).status).not.toBe('applied');
+    expect(Object.keys(f.store.getSnapshot().editorState.project.pages[0].prototypeScope!.states)).toHaveLength(2);
   });
 });

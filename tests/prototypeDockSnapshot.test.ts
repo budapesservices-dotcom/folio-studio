@@ -5,6 +5,7 @@ import {
   createPrototypeDockSnapshotCacheKey,
   getPrototypeDockSnapshotGeometry,
   getPrototypeDockStateFocusBounds,
+  limitPrototypeDockSnapshotRecords,
 } from '../src/app/workspace/prototypeDockSnapshot';
 
 describe('Prototype Dock fixed-frame snapshot geometry', () => {
@@ -71,5 +72,37 @@ describe('Prototype Dock fixed-frame snapshot geometry', () => {
     const first = createPrototypeDockSnapshotCacheKey('page:home', 'hover', { revision: 1 }, 800);
     expect(createPrototypeDockSnapshotCacheKey('page:home', 'hover', { revision: 2 }, 800)).not.toBe(first);
     expect(createPrototypeDockSnapshotCacheKey('page:home', 'hover', { revision: 1 }, 900)).not.toBe(first);
+  });
+});
+
+describe('Prototype Dock snapshot memory budget', () => {
+  it('evicts least-recently-used records when the entry budget is reached', () => {
+    const records = {
+      first: { dataUrl: '1234', artboardDataUrl: 'abcd' },
+      second: { dataUrl: '5678', artboardDataUrl: 'efgh' },
+      third: { dataUrl: '90', artboardDataUrl: 'ij' },
+    };
+    expect(limitPrototypeDockSnapshotRecords(records, 2, 100)).toEqual({
+      second: records.second,
+      third: records.third,
+    });
+  });
+
+  it('enforces the byte budget across both thumbnails and artboard snapshots', () => {
+    const records = {
+      old: { dataUrl: '12345', artboardDataUrl: '67890' },
+      recent: { dataUrl: '1234', artboardDataUrl: '5678' },
+      small: { dataUrl: '12', artboardDataUrl: null },
+    };
+    expect(limitPrototypeDockSnapshotRecords(records, 10, 10)).toEqual({
+      recent: records.recent,
+      small: records.small,
+    });
+  });
+
+  it('returns a new object with no entries when the memory budget is zero', () => {
+    expect(limitPrototypeDockSnapshotRecords({
+      active: { dataUrl: 'svg', artboardDataUrl: null },
+    }, 32, 0)).toEqual({});
   });
 });
