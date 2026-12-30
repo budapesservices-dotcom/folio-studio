@@ -614,10 +614,16 @@ export function PrototypeCanvasWorkspace({
     if (!states[sourceStateId] || (triggerType === 'scrollTrigger' && !scrollSectionId)) return;
     const created = createAdjacentPrototypeArtboardState(states, sourceStateId, 'right', createId());
     if (!created) return;
+    // Empty states are siblings in the currently projected Dock level.
+    // Interactive branches remain children of their transition source.
+    const activeBranchParentId = uiMemory.activeBranchParentId
+      && states[uiMemory.activeBranchParentId]
+      ? uiMemory.activeBranchParentId
+      : null;
     const nextState: PrototypeStateDef = {
       ...created,
       layer: 'modifier',
-      parentStateId: sourceStateId,
+      parentStateId: triggerType === 'empty' ? activeBranchParentId : sourceStateId,
     };
 
     if (triggerType === 'empty') {
@@ -627,7 +633,7 @@ export function PrototypeCanvasWorkspace({
         selectedStateId: nextState.id,
         selectedEdgeId: null,
         inspectorOpen: false,
-        activeBranchParentId: sourceStateId,
+        activeBranchParentId,
       });
       return;
     }
