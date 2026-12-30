@@ -18,8 +18,8 @@ describe('Canvas caption sizing and anchoring', () => {
   });
 
   it('reduces long captions to fit the available width before applying the minimum scale', () => {
-    const short = getCanvasContainerCaptionMetrics(120, 80, 5);
-    const long = getCanvasContainerCaptionMetrics(120, 80, 30);
+    const short = getCanvasContainerCaptionMetrics(80, 180, 5);
+    const long = getCanvasContainerCaptionMetrics(80, 180, 30);
     expect(long.scale).toBeLessThan(short.scale);
     expect(long.fontSize).toBeLessThan(short.fontSize);
   });
