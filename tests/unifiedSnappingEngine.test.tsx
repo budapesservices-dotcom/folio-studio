@@ -2411,12 +2411,12 @@ describe('Unified Snapping Engine — Effortless Horizontal, Vertical, and 2D Ce
     };
 
     const down = selectTool.onPointerDown(
-      makePointer({ x: 160, y: 160 }, { targetNodeId: child.id }),
+      makePointer({ x: 160, y: 160 }, { targetNodeId: child.id, altKey: true, shiftKey: true }),
       baseCtx,
     );
     expect(down.session?.kind).toBe('select-transform');
     const moved = selectTool.onPointerMove(
-      makePointer({ x: 305, y: 246 }, { ctrlKey: true, altKey: true }),
+      makePointer({ x: 305, y: 246 }, { altKey: true, shiftKey: true }),
       { ...baseCtx, session: down.session ?? null },
     );
 

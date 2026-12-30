@@ -868,9 +868,9 @@ function createSelectTool(id: CanvasToolId, exactLayer: boolean, uniformScale = 
       // rather than being interpreted as the usual additive-selection gesture.
       const hitFlowNodeById = new Map(context.canvasNodes.map((node) => [node.id, node]));
       const hitIsFlowChild = isFlowChildInsideAutoLayout(hit, hitFlowNodeById);
-      const visualOffsetModifier = hitIsFlowChild && event.altKey && (event.ctrlKey || event.metaKey);
+      const visualOffsetModifier = hitIsFlowChild && event.altKey && (event.ctrlKey || event.metaKey || event.shiftKey);
       const toggleMulti = Boolean(
-        ((event.ctrlKey || event.metaKey) && !visualOffsetModifier) || event.shiftKey,
+        ((event.ctrlKey || event.metaKey) && !visualOffsetModifier) || (event.shiftKey && !visualOffsetModifier),
       );
       const scope = exactLayer ? [hit.id] : getCanvasClickSelectionIds(context.canvasNodes, hit.id);
       const scopeSelected = scope.every((id) => context.selectedNodeIds.includes(id));
@@ -1235,9 +1235,9 @@ function createSelectTool(id: CanvasToolId, exactLayer: boolean, uniformScale = 
         session.flowLayoutDragLocked &&
         session.visualOffsetDrag &&
         event.altKey &&
-        (event.ctrlKey || event.metaKey),
+        (event.ctrlKey || event.metaKey || event.shiftKey),
       );
-      const bypassSnap = (event.ctrlKey || event.metaKey) && !visualOffsetModifier;
+      const bypassSnap = event.ctrlKey || event.metaKey;
       const artboardWidth = context.effectiveDocWidth ?? context.document.width;
       const artboard = { x: 0, y: 0, width: artboardWidth, height: context.document.height };
       const snapProfile = context.workspace === 'component' ? 'component' : 'main';
@@ -1419,9 +1419,9 @@ function createSelectTool(id: CanvasToolId, exactLayer: boolean, uniformScale = 
         };
       }
 
-      // Shift locks Move strictly to dominant horizontal or vertical axis
+      // Shift locks Move strictly to dominant horizontal or vertical axis, except for the snap-aware visual-translate gesture.
       let lockAxis: 'x' | 'y' | null = null;
-      if (event.shiftKey) {
+      if (event.shiftKey && !visualOffsetModifier) {
         if (Math.abs(dx) >= Math.abs(dy)) {
           dy = 0;
           lockAxis = 'x';
@@ -1432,7 +1432,7 @@ function createSelectTool(id: CanvasToolId, exactLayer: boolean, uniformScale = 
       }
 
       // Alt remains the established clone gesture for freeform/root selections.
-      // Ctrl+Alt is a visual-translate override only for in-flow Stack/Grid children.
+      // Ctrl+Alt translates Stack/Grid children without snapping; Alt+Shift preserves snapping.
       const cloneMode = Boolean(event.altKey && !visualOffsetModifier);
 
       // In normal layout mode, in-flow Stack/Grid children are moved by reordering their

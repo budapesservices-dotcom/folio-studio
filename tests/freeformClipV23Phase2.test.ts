@@ -79,7 +79,7 @@ function setup(nodes: DesignNode[]) {
     const parent = n.parentId ? before.find((node) => node.id === n.parentId) : undefined;
     const isStackOrGridChild = parent?.layout?.mode === 'flex' || parent?.layout?.mode === 'grid';
     const moved = selectTool.onPointerMove(
-      pointer(end, isStackOrGridChild ? { ctrlKey: true, altKey: true } : {}),
+      pointer(end, isStackOrGridChild ? { ctrlKey: true, altKey: true } : { ctrlKey: true }),
       { ...ctx, session: down.session ?? null },
     );
     const up = selectTool.onPointerUp(pointer(end), { ...ctx, session: moved.session ?? down.session ?? null });
