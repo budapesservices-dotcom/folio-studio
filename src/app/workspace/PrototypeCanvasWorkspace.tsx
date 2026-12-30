@@ -594,9 +594,10 @@ export function PrototypeCanvasWorkspace({
     if (!states[sourceStateId]) return;
     const created = createAdjacentPrototypeArtboardState(states, sourceStateId, direction, createId());
     if (!created) return;
+    const activeBranchParentId = states[sourceStateId].parentStateId ?? null;
     const result = update({
       type: 'state.create',
-      state: { ...created, parentStateId: states[sourceStateId].parentStateId ?? null },
+      state: { ...created, parentStateId: activeBranchParentId },
     }, 'Add adjacent prototype artboard');
     if (result.status !== 'applied') return;
     onUiMemoryChange({
@@ -604,7 +605,7 @@ export function PrototypeCanvasWorkspace({
       selectedNodeId: null,
       selectedEdgeId: null,
       inspectorOpen: false,
-      activeBranchParentId: null,
+      activeBranchParentId,
     });
   };
 
@@ -677,12 +678,13 @@ export function PrototypeCanvasWorkspace({
       addedNodeIds: [...original.addedNodeIds],
       graphPosition: { x: original.graphPosition.x + 440, y: original.graphPosition.y },
     };
+    const activeBranchParentId = original.parentStateId ?? null;
     const result = update({ type: 'state.create', state: duplicate }, 'Duplicate prototype dock state');
     if (result.status === 'applied') onUiMemoryChange({
       selectedStateId: duplicate.id,
       selectedEdgeId: null,
       inspectorOpen: false,
-      activeBranchParentId: null,
+      activeBranchParentId,
     });
   };
 
