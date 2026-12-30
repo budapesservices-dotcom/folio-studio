@@ -771,9 +771,9 @@ describe('Prototype Canvas Phase 1 render gate and state freeze (Chromium)', () 
       expect(chunksBefore).toEqual([]);
       await browser.evaluate('performance.setResourceTimingBufferSize(2048); performance.clearResourceTimings();');
 
-      // The explicit lazy-load assertion must run before the viewport helper
-      // enters Interact Mode to verify the camera. That helper is itself an
-      // intentional first interaction and will load the runtime below.
+      // The render gate must keep the event/animation runtime out of the page
+      // until the user enters Interact Mode. The viewport helper below performs
+      // that first mode switch, then the loaded runtime is asserted afterwards.
       await waitFor(
         browser,
         'performance.getEntriesByType("resource").some((entry)=>/scopeEventEvaluator|scopeTransitionAnimation/.test(entry.name))',
