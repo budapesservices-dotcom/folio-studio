@@ -73,6 +73,5 @@ export {
   validateStateMachineDeletePayload,
   validateStateMachineUpdatePayload,
   validateTokensUpdatePayload,
-  validatePrototypeScopeUpdatePayload,
 } from './validation/systemsAndAssets';
 export * from './validation/prototypeScope';
