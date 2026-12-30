@@ -11,6 +11,7 @@ import type { TemplatePackageRecord } from '../../core/templates/templatePackage
 import type { CanvasToolId, WorkspaceToolMode } from '../../core/tools/operationContract';
 import type { EditorTarget } from '../editorContext';
 import { StudioIcon } from './StudioIcon';
+import { useStudioPortalContainer } from '../../shared/ui/portalHost';
 import type { TemplateApplyActionResult } from './TemplateStudioModal';
 
 const LazyTemplateLibraryPopover = lazy(() =>
@@ -106,6 +107,7 @@ const ToolRailInner = memo(function ToolRailInner({
   swatchStrokeWidth,
   propsRef,
 }: ToolRailInnerProps) {
+  const portalHost = useStudioPortalContainer();
   const isAnimationMode = workspaceMode === 'animation';
   const disabledToolIds = propsRef.current.disabledToolIds;
   const disabledToolReasons = propsRef.current.disabledToolReasons;
@@ -126,7 +128,9 @@ const ToolRailInner = memo(function ToolRailInner({
         .find((element) => element.getAttribute('data-tool-group') === activeToolMenuGroup.id) ?? null
     : null;
   const activeToolMenuRect = activeToolMenuAnchor?.getBoundingClientRect() ?? null;
-  const activeToolMenuPortal = activeToolMenuGroup && activeToolMenuRect && typeof document !== 'undefined'
+  // Native Fullscreen promotes .app-shell into the browser Top Layer.
+  // Keep Tool Rack menus inside that tree so they remain visible and interactive.
+  const activeToolMenuPortal = activeToolMenuGroup && activeToolMenuRect && portalHost
     ? createPortal(
         <div
           class="tool-rack-menu"
@@ -170,7 +174,7 @@ const ToolRailInner = memo(function ToolRailInner({
             );
           })}
         </div>,
-        document.body,
+        portalHost,
       )
     : null;
 
