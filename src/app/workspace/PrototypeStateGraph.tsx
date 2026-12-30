@@ -1,6 +1,7 @@
 import { useLayoutEffect, useMemo, useRef, useState } from 'preact/hooks';
 import type { JSX } from 'preact';
 import type { PrototypeScopeAST } from '../../core/document/types';
+import { matchesPrototypeGraphEdgeFilter, type PrototypeGraphEdgeFilter } from './prototypeStateGraphFilters';
 
 export interface PrototypeGraphViewport {
   x: number;
@@ -67,6 +68,7 @@ export default function PrototypeStateGraph({
   const [connectionPointer, setConnectionPointer] = useState<{ x: number; y: number } | null>(null);
   const [searchQuery, setSearchQuery] = useState('');
   const [mapFilter, setMapFilter] = useState<'all' | 'branch' | 'interactive'>('all');
+  const [mapEdgeFilter, setMapEdgeFilter] = useState<PrototypeGraphEdgeFilter>('all');
 
   const [sharedGraphLeftInset, setSharedGraphLeftInset] = useState(0);
   const [sharedGraphRightInset, setSharedGraphRightInset] = useState(0);
@@ -195,6 +197,9 @@ export default function PrototypeStateGraph({
       return matchesName && matchesFilter;
     })
     .map((state) => state.id)), [states, normalizedSearchQuery, mapFilter, interactiveStateIds]);
+  const matchingEdgeIds = useMemo(() => new Set(Object.values(scope.transitions)
+    .filter((edge) => matchesPrototypeGraphEdgeFilter(edge, selectedStateId, mapEdgeFilter))
+    .map((edge) => edge.id)), [scope.transitions, selectedStateId, mapEdgeFilter]);
 
   const minX = Math.min(0, ...states.map((state) => state.graphPosition.x));
   const minY = Math.min(0, ...states.map((state) => state.graphPosition.y));
@@ -541,7 +546,16 @@ export default function PrototypeStateGraph({
               <option value="branch">State cabang</option>
               <option value="interactive">State interaktif</option>
             </select>
-            <span>{matchingStateIds.size}/{states.length}</span>
+            <select data-testid="prototype-graph-edge-filter"
+              aria-label="Isolate transition edges relative to the selected state"
+              value={mapEdgeFilter}
+              disabled={!selectedStateId}
+              onChange={(event) => setMapEdgeFilter(event.currentTarget.value as PrototypeGraphEdgeFilter)}>
+              <option value="all">Semua edge</option>
+              <option value="incoming">Edge masuk</option>
+              <option value="outgoing">Edge keluar</option>
+            </select>
+            <span>{matchingStateIds.size}/{states.length} · {matchingEdgeIds.size}/{Object.keys(scope.transitions).length} edge</span>
           </div>
         )}
         <div>
@@ -600,7 +614,7 @@ export default function PrototypeStateGraph({
               <g key={edge.id} class="prototype-graph-edge-group">
                 <path
                   d={d}
-                  class={`prototype-graph-edge ${selectedEdgeId === edge.id ? 'is-selected' : ''} ${selectedStateId === edge.sourceStateId || selectedStateId === edge.targetStateId ? 'is-related' : ''} ${mapSearchEnabled && !matchingStateIds.has(edge.sourceStateId) && !(edge.targetStateId && matchingStateIds.has(edge.targetStateId)) ? 'is-search-hidden' : ''}`}
+                  class={`prototype-graph-edge ${selectedEdgeId === edge.id ? 'is-selected' : ''} ${selectedStateId === edge.sourceStateId || selectedStateId === edge.targetStateId ? 'is-related' : ''} ${mapSearchEnabled && !matchingStateIds.has(edge.sourceStateId) && !(edge.targetStateId && matchingStateIds.has(edge.targetStateId)) ? 'is-search-hidden' : ''} ${mapSearchEnabled && !matchingEdgeIds.has(edge.id) ? 'is-isolation-hidden' : ''}`}
                   markerEnd="url(#prototype-edge-arrow)"
                   data-testid="prototype-graph-edge-visual"
                   data-edge-visual-id={edge.id}
@@ -615,7 +629,7 @@ export default function PrototypeStateGraph({
             <button
               key={edge.id}
               type="button"
-              class={`prototype-graph-edge-inspector-trigger${selectedEdgeId === edge.id ? ' is-selected' : ''}${mapSearchEnabled && !matchingStateIds.has(edge.sourceStateId) && !(edge.targetStateId && matchingStateIds.has(edge.targetStateId)) ? ' is-search-hidden' : ''}`}
+              class={`prototype-graph-edge-inspector-trigger${selectedEdgeId === edge.id ? ' is-selected' : ''}${mapSearchEnabled && !matchingStateIds.has(edge.sourceStateId) && !(edge.targetStateId && matchingStateIds.has(edge.targetStateId)) ? ' is-search-hidden' : ''}${mapSearchEnabled && !matchingEdgeIds.has(edge.id) ? ' is-isolation-hidden' : ''}`}
               data-edge-id={edge.id}
               data-testid={`prototype-graph-edge-inspector-${edge.id}`}
               aria-label={`Open settings for transition ${edge.id}`}
