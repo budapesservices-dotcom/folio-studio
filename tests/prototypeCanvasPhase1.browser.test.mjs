@@ -771,18 +771,11 @@ describe('Prototype Canvas Phase 1 render gate and state freeze (Chromium)', () 
       expect(chunksBefore).toEqual([]);
       await browser.evaluate('performance.setResourceTimingBufferSize(2048); performance.clearResourceTimings();');
 
-      // The render gate must keep the event/animation runtime out of the page
-      // until the user enters Interact Mode. The viewport helper below performs
-      // that first mode switch, then the loaded runtime is asserted afterwards.
-      await waitFor(
-        browser,
-        'performance.getEntriesByType("resource").some((entry)=>/scopeEventEvaluator|scopeTransitionAnimation/.test(entry.name))',
-        'Prototype event and motion runtime loads on the first Interact Mode entry',
-      );
-      const interactionRuntimeAfterAnchorModeCycle = await browser.evaluate(
+      // Assert the lazy runtime is absent before any helper enters Interact Mode.
+      const interactionRuntimeBeforeFirstInteract = await browser.evaluate(
         'performance.getEntriesByType("resource").map((entry)=>entry.name).filter((name)=>/scopeEventEvaluator|scopeTransitionAnimation/.test(name))',
       );
-      expect(interactionRuntimeAfterAnchorModeCycle.length).toBeGreaterThan(0);
+      expect(interactionRuntimeBeforeFirstInteract).toEqual([]);
 
       await assertPrototypeToggleKeepsArtboardAnchor(browser, 'main');
       await assertStableArtboardCenterAcrossSidebars(browser, 'main');
@@ -1400,10 +1393,10 @@ describe('Prototype Canvas Phase 1 render gate and state freeze (Chromium)', () 
       })()`);
       expect(Number(scrollConfig.start)).toBe(0.2);
       expect(Number(scrollConfig.end)).toBe(0.8);
-      const interactionRuntimeBeforeFirstInteract = await browser.evaluate(
+      const interactionRuntimeAfterAnchorModeCycle = await browser.evaluate(
         'performance.getEntriesByType("resource").map((entry)=>entry.name).filter((name)=>/scopeEventEvaluator|scopeTransitionAnimation/.test(name))',
       );
-      expect(interactionRuntimeBeforeFirstInteract).toEqual([]);
+      expect(interactionRuntimeAfterAnchorModeCycle.length).toBeGreaterThan(0);
       await browser.click('[data-testid="main-prototype-interact-mode"]');
       await waitFor(browser, 'document.querySelector("[data-testid=main-prototype-interact-mode]")?.getAttribute("aria-pressed") === "true"', 'Interact Mode for scroll bridge');
       await waitFor(browser, 'performance.getEntriesByType("resource").some((entry) => entry.name.includes("prototypeScrollExperienceBridge"))', 'lazy Scroll Experience bridge chunk');
