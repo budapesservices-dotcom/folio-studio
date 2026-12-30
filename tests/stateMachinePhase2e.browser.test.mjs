@@ -1167,6 +1167,20 @@ describe('Phase 2E — Native Animation State Machine V1 (Chromium E2E)', () => 
           '85ms co-articulation saved in the editor',
         );
 
+        // The global Bone Properties Inspector overlays the State Machine's
+        // right inspector column while the docked Animation Workspace is open.
+        // Hide that independent sidebar so native pointer input reaches the
+        // State Machine's own phoneme lane, as it does in the focused workspace.
+        await browser.evaluate(`(() => {
+          const hideInspector = document.querySelector('button[aria-label="Hide Inspector"]');
+          hideInspector?.click();
+        })()`);
+        await waitForApp(
+          browser,
+          `document.querySelector('.inspector-panel')?.getAttribute('aria-hidden') === 'true'`,
+          'Global Properties Inspector hidden before phoneme pointer interactions',
+        );
+
         const visualPhonemeLane = await browser.evaluate(`(() => {
           const aa = document.querySelector('[data-testid="sm-phoneme-lane-token-${firstPhonemeId}"]');
           const m = document.querySelector('[data-testid="sm-phoneme-lane-token-${secondPhonemeId}"]');
