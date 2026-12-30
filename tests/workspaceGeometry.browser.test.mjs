@@ -143,8 +143,82 @@ async function runRackBrowserChecks() {
       geometry.push({ viewport, expected, actual });
     }
 
+    await browser.viewport({ width: 1280, height: 800 });
+    const nodeLogicLayout = await browser.evaluate(`
+      (() => {
+        const shell = document.createElement('div');
+        shell.id = 'node-logic-layout-fixture';
+        shell.className = 'app-shell is-node-logic-active';
+        Object.assign(shell.style, {
+          position: 'relative',
+          inset: 'auto',
+          width: '1280px',
+          height: '800px',
+          marginTop: '12px',
+          '--layers-panel-width': '240px',
+          '--inspector-panel-width': '292px',
+        });
+        shell.innerHTML =
+          '<header class="global-toolbar-slot"></header>' +
+          '<nav class="tool-rail"></nav>' +
+          '<main class="workspace node-logic-docked" id="node-logic-layout-window">' +
+            '<header class="workspace-toolbar"></header>' +
+            '<div class="node-logic-workspace" id="node-logic-layout-content"></div>' +
+          '</main>' +
+          '<aside class="layers-panel" id="node-logic-layout-layers"></aside>' +
+          '<aside class="inspector-panel" id="node-logic-layout-inspector"></aside>';
+        document.body.append(shell);
+
+        const rect = (selector) => {
+          const value = shell.querySelector(selector).getBoundingClientRect();
+          return { left: value.left, right: value.right, width: value.width };
+        };
+        const layout = {
+          window: rect('#node-logic-layout-window'),
+          content: rect('#node-logic-layout-content'),
+          layers: rect('#node-logic-layout-layers'),
+          inspector: rect('#node-logic-layout-inspector'),
+        };
+        shell.remove();
+
+        const backdrop = document.createElement('div');
+        backdrop.className = 'nl-transform-preview-backdrop';
+        const pane = document.createElement('section');
+        pane.className = 'nl-transform-preview-pane';
+        const header = document.createElement('header');
+        header.className = 'nl-transform-preview-header';
+        const meta = document.createElement('div');
+        meta.className = 'nl-transform-preview-meta';
+        const stage = document.createElement('div');
+        stage.className = 'nl-transform-preview-stage';
+        const artboard = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+        artboard.classList.add('nl-transform-preview-svg');
+        artboard.setAttribute('width', '420');
+        artboard.setAttribute('height', '280');
+        artboard.setAttribute('viewBox', '0 0 420 280');
+        artboard.style.width = '420px';
+        artboard.style.height = '280px';
+        stage.append(artboard);
+        pane.append(header, meta, stage);
+        backdrop.append(pane);
+        document.body.append(backdrop);
+        const paneRect = pane.getBoundingClientRect();
+        const artboardRect = artboard.getBoundingClientRect();
+        const modal = {
+          centeredX: Math.abs((paneRect.left + paneRect.right) / 2 - window.innerWidth / 2) < 1,
+          centeredY: Math.abs((paneRect.top + paneRect.bottom) / 2 - window.innerHeight / 2) < 1,
+          artboardWidth: artboardRect.width,
+          artboardHeight: artboardRect.height,
+          paneWidth: paneRect.width,
+          paneHeight: paneRect.height,
+          zIndex: getComputedStyle(backdrop).zIndex,
+        };
+        backdrop.remove();
+        return { layout, modal };
+      })()
+    `);
     const appAcceptance = await runAppAcceptance(browser);
-    return { geometry, appAcceptance };
+    return { geometry, nodeLogicLayout, appAcceptance };
   } finally {
     await browser?.close();
     rmSync(directory, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
@@ -155,6 +229,17 @@ describe('Workspace Rack keyboard focus and compact geometry (Chromium)', () => 
   browserIt(browserTestTitle, async () => {
     const result = await runRackBrowserChecks();
     expect(result.geometry).toHaveLength(VIEWPORTS.length);
+    const { layout, modal } = result.nodeLogicLayout;
+    expect(layout.window.left).toBeCloseTo(0, 0);
+    expect(layout.content.left).toBeCloseTo(layout.layers.right, 0);
+    expect(layout.content.right).toBeCloseTo(layout.inspector.left, 0);
+    expect(layout.content.width).toBeGreaterThan(600);
+    expect(modal.centeredX).toBe(true);
+    expect(modal.centeredY).toBe(true);
+    expect(modal.artboardWidth).toBeCloseTo(420, 0);
+    expect(modal.artboardHeight).toBeCloseTo(280, 0);
+    expect(modal.paneWidth).toBeGreaterThan(modal.artboardWidth * 2);
+    expect(Number(modal.zIndex)).toBeGreaterThan(1000);
     for (const { viewport, expected, actual } of result.geometry) {
       expect(actual.shell).toEqual(viewport);
       expect(actual.shellGridRowCount).toBe(2);

@@ -276,6 +276,9 @@ export function NodeLogicTransformPreview({
 }: NodeLogicTransformPreviewProps) {
   const svgRef = useRef<SVGSVGElement | null>(null);
   const stageRef = useRef<HTMLDivElement | null>(null);
+  const dialogRef = useRef<HTMLElement | null>(null);
+  const onCloseRef = useRef(onClose);
+  onCloseRef.current = onClose;
   const dragRef = useRef<DragSession | null>(null);
   const panSessionRef = useRef<PreviewPanSession | null>(null);
   const [viewport, setViewport] = useState<TransformPreviewViewport>(DEFAULT_TRANSFORM_PREVIEW_VIEWPORT);
@@ -292,6 +295,67 @@ export function NodeLogicTransformPreview({
   const [invZoom, setInvZoom] = useState(1);
 
   viewportRef.current = viewport;
+
+  useEffect(() => {
+    const appShell = window.document.querySelector<HTMLElement>('.app-shell');
+    const previousInert = appShell?.inert ?? false;
+    const previousAriaHidden = appShell?.getAttribute('aria-hidden') ?? null;
+    const previousBodyOverflow = window.document.body.style.overflow;
+    const previouslyFocused = window.document.activeElement instanceof HTMLElement
+      ? window.document.activeElement
+      : null;
+
+    if (appShell) {
+      appShell.inert = true;
+      appShell.setAttribute('aria-hidden', 'true');
+    }
+    window.document.body.style.overflow = 'hidden';
+    dialogRef.current?.focus();
+
+    const handleModalKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        event.preventDefault();
+        event.stopPropagation();
+        onCloseRef.current();
+        return;
+      }
+      if (event.key !== 'Tab') return;
+
+      const dialog = dialogRef.current;
+      if (!dialog) return;
+      const focusable = Array.from(dialog.querySelectorAll<HTMLElement>(
+        'button:not([disabled]), a[href], input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])',
+      ));
+      if (focusable.length === 0) {
+        event.preventDefault();
+        dialog.focus();
+        return;
+      }
+
+      const first = focusable[0];
+      const last = focusable[focusable.length - 1];
+      const active = window.document.activeElement;
+      if (event.shiftKey && (active === first || !dialog.contains(active))) {
+        event.preventDefault();
+        last.focus();
+      } else if (!event.shiftKey && (active === last || !dialog.contains(active))) {
+        event.preventDefault();
+        first.focus();
+      }
+    };
+
+    window.document.addEventListener('keydown', handleModalKeyDown, true);
+    return () => {
+      window.document.removeEventListener('keydown', handleModalKeyDown, true);
+      if (appShell) {
+        appShell.inert = previousInert;
+        if (previousAriaHidden === null) appShell.removeAttribute('aria-hidden');
+        else appShell.setAttribute('aria-hidden', previousAriaHidden);
+      }
+      window.document.body.style.overflow = previousBodyOverflow;
+      if (previouslyFocused?.isConnected) previouslyFocused.focus({ preventScroll: true });
+    };
+  }, []);
 
   const commitViewport = (next: TransformPreviewViewport) => {
     const normalized = {
@@ -357,22 +421,9 @@ export function NodeLogicTransformPreview({
   };
 
   const fitViewport = () => {
-    const stage = stageRef.current;
-    if (!stage) {
-      resetViewport();
-      return;
-    }
-    const availableWidth = Math.max(1, stage.clientWidth - 48);
-    const availableHeight = Math.max(1, stage.clientHeight - 48);
-    const zoom = Math.min(4, Math.max(0.1, Math.min(
-      availableWidth / Math.max(1, document.width),
-      availableHeight / Math.max(1, document.height),
-    )));
-    commitViewport({
-      zoom,
-      panX: (document.width - document.width * zoom) / 2,
-      panY: (document.height - document.height * zoom) / 2,
-    });
+    // CSS constrains the artboard's intrinsic dimensions to the available stage.
+    // Resetting the internal camera therefore fits the complete artboard at 100%.
+    resetViewport();
   };
 
   const handlePreviewKeyDown = (event: KeyboardEvent) => {
@@ -914,15 +965,27 @@ export function NodeLogicTransformPreview({
   const strokeUnit = Math.max(1, Math.min(docWidth, docHeight) * 0.003);
 
   return (
-    <section
-      class="nl-transform-preview-pane"
-      aria-label="Visual Transform Canvas Preview"
-      data-testid="nl-transform-preview-pane"
+    <div
+      class="nl-transform-preview-backdrop"
+      data-testid="nl-transform-preview-backdrop"
+      onPointerDown={(event) => event.stopPropagation()}
+      onClick={(event) => event.stopPropagation()}
+      onKeyDown={(event) => event.stopPropagation()}
     >
+      <section
+        ref={dialogRef}
+        class="nl-transform-preview-pane"
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="nl-transform-preview-heading"
+        aria-label="Visual Transform Canvas Preview"
+        tabIndex={-1}
+        data-testid="nl-transform-preview-pane"
+      >
       <div class="nl-transform-preview-header">
         <div class="nl-transform-preview-title">
           <StudioIcon name="canvas" />
-          <span>Set in Canvas · {ownerLabel}</span>
+          <span id="nl-transform-preview-heading">Set in Canvas · {ownerLabel}</span>
         </div>
         <div class="nl-transform-preview-actions">
           <button
@@ -1010,8 +1073,12 @@ export function NodeLogicTransformPreview({
           ref={svgRef}
           class="nl-transform-preview-svg"
           data-testid="nl-transform-preview-svg"
+          width={docWidth}
+          height={docHeight}
           viewBox={`0 0 ${docWidth} ${docHeight}`}
           style={{
+            width: `${docWidth}px`,
+            height: `${docHeight}px`,
             aspectRatio: `${docWidth} / ${docHeight}`,
             overflow: 'visible',
             marginLeft: `${pasteboardInsets.left / Math.max(0.001, invZoom)}px`,
@@ -1296,6 +1363,7 @@ export function NodeLogicTransformPreview({
           <button type="button" aria-label="Reset preview view" title="Reset view (0)" onClick={resetViewport}>Reset View</button>
         </div>
       </div>
-    </section>
+      </section>
+    </div>
   );
 }

@@ -1506,58 +1506,31 @@ export default function NodeLogicWorkspace({
           )}
         </div>
 
-        {/* Set Layer visual editing shares the right inspector dock. */}
         {rightSidebarPortalRef
           ? (rightSidebarPortalTarget
-              ? createPortal(
-                  <>
-                    {activeTransformPreviewTarget && activeGraph && (
-                      <NodeLogicTransformPreview
-              document={scopedPreviewDocument}
-              components={project.components}
-              assets={project.assets}
-              tokens={designTokens}
-              logicNode={activeTransformPreviewTarget.node}
-              multiActionTargetId={activeTransformPreviewTarget.targetId}
-              multiActionPropId={activeTransformPreviewTarget.propId}
-              resolvedTargetNodeId={activeTransformPreviewTarget.resolvedTargetNodeId}
-              ownerLabel={ownerBreadcrumb.ownerName}
-              snapProfile={activeGraph.scope === 'component' ? 'component' : 'main'}
-              onUpdateNodeData={(nodeId, patch) => {
-                commitGraphUpdate(updateNodeDataInGraph(activeGraph, nodeId, patch), 'Update transform visually in canvas preview');
-              }}
-              onClose={() => setTransformPreviewNodeId(null)}
-            />
-                    )}
-                    {nodeLogicInspector}
-                  </>,
-                  rightSidebarPortalTarget,
-                )
+              ? createPortal(nodeLogicInspector, rightSidebarPortalTarget)
               : null)
-          : (
-              <>
-                {activeTransformPreviewTarget && activeGraph && (
-                  <NodeLogicTransformPreview
-              document={scopedPreviewDocument}
-              components={project.components}
-              assets={project.assets}
-              tokens={designTokens}
-              logicNode={activeTransformPreviewTarget.node}
-              multiActionTargetId={activeTransformPreviewTarget.targetId}
-              multiActionPropId={activeTransformPreviewTarget.propId}
-              resolvedTargetNodeId={activeTransformPreviewTarget.resolvedTargetNodeId}
-              ownerLabel={ownerBreadcrumb.ownerName}
-              snapProfile={activeGraph.scope === 'component' ? 'component' : 'main'}
-              onUpdateNodeData={(nodeId, patch) => {
-                commitGraphUpdate(updateNodeDataInGraph(activeGraph, nodeId, patch), 'Update transform visually in canvas preview');
-              }}
-              onClose={() => setTransformPreviewNodeId(null)}
-            />
-                )}
-                {nodeLogicInspector}
-              </>
-            )}
+          : nodeLogicInspector}
       </div>
+      {activeTransformPreviewTarget && activeGraph && typeof document !== 'undefined' && createPortal(
+        <NodeLogicTransformPreview
+          document={scopedPreviewDocument}
+          components={project.components}
+          assets={project.assets}
+          tokens={designTokens}
+          logicNode={activeTransformPreviewTarget.node}
+          multiActionTargetId={activeTransformPreviewTarget.targetId}
+          multiActionPropId={activeTransformPreviewTarget.propId}
+          resolvedTargetNodeId={activeTransformPreviewTarget.resolvedTargetNodeId}
+          ownerLabel={ownerBreadcrumb.ownerName}
+          snapProfile={activeGraph.scope === 'component' ? 'component' : 'main'}
+          onUpdateNodeData={(nodeId, patch) => {
+            commitGraphUpdate(updateNodeDataInGraph(activeGraph, nodeId, patch), 'Update transform visually in canvas preview');
+          }}
+          onClose={() => setTransformPreviewNodeId(null)}
+        />,
+        document.body,
+      )}
       {stageContextMenu && (
         <StudioContextMenu
           open={true}
