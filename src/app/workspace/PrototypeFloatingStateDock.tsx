@@ -133,9 +133,15 @@ export function PrototypeFloatingStateDock({
   }, [childrenByState, parentStateId, stateById, states]);
   const activeState = selectedStateId ? stateById.get(selectedStateId) : undefined;
   const dockClassName = 'prototype-floating-dock' + (interactionDisabled ? ' is-interaction-locked' : '');
+  const dockCardCount = Number(Boolean(parentState)) + visibleStates.length;
+  // Keep the capsule content-sized through five cards. Additional cards remain
+  // reachable through horizontal scrolling without widening the Dock indefinitely.
+  const expandedDockWidth = layout
+    ? Math.min(layout.width, Math.max(190, 24 + Math.min(dockCardCount, 5) * 97 + 46))
+    : 0;
   const dockPositionStyle = layout ? {
     left: layout.centerX + 'px',
-    width: (expanded ? layout.width : Math.min(360, Math.max(190, layout.width))) + 'px',
+    width: (expanded ? expandedDockWidth : Math.min(360, Math.max(190, layout.width))) + 'px',
   } : undefined;
   // Quick-add follows the selected card only when it belongs to the current
   // dock level; otherwise it branches from the breadcrumb's parent anchor.

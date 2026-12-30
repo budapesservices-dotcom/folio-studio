@@ -688,7 +688,8 @@
    floating Canvas windows cannot trap their hit targets in a lower stacking context.
    They share the Prototype overlay layer and remain below side panels. */
 .prototype-canvas-overlay .prototype-graph-shell.is-shared-camera {
-  z-index: 39;
+  /* The static map scrim is z-50; cards, wires and controls must sit above it. */
+  z-index: 60;
 }
 .artboard-stack.is-prototype-interacting .prototype-floating-dock,
 .artboard-stack.is-prototype-interacting .prototype-floating-dock * {
@@ -701,6 +702,11 @@
 }
 @media (prefers-reduced-motion: reduce) {
   .prototype-floating-dock, .prototype-dock-state-card, .prototype-dock-state-card::after, .prototype-dock-resting-pill { transition: none !important; animation: none !important; }
+}
+@media (hover: none), (pointer: coarse) {
+  .prototype-dock-card-settings { display: grid !important; }
+  .prototype-dock-state-card:hover { transform: none; }
+  .prototype-dock-state-card:hover::after { opacity: 0; transform: none; }
 }
 
 

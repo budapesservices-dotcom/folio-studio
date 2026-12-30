@@ -681,14 +681,14 @@ This section records code state rather than treating the target design as alread
 
 | Workstream | Current status on this branch | Remaining gate |
 |---|---|---|
-| Scope schema v2 and strict parent-tree validation | In progress | Migration, reducer, Native Command, round-trip, Undo/Redo tests |
-| v1 read-time normalization | In progress | Deterministic ambiguity/cycle fixtures |
-| Scalar Dock navigation memory | In progress | Legacy local-memory migration and stale-anchor tests |
-| Atomic create/delete/reparent operations | In progress | Transaction and reference-cleanup tests |
-| Frosted Glass Dock presentation | Not yet implemented | Reduced-motion, touch, keyboard, layering and responsive browser tests |
-| Full-Screen Map and explicit tree auto-layout | Not yet implemented | Interaction, keyboard, viewport and single-Undo tests |
-| Snapshot LRU byte/count limits | Not yet implemented | Eviction, stale-while-revalidate and memory-budget tests |
-| Low-spec benchmark / export regression | Not yet implemented | Baseline capture and full performance gates |
+| Scope schema v2 + strict single-parent validation | Implemented; validator rejects missing/self/dangling/cyclic parents | Full project import/export and round-trip validation |
+| v1 read-time normalization | Implemented; unique incoming `setState` inference, ambiguity/cycle fallback, no write on open | Regression coverage against representative legacy .flop fixtures |
+| Scalar Dock navigation memory | Implemented; `activeBranchParentId` with legacy-array read migration and derived breadcrumb | Browser-level stale-anchor behavior after Undo/Redo |
+| Atomic create/delete/reparent | Implemented in reducer and Native Command; explicit state/subtree delete, one-transaction interactive branch creation | Verify all references (parent inheritance, animation/active-target bindings) in wider fixture coverage |
+| Frosted Glass Dock | Implemented core material, five-card content sizing, horizontal overflow/wheel, hover motion, coarse-pointer settings, reduced-motion fallback | Hover bridge preview, edge-fade states and full keyboard/touch browser coverage |
+| Full-Screen Map | Implemented static scrim, click-to-select, explicit Edit/double-click, tree-based Rapikan Peta in one transaction | Browser proof of overlay layering, map pan/zoom and exactly-one-Undo behavior |
+| Snapshot LRU | Implemented 24-entry / 8 MiB budget, UTF-8 accounting, stale-key pruning and access reordering | Stress test capture scheduler, stale-while-revalidate and measured device memory |
+| Low-spec benchmark / export regression | Not yet implemented | Benchmark 1–5, 10–20, 50, 100 states; verify HTML/React export parity |
 
 ### Verification baseline and risk
 
@@ -704,3 +704,11 @@ The exact failed test names have not yet been recovered from the available check
 - Reparenting changes only `parentStateId`; it never changes transitions or `graphPosition`.
 - Choosing a new Initial State updates the single-Base-State invariant in the same reducer mutation.
 - Dock navigation persists only `activeBranchParentId`. Breadcrumb segments are derived by following parent links and are never persisted as an array.
+
+
+### Polish notes
+
+- The Dock capsule owns the frosted-glass material; breadcrumb and action/context menus remain opaque to avoid repeated backdrop-filter surfaces.
+- Expanded Dock width follows its card count up to five cards. Further states are reachable in the horizontal card lane, with wheel-to-horizontal scrolling and hidden native scrollbar.
+- The Full-Screen Map uses a static scrim, not a full-screen live blur. Its graph layer is explicitly stacked above the scrim while remaining in the Prototype overlay stacking context.
+- Touch/coarse-pointer settings controls remain visible, while hover lift and its static shadow pseudo-element are disabled under reduced motion.
