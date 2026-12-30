@@ -1087,11 +1087,20 @@ describe('FOLIO Studio V2.2.1 — Transform Parity & Reference Origin Completion
           createLineNode(100, 100, 300, 100, { arrowEnd }),
           createLineNode(100, 100, 100, 300, { arrowEnd }),
         ];
-        const scenarios: Array<{ handle: ResizeHandle; dx: number; dy: number }> = [
-          { handle: 'n', dx: 0, dy: -20 },
-          { handle: 'e', dx: 40, dy: 0 },
-          { handle: 's', dx: 0, dy: 20 },
-          { handle: 'w', dx: -40, dy: 0 },
+        const scenarios: Array<{
+          handle: ResizeHandle;
+          dx: number;
+          dy: number;
+          growing: boolean;
+        }> = [
+          { handle: 'n', dx: 0, dy: -20, growing: true },
+          { handle: 'n', dx: 0, dy: 20, growing: false },
+          { handle: 'e', dx: 40, dy: 0, growing: true },
+          { handle: 'e', dx: -40, dy: 0, growing: false },
+          { handle: 's', dx: 0, dy: 20, growing: true },
+          { handle: 's', dx: 0, dy: -20, growing: false },
+          { handle: 'w', dx: -40, dy: 0, growing: true },
+          { handle: 'w', dx: 40, dy: 0, growing: false },
         ];
 
         for (const line of lines) {
@@ -1126,7 +1135,11 @@ describe('FOLIO Studio V2.2.1 — Transform Parity & Reference Origin Completion
             const angularDeviation =
               Math.abs(before.x * after.y - before.y * after.x) / (beforeLength * afterLength);
             expect(angularDeviation).toBeLessThan(0.0001);
-            expect(afterLength).toBeGreaterThan(beforeLength);
+            if (scenario.growing) {
+              expect(afterLength).toBeGreaterThan(beforeLength);
+            } else {
+              expect(afterLength).toBeLessThan(beforeLength);
+            }
           }
         }
       },
