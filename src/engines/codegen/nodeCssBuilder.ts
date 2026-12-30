@@ -722,7 +722,7 @@ export function buildNodeCssDeclarations(
       && !node.layout?.overflow
       && node.clipContent === true;
     if (frameClipsChildren) {
-      declarations.push('overflow: clip;');
+      declarations.push('overflow: hidden;');
       declarations.push('isolation: isolate;');
     }
     if (isShapeContainer && node.pointerEvents !== 'none') {

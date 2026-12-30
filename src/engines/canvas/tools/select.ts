@@ -866,7 +866,9 @@ function createSelectTool(id: CanvasToolId, exactLayer: boolean, uniformScale = 
       if (!hit) return {};
       // Ctrl+Alt is reserved for explicit visual translation of in-flow layout children,
       // rather than being interpreted as the usual additive-selection gesture.
-      const visualOffsetModifier = event.altKey && (event.ctrlKey || event.metaKey);
+      const hitFlowNodeById = new Map(context.canvasNodes.map((node) => [node.id, node]));
+      const hitIsFlowChild = isFlowChildInsideAutoLayout(hit, hitFlowNodeById);
+      const visualOffsetModifier = hitIsFlowChild && event.altKey && (event.ctrlKey || event.metaKey);
       const toggleMulti = Boolean(
         ((event.ctrlKey || event.metaKey) && !visualOffsetModifier) || event.shiftKey,
       );
@@ -1423,7 +1425,14 @@ function createSelectTool(id: CanvasToolId, exactLayer: boolean, uniformScale = 
         }
       }
 
-      const visualOffsetModifier = Boolean(event.altKey && (event.ctrlKey || event.metaKey));
+      // Alt remains the established clone gesture for freeform/root selections.
+      // Ctrl+Alt is a visual-translate override only for in-flow Stack/Grid children.
+      const visualOffsetModifier = Boolean(
+        session.flowLayoutDragLocked &&
+        session.visualOffsetDrag &&
+        event.altKey &&
+        (event.ctrlKey || event.metaKey),
+      );
       const cloneMode = Boolean(event.altKey && !visualOffsetModifier);
 
       // In normal layout mode, in-flow Stack/Grid children are moved by reordering their

@@ -2416,7 +2416,7 @@ describe('Unified Snapping Engine — Effortless Horizontal, Vertical, and 2D Ce
     );
     expect(down.session?.kind).toBe('select-transform');
     const moved = selectTool.onPointerMove(
-      makePointer({ x: 305, y: 246 }),
+      makePointer({ x: 305, y: 246 }, { ctrlKey: true, altKey: true }),
       { ...baseCtx, session: down.session ?? null },
     );
 

@@ -130,10 +130,10 @@ interface InspectorFrameLayoutSectionInnerProps extends InspectorFrameLayoutSect
 function getEffectiveOverflow(node: DesignNode): LayoutOverflow {
   if (node.layout?.overflow) return node.layout.overflow;
   if (node.type === 'frame') {
-    return node.clipContent === false ? 'visible' : 'clip';
+    return node.clipContent === false ? 'visible' : 'hidden';
   }
   if (isShapeContainerNode(node)) {
-    return node.clipContent === true ? 'clip' : 'visible';
+    return node.clipContent === true ? 'hidden' : 'visible';
   }
   return 'visible';
 }
