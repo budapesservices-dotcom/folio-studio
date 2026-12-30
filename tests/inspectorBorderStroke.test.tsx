@@ -1,5 +1,4 @@
 import { describe, expect, it, vi } from 'vitest';
-import type { VNode } from 'preact';
 
 const hookMocks = vi.hoisted(() => ({
   useState: vi.fn((initial: unknown) => [
