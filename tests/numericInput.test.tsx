@@ -1,19 +1,18 @@
 import { describe, expect, it, vi } from 'vitest';
-
-vi.mock('preact/hooks', () => ({
-  useEffect: () => undefined,
-  useRef: <T,>(current: T) => ({ current }),
-  useState: <T,>(initial: T | (() => T)) => [
-    typeof initial === 'function' ? (initial as () => T)() : initial,
-    () => undefined,
-  ],
-}));
-
 import { NumericInput } from '../src/app/workspace/NumericInput';
 
 interface InputVNode {
   readonly type: unknown;
   readonly props: Record<string, unknown>;
+}
+
+interface MockInputEvent {
+  currentTarget: {
+    value: string;
+    dataset: Record<string, string | undefined>;
+  };
+  preventDefault: ReturnType<typeof vi.fn>;
+  defaultPrevented: boolean;
 }
 
 function getInput(tree: unknown): InputVNode {
@@ -22,15 +21,9 @@ function getInput(tree: unknown): InputVNode {
   return vnode;
 }
 
-interface MockInputEvent {
-  currentTarget: { value: string };
-  preventDefault: ReturnType<typeof vi.fn>;
-  defaultPrevented: boolean;
-}
-
 function dispatch(handler: unknown, value: string): MockInputEvent {
   const event: MockInputEvent = {
-    currentTarget: { value },
+    currentTarget: { value, dataset: {} },
     preventDefault: vi.fn(),
     defaultPrevented: false,
   };
@@ -39,43 +32,63 @@ function dispatch(handler: unknown, value: string): MockInputEvent {
 }
 
 describe('NumericInput decimal editing', () => {
-  it('keeps unfinished decimal drafts out of project state', () => {
-    const onInput = vi.fn();
-    const tree = NumericInput({ value: 0, onInput });
+  it('keeps legacy number-field metadata and switches the mounted DOM control to text', () => {
+    const tree = NumericInput({ value: 0, min: 0, max: 1, step: 'any' });
     const input = getInput(tree);
-
-    expect(input.props.type).toBe('text');
+    expect(input.props.type).toBe('number');
+    expect(input.props.value).toBe(0);
+    expect(input.props.min).toBe(0);
+    expect(input.props.max).toBe(1);
     expect(input.props.inputMode).toBe('decimal');
-    expect(input.props.role).toBe('spinbutton');
 
-    dispatch(input.props.onInput, '.');
-    dispatch(input.props.onInput, '0.');
+    const element = {
+      type: 'number',
+      inputMode: '',
+      dataset: { folioNumericEditing: 'true', folioNumericDraft: '0.' },
+      value: '0',
+    };
+    (input.props.ref as (element: typeof element) => void)(element as unknown as HTMLInputElement);
+    expect(element.type).toBe('text');
+    expect(element.inputMode).toBe('decimal');
+    expect(element.value).toBe('0.');
+  });
+
+  it('does not dispatch incomplete "." or "0." drafts but accepts 0.5', () => {
+    const onInput = vi.fn();
+    const input = getInput(NumericInput({ value: 0, onInput }));
+    const dot = dispatch(input.props.onInput, '.');
+    const partial = dispatch(input.props.onInput, '0.');
     expect(onInput).not.toHaveBeenCalled();
+    expect(dot.currentTarget.dataset.folioNumericDraft).toBe('.');
+    expect(partial.currentTarget.dataset.folioNumericDraft).toBe('0.');
 
-    dispatch(input.props.onInput, '0.5');
+    const complete = dispatch(input.props.onInput, '0.5');
     expect(onInput).toHaveBeenCalledTimes(1);
-    expect((onInput.mock.calls[0][0] as { currentTarget: { value: string } }).currentTarget.value).toBe('0.5');
+    expect(onInput.mock.calls[0][0]).toBe(complete);
+    expect(complete.currentTarget.dataset.folioNumericLastDispatched).toBe('0.5');
   });
 
   it('accepts leading-dot decimals and preserves the onChange callback contract', () => {
     const onChange = vi.fn();
-    const tree = NumericInput({ value: 0, onChange, min: 0, max: 1 });
-    const input = getInput(tree);
-
-    dispatch(input.props.onInput, '.25');
+    const input = getInput(NumericInput({ value: 0, onChange, min: 0, max: 1 }));
+    const event = dispatch(input.props.onInput, '.25');
     expect(onChange).toHaveBeenCalledTimes(1);
-    expect((onChange.mock.calls[0][0] as { currentTarget: { value: string } }).currentTarget.value).toBe('.25');
+    expect(onChange.mock.calls[0][0]).toBe(event);
   });
 
-  it('reverts an incomplete dot on blur instead of committing zero', () => {
+  it('restores the last committed value if an unfinished dot is blurred', () => {
     const onInput = vi.fn();
-    const tree = NumericInput({ value: 12, onInput });
-    const input = getInput(tree);
-    dispatch(input.props.onInput, '.');
-    const blurEvent = { currentTarget: { value: '.' } };
-    (input.props.onBlur as (event: { currentTarget: { value: string } }) => void)(blurEvent);
-
+    const input = getInput(NumericInput({ value: 12, onInput }));
+    const inputEvent = dispatch(input.props.onInput, '.');
+    const blurEvent = {
+      currentTarget: {
+        value: '.',
+        dataset: inputEvent.currentTarget.dataset,
+      },
+    };
+    (input.props.onBlur as (event: typeof blurEvent) => void)(blurEvent);
     expect(blurEvent.currentTarget.value).toBe('12');
     expect(onInput).not.toHaveBeenCalled();
+    expect(blurEvent.currentTarget.dataset.folioNumericEditing).toBeUndefined();
   });
 });

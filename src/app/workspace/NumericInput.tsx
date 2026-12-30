@@ -1,4 +1,3 @@
-import { useEffect, useRef, useState } from 'preact/hooks';
 import type { JSX } from 'preact';
 
 type NativeInputProps = JSX.IntrinsicElements['input'];
@@ -47,10 +46,15 @@ function clampValue(value: number, min?: number, max?: number): number {
 }
 
 /**
- * Decimal-safe replacement for input[type=number].
- * Incomplete drafts ("." / "0." / "-") stay local and are not written to state.
+ * Shared decimal-safe numeric input.
+ *
+ * The virtual input keeps legacy number-field metadata for existing FOLIO form
+ * integrations. On the mounted DOM element the ref changes its type to text,
+ * allowing browsers to retain intermediate drafts such as "." and "0.".
+ * Draft state lives on the input element, so this component is hook-free and
+ * can be inspected directly by lightweight FOLIO field renderers.
  */
-export function NumericInput({ ...props }: NumericInputProps) {
+export function NumericInput(props: NumericInputProps) {
   const {
     value,
     defaultValue,
@@ -63,68 +67,87 @@ export function NumericInput({ ...props }: NumericInputProps) {
     onBlur,
     onFocus,
     onKeyDown,
+    ref: forwardedRef,
     ...inputProps
   } = props;
-  const controlledValue = value ?? defaultValue ?? '';
-  const formattedValue = formatValue(controlledValue);
-  const [draft, setDraft] = useState(formattedValue);
-  const [isEditing, setIsEditing] = useState(false);
-  const lastDispatchedRef = useRef<number | string | null>(null);
 
-  useEffect(() => {
-    if (!isEditing) setDraft(formattedValue);
-  }, [formattedValue, isEditing]);
+  const formattedValue = formatValue(value ?? defaultValue ?? '');
+  const vnodeValue = value === undefined ? undefined : (value ?? '');
+  const vnodeDefaultValue = value === undefined ? (defaultValue ?? undefined) : undefined;
 
   const dispatchValue = (event: InputEvent) => {
     onInput?.(event);
     onChange?.(event);
   };
 
+  const attachRef = (element: HTMLInputElement | null) => {
+    if (element) {
+      // Preact applies the virtual number type before calling this ref.
+      // Switching the real DOM control to text is what preserves "0." drafts.
+      element.type = 'text';
+      element.inputMode = inputMode ?? 'decimal';
+      if (element.dataset.folioNumericEditing === 'true') {
+        element.value = element.dataset.folioNumericDraft ?? element.value;
+      }
+    }
+
+    if (typeof forwardedRef === 'function') {
+      forwardedRef(element);
+    } else if (forwardedRef && typeof forwardedRef === 'object' && 'current' in forwardedRef) {
+      (forwardedRef as { current: HTMLInputElement | null }).current = element;
+    }
+  };
+
   const handleInput = (event: InputEvent) => {
-    const raw = event.currentTarget.value;
-    setIsEditing(true);
-    setDraft(raw);
+    const input = event.currentTarget;
+    const raw = input.value;
+    input.dataset.folioNumericEditing = 'true';
+    input.dataset.folioNumericDraft = raw;
 
     if (!isLiveNumericDraft(raw)) return;
     const parsed = Number(raw.trim());
     if (!Number.isFinite(parsed)) return;
 
-    lastDispatchedRef.current = parsed;
+    input.dataset.folioNumericLastDispatched = String(parsed);
     dispatchValue(event);
   };
 
   const handleFocus = (event: FocusEvent) => {
-    setIsEditing(true);
-    setDraft(event.currentTarget.value);
-    lastDispatchedRef.current = null;
+    const input = event.currentTarget;
+    input.dataset.folioNumericEditing = 'true';
+    input.dataset.folioNumericDraft = input.value;
+    delete input.dataset.folioNumericLastDispatched;
     onFocus?.(event);
   };
 
   const handleBlur = (event: BlurEvent) => {
-    const raw = event.currentTarget.value.trim();
+    const input = event.currentTarget;
+    const raw = input.value.trim();
+    const lastDispatched = input.dataset.folioNumericLastDispatched;
 
     if (raw === '') {
-      if (lastDispatchedRef.current !== '') {
-        event.currentTarget.value = '';
-        dispatchValue(event as unknown as InputEvent);
-      }
-      setDraft('');
+      input.value = '';
+      delete input.dataset.folioNumericEditing;
+      delete input.dataset.folioNumericDraft;
+      if (lastDispatched !== '') dispatchValue(event as unknown as InputEvent);
     } else if (isCommittableDraft(raw)) {
       const parsed = Number(raw);
       const normalized = clampValue(parsed, parseLimit(min), parseLimit(max));
       const normalizedText = String(normalized);
-      if (lastDispatchedRef.current !== normalized) {
-        event.currentTarget.value = normalizedText;
+      input.value = normalizedText;
+      delete input.dataset.folioNumericEditing;
+      delete input.dataset.folioNumericDraft;
+      if (lastDispatched !== normalizedText) {
+        input.dataset.folioNumericLastDispatched = normalizedText;
         dispatchValue(event as unknown as InputEvent);
       }
-      setDraft(normalizedText);
     } else {
-      event.currentTarget.value = formattedValue;
-      setDraft(formattedValue);
+      input.value = formattedValue;
+      delete input.dataset.folioNumericEditing;
+      delete input.dataset.folioNumericDraft;
     }
 
-    lastDispatchedRef.current = null;
-    setIsEditing(false);
+    delete input.dataset.folioNumericLastDispatched;
     onBlur?.(event);
   };
 
@@ -141,9 +164,9 @@ export function NumericInput({ ...props }: NumericInputProps) {
 
     event.preventDefault();
     event.currentTarget.value = nextText;
-    setDraft(nextText);
-    setIsEditing(true);
-    lastDispatchedRef.current = next;
+    event.currentTarget.dataset.folioNumericEditing = 'true';
+    event.currentTarget.dataset.folioNumericDraft = nextText;
+    event.currentTarget.dataset.folioNumericLastDispatched = nextText;
     dispatchValue(event as unknown as InputEvent);
   };
 
@@ -152,15 +175,20 @@ export function NumericInput({ ...props }: NumericInputProps) {
   return (
     <input
       {...inputProps}
-      type="text"
+      ref={attachRef}
+      type="number"
       inputMode={inputMode ?? 'decimal'}
+      min={min}
+      max={max}
+      step={step}
       role={inputProps.role ?? 'spinbutton'}
       aria-valuemin={parseLimit(min)}
       aria-valuemax={parseLimit(max)}
       aria-valuenow={Number.isFinite(numericValue) ? numericValue : undefined}
       spellcheck={false}
       autocomplete="off"
-      value={draft}
+      value={vnodeValue}
+      defaultValue={vnodeDefaultValue}
       onInput={handleInput}
       onFocus={handleFocus}
       onBlur={handleBlur}

@@ -166,6 +166,68 @@ export function solveTransformPreviewScaleDrag(
   const affectsY = input.handle.includes('n') || input.handle.includes('s');
   const isCorner = affectsX && affectsY;
 
+  if (isCorner) {
+    // Preserve the established corner-handle solver; side-handle changes must
+    // not alter uniform scaling around the active transform origin.
+    const pivotX = baseOrigin.x + input.startValues.translateX;
+    const pivotY = baseOrigin.y + input.startValues.translateY;
+    const rad = (-input.startValues.rotate * Math.PI) / 180;
+    const cos = Math.cos(rad);
+    const sin = Math.sin(rad);
+    const toLocalRel = (pt: Point2D): Point2D => {
+      const dx = pt.x - pivotX;
+      const dy = pt.y - pivotY;
+      return {
+        x: dx * cos - dy * sin,
+        y: dx * sin + dy * cos,
+      };
+    };
+    const startRel = toLocalRel(input.startWorldPoint);
+    const currRel = toLocalRel(input.currentWorldPoint);
+    const minRefX = Math.max(4, input.targetNode.width * 0.05);
+    const minRefY = Math.max(4, input.targetNode.height * 0.05);
+    const startSx = input.startValues.scaleX;
+    const startSy = input.startValues.uniformScale ? input.startValues.scaleX : input.startValues.scaleY;
+    let nextSx = startSx;
+    let nextSy = startSy;
+
+    if (affectsX) {
+      if (Math.abs(startRel.x) >= minRefX) {
+        nextSx = clampScaleFactor(startSx * (currRel.x / startRel.x));
+      } else {
+        const sign = input.handle.includes('e') ? 1 : -1;
+        const deltaScale = ((currRel.x - startRel.x) * sign) / Math.max(1, input.targetNode.width);
+        nextSx = clampScaleFactor(startSx + deltaScale);
+      }
+    }
+    if (affectsY) {
+      if (Math.abs(startRel.y) >= minRefY) {
+        nextSy = clampScaleFactor(startSy * (currRel.y / startRel.y));
+      } else {
+        const sign = input.handle.includes('s') ? 1 : -1;
+        const deltaScale = ((currRel.y - startRel.y) * sign) / Math.max(1, input.targetNode.height);
+        nextSy = clampScaleFactor(startSy + deltaScale);
+      }
+    }
+
+    const shouldLockUniform = input.startValues.uniformScale || !input.shiftKey;
+    if (shouldLockUniform) {
+      const chosen = Math.abs(nextSx - startSx) >= Math.abs(nextSy - startSy) ? nextSx : nextSy;
+      return {
+        ...input.startValues,
+        scaleX: chosen,
+        scaleY: chosen,
+        uniformScale: true,
+      };
+    }
+    return {
+      ...input.startValues,
+      scaleX: nextSx,
+      scaleY: nextSy,
+      uniformScale: Math.abs(nextSx - nextSy) < 0.0005,
+    };
+  }
+
   const startSx = input.startValues.scaleX;
   const startSy = input.startValues.uniformScale ? input.startValues.scaleX : input.startValues.scaleY;
   let nextSx = startSx;
