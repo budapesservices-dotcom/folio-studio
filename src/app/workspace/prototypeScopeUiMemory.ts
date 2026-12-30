@@ -8,7 +8,8 @@ export interface PrototypeScopeUiMemory {
   selectedEdgeId: string | null;
   inspectorOpen: boolean;
   dockExpanded: boolean;
-  dockPathStateIds: string[];
+  /** A single hierarchy anchor; breadcrumb is derived from the canonical AST. */
+  activeBranchParentId: string | null;
 }
 
 export type PrototypeScopeUiMemoryMap = Readonly<Record<string, PrototypeScopeUiMemory>>;
@@ -22,7 +23,7 @@ export const DEFAULT_PROTOTYPE_SCOPE_UI_MEMORY: PrototypeScopeUiMemory = Object.
   selectedEdgeId: null,
   inspectorOpen: false,
   dockExpanded: true,
-  dockPathStateIds: [],
+  activeBranchParentId: null,
 });
 
 const isRecord = (value: unknown): value is Record<string, unknown> =>
@@ -31,14 +32,13 @@ const bounded = (value: unknown, fallback: number, min: number, max: number): nu
   typeof value === 'number' && Number.isFinite(value) ? Math.max(min, Math.min(max, value)) : fallback;
 const optionalId = (value: unknown): string | null =>
   typeof value === 'string' && value.length > 0 && value.length <= 128 ? value : null;
-const optionalIds = (value: unknown): string[] => Array.isArray(value)
-  ? [...new Set(value.filter((entry): entry is string =>
-      typeof entry === 'string' && entry.length > 0 && entry.length <= 128,
-    ))].slice(0, 24)
-  : [];
 
 function normalizeMemory(value: unknown): PrototypeScopeUiMemory {
   const record = isRecord(value) ? value : {};
+  const legacyPath = Array.isArray(record.dockPathStateIds)
+    ? record.dockPathStateIds.filter((entry): entry is string =>
+      typeof entry === 'string' && entry.length > 0 && entry.length <= 128)
+    : [];
   return {
     graphPanX: bounded(record.graphPanX, 0, -100000, 100000),
     graphPanY: bounded(record.graphPanY, 0, -100000, 100000),
@@ -48,7 +48,7 @@ function normalizeMemory(value: unknown): PrototypeScopeUiMemory {
     selectedEdgeId: optionalId(record.selectedEdgeId),
     inspectorOpen: record.inspectorOpen === true,
     dockExpanded: record.dockExpanded !== false,
-    dockPathStateIds: optionalIds(record.dockPathStateIds),
+    activeBranchParentId: optionalId(record.activeBranchParentId) ?? optionalId(legacyPath[legacyPath.length - 1]),
   };
 }
 
@@ -69,16 +69,16 @@ export function parsePrototypeScopeUiMemory(raw: string | null | undefined): Rec
 
 export function readPrototypeScopeUiMemory(): Record<string, PrototypeScopeUiMemory> {
   try {
-    const current = localStorage.getItem('folio.prototype-canvas.graph-ui-memory.v1');
-    const stored = current
-      ? parsePrototypeScopeUiMemory(current)
-      : parsePrototypeScopeUiMemory(localStorage.getItem('folio.prototype-canvas.editor-memory.v1'));
-    // Inspector visibility is transient. Dock expansion/navigation is local editor memory.
+    const current = localStorage.getItem('folio.prototype-canvas.graph-ui-memory.v2');
+    const previous = localStorage.getItem('folio.prototype-canvas.graph-ui-memory.v1')
+      ?? localStorage.getItem('folio.prototype-canvas.editor-memory.v1');
+    const stored = parsePrototypeScopeUiMemory(current ?? previous);
+    // Inspector visibility is transient. Only Dock expansion and one branch anchor persist.
     const memory = Object.fromEntries(
       Object.entries(stored).map(([scopeId, value]) => [scopeId, { ...value, inspectorOpen: false }]),
     );
     if (!current && Object.keys(memory).length > 0) {
-      localStorage.setItem('folio.prototype-canvas.graph-ui-memory.v1', JSON.stringify(memory));
+      localStorage.setItem('folio.prototype-canvas.graph-ui-memory.v2', JSON.stringify(memory));
     }
     return memory;
   } catch {
@@ -88,7 +88,7 @@ export function readPrototypeScopeUiMemory(): Record<string, PrototypeScopeUiMem
 
 export function writePrototypeScopeUiMemory(memory: PrototypeScopeUiMemoryMap): void {
   try {
-    localStorage.setItem('folio.prototype-canvas.graph-ui-memory.v1', JSON.stringify(memory));
+    localStorage.setItem('folio.prototype-canvas.graph-ui-memory.v2', JSON.stringify(memory));
   } catch {
     // Graph/dock UI memory is best-effort and never blocks project editing.
   }
@@ -110,8 +110,7 @@ export function updatePrototypeScopeUiMemory(
     && next.selectedEdgeId === previous.selectedEdgeId
     && next.inspectorOpen === previous.inspectorOpen
     && next.dockExpanded === previous.dockExpanded
-    && next.dockPathStateIds.length === previous.dockPathStateIds.length
-    && next.dockPathStateIds.every((id, index) => id === previous.dockPathStateIds[index]);
+    && next.activeBranchParentId === previous.activeBranchParentId;
   if (unchanged) return current as Record<string, PrototypeScopeUiMemory>;
   const result = { ...current, [scopeId]: next };
   writePrototypeScopeUiMemory(result);

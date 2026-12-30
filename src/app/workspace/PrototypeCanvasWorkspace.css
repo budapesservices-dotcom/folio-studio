@@ -121,9 +121,10 @@
 .prototype-canvas-panel .prototype-state-inspector{position:absolute;top:48px;right:10px;z-index:33;width:min(280px,calc(100% - 20px));max-height:calc(100% - 58px);min-height:0;overflow:auto;padding:10px;border:1px solid var(--panel-border,rgba(255,255,255,.2));border-radius:10px;background:rgba(23,25,31,.96);box-shadow:0 12px 32px rgba(0,0,0,.34);pointer-events:auto;backdrop-filter:blur(10px)}
 .prototype-canvas-panel .prototype-canvas-footer{position:absolute;right:10px;bottom:8px;z-index:32;display:flex;gap:10px;width:auto;padding:5px 8px;border:1px solid var(--panel-border,rgba(255,255,255,.16));border-radius:7px;background:rgba(23,25,31,.9);font-size:9px;pointer-events:auto}
 .prototype-canvas-panel .prototype-canvas-empty{position:absolute;inset:78px 0 0;display:grid;place-content:center;pointer-events:auto}
-.prototype-canvas-overlay .prototype-graph-shell.is-shared-camera{position:absolute;inset:min(78px,max(8px,calc(100% - 221px))) 0 8px;display:block;min-height:0;overflow:visible}
-.prototype-canvas-overlay .prototype-graph-shell.is-shared-camera .prototype-graph-tools{position:absolute;top:0;left:50%;transform:translateX(-50%);width:max-content;max-width:calc(100% - 20px);z-index:80;padding:5px 8px;border:1px solid var(--panel-border,rgba(255,255,255,.16));border-radius:7px;background:rgba(23,25,31,.96);pointer-events:auto}
-.prototype-canvas-overlay .prototype-graph-shell.is-shared-camera .prototype-graph-stage{position:absolute;inset:28px 0 0;z-index:60;min-height:0;overflow:hidden;border:0;border-radius:0;background:transparent;cursor:default;touch-action:auto;pointer-events:auto}
+.prototype-canvas-panel.is-map-open::before{content:"";position:absolute;inset:0;z-index:50;background:rgba(11,14,21,.80);pointer-events:auto}
+.prototype-canvas-overlay .prototype-graph-shell.is-shared-camera{position:absolute;inset:0;z-index:60;display:block;min-height:0;overflow:visible}
+.prototype-canvas-overlay .prototype-graph-shell.is-shared-camera .prototype-graph-tools{position:absolute;top:10px;left:50%;transform:translateX(-50%);width:max-content;max-width:calc(100% - 20px);z-index:80;padding:7px 10px;border:1px solid rgba(255,255,255,.16);border-radius:10px;background:rgba(22,25,33,.92);box-shadow:0 8px 24px rgba(0,0,0,.26);pointer-events:auto}
+.prototype-canvas-overlay .prototype-graph-shell.is-shared-camera .prototype-graph-stage{position:absolute;inset:52px 0 0;z-index:60;min-height:0;overflow:hidden;border:0;border-radius:0;background:transparent;cursor:default;touch-action:auto;pointer-events:auto}
 .prototype-canvas-overlay .prototype-graph-shell.is-shared-camera .prototype-graph-wires{pointer-events:none}
 /* Shared Graph computes its stage inset from the actual sidebar overlap in
    PrototypeStateGraph; do not hard-code a gutter here. */
@@ -132,6 +133,8 @@
 .prototype-canvas-overlay .prototype-graph-shell.is-shared-camera .prototype-graph-tools{pointer-events:none}
 .prototype-canvas-overlay .prototype-graph-shell.is-shared-camera .prototype-graph-tools button{pointer-events:auto}
 .prototype-canvas-overlay .prototype-graph-shell.is-shared-camera .prototype-graph-state{pointer-events:auto}
+.prototype-canvas-overlay .prototype-graph-shell.is-shared-camera .prototype-graph-state-edit{min-height:18px;padding:1px 6px;border-radius:4px;font-size:9px;line-height:1.2;pointer-events:auto}
+.prototype-canvas-overlay .prototype-graph-shell.is-shared-camera .prototype-graph-tools>div{gap:6px}
 @media(max-width:700px){.prototype-canvas-header{max-width:45%}.prototype-canvas-header small{display:none}.prototype-canvas-state-strip{max-width:calc(100% - 20px)}.prototype-canvas-panel .prototype-state-inspector{width:min(240px,calc(100% - 20px))}}
 
 /* The Prototype editor is portaled to the app-shell overlay layer and aligned in screen space. */
@@ -256,8 +259,12 @@
   border-bottom: 0;
   border-radius: 16px 16px 0 0;
   color: #f4f6fb;
-  background: rgba(22,26,35,.98);
-  box-shadow: 0 -8px 24px rgba(0,0,0,.24), inset 0 1px 0 rgba(255,255,255,.08);
+  background: rgba(22,25,33,.66);
+  box-shadow: 0 -8px 24px rgba(0,0,0,.20), inset 0 1px 0 rgba(255,255,255,.16);
+  border-color: rgba(255,255,255,.08);
+  backdrop-filter: blur(24px) saturate(165%);
+  -webkit-backdrop-filter: blur(24px) saturate(165%);
+  transition: transform 230ms cubic-bezier(.22,1,.36,1), opacity 230ms cubic-bezier(.22,1,.36,1);
   pointer-events: auto;
 }
 .prototype-floating-dock button { font: inherit; }
@@ -323,7 +330,8 @@
   background: rgba(22,26,35,.8);
   color: rgba(237,241,249,.72);
   white-space: nowrap;
-  backdrop-filter: blur(12px);
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
 }
 .prototype-dock-breadcrumb > button,
 .prototype-dock-breadcrumb span button {
@@ -359,13 +367,17 @@
   gap: 9px;
   flex: 1 1 auto;
   min-width: 0;
-  height: 76px;
+  height: 82px;
   overflow-x: auto;
   overflow-y: hidden;
-  padding: 0 2px;
-  scrollbar-width: thin;
-  scrollbar-color: rgba(255,255,255,.22) transparent;
+  padding: 8px 2px 0;
+  scrollbar-width: none;
+  scrollbar-color: transparent transparent;
+  mask-image: linear-gradient(90deg, #000 0, #000 8px, rgba(0,0,0,.94) calc(100% - 18px), transparent 100%);
+  -webkit-mask-image: linear-gradient(90deg, #000 0, #000 8px, rgba(0,0,0,.94) calc(100% - 18px), transparent 100%);
+  overscroll-behavior-x: contain;
 }
+.prototype-dock-cards::-webkit-scrollbar{display:none;width:0;height:0}
 .prototype-dock-card-wrap {
   position: relative;
   display: flex;
@@ -398,7 +410,29 @@
   color: inherit !important;
   text-align: left !important;
 }
-.prototype-dock-state-card:hover { background: rgba(255,255,255,.075) !important; }
+.prototype-dock-card-wrap:hover { z-index: 6; }
+.prototype-dock-state-card {
+  transform-origin: 50% 100%;
+  transition: transform 230ms cubic-bezier(.22,1,.36,1), opacity 230ms cubic-bezier(.22,1,.36,1), background-color 230ms ease;
+}
+.prototype-dock-state-card::after {
+  content: "";
+  position: absolute;
+  inset: -3px;
+  z-index: -1;
+  border-radius: 10px;
+  box-shadow: 0 12px 28px rgba(0,0,0,.36);
+  opacity: 0;
+  transform: translateY(6px) scale(.96);
+  transition: opacity 230ms cubic-bezier(.22,1,.36,1), transform 230ms cubic-bezier(.22,1,.36,1);
+  pointer-events: none;
+}
+.prototype-dock-state-card:hover {
+  z-index: 7;
+  transform: translateY(-7px) scale(1.12);
+  background: rgba(255,255,255,.075) !important;
+}
+.prototype-dock-state-card:hover::after { opacity: 1; transform: translateY(0) scale(1); }
 .prototype-dock-state-card.is-selected {
   border-color: rgba(151,180,255,.84) !important;
   background: rgba(105,139,209,.12) !important;
@@ -535,7 +569,7 @@
 .prototype-dock-card-settings:focus-visible { display: grid; }
 .prototype-dock-context-menu {
   position: fixed;
-  z-index: 100;
+  z-index: 368;
   display: flex;
   flex-direction: column;
   gap: 2px;
@@ -546,8 +580,8 @@
   background: rgba(22,26,35,.97);
   color: rgba(247,249,253,.96);
   box-shadow: 0 10px 28px rgba(0,0,0,.36);
-  backdrop-filter: blur(16px);
-  -webkit-backdrop-filter: blur(16px);
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
   bottom: auto;
   left: auto;
 }
@@ -565,7 +599,22 @@
   border-radius: 8px;
   background: rgba(22,26,35,.97);
   box-shadow: 0 10px 28px rgba(0,0,0,.36);
-  backdrop-filter: blur(16px);
+  backdrop-filter: none;
+}
+.prototype-dock-menu-group {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  max-height: min(220px, 38vh);
+  overflow: auto;
+  padding: 2px 0;
+}
+.prototype-dock-menu-group > span {
+  padding: 3px 7px;
+  color: rgba(236,240,248,.62);
+  font-size: 9px;
+  font-weight: 700;
+  letter-spacing: .04em;
 }
 .prototype-dock-context-menu button,
 .prototype-dock-add-menu button {
@@ -639,7 +688,8 @@
    floating Canvas windows cannot trap their hit targets in a lower stacking context.
    They share the Prototype overlay layer and remain below side panels. */
 .prototype-canvas-overlay .prototype-graph-shell.is-shared-camera {
-  z-index: 39;
+  /* The static map scrim is z-50; cards, wires and controls must sit above it. */
+  z-index: 60;
 }
 .artboard-stack.is-prototype-interacting .prototype-floating-dock,
 .artboard-stack.is-prototype-interacting .prototype-floating-dock * {
@@ -651,7 +701,12 @@
   .prototype-dock-actions { gap: 3px; padding-left: 0; }
 }
 @media (prefers-reduced-motion: reduce) {
-  .prototype-floating-dock, .prototype-dock-state-card, .prototype-dock-resting-pill { transition: none !important; animation: none !important; }
+  .prototype-floating-dock, .prototype-dock-state-card, .prototype-dock-state-card::after, .prototype-dock-resting-pill { transition: none !important; animation: none !important; }
+}
+@media (hover: none), (pointer: coarse) {
+  .prototype-dock-card-settings { display: grid !important; }
+  .prototype-dock-state-card:hover { transform: none; }
+  .prototype-dock-state-card:hover::after { opacity: 0; transform: none; }
 }
 
 

@@ -126,6 +126,8 @@ export interface PrototypeStateDef {
   linkedClipId?: string;
   /** Stable node currently considered active for Follow Active Target groups. */
   activeTargetNodeId?: string;
+  /** Organizational parent in the Dock tree; independent from transition edges. */
+  parentStateId?: string | null;
   graphPosition: { x: number; y: number };
 }
 
@@ -176,7 +178,8 @@ export interface PrototypeCustomLogicPatch {
 }
 
 export interface PrototypeScopeAST {
-  schemaVersion: 1;
+  /** Schema v1 is accepted for read compatibility; all new mutations write v2. */
+  schemaVersion: 1 | 2;
   scopeId: string;
   scopeKind: PrototypeScopeKind;
   initialStateId: string;
@@ -206,6 +209,8 @@ export type PrototypeScopeMutation =
   | { type: 'scope.animation-binding.upsert'; binding: PrototypeAnimationBinding }
   | { type: 'scope.animation-binding.delete'; bindingId: string }
   | { type: 'state.delete'; stateId: string }
+  | { type: 'state.delete-branch'; stateId: string }
+  | { type: 'state.reparent'; stateId: string; parentStateId: string | null }
   | { type: 'initial.set'; stateId: string }
   | { type: 'override.upsert'; stateId: string; nodeId: string; properties: Record<string, unknown> }
   | { type: 'override.reset'; stateId: string; nodeId: string }

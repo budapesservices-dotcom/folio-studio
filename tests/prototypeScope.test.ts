@@ -283,3 +283,65 @@ describe('PrototypeScopeAST Phase 1 document contract', () => {
     expect(importedArchive.components[0].prototypeScope).toEqual(expectedComponentScope);
   });
 });
+
+
+
+describe('Prototype Scope v2 hierarchy validation', () => {
+  it('accepts a valid single-parent tree without changing the transition graph contract', () => {
+    const project = makeFixture();
+    const page = project.pages[0];
+    const scope = page.prototypeScope!;
+    const nextScope: PrototypeScopeAST = {
+      ...scope,
+      schemaVersion: 2,
+      states: {
+        ...scope.states,
+        closed: { ...scope.states.closed, parentStateId: null },
+        open: { ...scope.states.open, parentStateId: 'closed' },
+      },
+    };
+    expect(validateProject({ ...project, pages: [{ ...page, prototypeScope: nextScope }] }).ok).toBe(true);
+  });
+
+  it('rejects self-parent, dangling parent and cyclic hierarchy links', () => {
+    const project = makeFixture();
+    const page = project.pages[0];
+    const scope = page.prototypeScope!;
+    const base = { ...scope, schemaVersion: 2 as const };
+    const missing = {
+      ...base,
+      states: {
+        ...scope.states,
+        closed: { ...scope.states.closed, parentStateId: null },
+        open: { ...scope.states.open, parentStateId: 'missing' },
+      },
+    };
+    const self = {
+      ...base,
+      states: {
+        ...scope.states,
+        closed: { ...scope.states.closed, parentStateId: null },
+        open: { ...scope.states.open, parentStateId: 'open' },
+      },
+    };
+    const cycle = {
+      ...base,
+      states: {
+        ...scope.states,
+        closed: { ...scope.states.closed, parentStateId: 'open' },
+        open: { ...scope.states.open, parentStateId: 'closed' },
+      },
+    };
+    expect(validateProject({ ...project, pages: [{ ...page, prototypeScope: missing }] }).ok).toBe(false);
+    expect(validateProject({ ...project, pages: [{ ...page, prototypeScope: self }] }).ok).toBe(false);
+    expect(validateProject({ ...project, pages: [{ ...page, prototypeScope: cycle }] }).ok).toBe(false);
+  });
+
+  it('requires explicit parentStateId fields once a scope has schemaVersion 2', () => {
+    const project = makeFixture();
+    const page = project.pages[0];
+    const scope = page.prototypeScope!;
+    const malformed = { ...scope, schemaVersion: 2 as const };
+    expect(validateProject({ ...project, pages: [{ ...page, prototypeScope: malformed }] }).ok).toBe(false);
+  });
+});

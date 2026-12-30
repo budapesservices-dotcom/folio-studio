@@ -18,6 +18,7 @@ interface PrototypeStateGraphProps {
   onViewportChange: (viewport: PrototypeGraphViewport) => void;
   onMoveState: (stateId: string, position: { x: number; y: number }) => void;
   onConnect: (sourceStateId: string, targetStateId: string) => void;
+  onAutoLayout: () => void;
   onClose: () => void;
   sharedCamera?: boolean;
 }
@@ -35,6 +36,7 @@ export default function PrototypeStateGraph({
   onViewportChange,
   onMoveState,
   onConnect,
+  onAutoLayout,
   onClose,
   sharedCamera = false,
 }: PrototypeStateGraphProps) {
@@ -502,6 +504,7 @@ export default function PrototypeStateGraph({
           <span>{Math.round(viewport.zoom * 100)}%</span>
           <button type="button" aria-label="Zoom in prototype graph" onClick={() => adjustZoom(1.1)}>+</button>
           <button type="button" onClick={() => onViewportChange({ x: 24, y: 24, zoom: 1 })}>Fit</button>
+          <button type="button" data-testid="prototype-graph-auto-layout" onClick={onAutoLayout}>Rapikan Peta</button>
           <button
             type="button"
             class="prototype-graph-return-to-dock"
@@ -594,6 +597,7 @@ export default function PrototypeStateGraph({
                 data-testid="prototype-state-card"
                 style={{ left: point.x, top: point.y, width: CARD_WIDTH, height: CARD_HEIGHT }}
                 onClick={() => onSelectState(state.id)}
+                onDblClick={() => { onSelectState(state.id); onClose(); }}
               >
                 <button
                   type="button"
@@ -608,6 +612,11 @@ export default function PrototypeStateGraph({
                 <div class="prototype-graph-state-meta">
                   <span>{state.layer}</span>
                   <span>{Object.keys(state.propertyOverrides).length} overrides</span>
+                  <button type="button" class="prototype-graph-state-edit"
+                    aria-label={`Edit ${state.name} on the active canvas`}
+                    onClick={(event) => { event.stopPropagation(); onSelectState(state.id); onClose(); }}>
+                    Edit
+                  </button>
                 </div>
                 <button
                   type="button"

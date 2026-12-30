@@ -1,6 +1,7 @@
 import { createPortal } from 'preact/compat';
 import { useLayoutEffect, useMemo, useRef, useState } from 'preact/hooks';
 import type { PrototypeScopeAST, PrototypeStateDef } from '../../core/document/types';
+import { getPrototypeStateSubtreeIds } from '../../core/document/prototypeScopeMigration';
 import type { PrototypeDockSnapshotMode } from './prototypeDockSnapshot';
 
 export type PrototypeDockCreateTrigger = 'hover' | 'click' | 'focus' | 'scrollTrigger' | 'empty';
@@ -23,16 +24,19 @@ interface PrototypeFloatingStateDockProps {
   selectedStateId: string | null;
   snapshots: Readonly<Record<string, PrototypeDockSnapshot>>;
   expanded: boolean;
-  pathStateIds: readonly string[];
+  activeBranchParentId: string | null;
   parentWidth: number;
   parentHeight: number;
   onExpandedChange: (expanded: boolean) => void;
-  onPathChange: (path: string[]) => void;
+  onPathChange: (parentStateId: string | null) => void;
   onSelectState: (stateId: string) => void;
   onCreateBranch: (sourceStateId: string, trigger: PrototypeDockCreateTrigger) => void;
   onDuplicateState: (stateId: string) => void;
   onSetInitialState: (stateId: string) => void;
+  onSnapshotAccess: (stateId: string) => void;
   onDeleteState: (stateId: string) => void;
+  onDeleteBranch: (stateId: string) => void;
+  onReparentState: (stateId: string, parentStateId: string | null) => void;
   onOpenSettings: (stateId: string) => void;
   onOpenCustomLogic: (stateId: string) => void;
   onOpenGraph: () => void;
@@ -58,7 +62,7 @@ export function PrototypeFloatingStateDock({
   selectedStateId,
   snapshots,
   expanded,
-  pathStateIds,
+  activeBranchParentId,
   parentWidth,
   parentHeight,
   onExpandedChange,
@@ -67,7 +71,10 @@ export function PrototypeFloatingStateDock({
   onCreateBranch,
   onDuplicateState,
   onSetInitialState,
+  onSnapshotAccess,
   onDeleteState,
+  onDeleteBranch,
+  onReparentState,
   onOpenSettings,
   onOpenCustomLogic,
   onOpenGraph,
@@ -83,20 +90,31 @@ export function PrototypeFloatingStateDock({
   const transitions = useMemo(() => Object.values(scope.transitions), [scope.transitions]);
   const childrenByState = useMemo(() => {
     const result = new Map<string, string[]>();
-    for (const edge of transitions) {
-      if (edge.action.type !== 'setState') continue;
-      const targetId = edge.action.targetStateId;
-      if (!scope.states[targetId] || targetId === edge.sourceStateId) continue;
-      const children = result.get(edge.sourceStateId) ?? [];
-      if (!children.includes(targetId)) children.push(targetId);
-      result.set(edge.sourceStateId, children);
+    for (const state of states) {
+      const parentId = state.parentStateId ?? null;
+      if (!parentId || !scope.states[parentId]) continue;
+      const children = result.get(parentId) ?? [];
+      children.push(state.id);
+      result.set(parentId, children);
     }
+    for (const children of result.values()) children.sort((a, b) =>
+      (stateById.get(a)?.graphPosition.y ?? 0) - (stateById.get(b)?.graphPosition.y ?? 0) ||
+      (stateById.get(a)?.graphPosition.x ?? 0) - (stateById.get(b)?.graphPosition.x ?? 0) ||
+      a.localeCompare(b),
+    );
     return result;
-  }, [scope.states, transitions]);
-  const safePath = useMemo(
-    () => pathStateIds.filter((stateId) => stateById.has(stateId)),
-    [pathStateIds, stateById],
-  );
+  }, [scope.states, stateById, states]);
+  const safePath = useMemo(() => {
+    const reversePath: string[] = [];
+    const visited = new Set<string>();
+    let cursor = activeBranchParentId;
+    while (cursor && stateById.has(cursor) && !visited.has(cursor)) {
+      visited.add(cursor);
+      reversePath.push(cursor);
+      cursor = stateById.get(cursor)?.parentStateId ?? null;
+    }
+    return reversePath.reverse();
+  }, [activeBranchParentId, stateById]);
   const quickAddOpenRef = useRef(quickAddOpen);
   const contextStateIdRef = useRef(contextStateId);
   const pathStateIdsRef = useRef<string[]>([]);
@@ -105,19 +123,25 @@ export function PrototypeFloatingStateDock({
   contextStateIdRef.current = contextStateId;
   pathStateIdsRef.current = safePath;
   onPathChangeRef.current = onPathChange;
-  const parentStateId = safePath[safePath.length - 1] ?? null;
+  const parentStateId = activeBranchParentId && stateById.has(activeBranchParentId) ? activeBranchParentId : null;
   const parentState = parentStateId ? stateById.get(parentStateId) : undefined;
   const visibleStates = useMemo(() => {
-    if (!parentStateId) return states;
+    if (!parentStateId) return states.filter((state) => state.parentStateId == null);
     return (childrenByState.get(parentStateId) ?? [])
       .map((stateId) => stateById.get(stateId))
       .filter((state): state is PrototypeStateDef => Boolean(state));
   }, [childrenByState, parentStateId, stateById, states]);
   const activeState = selectedStateId ? stateById.get(selectedStateId) : undefined;
   const dockClassName = 'prototype-floating-dock' + (interactionDisabled ? ' is-interaction-locked' : '');
+  const dockCardCount = Number(Boolean(parentState)) + visibleStates.length;
+  // Keep the capsule content-sized through five cards. Additional cards remain
+  // reachable through horizontal scrolling without widening the Dock indefinitely.
+  const expandedDockWidth = layout
+    ? Math.min(layout.width, Math.max(190, 24 + Math.min(dockCardCount, 5) * 97 + 46))
+    : 0;
   const dockPositionStyle = layout ? {
     left: layout.centerX + 'px',
-    width: (expanded ? layout.width : Math.min(360, Math.max(190, layout.width))) + 'px',
+    width: (expanded ? expandedDockWidth : Math.min(360, Math.max(190, layout.width))) + 'px',
   } : undefined;
   // Quick-add follows the selected card only when it belongs to the current
   // dock level; otherwise it branches from the breadcrumb's parent anchor.
@@ -141,8 +165,12 @@ export function PrototypeFloatingStateDock({
       setQuickAddOpen(false);
       return;
     }
-    if (currentPath.length > 0) onPathChangeRef.current(currentPath.slice(0, -1));
+    if (currentPath.length > 0) onPathChangeRef.current(currentPath.length > 1 ? currentPath[currentPath.length - 2] : null);
   };
+
+  useLayoutEffect(() => {
+    if (activeBranchParentId && !stateById.has(activeBranchParentId)) onPathChange(null);
+  }, [activeBranchParentId, onPathChange, stateById]);
 
   useLayoutEffect(() => {
     if (!expanded) return;
@@ -190,7 +218,9 @@ export function PrototypeFloatingStateDock({
           aria-label={'Select ' + state.name + ', parent canvas ' + dimensions}
           title={dimensions}
           aria-pressed={selected}
-          onClick={() => parentAnchor ? onPathChange(safePath.slice(0, -1)) : onSelectState(state.id)}
+          onMouseEnter={() => onSnapshotAccess(state.id)}
+          onFocus={() => onSnapshotAccess(state.id)}
+          onClick={() => parentAnchor ? onPathChange(safePath.length > 1 ? safePath[safePath.length - 2] : null) : onSelectState(state.id)}
           onContextMenu={(event) => {
             event.preventDefault();
             openContextMenu(state.id, event.clientX, event.clientY);
@@ -232,7 +262,7 @@ export function PrototypeFloatingStateDock({
             data-testid={'prototype-dock-branch-' + state.id}
             aria-label={'Open ' + count + ' child states of ' + state.name}
             title={'Open ' + count + ' child states'}
-            onClick={() => onPathChange([...safePath, state.id])}
+            onClick={() => onPathChange(state.id)}
           >⑂ {count}</button>
         )}
         {!parentAnchor && customLogic && (
@@ -296,12 +326,12 @@ export function PrototypeFloatingStateDock({
         onKeyDownCapture={(event) => handleDockKeyDown(event as unknown as KeyboardEvent)}>
       {safePath.length > 0 && (
         <nav class="prototype-dock-breadcrumb" aria-label="Prototype state path">
-          <button type="button" onClick={() => onPathChange([])}>All states</button>
+          <button type="button" onClick={() => onPathChange(null)}>All states</button>
           {safePath.map((stateId, index) => (
             <span key={stateId}>
               <i aria-hidden="true">›</i>
               <button type="button" aria-current={index === safePath.length - 1 ? 'page' : undefined}
-                onClick={() => onPathChange(safePath.slice(0, index + 1))}>
+                onClick={() => onPathChange(stateId)}>
                 {stateById.get(stateId)?.name ?? stateId}
               </button>
             </span>
@@ -309,7 +339,17 @@ export function PrototypeFloatingStateDock({
         </nav>
       )}
       <div class="prototype-dock-content">
-        <div class="prototype-dock-cards" role="list" aria-label="Prototype states">
+        <div
+          class="prototype-dock-cards"
+          role="list"
+          aria-label="Prototype states"
+          onWheel={(event) => {
+            if (Math.abs(event.deltaY) > Math.abs(event.deltaX)) {
+              event.preventDefault();
+              event.currentTarget.scrollLeft += event.deltaY;
+            }
+          }}
+        >
           {parentState && renderCard(parentState, true)}
           {visibleStates.filter((state) => state.layer === 'base').map((state) => renderCard(state))}
           {visibleStates.some((state) => state.layer === 'base') && visibleStates.some((state) => state.layer === 'modifier') && (
@@ -363,11 +403,35 @@ export function PrototypeFloatingStateDock({
           aria-label={'Actions for ' + contextMenuState.name}
           style={{ left: contextMenuPosition.left + 'px', top: contextMenuPosition.top + 'px' }}
         >
-          <button type="button" role="menuitem" onClick={() => { setContextStateId(null); onCreateBranch(contextMenuState.id, 'click'); }}>Cabangkan</button>
+          <button type="button" role="menuitem" onClick={() => { setContextStateId(null); onCreateBranch(contextMenuState.id, 'click'); }}>Cabangkan (Click)</button>
+          <button type="button" role="menuitem" onClick={() => { setContextStateId(null); onCreateBranch(contextMenuState.id, 'empty'); }}>Tambah Anak Kosong</button>
           <button type="button" role="menuitem" onClick={() => { setContextStateId(null); onDuplicateState(contextMenuState.id); }}>Duplikat</button>
+          <div class="prototype-dock-menu-divider" role="separator" />
+          <div class="prototype-dock-menu-group" role="group" aria-label="Move state to parent">
+            <span>Pindahkan ke…</span>
+            <button type="button" role="menuitem" disabled={(contextMenuState.parentStateId ?? null) === null}
+              onClick={() => { setContextStateId(null); onReparentState(contextMenuState.id, null); }}>Pindah ke Root</button>
+            {states.filter((candidate) => candidate.id !== contextMenuState.id &&
+              !getPrototypeStateSubtreeIds(scope, contextMenuState.id).includes(candidate.id)).map((candidate) => (
+              <button type="button" role="menuitem" key={candidate.id}
+                disabled={contextMenuState.parentStateId === candidate.id}
+                onClick={() => { setContextStateId(null); onReparentState(contextMenuState.id, candidate.id); }}>
+                {candidate.name}
+              </button>
+            ))}
+          </div>
+          <div class="prototype-dock-menu-divider" role="separator" />
           <button type="button" role="menuitem" disabled={scope.initialStateId === contextMenuState.id} onClick={() => { setContextStateId(null); onSetInitialState(contextMenuState.id); }}>Jadikan Initial State</button>
+          <button type="button" role="menuitem" disabled={states.length <= 1}
+            onClick={() => { setContextStateId(null); onDeleteState(contextMenuState.id); }}>Hapus State</button>
+          <button type="button" role="menuitem" disabled={getPrototypeStateSubtreeIds(scope, contextMenuState.id).length >= states.length}
+            onClick={() => {
+              const count = getPrototypeStateSubtreeIds(scope, contextMenuState.id).length;
+              if (!window.confirm('Hapus cabang ' + contextMenuState.name + ' beserta ' + count + ' state? Tindakan ini dapat di-Undo.')) return;
+              setContextStateId(null);
+              onDeleteBranch(contextMenuState.id);
+            }}>Hapus Cabang ({getPrototypeStateSubtreeIds(scope, contextMenuState.id).length})</button>
           {contextMenuHasLogic && <button type="button" role="menuitem" onClick={() => { setContextStateId(null); onOpenCustomLogic(contextMenuState.id); }}>Buka X-Ray Logic</button>}
-          <button type="button" role="menuitem" disabled={states.length <= 1} onClick={() => { setContextStateId(null); onDeleteState(contextMenuState.id); }}>Hapus</button>
         </div>
       )}
     </>

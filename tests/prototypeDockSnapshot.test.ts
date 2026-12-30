@@ -1,5 +1,6 @@
 import type { FolioDocument, PrototypeStateDef } from '../src/core/document/types';
 import { describe, expect, it } from 'vitest';
+import { estimatePrototypeDockSnapshotBytes, trimPrototypeDockSnapshotCache } from '../src/app/workspace/prototypeDockSnapshot';
 import {
   classifyPrototypeDockSnapshot,
   createPrototypeDockSnapshotCacheKey,
@@ -71,5 +72,26 @@ describe('Prototype Dock fixed-frame snapshot geometry', () => {
     const first = createPrototypeDockSnapshotCacheKey('page:home', 'hover', { revision: 1 }, 800);
     expect(createPrototypeDockSnapshotCacheKey('page:home', 'hover', { revision: 2 }, 800)).not.toBe(first);
     expect(createPrototypeDockSnapshotCacheKey('page:home', 'hover', { revision: 1 }, 900)).not.toBe(first);
+  });
+});
+
+
+describe('Prototype Dock snapshot cache budget', () => {
+  const entry = (dataUrl: string, artboardDataUrl = '') => ({
+    cacheKey: dataUrl, dataUrl, artboardDataUrl, mode: 'normal' as const,
+  });
+  it('evicts least-recently-used entries when the count limit is reached', () => {
+    const records = { first: entry('a'), second: entry('b'), third: entry('c') };
+    expect(Object.keys(trimPrototypeDockSnapshotCache(records, { maxEntries: 2, maxBytes: 10000 }))).toEqual(['second', 'third']);
+  });
+  it('accounts for both SVG strings using UTF-8 byte length and evicts to the byte budget', () => {
+    const large = entry('é'.repeat(900));
+    const small = entry('svg');
+    expect(estimatePrototypeDockSnapshotBytes(large)).toBeGreaterThan(1000);
+    const trimmed = trimPrototypeDockSnapshotCache({ large, small }, { maxEntries: 8, maxBytes: 1200 });
+    expect(trimmed).toEqual({ small });
+  });
+  it('drops one snapshot that exceeds the entire cache budget rather than retaining unbounded memory', () => {
+    expect(trimPrototypeDockSnapshotCache({ huge: entry('x'.repeat(5000)) }, { maxEntries: 4, maxBytes: 1024 })).toEqual({});
   });
 });
