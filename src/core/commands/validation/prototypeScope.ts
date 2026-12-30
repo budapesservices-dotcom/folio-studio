@@ -15,6 +15,7 @@ import {
   cloneRuntimeData,
   hasOnlyKeys,
   invalid,
+  isFiniteNumber,
   isNonEmptyString,
   isRecord,
 } from './runtime';
