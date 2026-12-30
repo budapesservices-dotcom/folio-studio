@@ -34,6 +34,28 @@
   pointer-events: auto;
 }
 
+/* Context label is decorative. Keep the header pass-through over canvas controls. */
+.inspector-heading .panel-context-indicator {
+  pointer-events: none;
+}
+
+/* An empty Inspector should not cover canvas controls behind its placeholder.
+   Restore hit-testing only for real quick-add, toggle, and page-setting controls. */
+.inspector-content.inspector-empty-state {
+  pointer-events: none;
+}
+.inspector-content.inspector-empty-state button,
+.inspector-content.inspector-empty-state input,
+.inspector-content.inspector-empty-state textarea,
+.inspector-content.inspector-empty-state select,
+.inspector-content.inspector-empty-state option,
+.inspector-content.inspector-empty-state a,
+.inspector-content.inspector-empty-state label,
+.inspector-content.inspector-empty-state [role],
+.inspector-content.inspector-empty-state [tabindex]:not([tabindex="-1"]) {
+  pointer-events: auto;
+}
+
 .inspector-panel .icon-button {
   width: 26px;
   height: 26px;
