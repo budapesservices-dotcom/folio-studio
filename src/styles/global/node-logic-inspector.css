@@ -754,29 +754,92 @@
 }
 
  
-/* Set Layer canvas is docked above the Node Logic inspector. */
-.node-logic-right-sidebar-portal-host > .nl-transform-preview-pane {
+/* Centered Set Layer modal — the app shell is inert while this surface is open. */
+.nl-transform-preview-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: var(--z-blocking-overlay, 2000);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 0;
+  min-height: 0;
+  padding: 16px;
+  background: rgba(5, 8, 15, 0.78);
+  backdrop-filter: blur(3px);
+  -webkit-backdrop-filter: blur(3px);
+}
+
+.nl-transform-preview-backdrop > .nl-transform-preview-pane {
   box-sizing: border-box;
-  flex: 0 1 min(40vh, 360px);
-  width: 100%;
+  display: flex;
+  flex: 0 1 auto;
+  flex-direction: column;
+  width: min(1480px, calc(100vw - 32px));
+  height: min(960px, calc(100vh - 32px));
   min-width: 0;
-  min-height: 220px;
-  max-width: none;
-  border-left: 0;
-  border-bottom: 1px solid var(--line);
-  overflow: hidden;
-}
-
-.node-logic-right-sidebar-portal-host > .nl-transform-preview-pane .nl-transform-preview-stage {
-  flex: 1 1 auto;
-  min-width: 0;
-  min-height: 150px;
-  overflow: hidden;
-  padding: 8px;
-  cursor: default;
-}
-
-.node-logic-right-sidebar-portal-host > .nl-transform-preview-pane .nl-transform-preview-svg {
-  width: 100%;
+  min-height: 0;
   max-width: 100%;
+  max-height: 100%;
+  overflow: hidden;
+  border: 1px solid var(--line-strong, #364054);
+  border-radius: 13px;
+  background: var(--panel, #171c27);
+  box-shadow: 0 24px 80px rgba(0, 0, 0, 0.58), 0 0 0 1px rgba(255, 255, 255, 0.035);
+  outline: none;
+}
+
+.nl-transform-preview-backdrop > .nl-transform-preview-pane:focus {
+  outline: none;
+}
+
+.nl-transform-preview-backdrop .nl-transform-preview-header {
+  flex: 0 0 auto;
+  min-height: 50px;
+  padding: 9px 14px;
+}
+
+.nl-transform-preview-backdrop .nl-transform-preview-meta {
+  flex: 0 0 46px;
+  width: 100%;
+}
+
+.nl-transform-preview-backdrop .nl-transform-preview-stage {
+  position: relative;
+  display: flex;
+  flex: 1 1 auto;
+  align-items: center;
+  justify-content: center;
+  min-width: 0;
+  min-height: 0;
+  padding: clamp(14px, 2vw, 28px);
+  overflow: hidden;
+  background: var(--bg-stage);
+  cursor: default;
+  touch-action: none;
+}
+
+.nl-transform-preview-backdrop .nl-transform-preview-svg {
+  display: block;
+  flex: 0 1 auto;
+  max-width: 100%;
+  max-height: 100%;
+  object-fit: contain;
+}
+
+@media (max-width: 700px) {
+  .nl-transform-preview-backdrop {
+    padding: 8px;
+  }
+
+  .nl-transform-preview-backdrop > .nl-transform-preview-pane {
+    width: calc(100vw - 16px);
+    height: calc(100vh - 16px);
+    border-radius: 8px;
+  }
+
+  .nl-transform-preview-backdrop .nl-transform-preview-header {
+    gap: 8px;
+    padding: 7px 9px;
+  }
 }
