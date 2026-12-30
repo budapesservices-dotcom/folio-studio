@@ -4,6 +4,7 @@ import { buildMediaFillClipDef, renderMediaFillLayer } from './mediaFill';
 import { nodeHasStyleDefs } from './sceneDiff';
 import type {
   AssetReference,
+  BorderLineStyle,
   BorderSidesConfig,
   ComponentDefinition,
   ComponentInstanceNode,
@@ -504,6 +505,23 @@ function renderPerSideBorders(
   return lines.length > 0 ? <g pointer-events="none">{lines}</g> : null;
 }
 
+/**
+ * Resolve global SVG stroke patterns. Explicit Solid wins over stale legacy
+ * dash arrays and the Section frame guide; unconfigured legacy sections retain
+ * their historical guide pattern.
+ */
+function resolveStrokeDasharray(
+  style: BorderLineStyle | undefined,
+  legacyDasharray: string | undefined,
+  isSection = false,
+): string | undefined {
+  if (style === 'solid') return undefined;
+  if (legacyDasharray) return legacyDasharray;
+  if (style === 'dashed') return '8 5';
+  if (style === 'dotted') return '2 4';
+  return isSection ? '6 4' : undefined;
+}
+
 function resolveSingleContourTrimStroke(
   node: PrimitiveNode,
   mask: boolean,
@@ -633,7 +651,7 @@ export function NodeShape({
         const rx = node.style.radius ?? 0;
         const cornerRadii = node.style.cornerRadii;
         const baseDash = !mask
-          ? (node.style.strokeDasharray || (node.isSection ? '6 4' : undefined))
+          ? resolveStrokeDasharray(node.style.strokeStyle, node.style.strokeDasharray, node.isSection)
           : undefined;
         const sw = node.style.strokeWidth;
         const strokeAlign = node.style.strokeAlign ?? 'center';
@@ -751,7 +769,7 @@ export function NodeShape({
         const fills = getVisibleFillPaints(node);
         const rx = node.style.radius ?? 0;
         const cornerRadii = node.style.cornerRadii;
-        const baseDash = !mask ? (node.style.strokeDasharray || undefined) : undefined;
+        const baseDash = !mask ? resolveStrokeDasharray(node.style.strokeStyle, node.style.strokeDasharray) : undefined;
         const sw = node.style.strokeWidth;
         const strokeAlign = node.style.strokeAlign ?? 'center';
         const hasStroke = sw > 0 && node.style.stroke !== 'none' && node.style.stroke !== 'transparent';
@@ -848,7 +866,7 @@ export function NodeShape({
         const fills = getVisibleFillPaints(node);
         const cx = node.x + node.width / 2;
         const cy = node.y + node.height / 2;
-        const baseDash = !mask ? (node.style.strokeDasharray || undefined) : undefined;
+        const baseDash = !mask ? resolveStrokeDasharray(node.style.strokeStyle, node.style.strokeDasharray) : undefined;
         const sw = node.style.strokeWidth;
         const strokeAlign = node.style.strokeAlign ?? 'center';
         const hasStroke = sw > 0 && node.style.stroke !== 'none' && node.style.stroke !== 'transparent';
@@ -988,7 +1006,7 @@ export function NodeShape({
                           stroke-width={strokeAlign === 'center' ? sw : sw * 2}
                           stroke-linecap={node.style.strokeLinecap ?? 'round'}
                           stroke-linejoin={node.style.strokeLinejoin ?? 'round'}
-                          stroke-dasharray={dash.full ? (node.style.strokeDasharray || undefined) : dash.dasharray}
+                          stroke-dasharray={dash.full ? resolveStrokeDasharray(node.style.strokeStyle, node.style.strokeDasharray) : dash.dasharray}
                           stroke-dashoffset={dash.full ? undefined : dash.dashoffset}
                         />
                       );
@@ -1006,7 +1024,7 @@ export function NodeShape({
                 stroke-width={strokeAlign === 'center' ? sw : sw * 2}
                 stroke-linecap={node.style.strokeLinecap ?? 'round'}
                 stroke-linejoin={node.style.strokeLinejoin ?? 'round'}
-                stroke-dasharray={node.style.strokeDasharray || undefined}
+                stroke-dasharray={resolveStrokeDasharray(node.style.strokeStyle, node.style.strokeDasharray)}
                 clip-path={insideClipAttr}
               />
               ) : null
@@ -1046,7 +1064,7 @@ export function NodeShape({
                 stroke-width={sw}
                 stroke-linecap={node.style.strokeLinecap ?? 'round'}
                 stroke-linejoin={node.style.strokeLinejoin ?? 'round'}
-                stroke-dasharray={node.style.strokeDasharray || undefined}
+                stroke-dasharray={resolveStrokeDasharray(node.style.strokeStyle, node.style.strokeDasharray)}
                 pointer-events={!mask && node.isContainer ? 'all' : undefined}
               />
               ) : null

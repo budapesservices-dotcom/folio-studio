@@ -76,8 +76,9 @@ const BORDER_WIDTH_PRESETS = [
   { label: '4 px', value: 4, unit: 'px' as const },
 ];
 
-const STROKE_STYLE_DASH: Record<BorderLineStyle, string | undefined> = {
-  solid: undefined,
+// Keep All-mode style updates primitive so Solid clears legacy dash data.
+const STROKE_STYLE_DASH: Record<BorderLineStyle, string> = {
+  solid: '',
   dashed: '8 5',
   dotted: '2 4',
 };
