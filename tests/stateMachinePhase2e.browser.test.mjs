@@ -201,6 +201,7 @@ async function dragPhonemeTimeline(browser, tokenId, deltaMs, { edge = 'move', a
     modifiers,
   });
 
+  await browser.evaluate('new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)))');
   const diagnostics = await browser.evaluate(`(() => {
     const token = document.querySelector(${JSON.stringify(tokenSelector)});
     const track = token?.closest('.sm-phoneme-lane-track');
@@ -224,6 +225,7 @@ async function dragPhonemeTimeline(browser, tokenId, deltaMs, { edge = 'move', a
       !diagnostics.trace.some((event) => event.type === 'pointerup')) {
     throw new Error('Native phoneme pointer stream incomplete: ' + JSON.stringify(diagnostics));
   }
+  return diagnostics;
 }
 
 async function readPersistedStateMachineState(browser, stateId) {
@@ -1255,7 +1257,10 @@ describe('Phase 2E — Native Animation State Machine V1 (Chromium E2E)', () => 
 
         // Drag the M interval on the lane. The pointer gesture must update both
         // numeric fields while preserving its 300ms duration and a single timing edit.
-        await dragPhonemeTimeline(browser, secondPhonemeId, 24);
+        const firstPhonemeDrag = await dragPhonemeTimeline(browser, secondPhonemeId, 24);
+        if (firstPhonemeDrag.startValue !== '220' || firstPhonemeDrag.endValue !== '520') {
+          throw new Error('Phoneme move was not committed: ' + JSON.stringify(firstPhonemeDrag));
+        }
         await waitForApp(
           browser,
           `document.querySelector('[aria-label="Phoneme start ${secondPhonemeId}"]')?.value === '220' && document.querySelector('[aria-label="Phoneme end ${secondPhonemeId}"]')?.value === '520'`,
