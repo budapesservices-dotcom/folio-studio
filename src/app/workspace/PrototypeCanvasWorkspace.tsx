@@ -26,7 +26,7 @@ import type { PrototypeArtboardDirection } from './prototypeArtboardLayout';
 import type { PrototypeScopeUiMemory } from './prototypeScopeUiMemory';
 import type { MainCanvasCommandClient } from '../mainCanvasCommandClient';
 import type { PrototypeDockCreateTrigger, PrototypeDockSnapshot } from './PrototypeFloatingStateDock';
-import { getPrototypeStateSubtreeIds } from '../../core/document/prototypeScopeMigration';
+import { getPrototypeStateSubtreeIds, normalizePrototypeScopeV2 } from '../../core/document/prototypeScopeMigration';
 import { layoutPrototypeStateTree } from './prototypeStateTreeLayout';
 import { PrototypeCanvasArtboard } from './PrototypeCanvasArtboard';
 import {
@@ -136,7 +136,7 @@ export function PrototypeCanvasWorkspace({
   components,
   assets,
   designTokens,
-  scope,
+  scope: sourceScope,
   previewStateId,
   selectedNodeIds = [],
   onSelectNode,
@@ -148,6 +148,12 @@ export function PrototypeCanvasWorkspace({
   commandClient,
   onOpenCustomLogic,
 }: PrototypeCanvasWorkspaceProps) {
+  // v1 hierarchy is derived in memory for read/display only. The canonical project
+  // is upgraded only when a user mutation passes through the Native Command reducer.
+  const scope = useMemo(
+    () => sourceScope ? normalizePrototypeScopeV2(sourceScope) : sourceScope,
+    [sourceScope],
+  );
   const previewSyncIdentityRef = useRef<{
     scopeId: string;
     previewStateId: string | null | undefined;
@@ -333,10 +339,12 @@ export function PrototypeCanvasWorkspace({
     const records: Record<string, PrototypeDockSnapshot> = {};
     for (const state of stateEntries) {
       const record = snapshotRecords[state.id];
-      if (record && record.cacheKey === snapshotCacheKeys.get(state.id)) records[state.id] = record;
+      // Keep the previous capture visible only within the same scope/state while
+      // a newer revision or viewport snapshot is being captured.
+      if (record?.cacheKey.startsWith(scopeId + ':' + state.id + ':')) records[state.id] = record;
     }
     return records;
-  }, [snapshotRecords, snapshotCacheKeys, stateEntries]);
+  }, [scopeId, snapshotRecords, stateEntries]);
 
   const onSnapshotCaptured = useCallback((
     stateId: string,
@@ -377,11 +385,11 @@ export function PrototypeCanvasWorkspace({
     setSnapshotRecords((current) => {
       const entries = Object.entries(current).filter(([stateId, record]) =>
         stateEntries.some((state) => state.id === stateId) &&
-        snapshotCacheKeys.get(stateId) === record.cacheKey,
+        record.cacheKey.startsWith(scopeId + ':' + stateId + ':'),
       );
       return entries.length === Object.keys(current).length ? current : Object.fromEntries(entries);
     });
-  }, [snapshotCacheKeys, stateEntries]);
+  }, [scopeId, stateEntries]);
 
   const inspectorRightInset = (() => {
     const shell = panelRef.current?.closest<HTMLElement>('.app-shell');

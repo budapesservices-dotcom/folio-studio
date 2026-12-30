@@ -687,7 +687,7 @@ This section records code state rather than treating the target design as alread
 | Atomic create/delete/reparent | Implemented in reducer and Native Command; explicit state/subtree delete, one-transaction interactive branch creation | Verify all references (parent inheritance, animation/active-target bindings) in wider fixture coverage |
 | Frosted Glass Dock | Implemented core material, five-card content sizing, horizontal overflow/wheel, hover motion, coarse-pointer settings, reduced-motion fallback | Hover bridge preview, edge-fade states and full keyboard/touch browser coverage |
 | Full-Screen Map | Implemented static scrim, click-to-select, explicit Edit/double-click, tree-based Rapikan Peta in one transaction | Browser proof of overlay layering, map pan/zoom and exactly-one-Undo behavior |
-| Snapshot LRU | Implemented 24-entry / 8 MiB budget, UTF-8 accounting, stale-key pruning and access reordering | Stress test capture scheduler, stale-while-revalidate and measured device memory |
+| Snapshot LRU | Implemented 24-entry / 8 MiB budget, UTF-8 accounting, per-scope stale-while-revalidate, stale-scope pruning and access reordering | Stress test capture scheduler and measured device memory |
 | Low-spec benchmark / export regression | Not yet implemented | Benchmark 1–5, 10–20, 50, 100 states; verify HTML/React export parity |
 
 ### Verification baseline and risk
@@ -712,3 +712,10 @@ The exact failed test names have not yet been recovered from the available check
 - Expanded Dock width follows its card count up to five cards. Further states are reachable in the horizontal card lane, with wheel-to-horizontal scrolling and hidden native scrollbar.
 - The Full-Screen Map uses a static scrim, not a full-screen live blur. Its graph layer is explicitly stacked above the scrim while remaining in the Prototype overlay stacking context.
 - Touch/coarse-pointer settings controls remain visible, while hover lift and its static shadow pseudo-element are disabled under reduced motion.
+
+
+### Read-time compatibility and snapshot continuity
+
+The Prototype Canvas workspace now derives a normalized v2 scope in memory before rendering Dock hierarchy. This is a pure projection: opening an existing v1 project does not dispatch a Native Command or mutate the project object. The first successful state mutation still normalizes and persists schema v2 through the reducer.
+
+Dock snapshots now preserve the last capture for the same `scopeId/stateId` while a newer revision/viewport capture is scheduled. Captures from other scopes are never reused, deleted states are pruned, and the same 24-entry / 8 MiB cap remains in force.
