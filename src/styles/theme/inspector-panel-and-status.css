@@ -25,9 +25,12 @@
   pointer-events: auto;
 }
 
-/* Keep the left resize grip inside a narrow 4px strip. The previous 8px hit
-   area overlapped the centered Main Canvas Prototype controls at small widths. */
+/* Keep the left resize grip below the multi-line Canvas toolbar. The Inspector
+   overlays the compact Canvas at this edge; a full-height handle steals clicks
+   from Prototype mode controls even when its horizontal hit strip is narrow. */
 .inspector-panel > .panel-resize-handle-left {
+  top: 82px;
+  bottom: 0;
   width: 4px;
 }
 
