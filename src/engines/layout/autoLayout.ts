@@ -840,7 +840,7 @@ function solveFlexContainer(
 
   let nextContainerW = container.width;
   let nextContainerH = container.height;
-  if (containerWidthMode === 'hug' && flowChildren.length > 0) {
+  if (containerWidthMode === 'hug') {
     const contentW = isRow ? totalUsedMainMax : totalCrossUsed;
     nextContainerW = clampSize(
       contentW + pad.left + pad.right,
@@ -848,7 +848,7 @@ function solveFlexContainer(
       container.layoutChild?.maxWidth,
     );
   }
-  if (containerHeightMode === 'hug' && flowChildren.length > 0) {
+  if (containerHeightMode === 'hug') {
     const contentH = isRow ? totalCrossUsed : totalUsedMainMax;
     nextContainerH = clampSize(
       contentH + pad.top + pad.bottom,
@@ -1097,19 +1097,18 @@ function solveGridContainer(
   const latest = nodeById.get(container.id) ?? container;
   let nextContainerW = latest.width;
   let nextContainerH = latest.height;
-  if (container.layoutChild?.widthMode === 'hug' && placements.length > 0) {
-    const maxUsedRight = Math.max(
-      ...placements.map((p) => (trackOffsets[p.colStart] ?? 0) + p.nextW),
-      1,
-    );
+  if (container.layoutChild?.widthMode === 'hug') {
+    const maxUsedRight = placements.length > 0
+      ? Math.max(...placements.map((p) => (trackOffsets[p.colStart] ?? 0) + p.nextW), 0)
+      : 0;
     nextContainerW = clampSize(
       maxUsedRight + pad.left + pad.right,
       container.layoutChild?.minWidth,
       container.layoutChild?.maxWidth,
     );
   }
-  if (container.layoutChild?.heightMode === 'hug' && totalRows > 0) {
-    const usedH = yAcc - rowGap + pad.top + pad.bottom;
+  if (container.layoutChild?.heightMode === 'hug') {
+    const usedH = totalRows > 0 ? yAcc - rowGap + pad.top + pad.bottom : pad.top + pad.bottom;
     nextContainerH = clampSize(
       usedH,
       container.layoutChild?.minHeight,
@@ -1212,7 +1211,26 @@ export function computeAutoLayoutNodes(
     const visibleChildren = childIds
       .map((id) => nodeById.get(id))
       .filter((child): child is DesignNode => child !== undefined && child.visible && child.onCanvas !== false);
-    if (visibleChildren.length === 0) return;
+    if (visibleChildren.length === 0) {
+      // CSS fit-content still includes a container's own padding when its
+      // in-flow content is empty. Resolve that padding box instead of keeping
+      // stale editor dimensions, otherwise Canvas and Live Preview diverge.
+      const sizing = container.layoutChild;
+      const padding = container.layout.padding;
+      const nextWidth = sizing?.widthMode === 'hug'
+        ? clampSize(padding.left + padding.right, sizing.minWidth, sizing.maxWidth)
+        : container.width;
+      const nextHeight = sizing?.heightMode === 'hug'
+        ? clampSize(padding.top + padding.bottom, sizing.minHeight, sizing.maxHeight)
+        : container.height;
+      if (nextWidth !== container.width || nextHeight !== container.height) {
+        nodeById.set(
+          containerId,
+          applySolvedGeometryToNode(container, container.x, container.y, nextWidth, nextHeight),
+        );
+      }
+      return;
+    }
 
     if (container.layout.mode === 'flex') {
       solveFlexContainer(container, visibleChildren, nodeById, childrenByParent);

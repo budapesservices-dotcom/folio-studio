@@ -124,6 +124,105 @@ describe('Framer-Grade Frame Auto-Layout Engine', () => {
     expect(footerOut.y).toBe(164); // 100 + 48 + 16
   });
 
+  it('collapses empty nested Fit-content Stack frames to their padding box before space-between placement', () => {
+    const header = makeFrame('header', 40, 80, 1000, 96, {
+      mode: 'flex',
+      direction: 'row',
+      wrap: 'nowrap',
+      justifyContent: 'space-between',
+      alignItems: 'center',
+      gap: 10,
+      padding: { top: 0, right: 120, bottom: 0, left: 120 },
+      overflow: 'clip',
+    });
+
+    const childLayout: NonNullable<FrameNode['layout']> = {
+      mode: 'flex',
+      direction: 'row',
+      wrap: 'nowrap',
+      justifyContent: 'center',
+      alignItems: 'center',
+      gap: 10,
+      padding: { top: 16, right: 16, bottom: 16, left: 16 },
+      overflow: 'clip',
+    };
+    const leftEmpty = makeFrame('header-empty-left', 0, 0, 140, 80, childLayout, {
+      parentId: header.id,
+      layoutChild: { widthMode: 'hug', heightMode: 'hug' },
+      style: { ...createFrameNode(0).style, fill: '#e34d4d' },
+    });
+    const centerEmpty = makeFrame('header-empty-center', 0, 0, 140, 80, childLayout, {
+      parentId: header.id,
+      layoutChild: { widthMode: 'hug', heightMode: 'hug' },
+      style: { ...createFrameNode(0).style, fill: '#3b82f6' },
+    });
+    const logoFrame = makeFrame('header-logo', 0, 0, 140, 80, childLayout, {
+      parentId: header.id,
+      layoutChild: { widthMode: 'hug', heightMode: 'hug' },
+      style: { ...createFrameNode(0).style, fill: '#14a37f' },
+    });
+    const logo = makeRect('header-logo-mark', logoFrame.id, 24, 24, {
+      layoutChild: { widthMode: 'fixed', heightMode: 'fixed' },
+    });
+
+    const source = [header, leftEmpty, centerEmpty, logoFrame, logo];
+    const canvasSolved = computeAutoLayoutNodes(source);
+    const previewSolved = applyAutoLayoutToNodes(source);
+    const byId = (nodes: readonly DesignNode[], id: string) => nodes.find((node) => node.id === id)!;
+    const geometry = (nodes: readonly DesignNode[]) => nodes.map((node) => ({
+      id: node.id,
+      x: node.x,
+      y: node.y,
+      width: node.width,
+      height: node.height,
+    }));
+
+    // Empty Fit frames keep only their own 16px padding on each side.
+    for (const id of ['header-empty-left', 'header-empty-center']) {
+      expect(byId(canvasSolved, id).width).toBe(32);
+      expect(byId(canvasSolved, id).height).toBe(32);
+    }
+    // The logo frame hugs its real 24x24 content plus 16px padding on all sides.
+    expect(byId(canvasSolved, 'header-logo').width).toBe(56);
+    expect(byId(canvasSolved, 'header-logo').height).toBe(56);
+
+    // 760px content width, item widths 32 + 32 + 56, and space-between
+    // resolve to the same stable x positions in Canvas and Live Preview.
+    expect(byId(canvasSolved, 'header-empty-left').x).toBe(160);
+    expect(byId(canvasSolved, 'header-empty-center').x).toBe(512);
+    expect(byId(canvasSolved, 'header-logo').x).toBe(864);
+    expect(geometry(previewSolved)).toEqual(geometry(canvasSolved));
+
+    const project = createInitialProject();
+    getActivePage(project).document.nodes = source;
+    const compiled = compilePageHtmlCss(project, getActivePage(project));
+    expect(compiled.cssFile.content).toContain('justify-content: space-between;');
+    expect(compiled.cssFile.content).toContain('width: fit-content;');
+    expect(compiled.cssFile.content).toContain('height: fit-content;');
+    expect(compiled.cssFile.content).toContain('padding: 16px;');
+    expect(compiled.cssFile.content).toContain('overflow: clip;');
+  });
+
+  it('collapses empty Fit-content Grid frames to their padding box', () => {
+    const emptyGrid = makeFrame('empty-fit-grid', 20, 30, 180, 90, {
+      mode: 'grid',
+      direction: 'row',
+      wrap: 'nowrap',
+      justifyContent: 'start',
+      alignItems: 'stretch',
+      gridColumns: 2,
+      gap: 10,
+      padding: { top: 8, right: 12, bottom: 8, left: 12 },
+      overflow: 'clip',
+    }, {
+      layoutChild: { widthMode: 'hug', heightMode: 'hug' },
+    });
+
+    const solved = computeAutoLayoutNodes([emptyGrid])[0];
+    expect(solved.width).toBe(24);
+    expect(solved.height).toBe(16);
+  });
+
   it('distributes children cleanly with space-evenly in Stack containers', () => {
     const row = makeFrame('even-row', 0, 0, 340, 100, {
       mode: 'flex',
