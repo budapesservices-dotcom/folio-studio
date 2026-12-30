@@ -54,7 +54,9 @@ describe('NumericInput decimal editing', () => {
       dataset: { folioNumericEditing: 'true', folioNumericDraft: '0.' },
       value: '0',
     };
-    (input.props.ref as (element: MockInputElement) => void)(element);
+    const ref = (input as unknown as { ref?: (element: MockInputElement) => void }).ref;
+    expect(typeof ref).toBe('function');
+    ref?.(element);
     expect(element.type).toBe('text');
     expect(element.inputMode).toBe('decimal');
     expect(element.value).toBe('0.');

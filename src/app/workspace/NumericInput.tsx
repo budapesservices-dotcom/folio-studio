@@ -17,6 +17,23 @@ export type NumericInputProps = Omit<
   readonly step?: number | string;
 };
 
+interface NumericDraftState {
+  editing?: boolean;
+  draft?: string;
+  lastDispatched?: string;
+}
+
+const numericDraftState = new WeakMap<object, NumericDraftState>();
+
+function getDraftState(target: object): NumericDraftState {
+  let state = numericDraftState.get(target);
+  if (!state) {
+    state = {};
+    numericDraftState.set(target, state);
+  }
+  return state;
+}
+
 function formatValue(value: number | string | null | undefined): string {
   if (typeof value === 'number') return Number.isFinite(value) ? String(value) : '';
   return typeof value === 'string' ? value : '';
@@ -46,13 +63,10 @@ function clampValue(value: number, min?: number, max?: number): number {
 }
 
 /**
- * Shared decimal-safe numeric input.
- *
- * The virtual input keeps legacy number-field metadata for existing FOLIO form
- * integrations. On the mounted DOM element the ref changes its type to text,
- * allowing browsers to retain intermediate drafts such as "." and "0.".
- * Draft state lives on the input element, so this component is hook-free and
- * can be inspected directly by lightweight FOLIO field renderers.
+ * Shared decimal-safe numeric input. The VNode retains legacy number-field
+ * metadata, while the mounted DOM element switches to text so intermediate
+ * drafts such as "." and "0." remain editable. A WeakMap keeps drafts local
+ * to the element without hooks or DOM-only assumptions in event handlers.
  */
 export function NumericInput(props: NumericInputProps) {
   const {
@@ -82,13 +96,10 @@ export function NumericInput(props: NumericInputProps) {
 
   const attachRef = (element: HTMLInputElement | null) => {
     if (element) {
-      // Preact applies the virtual number type before calling this ref.
-      // Switching the real DOM control to text is what preserves "0." drafts.
       element.type = 'text';
       element.inputMode = typeof inputMode === 'string' ? inputMode : 'decimal';
-      if (element.dataset.folioNumericEditing === 'true') {
-        element.value = element.dataset.folioNumericDraft ?? element.value;
-      }
+      const state = numericDraftState.get(element);
+      if (state?.editing) element.value = state.draft ?? element.value;
     }
 
     if (typeof forwardedRef === 'function') {
@@ -100,54 +111,56 @@ export function NumericInput(props: NumericInputProps) {
 
   const handleInput = (event: InputEvent) => {
     const input = event.currentTarget;
+    const state = getDraftState(input);
     const raw = input.value;
-    input.dataset.folioNumericEditing = 'true';
-    input.dataset.folioNumericDraft = raw;
+    state.editing = true;
+    state.draft = raw;
 
     if (!isLiveNumericDraft(raw)) return;
     const parsed = Number(raw.trim());
     if (!Number.isFinite(parsed)) return;
 
-    input.dataset.folioNumericLastDispatched = String(parsed);
+    state.lastDispatched = String(parsed);
     dispatchValue(event);
   };
 
   const handleFocus = (event: FocusEvent) => {
-    const input = event.currentTarget;
-    input.dataset.folioNumericEditing = 'true';
-    input.dataset.folioNumericDraft = input.value;
-    delete input.dataset.folioNumericLastDispatched;
+    const state = getDraftState(event.currentTarget);
+    state.editing = true;
+    state.draft = event.currentTarget.value;
+    state.lastDispatched = undefined;
     onFocus?.(event);
   };
 
   const handleBlur = (event: BlurEvent) => {
     const input = event.currentTarget;
+    const state = getDraftState(input);
     const raw = input.value.trim();
-    const lastDispatched = input.dataset.folioNumericLastDispatched;
 
     if (raw === '') {
       input.value = '';
-      delete input.dataset.folioNumericEditing;
-      delete input.dataset.folioNumericDraft;
-      if (lastDispatched !== '') dispatchValue(event as unknown as InputEvent);
+      state.editing = false;
+      state.draft = undefined;
+      if (state.lastDispatched !== '') dispatchValue(event as unknown as InputEvent);
     } else if (isCommittableDraft(raw)) {
       const parsed = Number(raw);
       const normalized = clampValue(parsed, parseLimit(min), parseLimit(max));
       const normalizedText = String(normalized);
+      const shouldDispatch = state.lastDispatched !== normalizedText;
       input.value = normalizedText;
-      delete input.dataset.folioNumericEditing;
-      delete input.dataset.folioNumericDraft;
-      if (lastDispatched !== normalizedText) {
-        input.dataset.folioNumericLastDispatched = normalizedText;
+      state.editing = false;
+      state.draft = undefined;
+      if (shouldDispatch) {
+        state.lastDispatched = normalizedText;
         dispatchValue(event as unknown as InputEvent);
       }
     } else {
       input.value = formattedValue;
-      delete input.dataset.folioNumericEditing;
-      delete input.dataset.folioNumericDraft;
+      state.editing = false;
+      state.draft = undefined;
     }
 
-    delete input.dataset.folioNumericLastDispatched;
+    state.lastDispatched = undefined;
     onBlur?.(event);
   };
 
@@ -161,12 +174,13 @@ export function NumericInput(props: NumericInputProps) {
     const increment = (event.key === 'ArrowUp' ? 1 : -1) * stepValue * (event.shiftKey ? 10 : 1);
     const next = clampValue(current + increment, parseLimit(min), parseLimit(max));
     const nextText = String(next);
+    const state = getDraftState(event.currentTarget);
 
     event.preventDefault();
     event.currentTarget.value = nextText;
-    event.currentTarget.dataset.folioNumericEditing = 'true';
-    event.currentTarget.dataset.folioNumericDraft = nextText;
-    event.currentTarget.dataset.folioNumericLastDispatched = nextText;
+    state.editing = true;
+    state.draft = nextText;
+    state.lastDispatched = nextText;
     dispatchValue(event as unknown as InputEvent);
   };
 

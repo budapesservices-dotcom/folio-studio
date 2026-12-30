@@ -37,6 +37,10 @@ function findVNodes(node: unknown, predicate: (v: VNode<Record<string, unknown>>
       return;
     }
     const vnode = cur as VNode<Record<string, unknown>>;
+    if (typeof vnode.type === 'function' && vnode.type.name === 'NumericInput') {
+      walk((vnode.type as (props: Record<string, unknown>) => unknown)(vnode.props ?? {}));
+      return;
+    }
     if (predicate(vnode)) out.push(vnode);
     if (vnode.props && 'children' in vnode.props) {
       walk(vnode.props.children);
