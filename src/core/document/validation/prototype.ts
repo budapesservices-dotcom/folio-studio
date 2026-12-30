@@ -206,7 +206,7 @@ function isSafeJsonValue(value: unknown, depth = 0): boolean {
 }
 
 export function isPrototypeStateDef(value: unknown): value is PrototypeStateDef {
-  if (!isRecord(value) || !hasOnlyKeys(value, ['id', 'name', 'layer', 'propertyOverrides', 'addedNodeIds', 'linkedClipId', 'activeTargetNodeId', 'graphPosition']) ||
+  if (!isRecord(value) || !hasOnlyKeys(value, ['id', 'name', 'layer', 'propertyOverrides', 'addedNodeIds', 'linkedClipId', 'activeTargetNodeId', 'parentStateId', 'graphPosition']) ||
       !isString(value.id) || !value.id.trim() || value.id.length > 128 ||
       !isString(value.name) || !value.name.trim() || value.name.length > 160 ||
       (value.layer !== 'base' && value.layer !== 'modifier') ||
@@ -216,7 +216,8 @@ export function isPrototypeStateDef(value: unknown): value is PrototypeStateDef 
       !isFiniteNumber(value.graphPosition.x) || Math.abs(value.graphPosition.x) > 100000 ||
       !isFiniteNumber(value.graphPosition.y) || Math.abs(value.graphPosition.y) > 100000 ||
       (value.linkedClipId !== undefined && (!isString(value.linkedClipId) || !value.linkedClipId.trim())) ||
-      (value.activeTargetNodeId !== undefined && !isBoundedString(value.activeTargetNodeId))) return false;
+      (value.activeTargetNodeId !== undefined && !isBoundedString(value.activeTargetNodeId)) ||
+      (value.parentStateId !== undefined && value.parentStateId !== null && !isBoundedString(value.parentStateId))) return false;
   const added = new Set<string>();
   for (const id of value.addedNodeIds) {
     if (!isString(id) || !id.trim() || id.length > 128 || added.has(id)) return false;
@@ -337,7 +338,7 @@ export function isPrototypeScopeAST(
   pageIds?: ReadonlySet<string>,
 ): value is PrototypeScopeAST {
   if (!isRecord(value) || !hasOnlyKeys(value, ['schemaVersion', 'scopeId', 'scopeKind', 'initialStateId', 'states', 'transitions', 'followActiveTarget', 'activeTargetBindings', 'mouseTracking', 'parentInheritance', 'animationBindings']) ||
-      value.schemaVersion !== 1 ||
+      (value.schemaVersion !== 1 && value.schemaVersion !== 2) ||
       value.scopeId !== expectedScopeId || value.scopeId !== `${expectedScopeKind}:${expectedScopeId.slice(expectedScopeKind.length + 1)}` || value.scopeKind !== expectedScopeKind ||
       !isString(value.initialStateId) || !isRecord(value.states) ||
       !isRecord(value.transitions)) return false;
@@ -353,6 +354,27 @@ export function isPrototypeScopeAST(
         (state.activeTargetNodeId !== undefined && !nodeIds.has(state.activeTargetNodeId))) return false;
   }
   if (statesById[value.initialStateId].layer !== 'base') return false;
+  const parentByState = new Map<string, string | null>();
+  for (const [id, state] of stateEntries) {
+    if (value.schemaVersion === 2 && !Object.hasOwn(state as object, 'parentStateId')) return false;
+    const parentId = (state as PrototypeStateDef).parentStateId;
+    if (parentId === undefined || parentId === null) {
+      parentByState.set(id, null);
+      continue;
+    }
+    if (parentId === id || !Object.hasOwn(statesById, parentId)) return false;
+    parentByState.set(id, parentId);
+  }
+  // Strict single-parent organization tree: transitions may cycle, but this graph may not.
+  for (const id of parentByState.keys()) {
+    const visited = new Set<string>();
+    let cursor: string | null | undefined = id;
+    while (cursor) {
+      if (visited.has(cursor)) return false;
+      visited.add(cursor);
+      cursor = parentByState.get(cursor);
+    }
+  }
   if (value.followActiveTarget !== undefined && !isPrototypeFollowActiveTargetConfig(value.followActiveTarget)) return false;
   if (value.activeTargetBindings !== undefined) {
     if (!Array.isArray(value.activeTargetBindings) || value.activeTargetBindings.length > 128) return false;

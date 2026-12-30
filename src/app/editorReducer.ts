@@ -25,6 +25,7 @@ import type {
 import type { DocumentAddress } from '../core/document/ast';
 import { getPageApplicationId, getProjectApplications } from '../core/document/applications';
 import { pruneLogicGraphsForDeletedComponent } from '../engines/prototype/validator';
+import { normalizePrototypeScopeV2, getPrototypeStateSubtreeIds } from '../core/document/prototypeScopeMigration';
 import { getActiveDocument, updateActiveDocument } from '../core/document/project';
 import { areDocumentsStructurallyEqual } from '../core/document/equality';
 import { classifyNodeChange } from '../core/document/nodeChanges';
@@ -283,6 +284,63 @@ function updateAddressedDocumentRigs(
 }
 
 
+function deletePrototypeStates(
+  current: PrototypeScopeAST,
+  targetIds: ReadonlySet<string>,
+  promoteChildren: boolean,
+): PrototypeScopeAST | null {
+  if (targetIds.size === 0 || targetIds.size >= Object.keys(current.states).length) return null;
+  const firstTargetId = [...targetIds][0];
+  const targetParentId = current.states[firstTargetId]?.parentStateId ?? null;
+  const states: Record<string, PrototypeStateDef> = {};
+  for (const [id, state] of Object.entries(current.states)) {
+    if (targetIds.has(id)) continue;
+    const parentWasRemoved = state.parentStateId != null && targetIds.has(state.parentStateId);
+    states[id] = promoteChildren && parentWasRemoved
+      ? { ...state, parentStateId: targetParentId }
+      : state;
+  }
+  const transitions = Object.fromEntries(Object.entries(current.transitions).filter(([, edge]) =>
+    !targetIds.has(edge.sourceStateId) &&
+    !(edge.targetStateId && targetIds.has(edge.targetStateId)) &&
+    !(edge.action.type === 'setState' && targetIds.has(edge.action.targetStateId)) &&
+    !(edge.action.type === 'toggleState' &&
+      (targetIds.has(edge.action.stateAId) || targetIds.has(edge.action.stateBId))),
+  ));
+  const animationBindings = Object.fromEntries(
+    Object.entries(current.animationBindings ?? {}).filter(([, binding]) =>
+      !binding.stateId || !targetIds.has(binding.stateId)),
+  );
+  const activeTargetBindings = (current.activeTargetBindings ?? [])
+    .filter((binding) => !targetIds.has(binding.targetStateId));
+  let parentInheritance = current.parentInheritance;
+  if (parentInheritance?.stateMap) {
+    const stateMap = Object.fromEntries(Object.entries(parentInheritance.stateMap)
+      .filter(([, childStateId]) => !targetIds.has(childStateId)));
+    parentInheritance = { ...parentInheritance, stateMap };
+  }
+  const initialWasRemoved = targetIds.has(current.initialStateId);
+  const nextInitialStateId = initialWasRemoved
+    ? (Object.values(states).find((state) => state.parentStateId == null)?.id ?? Object.keys(states)[0])
+    : current.initialStateId;
+  for (const [id, state] of Object.entries(states)) {
+    states[id] = { ...state, layer: id === nextInitialStateId ? 'base' : 'modifier' };
+  }
+  const next: PrototypeScopeAST = {
+    ...current,
+    schemaVersion: 2,
+    states,
+    transitions,
+    animationBindings,
+    parentInheritance,
+    initialStateId: nextInitialStateId,
+  };
+  if (activeTargetBindings.length > 0) next.activeTargetBindings = activeTargetBindings;
+  else delete next.activeTargetBindings;
+  if (Object.keys(animationBindings).length === 0) delete next.animationBindings;
+  return next;
+}
+
 function applyPrototypeScopeMutation(
   current: PrototypeScopeAST | undefined,
   scopeId: string,
@@ -291,10 +349,12 @@ function applyPrototypeScopeMutation(
 ): PrototypeScopeAST | null {
   if (!current) {
     if (mutation.type !== 'state.create' || mutation.state.layer !== 'base') return null;
-    return { schemaVersion: 1, scopeId, scopeKind, initialStateId: mutation.state.id,
-      states: { [mutation.state.id]: mutation.state }, transitions: {} };
+    const initialState = { ...mutation.state, parentStateId: null };
+    return { schemaVersion: 2, scopeId, scopeKind, initialStateId: mutation.state.id,
+      states: { [mutation.state.id]: initialState }, transitions: {} };
   }
   if (current.scopeId !== scopeId || current.scopeKind !== scopeKind) return null;
+  current = normalizePrototypeScopeV2(current);
   if (mutation.type === 'scope.follow-active-target.set') {
     const next = { ...current };
     if (mutation.config) next.followActiveTarget = mutation.config;
@@ -335,9 +395,39 @@ function applyPrototypeScopeMutation(
     return { ...current, animationBindings };
   }
   if (mutation.type === 'state.create') {
+    const parentStateId = mutation.state.parentStateId ?? null;
     if (current.states[mutation.state.id] || Object.keys(current.states).length >= 128 ||
-        mutation.state.layer === 'base') return null;
-    return { ...current, states: { ...current.states, [mutation.state.id]: mutation.state } };
+        mutation.state.layer === 'base' ||
+        (parentStateId !== null && !current.states[parentStateId])) return null;
+    const state = { ...mutation.state, parentStateId };
+    return { ...current, schemaVersion: 2, states: { ...current.states, [state.id]: state } };
+  }
+
+  if (mutation.type === 'state.reparent') {
+    const state = current.states[mutation.stateId];
+    const parentId = mutation.parentStateId;
+    if (!state || parentId === mutation.stateId ||
+        (parentId !== null && !current.states[parentId])) return null;
+    let cursor = parentId;
+    const visited = new Set<string>();
+    while (cursor) {
+      if (cursor === mutation.stateId || visited.has(cursor)) return null;
+      visited.add(cursor);
+      cursor = current.states[cursor]?.parentStateId ?? null;
+    }
+    return { ...current, schemaVersion: 2, states: {
+      ...current.states,
+      [mutation.stateId]: { ...state, parentStateId: parentId },
+    } };
+  }
+
+  if (mutation.type === 'state.delete-branch') {
+    const subtree = getPrototypeStateSubtreeIds(current, mutation.stateId);
+    return deletePrototypeStates(current, new Set(subtree), false);
+  }
+  if (mutation.type === 'state.delete') {
+    if (!current.states[mutation.stateId]) return null;
+    return deletePrototypeStates(current, new Set([mutation.stateId]), true);
   }
 
   if (mutation.type === 'transition.create') {
@@ -393,34 +483,14 @@ function applyPrototypeScopeMutation(
       }
       return { ...current, states };
     }
-    case 'state.delete': {
-      if (Object.keys(current.states).length <= 1 || existing.layer === 'base') return null;
-      const states = { ...current.states };
-      delete states[mutation.stateId];
-      const transitions = Object.fromEntries(Object.entries(current.transitions).filter(([, edge]) =>
-        edge.sourceStateId !== mutation.stateId && edge.targetStateId !== mutation.stateId &&
-        !(edge.action.type === 'setState' && edge.action.targetStateId === mutation.stateId) &&
-        !(edge.action.type === 'toggleState' && (edge.action.stateAId === mutation.stateId || edge.action.stateBId === mutation.stateId)),
-      ));
-      const animationBindings = Object.fromEntries(
-        Object.entries(current.animationBindings ?? {}).filter(([, binding]) => binding.stateId !== mutation.stateId),
-      );
-      const activeTargetBindings = (current.activeTargetBindings ?? [])
-        .filter((binding) => binding.targetStateId !== mutation.stateId);
-      let parentInheritance = current.parentInheritance;
-      if (parentInheritance?.stateMap) {
-        const stateMap = Object.fromEntries(Object.entries(parentInheritance.stateMap)
-          .filter(([, childStateId]) => childStateId !== mutation.stateId));
-        parentInheritance = { ...parentInheritance, stateMap };
-      }
-      const next = { ...current, states, transitions, animationBindings, parentInheritance,
-        initialStateId: current.initialStateId === mutation.stateId ? Object.keys(states)[0] : current.initialStateId };
-      if (activeTargetBindings.length > 0) next.activeTargetBindings = activeTargetBindings;
-      else delete next.activeTargetBindings;
-      return next;
+    case 'state.delete':
+      return deletePrototypeStates(current, new Set([mutation.stateId]), true);
+    case 'initial.set': {
+      const states = Object.fromEntries(Object.entries(current.states).map(([id, state]) => [
+        id, { ...state, layer: id === mutation.stateId ? 'base' as const : 'modifier' as const },
+      ]));
+      return { ...current, schemaVersion: 2, initialStateId: mutation.stateId, states };
     }
-    case 'initial.set':
-      return existing.layer === 'base' ? { ...current, initialStateId: mutation.stateId } : null;
     case 'override.upsert':
       return { ...current, states: { ...current.states, [mutation.stateId]: { ...existing,
         propertyOverrides: { ...existing.propertyOverrides,
