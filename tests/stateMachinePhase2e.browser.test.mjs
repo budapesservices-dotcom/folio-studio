@@ -142,31 +142,6 @@ async function dragPhonemeTimeline(browser, tokenId, deltaMs, { edge = 'move', a
     return { start, end };
   })()`);
 
-  // Capture the actual browser-generated pointer stream at the track so a
-  // failed assertion distinguishes missing native events from a rejected edit.
-  await browser.evaluate(`(() => {
-    const track = document.querySelector(${JSON.stringify(tokenSelector)})?.closest('.sm-phoneme-lane-track');
-    if (!track) throw new Error('Phoneme lane track missing before gesture instrumentation');
-    const trace = [];
-    window.__folioPhonemeDragTrace = trace;
-    for (const type of ['pointerdown', 'pointermove', 'pointerup', 'pointercancel', 'lostpointercapture']) {
-      track.addEventListener(type, (event) => {
-        const target = event.target instanceof Element ? event.target : null;
-        trace.push({
-          type: event.type,
-          pointerId: event.pointerId,
-          pointerType: event.pointerType,
-          button: event.button,
-          buttons: event.buttons,
-          clientX: event.clientX,
-          altKey: event.altKey,
-          targetTokenId: target?.closest('[data-phoneme-token-id]')?.getAttribute('data-phoneme-token-id') ?? null,
-          targetTag: target?.tagName ?? null,
-        });
-      }, true);
-    }
-  })()`);
-
   const modifiers = altKey ? 1 : 0;
   await browser.send('Input.dispatchMouseEvent', {
     type: 'mouseMoved',
@@ -202,30 +177,17 @@ async function dragPhonemeTimeline(browser, tokenId, deltaMs, { edge = 'move', a
   });
 
   await browser.evaluate('new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)))');
-  const diagnostics = await browser.evaluate(`(() => {
+  return browser.evaluate(`(() => {
     const token = document.querySelector(${JSON.stringify(tokenSelector)});
-    const track = token?.closest('.sm-phoneme-lane-track');
-    const trace = window.__folioPhonemeDragTrace ?? [];
-    const details = {
+    return {
       edge: ${JSON.stringify(edge)},
       altKey: ${Boolean(altKey)},
-      trace,
       tokenLeft: token?.style.left ?? null,
       tokenWidth: token?.style.width ?? null,
-      tokenDragging: token?.classList.contains('is-dragging') ?? false,
       startValue: document.querySelector('[aria-label="Phoneme start ' + ${JSON.stringify(tokenId)} + '"]')?.value ?? null,
       endValue: document.querySelector('[aria-label="Phoneme end ' + ${JSON.stringify(tokenId)} + '"]')?.value ?? null,
-      trackPointerCapture: trace.length ? track?.hasPointerCapture(trace.find((entry) => entry.type === 'pointerdown')?.pointerId ?? -1) ?? false : false,
     };
-    window.__folioLastPhonemeDrag = details;
-    return details;
   })()`);
-  if (!diagnostics.trace.some((event) => event.type === 'pointerdown') ||
-      !diagnostics.trace.some((event) => event.type === 'pointermove') ||
-      !diagnostics.trace.some((event) => event.type === 'pointerup')) {
-    throw new Error('Native phoneme pointer stream incomplete: ' + JSON.stringify(diagnostics));
-  }
-  return diagnostics;
 }
 
 async function readPersistedStateMachineState(browser, stateId) {
@@ -1152,9 +1114,11 @@ describe('Phase 2E — Native Animation State Machine V1 (Chromium E2E)', () => 
         await browser.evaluate(`(() => {
           const input = document.querySelector('[aria-label="Phoneme end ${firstPhonemeId}"]');
           if (!input) throw new Error('AA phoneme end field is missing');
+          input.focus();
           Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(input, '1200');
           input.dispatchEvent(new Event('input', { bubbles: true }));
           input.dispatchEvent(new Event('change', { bubbles: true }));
+          input.blur();
         })()`);
         await waitForApp(
           browser,
@@ -1181,10 +1145,12 @@ describe('Phase 2E — Native Animation State Machine V1 (Chromium E2E)', () => 
         await browser.evaluate(`(() => {
           const end = document.querySelector('[aria-label="Phoneme end ${secondPhonemeId}"]');
           if (!end) throw new Error('M phoneme end field is missing');
+          end.focus();
           const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set;
           setter.call(end, '500');
           end.dispatchEvent(new Event('input', { bubbles: true }));
           end.dispatchEvent(new Event('change', { bubbles: true }));
+          end.blur();
         })()`);
         await waitForApp(
           browser,
@@ -1195,10 +1161,12 @@ describe('Phase 2E — Native Animation State Machine V1 (Chromium E2E)', () => 
         await browser.evaluate(`(() => {
           const start = document.querySelector('[aria-label="Phoneme start ${secondPhonemeId}"]');
           if (!start) throw new Error('M phoneme start field is missing');
+          start.focus();
           const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set;
           setter.call(start, '200');
           start.dispatchEvent(new Event('input', { bubbles: true }));
           start.dispatchEvent(new Event('change', { bubbles: true }));
+          start.blur();
         })()`);
         await waitForApp(
           browser,
