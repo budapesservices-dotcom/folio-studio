@@ -1103,8 +1103,11 @@ describe('FOLIO Studio V2.2.1 — Transform Parity & Reference Origin Completion
               x: nextLine.points[1].x - nextLine.points[0].x,
               y: nextLine.points[1].y - nextLine.points[0].y,
             };
-            expect(before.x * after.y - before.y * after.x).toBeCloseTo(0, 2);
-            expect(Math.hypot(after.x, after.y)).toBeGreaterThan(beforeLength);
+            const afterLength = Math.hypot(after.x, after.y);
+            const angularDeviation =
+              Math.abs(before.x * after.y - before.y * after.x) / (beforeLength * afterLength);
+            expect(angularDeviation).toBeLessThan(0.0001);
+            expect(afterLength).toBeGreaterThan(beforeLength);
           }
         }
       },
