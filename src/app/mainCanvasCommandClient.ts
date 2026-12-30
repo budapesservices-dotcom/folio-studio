@@ -138,6 +138,8 @@ export interface MainCanvasCommandClientOptions {
 
 export interface MainCanvasCommandClient {
   readonly workspace: CanonicalEditorStoreWorkspace;
+  /** Reads the current canonical project snapshot for short-lived workspace projections. */
+  getProjectSnapshot?(): FolioProject;
   getActiveAstView(): NativeAstDocumentView;
   getDesignTokens?(): DesignTokenCollection | undefined;
   createEnvelope<TType extends string, TPayload>(
@@ -477,6 +479,9 @@ export function createWorkspaceCommandClient(
 
   return {
     workspace,
+    getProjectSnapshot() {
+      return store.getSnapshot().editorState.project;
+    },
     getActiveAstView,
     getDesignTokens() {
       return getProjectDesignTokens(store.getSnapshot().editorState.project);

@@ -110,10 +110,10 @@ async function startDisposableApp() {
       'document.querySelector(".app-shell")?.getAttribute("data-save-status")==="saved"',
       'initial Main Canvas project autosave',
     );
-    await waitForApp(
+    await waitForNativeSurface3D(
       browser,
-      'document.querySelector(".component-buffer-save")?.classList.contains("component-save-saved")',
-      'initial Component Canvas buffer autosave',
+      (state) => state.componentBufferReady,
+      'initial Component Canvas buffer is durably present in IndexedDB',
     );
     return { vite, browser, fixtureDirectory, origin: vite.url };
   } catch (error) {
@@ -147,7 +147,7 @@ async function readNativeSurface3DState(browser) {
       'const root=records.find((r)=>r&&r.metadata&&typeof r.metadata.id==="string"&&r.metadata.id!=="folio-component-canvas"&&!r.metadata.id.startsWith("folio-page-"))||null;' +
       'const buffer=records.find((r)=>r&&r.metadata?.id==="folio-component-canvas")||null;' +
       'const getNodes=(proj)=>{const page=proj?.pages?.find((p)=>p.id===proj.activePageId)||proj?.pages?.[0];return Array.isArray(page?.document?.nodes)?page.document.nodes:[];};' +
-      'return {' +
+      'return {componentBufferReady:Boolean(buffer&&buffer.metadata?.id==="folio-component-canvas"&&Array.isArray(buffer.pages)),' +
       'mainNodes:getNodes(root).map((n)=>({id:n.id,name:n.name,type:n.type,surface3d:n.surface3d??null})),' +
       'componentBufferNodes:getNodes(buffer).map((n)=>({id:n.id,name:n.name,type:n.type,surface3d:n.surface3d??null})),' +
       'components:(root?.components||[]).map((c)=>({id:c.id,name:c.name,nodes:(c.document?.nodes||[]).map((n)=>({id:n.id,name:n.name,type:n.type,surface3d:n.surface3d??null}))}))' +
@@ -557,12 +557,6 @@ describe('3D Inspector Regression Restoration (Chromium E2E)', () => {
           'Boolean(document.querySelector("[data-window-id=\\"component-canvas\\"] .canvas-node[transform]")?.getAttribute("transform")?.includes("matrix("))',
           'Component Canvas applies the shared 3D tilt projection to the selected artwork',
         );
-        await waitForApp(
-          browser,
-          'document.querySelector(".component-buffer-save")?.classList.contains("component-save-saved")===true',
-          'Component Canvas buffer autosaved',
-        );
-
         const isolatedState = await waitForNativeSurface3D(
           browser,
           (state) =>

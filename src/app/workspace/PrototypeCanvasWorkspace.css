@@ -80,7 +80,7 @@
 
 
 /* Prototype artboards share the Canvas camera; the State Dock is app-shell chrome. */
-.prototype-canvas-overlay-host{position:absolute;inset:0;z-index:28;pointer-events:none}
+.prototype-canvas-overlay-host{position:absolute;inset:0;z-index:319;pointer-events:none}
 .prototype-canvas-overlay-host>.prototype-canvas-loading{position:absolute;top:8px;left:12px;z-index:32;padding:7px 10px;border:1px solid var(--panel-border,rgba(255,255,255,.16));border-radius:7px;background:var(--panel-bg,#17191f);color:var(--panel-fg,#f3f4f6);pointer-events:auto}
 .prototype-canvas-header{position:absolute;top:8px;left:10px;z-index:32;display:flex;align-items:center;gap:9px;justify-content:flex-start;width:auto;max-width:42%;min-height:28px;padding:5px 9px;border:1px solid var(--panel-border,rgba(255,255,255,.18));border-radius:8px;background:rgba(23,25,31,.94);box-shadow:0 4px 14px rgba(0,0,0,.28);pointer-events:auto;backdrop-filter:blur(8px)}
 .prototype-canvas-header>div{display:flex;align-items:center;gap:8px;min-width:0}
@@ -109,21 +109,21 @@
 .prototype-canvas-artboard:not(.is-selected) .prototype-artboard-surface{border-color:rgba(255,255,255,.22)}
 .prototype-canvas-artboard-svg{display:block;width:100%;height:100%;touch-action:none;cursor:crosshair}
 .prototype-artboard-snapshot-trigger{display:block;width:100%;height:100%;min-width:0;min-height:0;padding:0!important;overflow:hidden;border:0!important;border-radius:0!important;background:transparent!important;box-shadow:none!important;cursor:pointer}
-.prototype-artboard-snapshot{display:block;width:100%;height:100%;object-fit:fill;pointer-events:none;user-select:none}
+.prototype-artboard-snapshot{display:block;width:100%;height:100%;object-fit:fill;pointer-events:none!important;user-select:none}
 .prototype-artboard-snapshot-placeholder{display:block;width:100%;height:100%;background-color:#20242e;background-image:linear-gradient(45deg,rgba(255,255,255,.035) 25%,transparent 25%),linear-gradient(-45deg,rgba(255,255,255,.035) 25%,transparent 25%),linear-gradient(45deg,transparent 75%,rgba(255,255,255,.035) 75%),linear-gradient(-45deg,transparent 75%,rgba(255,255,255,.035) 75%);background-size:18px 18px;background-position:0 0,0 9px,9px -9px,-9px 0}
 .prototype-canvas-artboard[data-render-mode="snapshot"] .prototype-artboard-surface{background:#20242e}
 .prototype-artboard-edge-controls{position:absolute;inset:0;z-index:31;pointer-events:none}
 .prototype-artboard-edge-controls .prototype-artboard-add{pointer-events:auto;position:absolute;z-index:31;width:28px;height:28px;min-height:28px;display:grid!important;place-items:center;padding:0!important;border:1px solid #9ab2ff!important;border-radius:50%!important;background:rgba(41,58,96,.96)!important;color:#fff!important;font-size:20px!important;line-height:1;box-shadow:0 3px 10px rgba(0,0,0,.35);backdrop-filter:blur(6px)}
-.prototype-artboard-add-up{top:-14px;left:calc(50% - 14px)}
-.prototype-artboard-add-down{bottom:-14px;left:calc(50% - 14px)}
-.prototype-artboard-add-left{left:-14px;top:calc(50% - 14px)}
-.prototype-artboard-add-right{right:-14px;top:calc(50% - 14px)}
+.prototype-artboard-add-up{top:-28px;left:calc(50% - 14px)}
+.prototype-artboard-add-down{bottom:-28px;left:calc(50% - 14px)}
+.prototype-artboard-add-left{left:-28px;top:calc(50% - 14px)}
+.prototype-artboard-add-right{right:-28px;top:calc(50% - 14px)}
 .prototype-canvas-panel .prototype-state-inspector{position:absolute;top:48px;right:10px;z-index:33;width:min(280px,calc(100% - 20px));max-height:calc(100% - 58px);min-height:0;overflow:auto;padding:10px;border:1px solid var(--panel-border,rgba(255,255,255,.2));border-radius:10px;background:rgba(23,25,31,.96);box-shadow:0 12px 32px rgba(0,0,0,.34);pointer-events:auto;backdrop-filter:blur(10px)}
 .prototype-canvas-panel .prototype-canvas-footer{position:absolute;right:10px;bottom:8px;z-index:32;display:flex;gap:10px;width:auto;padding:5px 8px;border:1px solid var(--panel-border,rgba(255,255,255,.16));border-radius:7px;background:rgba(23,25,31,.9);font-size:9px;pointer-events:auto}
 .prototype-canvas-panel .prototype-canvas-empty{position:absolute;inset:78px 0 0;display:grid;place-content:center;pointer-events:auto}
-.prototype-canvas-overlay .prototype-graph-shell.is-shared-camera{position:absolute;inset:78px 0 0;display:block;min-height:0;overflow:visible}
-.prototype-canvas-overlay .prototype-graph-shell.is-shared-camera .prototype-graph-tools{position:absolute;top:0;left:50%;transform:translateX(-50%);width:max-content;max-width:calc(100% - 20px);z-index:52;padding:5px 8px;border:1px solid var(--panel-border,rgba(255,255,255,.16));border-radius:7px;background:rgba(23,25,31,.96);pointer-events:auto}
-.prototype-canvas-overlay .prototype-graph-shell.is-shared-camera .prototype-graph-stage{position:absolute;inset:28px 0 0;min-height:0;overflow:visible;border:0;border-radius:0;background:transparent;cursor:default;touch-action:auto}
+.prototype-canvas-overlay .prototype-graph-shell.is-shared-camera{position:absolute;inset:min(78px,max(8px,calc(100% - 221px))) 0 8px;display:block;min-height:0;overflow:visible}
+.prototype-canvas-overlay .prototype-graph-shell.is-shared-camera .prototype-graph-tools{position:absolute;top:0;left:50%;transform:translateX(-50%);width:max-content;max-width:calc(100% - 20px);z-index:80;padding:5px 8px;border:1px solid var(--panel-border,rgba(255,255,255,.16));border-radius:7px;background:rgba(23,25,31,.96);pointer-events:auto}
+.prototype-canvas-overlay .prototype-graph-shell.is-shared-camera .prototype-graph-stage{position:absolute;inset:28px 0 0;z-index:60;min-height:0;overflow:hidden;border:0;border-radius:0;background:transparent;cursor:default;touch-action:auto;pointer-events:auto}
 .prototype-canvas-overlay .prototype-graph-shell.is-shared-camera .prototype-graph-wires{pointer-events:none}
 /* Shared Graph computes its stage inset from the actual sidebar overlap in
    PrototypeStateGraph; do not hard-code a gutter here. */
@@ -135,7 +135,9 @@
 @media(max-width:700px){.prototype-canvas-header{max-width:45%}.prototype-canvas-header small{display:none}.prototype-canvas-state-strip{max-width:calc(100% - 20px)}.prototype-canvas-panel .prototype-state-inspector{width:min(240px,calc(100% - 20px))}}
 
 /* The Prototype editor is portaled to the app-shell overlay layer and aligned in screen space. */
-.prototype-canvas-overlay-host { position: absolute; inset: 0; z-index: 28; pointer-events: none; overflow: visible; }
+/* Keep the screen-space Prototype layer above its source Canvas window (max 319)
+   while leaving Layers/Inspector panels (320) and the State Dock (360) above it. */
+.prototype-canvas-overlay-host { position: absolute; inset: 0; z-index: 319; pointer-events: none; overflow: visible; }
 .prototype-canvas-panel { overflow: visible; }
 .prototype-canvas-chrome {
   position: absolute;
@@ -247,7 +249,7 @@
   z-index: var(--z-prototype-dock, 360);
   box-sizing: border-box;
   width: min(980px, calc(100% - 24px));
-  height: 76px;
+  height: 88px;
   max-width: calc(100% - 24px);
   padding: 5px 10px 3px;
   border: 1px solid rgba(255,255,255,.24);
@@ -273,7 +275,7 @@
   width: min(360px, calc(100% - 48px));
   min-width: 190px;
   max-width: calc(100% - 32px);
-  height: 36px;
+  height: 32px;
   padding: 0 10px;
   border-radius: 11px;
 }
@@ -283,7 +285,8 @@
   gap: 7px;
   width: 100%;
   height: 100%;
-  min-height: 34px;
+  min-height: 0;
+  box-sizing: border-box;
   padding: 0 4px !important;
   border: 0 !important;
   border-radius: inherit !important;
@@ -341,7 +344,7 @@
   display: flex;
   align-items: center;
   gap: 10px;
-  height: 64px;
+  height: 76px;
   min-width: 0;
   /* Empty flex gaps must not intercept clicks meant for the active Canvas. */
   pointer-events: none;
@@ -356,10 +359,10 @@
   gap: 9px;
   flex: 1 1 auto;
   min-width: 0;
-  height: 62px;
+  height: 76px;
   overflow-x: auto;
-  overflow-y: visible;
-  padding: 0 2px 2px;
+  overflow-y: hidden;
+  padding: 0 2px;
   scrollbar-width: thin;
   scrollbar-color: rgba(255,255,255,.22) transparent;
 }
@@ -367,9 +370,9 @@
   position: relative;
   display: flex;
   align-items: flex-start;
-  flex: 0 0 82px;
-  width: 82px;
-  height: 62px;
+  flex: 0 0 88px;
+  width: 88px;
+  height: 74px;
 }
 .prototype-dock-card-wrap.is-parent-anchor {
   padding-right: 8px;
@@ -381,11 +384,11 @@
   display: flex !important;
   flex-direction: column;
   align-items: stretch;
-  flex: 1 1 auto;
+  flex: 0 0 auto;
   gap: 2px;
-  width: 82px;
+  width: 88px;
   min-width: 0;
-  height: 62px;
+  height: 74px;
   min-height: 0;
   padding: 0 !important;
   overflow: visible;
@@ -406,9 +409,9 @@
   position: relative;
   display: block;
   box-sizing: border-box;
-  flex: 0 0 44px;
-  width: 82px;
-  height: 44px;
+  flex: 0 0 56px;
+  width: 88px;
+  height: 56px;
   overflow: hidden;
   border: 1px solid rgba(255,255,255,.18);
   border-radius: 5px;
@@ -611,17 +614,30 @@
 }
 .prototype-dock-empty { align-self: center; color: rgba(240,243,250,.62); font-size: 9px; }
 .prototype-floating-inspector {
-  position: absolute !important;
-  top: 48px !important;
-  right: 12px !important;
-  bottom: auto !important;
-  z-index: 120 !important;
-  max-height: min(520px,calc(100% - 168px)) !important;
-  pointer-events: auto !important;
+  position: absolute;
+  top: 48px;
+  right: 12px;
+  bottom: auto;
+  z-index: 319;
+  box-sizing: border-box;
+  width: min(280px,calc(100vw - 24px));
+  min-height: 0;
+  max-height: min(520px,calc(100% - 168px));
+  overflow: auto;
+  padding: 10px;
+  border: 1px solid var(--panel-border,rgba(255,255,255,.2));
+  border-radius: 10px;
+  background: rgba(23,25,31,.96);
+  box-shadow: 0 12px 32px rgba(0,0,0,.34);
+  pointer-events: auto;
+  backdrop-filter: blur(10px);
 }
 .prototype-floating-inspector button {
   pointer-events: auto !important;
 }
+/* State and transition Inspectors are portaled as app-shell siblings so
+   floating Canvas windows cannot trap their hit targets in a lower stacking context.
+   They share the Prototype overlay layer and remain below side panels. */
 .prototype-canvas-overlay .prototype-graph-shell.is-shared-camera {
   z-index: 39;
 }
@@ -746,17 +762,44 @@
   top: calc(50% - 9px);
 }
 .prototype-graph-edge-inspector-trigger {
-  z-index: 6;
+  z-index: 90;
   pointer-events: auto !important;
 }
 
 /* Artboards share the active Canvas viewport; the floating State Dock is portaled outside this clip. */
 .prototype-canvas-panel.prototype-canvas-overlay { overflow: hidden; }
+/* A Prototype artboard that overlaps the native Main/Component Canvas is a
+   visual projection only. Make every descendant click-through as well: the
+   edge-add buttons must not steal source-node, drawing, or transform input.
+   The titlebar is the sole exception so the state can still be selected. */
+.prototype-canvas-artboard.is-source-overlap,
+.prototype-canvas-artboard.is-source-overlap * {
+  pointer-events: none !important;
+}
+.prototype-canvas-artboard.is-source-overlap > .prototype-artboard-titlebar,
+.prototype-canvas-artboard.is-source-overlap > .prototype-artboard-titlebar * {
+  pointer-events: auto !important;
+}
+/* Small spatial controls are intentional Prototype actions; keep them clickable
+   while every pixel of the projected surface remains transparent to Canvas tools. */
+.prototype-canvas-artboard.is-source-overlap > .prototype-artboard-edge-controls .prototype-artboard-add {
+  pointer-events: auto !important;
+}
+
+/* In Interact Mode, the source Canvas owns pointer input. The screen-space
+   Prototype projection stays visible but must not sit on top of its hit targets. */
+.prototype-canvas-panel.is-source-interacting .prototype-canvas-artboard,
+.prototype-canvas-panel.is-source-interacting .prototype-canvas-artboard *,
+.prototype-canvas-panel.is-source-interacting .prototype-canvas-artboard .prototype-artboard-titlebar,
+.prototype-canvas-panel.is-source-interacting .prototype-canvas-artboard .prototype-artboard-titlebar *,
+.prototype-canvas-panel.is-source-interacting .prototype-canvas-artboard .prototype-artboard-add {
+  pointer-events: none !important;
+}
 .prototype-artboard-titlebar {
   position: absolute;
-  top: -30px;
-  left: 0;
-  right: 0;
+  top: 4px;
+  left: 4px;
+  right: 4px;
   z-index: 32;
   display: flex;
   align-items: center;
@@ -775,4 +818,23 @@
   width: 26px;
   min-height: 24px;
   padding: 2px !important;
+}
+
+/* Keep overlapping artboard controls compact and away from the source Canvas hit area. */
+.prototype-canvas-artboard.is-source-overlap > .prototype-artboard-titlebar {
+  left: auto;
+  right: 4px;
+  width: max-content;
+  max-width: calc(100% - 8px);
+  justify-content: flex-end;
+}
+.prototype-canvas-artboard.is-source-overlap > .prototype-artboard-titlebar .prototype-artboard-title {
+  flex: 0 1 auto;
+  width: max-content;
+  max-width: min(180px, calc(100% - 32px));
+}
+
+/* Keep edge controls from overlapping the state Inspector's own controls. */
+.prototype-canvas-panel.has-state-inspector .prototype-artboard-edge-controls .prototype-artboard-add {
+  pointer-events: none !important;
 }

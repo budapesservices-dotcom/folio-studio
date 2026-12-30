@@ -1,5 +1,5 @@
 import type { RefObject } from 'preact';
-import { lazy, memo, Suspense } from 'preact/compat';
+import { createPortal, lazy, memo, Suspense } from 'preact/compat';
 import { useRef } from 'preact/hooks';
 import type {
   AssetReference,
@@ -120,6 +120,60 @@ const ToolRailInner = memo(function ToolRailInner({
   const onRedo = () => propsRef.current.onRedo();
   const onUpdateToolbarHint = (panel: string, description: string, shortcuts?: string[]) =>
     propsRef.current.onUpdateToolbarHint(panel, description, shortcuts);
+  const activeToolMenuGroup = toolGroups.find((group) => group.id === toolRackOpen) ?? null;
+  const activeToolMenuAnchor = activeToolMenuGroup && typeof document !== 'undefined'
+    ? Array.from(document.querySelectorAll<HTMLElement>('.tool-rack-group-trigger[data-tool-group]'))
+        .find((element) => element.getAttribute('data-tool-group') === activeToolMenuGroup.id) ?? null
+    : null;
+  const activeToolMenuRect = activeToolMenuAnchor?.getBoundingClientRect() ?? null;
+  const activeToolMenuPortal = activeToolMenuGroup && activeToolMenuRect && typeof document !== 'undefined'
+    ? createPortal(
+        <div
+          class="tool-rack-menu"
+          role="menu"
+          aria-label={activeToolMenuGroup.label + ' tools'}
+          style={{
+            position: 'fixed',
+            left: Math.min(activeToolMenuRect.right + 5, Math.max(8, window.innerWidth - 232)),
+            top: Math.max(
+              8,
+              Math.min(activeToolMenuRect.top, window.innerHeight - Math.min(260, activeToolMenuGroup.tools.length * 38 + 16) - 8),
+            ),
+            zIndex: 1400,
+            maxHeight: Math.max(120, window.innerHeight - activeToolMenuRect.top - 16) + 'px',
+            overflowY: 'auto',
+          }}
+        >
+          {activeToolMenuGroup.tools.map((id) => {
+            const tool = resolveTool(id);
+            return (
+              <button
+                type="button"
+                role="menuitemradio"
+                aria-checked={activeCanvasToolId === id}
+                data-testid={`tool-rack-item-${id}`}
+                data-tool-id={id}
+                class={'tool-rack-item ' + (activeCanvasToolId === id ? 'active' : '')}
+                key={id}
+                onClick={() => onChooseTool(id)}
+                onMouseEnter={() => onUpdateToolbarHint(
+                  tool.label.toUpperCase(),
+                  tool.description,
+                  tool.shortcut ? [`KEY: ${tool.shortcut.toUpperCase()}`] : [],
+                )}
+              >
+                <span class="tool-rack-item-icon"><StudioIcon name={tool.icon} /></span>
+                <span class="tool-rack-item-name">{tool.label}</span>
+                {tool.shortcut && <kbd class="tool-rack-shortcut">{tool.shortcut}</kbd>}
+                {activeCanvasToolId === id && <span class="tool-rack-active-mark">●</span>}
+              </button>
+            );
+          })}
+        </div>,
+        document.body,
+      )
+    : null;
+
   const colorSwatch = !isAnimationMode && hasColorSwatch
     ? {
         fillColor: swatchFillColor,
@@ -141,6 +195,7 @@ const ToolRailInner = memo(function ToolRailInner({
       }
       data-workspace={activeEditorId}
       data-tool-mode={workspaceMode}
+      data-active-tool={activeCanvasToolId}
       data-testid="studio-tool-rail"
       aria-label={isAnimationMode ? 'Animation Tool Rack' : 'Tool Rack'}
       onMouseEnter={() => onUpdateToolbarHint(
@@ -218,35 +273,7 @@ const ToolRailInner = memo(function ToolRailInner({
               <span>{group.label}</span>
               {!isSingleTool && <span class="tool-rack-corner-tick" aria-hidden="true" />}
             </button>
-            {!isSingleTool && toolRackOpen === group.id && (
-              <div class="tool-rack-menu" role="menu" aria-label={group.label + ' tools'}>
-                {group.tools.map((id) => {
-                  const tool = resolveTool(id);
-                  return (
-                    <button
-                      type="button"
-                      role="menuitemradio"
-                      aria-checked={activeCanvasToolId === id}
-                      data-testid={`tool-rack-item-${id}`}
-                      data-tool-id={id}
-                      class={'tool-rack-item ' + (activeCanvasToolId === id ? 'active' : '')}
-                      key={id}
-                      onClick={() => onChooseTool(id)}
-                      onMouseEnter={() => onUpdateToolbarHint(
-                        tool.label.toUpperCase(),
-                        tool.description,
-                        tool.shortcut ? [`KEY: ${tool.shortcut.toUpperCase()}`] : [],
-                      )}
-                    >
-                      <span class="tool-rack-item-icon"><StudioIcon name={tool.icon} /></span>
-                      <span class="tool-rack-item-name">{tool.label}</span>
-                      {tool.shortcut && <kbd class="tool-rack-shortcut">{tool.shortcut}</kbd>}
-                      {activeCanvasToolId === id && <span class="tool-rack-active-mark">●</span>}
-                    </button>
-                  );
-                })}
-              </div>
-            )}
+
           </div>
         );
       })}
@@ -360,6 +387,7 @@ const ToolRailInner = memo(function ToolRailInner({
           </div>
         </div>
       )}
+      {activeToolMenuPortal}
       <div class="rail-bottom">
         <button class="tool-button" title="Undo" aria-label="Undo" disabled={!canUndo} onClick={onUndo}>
           <StudioIcon name="undo" />

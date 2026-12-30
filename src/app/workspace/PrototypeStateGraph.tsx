@@ -57,55 +57,104 @@ export default function PrototypeStateGraph({
   const connectionSourceRef = useRef<string | null>(null);
   const onConnectRef = useRef(onConnect);
   onConnectRef.current = onConnect;
-  const onSelectEdgeRef = useRef(onSelectEdge);
-  onSelectEdgeRef.current = onSelectEdge;
   const viewportRef = useRef({ viewport, sharedCamera });
   viewportRef.current = { viewport, sharedCamera };
   const [connectionSourceId, setConnectionSourceId] = useState<string | null>(null);
   const [connectionPointer, setConnectionPointer] = useState<{ x: number; y: number } | null>(null);
 
   const [sharedGraphLeftInset, setSharedGraphLeftInset] = useState(0);
+  const [sharedGraphRightInset, setSharedGraphRightInset] = useState(0);
 
   useLayoutEffect(() => {
     if (!sharedCamera) return;
+    const panel = stageRef.current?.closest<HTMLElement>('.prototype-canvas-panel');
+    const shell = panel?.closest<HTMLElement>('.app-shell');
+    if (!panel || !shell) return;
+
+    const layers = shell.querySelector<HTMLElement>('.layers-panel:not(.is-hidden)');
+    const inspector = shell.querySelector<HTMLElement>('.inspector-panel:not(.is-hidden)');
+    const inspectorResizeHandle = shell.querySelector<HTMLElement>('[data-resize-panel="inspector"]');
     const updateSharedGraphInset = () => {
-      const panel = stageRef.current?.closest<HTMLElement>('.prototype-canvas-panel');
-      const layers = document.querySelector<HTMLElement>(
-        '.app-shell:not(.layers-hidden) .layers-panel:not(.is-hidden)',
-      );
-      if (!panel || !layers) {
-        setSharedGraphLeftInset((current) => current === 0 ? current : 0);
-        return;
-      }
       const panelRect = panel.getBoundingClientRect();
-      const layersRect = layers.getBoundingClientRect();
-      const nextInset = layersRect.width > 0
-        ? Math.max(0, Math.ceil(layersRect.right - panelRect.left + 16))
+      const layersRect = layers?.getBoundingClientRect();
+      const layersVisible = !shell.classList.contains('layers-hidden')
+        && Boolean(layers)
+        && getComputedStyle(layers!).display !== 'none'
+        && Boolean(layersRect && layersRect.width > 0);
+      const nextLeftInset = layersVisible
+        ? Math.max(0, Math.ceil(layersRect!.right - panelRect.left + 16))
         : 0;
-      setSharedGraphLeftInset((current) => current === nextInset ? current : nextInset);
+
+      // A translated-offscreen global Inspector must not reserve Graph space.
+      const inspectorRect = inspector?.getBoundingClientRect();
+      const inspectorVisible = !shell.classList.contains('inspector-hidden')
+        && Boolean(inspector)
+        && getComputedStyle(inspector!).display !== 'none'
+        && Boolean(inspectorRect && inspectorRect.width > 0);
+      const globalInspectorInset = inspectorVisible
+        ? Math.max(0, Math.ceil(panelRect.right - inspectorRect!.left + 16))
+        : 0;
+
+      // Prototype Inspectors are app-shell portals too. Reserve their actual
+      // footprint so the Graph never places cards/connector targets beneath them.
+      const prototypeInspector = shell.querySelector<HTMLElement>('.prototype-floating-inspector');
+      const prototypeInspectorRect = prototypeInspector?.getBoundingClientRect();
+      const prototypeInspectorVisible = Boolean(
+        prototypeInspector
+        && getComputedStyle(prototypeInspector).display !== 'none'
+        && prototypeInspectorRect
+        && prototypeInspectorRect.width > 0
+        && prototypeInspectorRect.height > 0,
+      );
+      const prototypeInspectorInset = prototypeInspectorVisible
+        ? Math.max(0, Math.ceil(panelRect.right - prototypeInspectorRect!.left + 16))
+        : 0;
+      const resizeHandleRect = inspectorResizeHandle?.getBoundingClientRect();
+      const resizeHandleStyle = inspectorResizeHandle ? getComputedStyle(inspectorResizeHandle) : null;
+      const resizeHandleVisible = Boolean(
+        resizeHandleRect
+        && resizeHandleStyle
+        && resizeHandleStyle.display !== 'none'
+        && resizeHandleStyle.visibility !== 'hidden'
+        && resizeHandleStyle.pointerEvents !== 'none'
+        && resizeHandleRect.width > 0
+        && resizeHandleRect.height > 0
+        && resizeHandleRect.left < panelRect.right
+        && resizeHandleRect.right > panelRect.left
+        && resizeHandleRect.bottom > panelRect.top
+        && resizeHandleRect.top < panelRect.bottom,
+      );
+      const resizeHandleInset = resizeHandleVisible
+        ? Math.max(0, Math.ceil(panelRect.right - resizeHandleRect!.left + 8))
+        : 0;
+      const nextRightInset = Math.max(globalInspectorInset, prototypeInspectorInset, resizeHandleInset);
+
+      setSharedGraphLeftInset((current) => current === nextLeftInset ? current : nextLeftInset);
+      setSharedGraphRightInset((current) => current === nextRightInset ? current : nextRightInset);
     };
 
     updateSharedGraphInset();
-    const panel = stageRef.current?.closest<HTMLElement>('.prototype-canvas-panel');
-    const layers = document.querySelector<HTMLElement>('.layers-panel');
-    const shell = document.querySelector<HTMLElement>('.app-shell');
     const resizeObserver = typeof ResizeObserver !== 'undefined'
       ? new ResizeObserver(updateSharedGraphInset)
       : null;
-    if (panel) resizeObserver?.observe(panel);
+    resizeObserver?.observe(panel);
     if (layers) resizeObserver?.observe(layers);
+    if (inspector) resizeObserver?.observe(inspector);
+    if (inspectorResizeHandle) resizeObserver?.observe(inspectorResizeHandle);
     const mutationObserver = typeof MutationObserver !== 'undefined'
       ? new MutationObserver(updateSharedGraphInset)
       : null;
-    if (shell) mutationObserver?.observe(shell, { attributes: true, attributeFilter: ['class'] });
+    mutationObserver?.observe(shell, { attributes: true, attributeFilter: ['class'] });
     if (layers) mutationObserver?.observe(layers, { attributes: true, attributeFilter: ['class', 'style'] });
+    if (inspector) mutationObserver?.observe(inspector, { attributes: true, attributeFilter: ['class', 'style'] });
+    if (inspectorResizeHandle) mutationObserver?.observe(inspectorResizeHandle, { attributes: true, attributeFilter: ['class', 'style'] });
     window.addEventListener('resize', updateSharedGraphInset);
     return () => {
       resizeObserver?.disconnect();
       mutationObserver?.disconnect();
       window.removeEventListener('resize', updateSharedGraphInset);
     };
-  }, [sharedCamera]);
+  }, [sharedCamera, selectedStateId, selectedEdgeId]);
 
 
   const states = useMemo(
@@ -118,27 +167,29 @@ export default function PrototypeStateGraph({
   );
   const minX = Math.min(0, ...states.map((state) => state.graphPosition.x));
   const minY = Math.min(0, ...states.map((state) => state.graphPosition.y));
-  const width = Math.max(480, ...states.map((state) => state.graphPosition.x - minX + CARD_WIDTH + 100));
-  const height = Math.max(320, ...states.map((state) => state.graphPosition.y - minY + CARD_HEIGHT + 100));
+  // Connector circles extend 7px outside each state card. Reserve a small
+  // world-space gutter so the first state's input port remains inside the
+  // clipped Graph stage and can be targeted at every supported zoom level.
+  const connectorGutter = 14;
+  const width = Math.max(480, ...states.map((state) => state.graphPosition.x - minX + CARD_WIDTH + 100 + connectorGutter * 2));
+  const height = Math.max(320, ...states.map((state) => state.graphPosition.y - minY + CARD_HEIGHT + 100 + connectorGutter * 2));
   const positions = useMemo(() => new Map(states.map((state) => [
     state.id,
     {
-      x: state.graphPosition.x - minX,
-      y: state.graphPosition.y - minY,
+      x: state.graphPosition.x - minX + connectorGutter,
+      y: state.graphPosition.y - minY + connectorGutter,
     },
   ])), [states, minX, minY]);
 
   const worldPoint = (clientX: number, clientY: number) => {
     const rect = stageRef.current?.getBoundingClientRect();
     if (!rect) return { x: 0, y: 0 };
-    // The shared Canvas stage already applies the document pan to this overlay.
-    // Only the standalone graph owns its own x/y viewport translation.
+    // The Graph is portaled to app-shell, not nested in the transformed Canvas
+    // stage. It must therefore apply the shared Canvas pan in its own world transform.
     const camera = viewportRef.current;
-    const panX = camera.sharedCamera ? 0 : camera.viewport.x;
-    const panY = camera.sharedCamera ? 0 : camera.viewport.y;
     return {
-      x: (clientX - rect.left - panX) / camera.viewport.zoom,
-      y: (clientY - rect.top - panY) / camera.viewport.zoom,
+      x: (clientX - rect.left - camera.viewport.x) / camera.viewport.zoom,
+      y: (clientY - rect.top - camera.viewport.y) / camera.viewport.zoom,
     };
   };
 
@@ -211,10 +262,10 @@ export default function PrototypeStateGraph({
     const beginConnection = (event: PointerEvent) => {
       if (event.button !== 0 || !event.isPrimary || connectionSourceRef.current) return;
 
-      // Edge selection is triggered on pointerdown, not only click. The shared
-      // Canvas can retarget/cancel the compatibility click after handling pan;
-      // the native pointer event still reaches this stage and identifies the
-      // midpoint control under the actual pointer.
+      // Keep the midpoint Inspector closed through pointerdown/pointerup. Opening
+      // it on pointerdown can cover the button before Chromium synthesizes click,
+      // causing the native click to be cancelled. The button's real onClick handler
+      // selects the edge after the complete pointer sequence.
       const pointEdge = document.elementFromPoint(event.clientX, event.clientY)
         ?.closest<HTMLButtonElement>('.prototype-graph-edge-inspector-trigger[data-edge-id]');
       const pathEdge = event.composedPath().find((entry): entry is HTMLButtonElement =>
@@ -226,8 +277,6 @@ export default function PrototypeStateGraph({
       const edgeId = edgeButton?.dataset.edgeId;
       if (edgeId) {
         recordGraphInput(event, { edgeId });
-        event.stopPropagation();
-        onSelectEdgeRef.current(edgeId);
         return;
       }
 
@@ -340,17 +389,15 @@ export default function PrototypeStateGraph({
     const nextZoom = Math.max(0.25, Math.min(2.5, viewport.zoom * delta));
     if (nextZoom === viewport.zoom) return;
     const rect = stageRef.current?.getBoundingClientRect();
-    // A shared graph lives inside .canvas-stage, which has already translated by
-    // the document pan. Convert screen coordinates back to the unpanned stage
-    // origin before updating that shared camera; standalone graphs own their pan.
-    const sharedPanX = sharedCamera ? viewport.x : 0;
-    const sharedPanY = sharedCamera ? viewport.y : 0;
+    // Shared and standalone Graph worlds both own their pan because this
+    // component is rendered in screen space. Keep the world point under the
+    // pointer fixed while changing zoom.
     const anchorX = clientX !== undefined && rect
-      ? clientX - rect.left + sharedPanX
-      : (rect?.width ?? 0) / 2 + sharedPanX;
+      ? clientX - rect.left
+      : (rect?.width ?? 0) / 2;
     const anchorY = clientY !== undefined && rect
-      ? clientY - rect.top + sharedPanY
-      : (rect?.height ?? 0) / 2 + sharedPanY;
+      ? clientY - rect.top
+      : (rect?.height ?? 0) / 2;
     const scale = nextZoom / viewport.zoom;
     onViewportChange({
       x: anchorX - (anchorX - viewport.x) * scale,
@@ -374,6 +421,72 @@ export default function PrototypeStateGraph({
       d: `M ${x1} ${y1} C ${x1 + curve} ${y1}, ${x2 - curve} ${y2}, ${x2} ${y2}`,
     };
   }).filter((entry): entry is NonNullable<typeof entry> => entry !== null);
+
+  const sharedGraphPanelWidth = stageRef.current?.closest<HTMLElement>('.prototype-canvas-panel')?.clientWidth ?? 0;
+  const sharedGraphAvailableWidth = Math.max(0, sharedGraphPanelWidth - sharedGraphLeftInset - sharedGraphRightInset);
+  const sharedGraphMaxEdgeX = sharedCamera
+    ? Math.max(14, sharedGraphAvailableWidth / Math.max(0.01, viewport.zoom) - 14)
+    : Number.POSITIVE_INFINITY;
+
+  // Midpoint inspector buttons are independent controls. Several transitions can
+  // share the same midpoint (especially reverse edges), so fan their hit targets
+  // out deterministically instead of allowing the last DOM button to cover the rest.
+  const edgeInspectorPositions = new Map<string, { x: number; y: number }>();
+  const occupiedEdgeInspectorPositions: Array<{ x: number; y: number }> = [];
+  const edgeInspectorOffsets = [
+    [0, 0], [0, -28], [0, 28], [0, -56], [0, 56],
+    [-28, 0], [28, 0], [-28, -28], [28, -28],
+    [-28, 28], [28, 28], [0, -84], [0, 84],
+    [-56, 0], [56, 0], [-56, -28], [56, -28],
+    [-56, 28], [56, 28], [0, -112], [0, 112],
+  ] as const;
+  const edgeInspectorMaxX = Math.max(14, Math.min(width - 14, sharedGraphMaxEdgeX));
+  const edgeInspectorMaxY = Math.max(14, height - 14);
+  for (const entry of [...edgePaths].sort((a, b) => a.edge.id.localeCompare(b.edge.id))) {
+    const baseX = Math.max(14, Math.min(edgeInspectorMaxX, entry.midpoint.x));
+    const baseY = Math.max(14, Math.min(edgeInspectorMaxY, entry.midpoint.y));
+    let placed: { x: number; y: number } | null = null;
+    for (const [offsetX, offsetY] of edgeInspectorOffsets) {
+      const candidate = {
+        x: Math.max(14, Math.min(edgeInspectorMaxX, baseX + offsetX)),
+        y: Math.max(14, Math.min(edgeInspectorMaxY, baseY + offsetY)),
+      };
+      const overlaps = occupiedEdgeInspectorPositions.some((point) =>
+        Math.abs(point.x - candidate.x) < 25 && Math.abs(point.y - candidate.y) < 25,
+      );
+      if (!overlaps) {
+        placed = candidate;
+        break;
+      }
+    }
+    // Very dense graphs can exhaust the preferred offsets. Continue scanning
+    // the world on a 28px grid so every transition remains independently clickable.
+    if (!placed) {
+      const columns = Math.max(1, Math.floor((edgeInspectorMaxX - 14) / 28) + 1);
+      const rows = Math.max(1, Math.floor((edgeInspectorMaxY - 14) / 28) + 1);
+      for (let index = 0; index < columns * rows && !placed; index += 1) {
+        const candidate = {
+          x: 14 + (index % columns) * 28,
+          y: 14 + Math.floor(index / columns) * 28,
+        };
+        const overlaps = occupiedEdgeInspectorPositions.some((point) =>
+          Math.abs(point.x - candidate.x) < 25 && Math.abs(point.y - candidate.y) < 25,
+        );
+        if (!overlaps) placed = candidate;
+      }
+    }
+    if (!placed) {
+      // If the graph viewport is physically smaller than the control grid, retain
+      // a stable distinct position even though the controls may need scrolling.
+      const index = occupiedEdgeInspectorPositions.length;
+      placed = {
+        x: Math.max(14, Math.min(edgeInspectorMaxX, 14 + (index % 4) * 28)),
+        y: Math.max(14, Math.min(edgeInspectorMaxY, 14 + Math.floor(index / 4) * 28)),
+      };
+    }
+    edgeInspectorPositions.set(entry.edge.id, placed);
+    occupiedEdgeInspectorPositions.push(placed);
+  }
 
   const connectionStart = connectionSourceId ? positions.get(connectionSourceId) : undefined;
   const connectionPreviewPath = connectionStart && connectionPointer
@@ -403,7 +516,10 @@ export default function PrototypeStateGraph({
         ref={stageRef}
         class="prototype-graph-stage"
         data-testid="prototype-graph-stage"
-        style={sharedCamera ? { left: sharedGraphLeftInset + 'px' } : undefined}
+        style={sharedCamera ? {
+          left: sharedGraphLeftInset + 'px',
+          right: sharedGraphRightInset + 'px',
+        } : undefined}
         onPointerDown={handlePointerDown}
         onPointerMove={handlePointerMove}
         onPointerUp={finishPointer}
@@ -419,10 +535,9 @@ export default function PrototypeStateGraph({
           style={{
             width,
             height,
-            // The enclosing Canvas applies shared pan; standalone graph owns x/y.
-            transform: sharedCamera
-              ? `scale(${viewport.zoom})`
-              : `translate(${viewport.x}px, ${viewport.y}px) scale(${viewport.zoom})`,
+            // This world is portaled outside the Canvas stage, so it applies
+            // both shared and standalone pan before the zoom transform.
+            transform: `translate(${viewport.x}px, ${viewport.y}px) scale(${viewport.zoom})`,
           }}
         >
           <svg class="prototype-graph-wires" width={width} height={height} viewBox={`0 0 ${width} ${height}`} aria-label="Prototype transitions">
@@ -455,13 +570,16 @@ export default function PrototypeStateGraph({
               data-testid={`prototype-graph-edge-inspector-${edge.id}`}
               aria-label={`Open settings for transition ${edge.id}`}
               title="Configure transition"
-              style={{ left: midpoint.x, top: midpoint.y }}
+              style={{
+                left: edgeInspectorPositions.get(edge.id)?.x ?? Math.min(midpoint.x, sharedGraphMaxEdgeX),
+                top: edgeInspectorPositions.get(edge.id)?.y ?? midpoint.y,
+              }}
               onClick={(event) => {
                 event.stopPropagation();
                 onSelectEdge(edge.id);
               }}
             >
-              <span aria-hidden="true" />
+              <span aria-hidden="true" style={{ pointerEvents: 'none' }} />
             </button>
           ))}
           {states.map((state) => {

@@ -99,7 +99,11 @@ button:focus-visible, input:focus-visible, textarea:focus-visible { outline: 2px
 }
 
 .app-shell {
-  position: relative;
+  /* The editor is a viewport workspace, not a document-flow page. Keep the
+     Canvas windows and Prototype Dock anchored when descendants are revealed
+     or focused by browser-native scroll-into-view behavior. */
+  position: fixed;
+  inset: 0;
   display: grid;
   width: 100%;
   height: 100%;
@@ -376,7 +380,7 @@ button:focus-visible, input:focus-visible, textarea:focus-visible { outline: 2px
 }
 .save-dot { width: 6px; height: 6px; border-radius: 50%; background: #6fc69c; }
 
-.tool-rail { position: relative; z-index: 80; grid-area: tools; display: flex; flex-direction: column; align-items: center; gap: 4px; min-height: 0; overflow-x: hidden; overflow-y: auto; overscroll-behavior-y: contain; scrollbar-width: thin; padding: 10px 0; background: #171b24; border-right: 1px solid var(--line); }
+.tool-rail { position: relative; z-index: var(--z-application-toolbar); grid-area: tools; display: flex; flex-direction: column; align-items: center; gap: 4px; min-height: 0; overflow-x: hidden; overflow-y: auto; overscroll-behavior-y: contain; scrollbar-width: thin; padding: 10px 0; background: #171b24; border-right: 1px solid var(--line); }
 .tool-rail.is-component-studio {
   background: #19181c;
   border-right-color: rgba(229, 154, 76, 0.22);

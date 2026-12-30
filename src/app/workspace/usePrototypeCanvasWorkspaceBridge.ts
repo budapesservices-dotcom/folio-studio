@@ -382,22 +382,37 @@ export function usePrototypeCanvasWorkspaceBridge({
     }
   }, []);
 
+  const restoreScopeEditModeWhenCanvasVisibilityChanges = useCallback((scopeId: string) => {
+    const memory = uiMemoryByScopeRef.current[scopeId] ?? DEFAULT_PROTOTYPE_SCOPE_RUNTIME_MEMORY;
+    if (memory.mode !== 'interact') return;
+    // Interact Mode suppresses design tools. Do not retain that lock after the
+    // Prototype workspace is hidden or reopened from its persistent toggle.
+    disposePhase3Runtime(scopeId);
+    setScopeRuntimeStateOverrides(scopeId, null);
+    updateScopeMemory(scopeId, { mode: 'edit' });
+    if (activeScopeId === scopeId && prototypeInteractModeRef) {
+      prototypeInteractModeRef.current = false;
+    }
+  }, [activeScopeId, disposePhase3Runtime, prototypeInteractModeRef, setScopeRuntimeStateOverrides, updateScopeMemory]);
+
   const toggleVisibility = useCallback(() => {
     if (visible) disposePhase3Runtime(pageScopeId);
+    restoreScopeEditModeWhenCanvasVisibilityChanges(pageScopeId);
     setVisibilityByScope((current) => ({
       ...current,
       [pageScopeId]: !(current[pageScopeId] ?? false),
     }));
-  }, [disposePhase3Runtime, pageScopeId, visible]);
+  }, [disposePhase3Runtime, pageScopeId, restoreScopeEditModeWhenCanvasVisibilityChanges, visible]);
 
   const toggleComponentPrototypeCanvas = useCallback(() => {
     if (!componentScopeId) return;
     if (componentPrototypeCanvasVisible) disposePhase3Runtime(componentScopeId);
+    restoreScopeEditModeWhenCanvasVisibilityChanges(componentScopeId);
     setVisibilityByScope((current) => ({
       ...current,
       [componentScopeId]: !(current[componentScopeId] ?? false),
     }));
-  }, [componentScopeId, componentPrototypeCanvasVisible, disposePhase3Runtime]);
+  }, [componentPrototypeCanvasVisible, componentScopeId, disposePhase3Runtime, restoreScopeEditModeWhenCanvasVisibilityChanges]);
 
   const pageMemory = uiMemoryByScopeRef.current[pageScopeId] ?? DEFAULT_PROTOTYPE_SCOPE_RUNTIME_MEMORY;
   const componentMemory = componentScopeId

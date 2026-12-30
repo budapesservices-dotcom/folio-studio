@@ -1,4 +1,4 @@
-import { useEffect, useRef } from 'preact/hooks';
+import { useEffect, useLayoutEffect, useRef } from 'preact/hooks';
 import type { ComponentChildren, JSX } from 'preact';
 import { createThrottledMouseMove, DEFAULT_RESIZE_THROTTLE_MS } from './panelResize';
 import {
@@ -76,6 +76,32 @@ export function FloatingWindow({
 }: FloatingWindowProps) {
   const sessionRef = useRef<PointerSession | null>(null);
   const cleanupRef = useRef<(() => void) | null>(null);
+  // Saved floating-window coordinates can outlive the viewport they were
+  // created in. Recover them on mount and viewport resize without touching
+  // the Canvas camera or its document-space geometry.
+  useLayoutEffect(() => {
+    if (!floating) return;
+    const shell = typeof document !== 'undefined'
+      ? document.querySelector<HTMLElement>('.app-shell')
+      : null;
+    const constrainPosition = () => {
+      const effectiveSize = minimized ? { width: 238, height: 34 } : size;
+      const next = clampWindowPosition(position, effectiveSize, readViewport(shell));
+      if (Math.abs(next.x - position.x) > 0.5 || Math.abs(next.y - position.y) > 0.5) {
+        onPositionChange(next);
+      }
+    };
+    constrainPosition();
+    window.addEventListener('resize', constrainPosition);
+    const observer = typeof ResizeObserver !== 'undefined' && shell
+      ? new ResizeObserver(constrainPosition)
+      : null;
+    if (shell) observer?.observe(shell);
+    return () => {
+      window.removeEventListener('resize', constrainPosition);
+      observer?.disconnect();
+    };
+  }, [floating, minimized, position.x, position.y, size.width, size.height, onPositionChange]);
 
   const cleanupSession = () => {
     cleanupRef.current?.();

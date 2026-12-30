@@ -125,8 +125,19 @@ function PrototypeCanvasVisibilityPortal({
         : toolbarRect.right - 8;
       const controlWidth = 132;
       const maxLeft = Math.max(toolbarRect.left + 8, rightBoundary - controlWidth);
-      const left = Math.min(Math.max(toolbarRect.left + 8, leftBoundary), maxLeft);
-      const top = toolbarRect.top + Math.max(0, (toolbarRect.height - 26) / 2);
+      const toolbarOutsideViewport = toolbarRect.bottom <= 66;
+      // When an old saved floating window leaves its toolbar above the viewport,
+      // anchor the recovery toggle at the far edge of the available toolbar lane.
+      // This keeps it clickable without covering the artboard's upper-left nodes.
+      const preferredLeft = toolbarOutsideViewport && maxLeft >= leftBoundary
+        ? maxLeft
+        : Math.min(Math.max(toolbarRect.left + 8, leftBoundary), maxLeft);
+      // Keep the workspace toggle reachable without changing Canvas geometry/camera.
+      const maxVisibleLeft = Math.max(8, window.innerWidth - controlWidth - 8);
+      const left = Math.max(8, Math.min(maxVisibleLeft, preferredLeft));
+      const preferredTop = toolbarRect.top + Math.max(0, (toolbarRect.height - 26) / 2);
+      const maxVisibleTop = Math.max(66, window.innerHeight - 34);
+      const top = Math.max(66, Math.min(maxVisibleTop, preferredTop));
       const next = { left, top };
       setPosition((previous) => previous
         && Math.abs(previous.left - next.left) < 0.5

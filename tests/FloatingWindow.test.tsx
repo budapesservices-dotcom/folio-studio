@@ -3,11 +3,13 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 const hookMocks = vi.hoisted(() => ({
   useRef: vi.fn(),
   useEffect: vi.fn(),
+  useLayoutEffect: vi.fn(),
 }));
 
 vi.mock('preact/hooks', () => ({
   useRef: hookMocks.useRef,
   useEffect: hookMocks.useEffect,
+  useLayoutEffect: hookMocks.useLayoutEffect,
 }));
 
 import { FloatingWindow } from '../src/app/FloatingWindow';
@@ -139,6 +141,7 @@ afterEach(() => {
   else Reflect.deleteProperty(globalThis, 'document');
   hookMocks.useRef.mockReset();
   hookMocks.useEffect.mockReset();
+  hookMocks.useLayoutEffect.mockReset();
 });
 
 describe('FloatingWindow focus and pointer-session component contract', () => {

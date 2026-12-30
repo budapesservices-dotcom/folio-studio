@@ -7,6 +7,7 @@ import {
   COMPONENT_CANVAS_WINDOW_MIN_WIDTH,
   WINDOW_CHROME,
   WINDOW_LAYERING,
+  PROTOTYPE_OVERLAY_HOST_Z_INDEX,
   bringWindowToFront,
   clampWindowPosition,
   getDefaultWindowLayouts,
@@ -54,6 +55,29 @@ describe('Node Logic workspace chrome', () => {
 });
 
 describe('Window layering policy', () => {
+  it('keeps every workspace window below the Prototype overlay host so Inspector controls remain reachable', () => {
+    const allTargets = [
+      ...getWorkspaceWindowIds(),
+      ...getWorkspacePanelIds(),
+    ];
+    const focused = allTargets.reduce(
+      (order, id) => bringWindowToFront(order, id),
+      [] as WorkspaceStackTarget[],
+    );
+    // The final focus action can put a floating window at the end of the entire
+    // workspace stack, so test that maximum rather than only the default order.
+    const workspaceWindowOnTop = bringWindowToFront(focused, 'component-canvas');
+    const highestWorkspaceWindow = Math.max(
+      ...getWorkspaceWindowIds().map((id) =>
+        getWindowZIndex(workspaceWindowOnTop, id, 1_000_000),
+      ),
+    );
+
+    expect(highestWorkspaceWindow).toBeLessThan(PROTOTYPE_OVERLAY_HOST_Z_INDEX);
+    expect(PROTOTYPE_OVERLAY_HOST_Z_INDEX).toBeLessThan(WINDOW_LAYERING.sidePanel);
+    expect(highestWorkspaceWindow).toBe(PROTOTYPE_OVERLAY_HOST_Z_INDEX - 1);
+  });
+
   it('keeps all floating workspace windows below Component Rack and app chrome', () => {
     const topWorkspaceWindow = Math.max(
       ...WINDOW_ORDER.map((id) => getWindowZIndex(WINDOW_ORDER, id)),

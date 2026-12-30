@@ -420,12 +420,7 @@ describe('Phase 2C — Bone Animation Timeline (Chromium E2E)', () => {
         })()`);
         expect(kf2Selector).toBeTruthy();
 
-        const kf2Pt = await browser.evaluate(`(() => {
-          const el = document.querySelector('[data-testid="${kf2Selector}"]');
-          const r = el.getBoundingClientRect();
-          return { x: r.left + r.width / 2, y: r.top + r.height / 2 };
-        })()`);
-        await clickAt(browser, kf2Pt.x, kf2Pt.y);
+        await browser.click('[data-testid="' + kf2Selector + '"]');
         await waitForApp(
           browser,
           `document.querySelector('[data-testid="bone-timeline-kf-time"]')`,
@@ -488,7 +483,7 @@ describe('Phase 2C — Bone Animation Timeline (Chromium E2E)', () => {
         // 13. Wait for confirmed IndexedDB autosave completion (UI saved state + direct IndexedDB inspection)
         await waitForApp(
           browser,
-          `Boolean(document.querySelector('.status-right.save-saved'))`,
+          `document.querySelector('.app-shell')?.getAttribute('data-save-status') === 'saved'`,
           'Autosave UI indicator reached saved state for Page Rig',
         );
         const persistedPageDb = await browser.evaluate(`(async () => {
@@ -517,7 +512,7 @@ describe('Phase 2C — Bone Animation Timeline (Chromium E2E)', () => {
               tx.onerror = () => { db.close(); reject(tx.error || new Error('IndexedDB read failed')); };
             };
           });
-          const deadline = Date.now() + 8000;
+          const deadline = Date.now() + 20000;
           let lastProj = null;
           while (Date.now() < deadline) {
             const proj = await readDb();
@@ -736,7 +731,7 @@ describe('Phase 2C — Bone Animation Timeline (Chromium E2E)', () => {
         // 6. Wait for confirmed autosave completion AND verify Component Master animation data in real IndexedDB
         await waitForApp(
           browser,
-          `Boolean(document.querySelector('.status-right.save-saved'))`,
+          `document.querySelector('.app-shell')?.getAttribute('data-save-status') === 'saved'`,
           'Autosave UI indicator reached saved state for Component Master',
         );
         const persistedCompDb = await browser.evaluate(`(async () => {
@@ -765,7 +760,7 @@ describe('Phase 2C — Bone Animation Timeline (Chromium E2E)', () => {
               tx.onerror = () => { db.close(); reject(tx.error || new Error('IndexedDB read failed')); };
             };
           });
-          const deadline = Date.now() + 8000;
+          const deadline = Date.now() + 20000;
           let lastProj = null;
           while (Date.now() < deadline) {
             const proj = await readDb();

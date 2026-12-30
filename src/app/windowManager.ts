@@ -16,6 +16,9 @@ export interface WindowViewport { width: number; height: number }
 /** Workspace windows start below the toolbar and extend to the app-shell bottom. */
 export const WINDOW_CHROME = { header: 62 } as const;
 
+/** App-shell Prototype overlay sits above every workspace window and below side panels. */
+export const PROTOTYPE_OVERLAY_HOST_Z_INDEX = 319;
+
 /**
  * Explicit stacking contract. Workspace windows occupy a bounded band below
  * side panels; racks sit above side panels and application chrome stays above both.
@@ -118,7 +121,7 @@ export function getWindowZIndex(
   const normalizedOrder = normalizeStackOrder(order);
   const index = normalizedOrder.indexOf(normalizeStackTarget(id));
   const minimumBase = WINDOW_LAYERING.floatingWindowBase;
-  const maximumBase = WINDOW_LAYERING.sidePanel - MAX_STACK_TARGET_COUNT;
+  const maximumBase = PROTOTYPE_OVERLAY_HOST_Z_INDEX - MAX_STACK_TARGET_COUNT;
   const safeBase = clamp(
     Math.floor(finiteOr(base, WINDOW_LAYERING.floatingWindowBase)),
     minimumBase,

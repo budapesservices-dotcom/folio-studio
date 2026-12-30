@@ -614,10 +614,14 @@ async function runAppAcceptance(browser) {
       'const toolbar=w?.querySelector(".workspace-toolbar-draggable"); ' +
       'if(!w || !toolbar) throw new Error("Floating Component Canvas drag handle is missing"); ' +
       'const r=w.getBoundingClientRect(), t=toolbar.getBoundingClientRect(); ' +
-      'const point={x:t.left+Math.min(90,t.width/3),y:t.top+t.height/2}; ' +
-      'const hit=document.elementFromPoint(point.x,point.y); ' +
-      'if(!hit || !toolbar.contains(hit) || hit.closest("button,a,input,select,textarea,[role=button],[contenteditable=true]")) ' +
-      'throw new Error("Chosen drag point is not a non-interactive titlebar target"); ' +
+      'const blocked="button,a,input,select,textarea,[role=button],[contenteditable=true],[data-window-no-drag]"; ' +
+      'let point=null; ' +
+      'for(const yf of [0.35,0.5,0.65]) for(const xf of [0.12,0.2,0.3,0.4,0.5,0.6,0.7,0.8,0.88]) { ' +
+      'if(point) continue; const x=t.left+t.width*xf,y=t.top+t.height*yf; ' +
+      'if(x<0 || y<0 || x>=innerWidth || y>=innerHeight) continue; ' +
+      'const hit=document.elementFromPoint(x,y); ' +
+      'if(hit && toolbar.contains(hit) && !hit.closest(blocked)) point={x,y}; } ' +
+      'if(!point) throw new Error("No visible non-interactive titlebar point is available for dragging"); ' +
       'return {before:{x:r.left,y:r.top,width:r.width,height:r.height},point}; })()',
     );
     const dispatchMouseDrag = async (point, dx, dy) => {
@@ -650,7 +654,18 @@ async function runAppAcceptance(browser) {
       '(() => { const w=document.querySelector("[data-window-id=component-canvas]"); ' +
       'const t=w?.querySelector(".workspace-toolbar-draggable"); ' +
       'if(!w || !t) throw new Error("Floating Component Canvas titlebar is missing"); ' +
-      'const r=t.getBoundingClientRect(); return {x:r.left+Math.min(90,r.width/3),y:r.top+r.height/2}; })()',
+      'const blocked="button,a,input,select,textarea,[role=button],[contenteditable=true],[data-window-no-drag]"; ' +
+      'const rect=t.getBoundingClientRect(); ' +
+      'if(!Number.isFinite(rect.left) || !Number.isFinite(rect.top) || rect.width<=0 || rect.height<=0) ' +
+      'throw new Error("Floating Component Canvas titlebar has invalid screen bounds: "+JSON.stringify(rect.toJSON())); ' +
+      'let point=null; ' +
+      'for(const yf of [0.35,0.5,0.65]) for(const xf of [0.94,0.88,0.82,0.76,0.68,0.55,0.4]) { ' +
+      'if(point) continue; const x=rect.left+rect.width*xf,y=rect.top+rect.height*yf; ' +
+      'if(!Number.isFinite(x) || !Number.isFinite(y) || x<0 || y<0 || x>=innerWidth || y>=innerHeight) continue; ' +
+      'const hit=document.elementFromPoint(x,y); ' +
+      'if(hit && t.contains(hit) && !hit.closest(blocked)) point={x,y}; } ' +
+      'if(!point) throw new Error("No unobstructed titlebar point exists beyond the Tool Rail"); ' +
+      'return point; })()',
     );
     await dispatchMouseDrag(clearRailDragStart, 80, 0);
     const clearRailPosition = await browser.evaluate(
@@ -659,6 +674,28 @@ async function runAppAcceptance(browser) {
     expect(clearRailPosition).toBeCloseTo(afterDrag.x + 80, 0);
     expect(clearRailPosition).toBeGreaterThan(58);
 
+    // Sidebars intentionally sit above floating windows. Remove those legitimate
+    // occluders while this section verifies the real window resize hit targets.
+    await browser.evaluate(`(() => {
+      const layers = document.querySelector('.layers-panel');
+      const layersToggle = document.querySelector('.global-panel-toggle[aria-label="Show or hide Layers sidebar"]');
+      if (layers && !layers.classList.contains('is-hidden')) {
+        if (!(layersToggle instanceof HTMLButtonElement)) throw new Error('Layers sidebar toggle is missing');
+        layersToggle.click();
+      }
+      const inspector = document.querySelector('.inspector-panel');
+      const inspectorToggle = document.querySelector('.inspector-header-toggle');
+      if (inspector && !inspector.classList.contains('is-hidden')) {
+        if (!(inspectorToggle instanceof HTMLButtonElement)) throw new Error('Inspector sidebar toggle is missing');
+        inspectorToggle.click();
+      }
+    })()`);
+    await waitForApp(
+      browser,
+      'document.querySelector(".layers-panel")?.classList.contains("is-hidden") === true && document.querySelector(".inspector-panel")?.classList.contains("is-hidden") === true',
+      'sidebars hidden before floating-window resize hit testing',
+    );
+
     const resizeStart = await browser.evaluate(
       '(() => { const w=document.querySelector("[data-window-id=component-canvas]"); ' +
       'const h=w?.querySelector("[data-window-resize=se]"); ' +
@@ -666,7 +703,9 @@ async function runAppAcceptance(browser) {
       'const r=w.getBoundingClientRect(), p=h.getBoundingClientRect(); ' +
       'const point={x:p.left+p.width/2,y:p.top+p.height/2}; ' +
       'const hit=document.elementFromPoint(point.x,point.y); ' +
-      'if(!hit || !(hit===h || h.contains(hit))) throw new Error("South-east resize handle is occluded"); ' +
+      'if(!hit || !(hit===h || h.contains(hit))) throw new Error("South-east resize handle is occluded: "+JSON.stringify({' +
+      'point,hit:hit?.outerHTML?.slice(0,240)||null,hitStyle:hit?{position:getComputedStyle(hit).position,zIndex:getComputedStyle(hit).zIndex,pointerEvents:getComputedStyle(hit).pointerEvents}:null,' +
+      'handleRect:{left:p.left,top:p.top,width:p.width,height:p.height},handleStyle:{position:getComputedStyle(h).position,zIndex:getComputedStyle(h).zIndex,pointerEvents:getComputedStyle(h).pointerEvents},windowRect:{left:r.left,top:r.top,width:r.width,height:r.height}})); ' +
       'return {before:{x:r.left,y:r.top,width:r.width,height:r.height},point}; })()',
     );
     await dispatchMouseDrag(resizeStart.point, 45, 35);

@@ -1,4 +1,4 @@
-import { lazy, Suspense } from 'preact/compat';
+import { createPortal, lazy, Suspense } from 'preact/compat';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'preact/hooks';
 import type {
   AssetReference,
@@ -17,6 +17,7 @@ import type {
 import {
   createAdjacentPrototypeArtboardState,
   createInitialPrototypeArtboardState,
+  doesPrototypeArtboardOverlapSourceCanvas,
   getAvailablePrototypeArtboardDirections,
   getPrototypeArtboardScreenPosition,
 } from './prototypeArtboardLayout';
@@ -67,6 +68,8 @@ interface PrototypeCanvasWorkspaceProps {
   designTokens?: DesignTokenCollection;
   scope?: PrototypeScopeAST;
   previewStateId?: string | null;
+  selectedNodeIds?: readonly string[];
+  onSelectNode?: (nodeId: string) => void;
   sharedViewport: { x: number; y: number; zoom: number };
   onSharedViewportChange: (viewport: { x: number; y: number; zoom: number }) => void;
   uiMemory: PrototypeScopeUiMemory;
@@ -74,7 +77,7 @@ interface PrototypeCanvasWorkspaceProps {
   nodes: readonly PrototypeNodeOption[];
   commandClient: MainCanvasCommandClient;
   onClose: () => void;
-  onOpenCustomLogic?: (transitionId: string) => void;
+  onOpenCustomLogic?: (transitionId: string, patch?: import('../../core/document/types').PrototypeCustomLogicPatch) => void;
 }
 
 
@@ -131,6 +134,8 @@ export function PrototypeCanvasWorkspace({
   designTokens,
   scope,
   previewStateId,
+  selectedNodeIds = [],
+  onSelectNode,
   sharedViewport,
   onSharedViewportChange,
   uiMemory,
@@ -273,7 +278,11 @@ export function PrototypeCanvasWorkspace({
       ? previous.scopeId !== scopeId
         || previous.previewStateId !== previewStateId
         || previous.initialStateId !== scope?.initialStateId
-      : Boolean(previewStateId && scope?.states[previewStateId]);
+      : Boolean(
+          previewStateId
+          && previewStateId !== scope?.initialStateId
+          && scope?.states[previewStateId],
+        );
     previewSyncIdentityRef.current = {
       scopeId,
       previewStateId,
@@ -281,9 +290,9 @@ export function PrototypeCanvasWorkspace({
     };
     if (!externalPreviewChanged) return;
 
-    // An actual runtime preview is authoritative. On the first mount without
-    // an active runtime preview, preserve the user's valid locally-selected
-    // Prototype board instead of forcing Initial over it.
+    // On first mount, a non-initial runtime state is an explicit preview.
+    // The initial state is also the runtime's Reset fallback, so it must not
+    // overwrite a valid editor-only board selection restored from UI memory.
     const nextStateId = previewStateId && scope?.states[previewStateId]
       ? previewStateId
       : (scope?.initialStateId ?? null);
@@ -297,9 +306,12 @@ export function PrototypeCanvasWorkspace({
   const hasValidLocalSelection = Boolean(
     uiMemory.selectedStateId && stateEntries.some((state) => state.id === uiMemory.selectedStateId),
   );
+  // A persisted scope can outlive a deleted or migrated initial-state record.
+  // Never let a dangling initialStateId suppress the only live artboard renderer.
+  const validInitialStateId = stateEntries.find((state) => state.id === scope?.initialStateId)?.id ?? null;
   const activeStateId = hasValidLocalSelection
     ? uiMemory.selectedStateId!
-    : (scope?.initialStateId ?? stateEntries[0]?.id ?? null);
+    : (validInitialStateId ?? stateEntries[0]?.id ?? null);
   const activeState = activeStateId ? scope?.states[activeStateId] : undefined;
 
   const snapshotViewportHeight = Math.max(1, sourceBoard?.viewportHeight ?? 720);
@@ -341,6 +353,31 @@ export function PrototypeCanvasWorkspace({
     });
     setSnapshotJob((current) => current?.stateId === stateId ? null : current);
   }, []);
+
+  const inspectorRightInset = (() => {
+    const shell = panelRef.current?.closest<HTMLElement>('.app-shell');
+    const scrollArea = shell?.querySelector<HTMLElement>(
+      `[data-window-id="${workspace === 'main' ? 'main-canvas' : 'component-canvas'}"] .canvas-scroll-area`,
+    );
+    const globalInspector = shell?.querySelector<HTMLElement>('.inspector-panel:not(.is-hidden)');
+    const scrollRect = scrollArea?.getBoundingClientRect();
+    const inspectorRect = globalInspector?.getBoundingClientRect();
+    const inspectorVisible = Boolean(
+      shell
+      && !shell.classList.contains('inspector-hidden')
+      && globalInspector
+      && !globalInspector.classList.contains('is-hidden')
+      && getComputedStyle(globalInspector).display !== 'none'
+      && inspectorRect
+      && inspectorRect.width > 0,
+    );
+    const rightBoundary = Math.min(
+      window.innerWidth,
+      scrollRect?.right ?? window.innerWidth,
+      inspectorVisible ? inspectorRect!.left : window.innerWidth,
+    );
+    return Math.max(12, window.innerWidth - rightBoundary + 12);
+  })();
 
   const hasSourceBoard = Boolean(sourceBoard);
   const activeSnapshotCacheKey = activeStateId ? snapshotCacheKeys.get(activeStateId) : undefined;
@@ -430,9 +467,23 @@ export function PrototypeCanvasWorkspace({
   }, [snapshotJob, stateEntries]);
 
 
-  const selectedNodeId = nodes.some((node) => node.id === uiMemory.selectedNodeId)
+  const sourceSelectedNodeId = selectedNodeIds.find((nodeId) => nodes.some((node) => node.id === nodeId)) ?? null;
+  const previousSourceSelectionRef = useRef(sourceSelectedNodeId);
+  useEffect(() => {
+    if (previousSourceSelectionRef.current === sourceSelectedNodeId) return;
+    previousSourceSelectionRef.current = sourceSelectedNodeId;
+    if (sourceSelectedNodeId) onUiMemoryChange({ selectedNodeId: sourceSelectedNodeId });
+  }, [sourceSelectedNodeId, onUiMemoryChange]);
+
+  // A deliberate choice in the Prototype Inspector must be able to override
+  // the Main Canvas selection. New source-canvas selections are synchronized
+  // into UI memory above, so they still become the new active layer normally.
+  const hasValidLocalNodeSelection = Boolean(
+    uiMemory.selectedNodeId && nodes.some((node) => node.id === uiMemory.selectedNodeId),
+  );
+  const selectedNodeId = hasValidLocalNodeSelection
     ? uiMemory.selectedNodeId!
-    : (nodes[0]?.id ?? null);
+    : (sourceSelectedNodeId ?? nodes[0]?.id ?? null);
   const selectedNode = nodes.find((node) => node.id === selectedNodeId);
   const selectedEdge = uiMemory.selectedEdgeId ? scope?.transitions[uiMemory.selectedEdgeId] : undefined;
   useEffect(() => {
@@ -615,7 +666,7 @@ export function PrototypeCanvasWorkspace({
       && transition.action.targetStateId === stateId
       && Boolean(transition.customLogicPatch),
     );
-    if (edge?.customLogicPatch) onOpenCustomLogic?.(edge.id);
+    if (edge?.customLogicPatch) onOpenCustomLogic?.(edge.id, edge.customLogicPatch);
   };
 
   const openDockSettings = (stateId: string) => {
@@ -961,7 +1012,7 @@ export function PrototypeCanvasWorkspace({
   return (
     <div
       ref={panelRef}
-      class="prototype-canvas-panel prototype-canvas-overlay"
+      class={'prototype-canvas-panel prototype-canvas-overlay' + (dockInteractionDisabled ? ' is-source-interacting' : '') + (uiMemory.inspectorOpen && activeState && !selectedEdge ? ' has-state-inspector' : '')}
       data-testid="prototype-canvas-panel"
       data-scope-id={scopeId}
       aria-label="Prototype Canvas"
@@ -1007,6 +1058,22 @@ export function PrototypeCanvasWorkspace({
               width: sourceBoard.width,
               height: sourceBoard.height,
             }, state);
+            // The origin artboard mirrors the source Canvas at the same screen
+            // position. It is a visual projection, not a second tool surface.
+            const overlapsSourceCanvas = doesPrototypeArtboardOverlapSourceCanvas(
+              {
+                left: sourceBoard.sourceLeft,
+                top: sourceBoard.sourceTop,
+                width: sourceBoard.width,
+                height: sourceBoard.height,
+              },
+              {
+                left: boardPosition.left,
+                top: boardPosition.top,
+                width: sourceBoard.width,
+                height: sourceBoard.height,
+              },
+            );
             const stateHasCustomLogic = Object.values(scope.transitions).some((edge) =>
               edge.action.type === 'setState'
               && edge.action.targetStateId === state.id
@@ -1022,9 +1089,10 @@ export function PrototypeCanvasWorkspace({
                   state.id === scope.initialStateId
                     ? 'is-initial-state'
                     : state.layer === 'modifier' ? 'is-reversible-state' : 'is-base-state'
-                ) + (stateHasCustomLogic ? ' has-custom-logic' : '')}
+                ) + (stateHasCustomLogic ? ' has-custom-logic' : '') + (overlapsSourceCanvas ? ' is-source-overlap' : '')}
                 data-testid={'prototype-artboard-board-' + state.id}
                 data-state-id={state.id}
+                data-source-overlap={overlapsSourceCanvas ? 'true' : 'false'}
                 data-state-layer={state.layer}
                 data-render-mode={renderMode}
                 data-parent-width={document.width}
@@ -1062,6 +1130,7 @@ export function PrototypeCanvasWorkspace({
                   style={{
                     width: sourceBoard.width + 'px',
                     height: sourceBoard.height + 'px',
+                    pointerEvents: overlapsSourceCanvas ? 'none' : 'auto',
                   }}
                 >
                   {isSelected ? (
@@ -1072,12 +1141,15 @@ export function PrototypeCanvasWorkspace({
                       components={components}
                       assets={assets}
                       designTokens={designTokens}
-                      onSelectNode={(nodeId) => onUiMemoryChange({
-                        selectedStateId: state.id,
-                        selectedNodeId: nodeId,
-                        selectedEdgeId: null,
-                        inspectorOpen: false,
-                      })}
+                      onSelectNode={(nodeId) => {
+                        onUiMemoryChange({
+                          selectedStateId: state.id,
+                          selectedNodeId: nodeId,
+                          selectedEdgeId: null,
+                          inspectorOpen: false,
+                        });
+                        onSelectNode?.(nodeId);
+                      }}
                       onMoveNode={(nodeId, position) => {
                         update({
                           type: 'override.upsert',
@@ -1099,6 +1171,7 @@ export function PrototypeCanvasWorkspace({
                       class="prototype-artboard-snapshot-trigger"
                       data-testid={'prototype-artboard-snapshot-' + state.id}
                       aria-label={'Select ' + state.name + ' snapshot'}
+                      style={{ pointerEvents: overlapsSourceCanvas ? 'none' : 'auto' }}
                       onClick={() => selectState(state.id)}
                     >
                       {artboardSnapshot ? (
@@ -1209,8 +1282,19 @@ export function PrototypeCanvasWorkspace({
         );
       })()}
 
-            {uiMemory.inspectorOpen && activeState && !selectedEdge && (
-        <section ref={inspectorRef} class="prototype-state-inspector prototype-floating-inspector" data-testid="prototype-state-inspector">
+            {uiMemory.inspectorOpen && activeState && !selectedEdge && dockPortalTarget && createPortal(
+        <section
+          ref={inspectorRef}
+          class="prototype-state-inspector prototype-floating-inspector"
+          data-testid="prototype-state-inspector"
+          style={{
+            top: ((sourceBoard?.overlayTop ?? 0) + 48) + 'px',
+            right: inspectorRightInset + 'px',
+            zIndex: 319,
+            maxHeight: Math.max(120, (sourceBoard?.viewportHeight ?? window.innerHeight) - 168) + 'px',
+            pointerEvents: 'auto',
+          }}
+        >
           <div class="prototype-state-title-row">
             <div>
               <span class="prototype-canvas-eyebrow">SELECTED STATE</span>
@@ -1412,12 +1496,21 @@ export function PrototypeCanvasWorkspace({
             <>
               <label class="prototype-field">
                 <span>Master layer</span>
-                <select value={selectedNodeId ?? ''} onChange={(event) => onUiMemoryChange({ selectedNodeId: event.currentTarget.value })}>
+                <select
+                  data-testid="prototype-delta-override-node"
+                  value={selectedNodeId ?? ''}
+                  onChange={(event) => onUiMemoryChange({ selectedNodeId: event.currentTarget.value })}
+                >
                   {nodes.map((node) => <option key={node.id} value={node.id}>{node.name} · {node.type}</option>)}
                 </select>
               </label>
               <label class="prototype-check-field">
-                <input type="checkbox" checked={overrideVisible} onInput={(event) => saveVisibleOverride(event.currentTarget.checked)} />
+                <input
+                  data-testid="prototype-override-visible"
+                  type="checkbox"
+                  checked={overrideVisible}
+                  onInput={(event) => saveVisibleOverride(event.currentTarget.checked)}
+                />
                 <span>Visible in this state</span>
               </label>
               <div class="prototype-canvas-section-label">POSITION & SIZE</div>
@@ -1490,11 +1583,22 @@ export function PrototypeCanvasWorkspace({
           )}
           {!selectedNode && <p class="prototype-muted">No master layers are available in this scope.</p>}
           <button type="button" class="prototype-delete-state" disabled={stateEntries.length <= 1} onClick={deleteState}>Delete state</button>
-        </section>
+        </section>,
+        dockPortalTarget,
       )}
 
-            {uiMemory.inspectorOpen && selectedEdge && (
-        <section class="prototype-state-inspector prototype-floating-inspector" data-testid="prototype-edge-inspector">
+            {uiMemory.inspectorOpen && selectedEdge && dockPortalTarget && createPortal(
+        <section
+          class="prototype-state-inspector prototype-floating-inspector"
+          data-testid="prototype-edge-inspector"
+          style={{
+            top: ((sourceBoard?.overlayTop ?? 0) + 48) + 'px',
+            right: inspectorRightInset + 'px',
+            zIndex: 319,
+            maxHeight: Math.max(120, (sourceBoard?.viewportHeight ?? window.innerHeight) - 168) + 'px',
+            pointerEvents: 'auto',
+          }}
+        >
           <div class="prototype-state-title-row">
             <div>
               <span class="prototype-canvas-eyebrow">SELECTED TRANSITION</span>
@@ -1518,7 +1622,7 @@ export function PrototypeCanvasWorkspace({
           </label>
           <label class="prototype-field">
             <span>Trigger</span>
-            <select value={selectedEdge.trigger.type} onInput={(event) => setSelectedEdgeTrigger(event.currentTarget.value)}>
+            <select data-testid="prototype-edge-trigger-type" value={selectedEdge.trigger.type} onChange={(event) => setSelectedEdgeTrigger(event.currentTarget.value)}>
               <option value="click">Click</option>
               <option value="doubleClick">Double click</option>
               <option value="hover">Hover (reversible)</option>
@@ -1657,7 +1761,7 @@ export function PrototypeCanvasWorkspace({
               data-testid="prototype-custom-logic-badge"
               onClick={() => {
                 onUiMemoryChange({ selectedEdgeId: selectedEdge.id, inspectorOpen: true });
-                onOpenCustomLogic?.(selectedEdge.id);
+                onOpenCustomLogic?.(selectedEdge.id, selectedEdge.customLogicPatch);
               }}
               title="Custom Logic fragment is attached to this transition"
             >⚡ Custom Logic · {selectedEdge.customLogicPatch.nodes.length} nodes</button>
@@ -1667,7 +1771,8 @@ export function PrototypeCanvasWorkspace({
           {selectedEdge.customLogicPatch && (
             <button type="button" class="prototype-reset-override" onClick={detachCustomLogic}>Detach Custom Logic</button>
           )}
-        </section>
+        </section>,
+        dockPortalTarget,
       )}
 
     </div>

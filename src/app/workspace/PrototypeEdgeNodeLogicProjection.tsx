@@ -12,6 +12,7 @@ interface PrototypeEdgeNodeLogicProjectionProps {
   scopeKind: PrototypeScopeKind;
   ownerId: string;
   transitionId: string;
+  projectionSession: number;
   customLogicPatch: PrototypeCustomLogicPatch;
   commandClient: MainCanvasCommandClient;
   onUpdate: (patch: PrototypeCustomLogicPatch) => NativeCommandResult;
@@ -36,6 +37,7 @@ export function PrototypeEdgeNodeLogicProjection({
   scopeKind,
   ownerId,
   transitionId,
+  projectionSession,
   customLogicPatch,
   commandClient,
   onUpdate,
@@ -105,12 +107,26 @@ export function PrototypeEdgeNodeLogicProjection({
     },
   }), [commandClient, customLogicPatch, graphId, onClose, onDetach, onUpdate, transitionId]);
 
+  const lastLogicNode = customLogicPatch.nodes[customLogicPatch.nodes.length - 1];
   const focusIds = customLogicPatch.guardNodeIds.length + customLogicPatch.sideEffectNodeIds.length > 0
-    ? [...new Set([...customLogicPatch.guardNodeIds, ...customLogicPatch.sideEffectNodeIds])]
+    ? [...new Set([
+      ...customLogicPatch.guardNodeIds,
+      ...customLogicPatch.sideEffectNodeIds,
+      ...(lastLogicNode ? [lastLogicNode.id] : []),
+    ])]
     : customLogicPatch.nodes.map((node) => node.id);
 
   return (
-    <section class="prototype-edge-logic-overlay" role="dialog" aria-modal="true" aria-label="Custom Logic editor">
+    <section
+      class="prototype-edge-logic-overlay"
+      role="dialog"
+      aria-modal="true"
+      aria-label="Custom Logic editor"
+      data-testid="prototype-edge-logic-projection"
+      data-projection-node-count={customLogicPatch.nodes.length}
+      data-projection-node-ids={customLogicPatch.nodes.map((node) => node.id).join(',')}
+      data-projection-session={projectionSession}
+    >
       <header class="prototype-edge-logic-header">
         <div>
           <strong>⚡ Custom Logic</strong>
@@ -129,7 +145,7 @@ export function PrototypeEdgeNodeLogicProjection({
           mainCommandClient={projectedCommandClient}
           onNotice={onNotice}
           onOpenLivePreview={() => onNotice('Live Preview is available from the Main Canvas.')}
-          focusRequest={{ graphId, nodeIds: focusIds, nonce: 1 }}
+          focusRequest={{ graphId, nodeIds: focusIds, nonce: projectionSession }}
         />
       </div>
     </section>

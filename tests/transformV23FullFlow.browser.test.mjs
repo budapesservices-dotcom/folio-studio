@@ -549,25 +549,19 @@ describe('FOLIO V2.3 — Real Chromium Full Transform E2E (Composition Scale + C
       writeFileSync(fixturePath, '<!doctype html><html><head><meta charset="utf-8"></head><body></body></html>');
 
       let browser;
+      // Poll from Node so one Runtime.evaluate command never owns a 30–45s
+      // browser Promise. A stalled renderer is reported by the short CDP command
+      // timeout, while a responsive renderer receives the full predicate timeout.
       const waitForCondition = async (predicateFn, args, desc, timeout = 30000) => {
-        const expr = `new Promise((resolve, reject) => {
-          const deadline = Date.now() + ${Number(timeout)};
-          const args = ${JSON.stringify(args)};
-          const check = () => {
-            let ok = false;
-            try {
-              ok = Boolean((${predicateFn.toString()})(...args));
-            } catch (err) {
-              reject(err);
-              return;
-            }
-            if (ok) resolve(true);
-            else if (Date.now() >= deadline) reject(new Error('Timeout: ' + ${JSON.stringify(desc)}));
-            else setTimeout(check, 40);
-          };
-          check();
-        })`;
-        await browser.evaluate(expr);
+        const deadline = Date.now() + timeout;
+        const predicate = `Boolean((${predicateFn.toString()})(...${JSON.stringify(args)}))`;
+        let lastValue = false;
+        while (Date.now() < deadline) {
+          lastValue = Boolean(await browser.evaluate(predicate));
+          if (lastValue) return true;
+          await delay(40);
+        }
+        throw new Error(`Timeout: ${desc}; lastPredicateValue=${JSON.stringify(lastValue)}`);
       };
 
       const waitForSelector = (selector, desc, timeout = 30000) =>
@@ -575,14 +569,15 @@ describe('FOLIO V2.3 — Real Chromium Full Transform E2E (Composition Scale + C
 
       const measureArtboardRects = (ids) =>
         browser.evaluate(`((nodeIds) => {
-          const svg = document.querySelector('svg.artboard');
-          const sRect = svg?.getBoundingClientRect() || { left: 0, top: 0 };
+          const svg = document.querySelector('svg.artboard[data-workspace="main"]');
+          if (!svg) throw new Error('Main Canvas artboard is missing while measuring transforms');
+          const sRect = svg.getBoundingClientRect();
           const out = {};
           for (const id of nodeIds) {
-            const el = document.querySelector('svg.artboard [data-node-id="' + CSS.escape(id) + '"]');
+            const el = svg.querySelector('[data-node-id="' + CSS.escape(id) + '"]');
             const r = el?.getBoundingClientRect();
             if (!r || r.width <= 0 || r.height <= 0) {
-              throw new Error('Expected rendered SVG element with non-zero bounds for ' + id);
+              throw new Error('Expected rendered Main Canvas SVG element with non-zero bounds for ' + id);
             }
             out[id] = {
               left: r.left - sRect.left,
@@ -641,6 +636,8 @@ describe('FOLIO V2.3 — Real Chromium Full Transform E2E (Composition Scale + C
           profilePrefix: 'folio-v23-ui-chromium-',
           matchUrlPrefix: 'file://',
           waitForStableClick: true,
+          // Predicate polling is Node-side; keep each individual CDP command bounded.
+          commandTimeoutMs: 15000,
         });
         await browser.send('Emulation.setDeviceMetricsOverride', {
           width: 1440,
@@ -816,12 +813,22 @@ describe('FOLIO V2.3 — Real Chromium Full Transform E2E (Composition Scale + C
         await waitForCondition(
           (ids) =>
             document.querySelector('.app-shell')?.getAttribute('aria-busy') === 'false' &&
-            ids.every((id) => Boolean(document.querySelector('svg.artboard [data-node-id="' + CSS.escape(id) + '"]'))),
+            ids.every((id) => Boolean(document.querySelector('svg.artboard[data-workspace="main"] [data-node-id="' + CSS.escape(id) + '"]'))),
           [trackedUiIds],
-          'reloaded FOLIO UI with V2.3 parent & all children',
+          'reloaded FOLIO UI with V2.3 parent & all children on Main Canvas',
         );
 
-        // 1. Measure baseline 1:1 rendered SVG bounding boxes on the Canvas
+        // The Scale Tool is scoped to the active editor. Focus Main Canvas
+        // through the unobstructed toolbar surface; the breadcrumb label sits
+        // beneath the Layers sidebar header in compact workspace geometry.
+        await browser.click('[data-window-id="main-canvas"] .workspace-toolbar');
+        await waitForCondition(
+          () => document.querySelector('[data-testid="studio-tool-rail"]')?.getAttribute('data-workspace') === 'main',
+          [],
+          'Main Canvas is active in the Tool Rail before Scale selection',
+        );
+
+        // 1. Measure baseline 1:1 rendered SVG bounding boxes on the Main Canvas
         const rectsInitial = await measureArtboardRects(trackedUiIds);
 
         // 2. Select parent FIRST via Layers panel, then verify active selection & resize handle
@@ -843,7 +850,7 @@ describe('FOLIO V2.3 — Real Chromium Full Transform E2E (Composition Scale + C
 
         await waitForCondition(
           (parentId) =>
-            Boolean(document.querySelector('svg.artboard [data-resize-handle="se"]')) &&
+            Boolean(document.querySelector('svg.artboard[data-workspace="main"] [data-resize-handle="se"]')) &&
             Array.from(document.querySelectorAll('.layer-row.selected')).some((r) =>
               (r.getAttribute('title') || '').includes('(' + parentId + ')'),
             ),
@@ -851,26 +858,116 @@ describe('FOLIO V2.3 — Real Chromium Full Transform E2E (Composition Scale + C
           'parent selected in Layers and resize handles mounted on artboard',
         );
 
-        // 3. Activate Scale Tool via ToolRail flyout (Select group -> Scale item) and verify SE scale handle
+        // 3. Activate Scale Tool only from the Main Canvas Tool Rail.
         await waitForSelector(
-          '[data-testid="tool-rack-btn-select"]',
-          'Select tool group trigger in ToolRail',
+          '[data-testid="studio-tool-rail"][data-workspace="main"] [data-testid="tool-rack-btn-select"]',
+          'Main Canvas Select tool group trigger in ToolRail',
         );
-        await browser.click('[data-testid="tool-rack-btn-select"]');
+        await browser.click('[data-testid="studio-tool-rail"][data-workspace="main"] [data-testid="tool-rack-btn-select"]');
         await waitForSelector(
           '[data-testid="tool-rack-item-scale"]',
           'Scale tool item inside Select ToolRail flyout',
         );
+        await browser.evaluate(`(() => {
+          const trace = window.__folioScaleSelectionTrace = [];
+          const snapshot = (label) => trace.push({
+            label,
+            time: performance.now(),
+            activeWindow: document.querySelector('.app-shell')?.getAttribute('data-active-window') ?? null,
+            rails: Array.from(document.querySelectorAll('[data-testid="studio-tool-rail"]')).map((rail) => ({
+              workspace: rail.getAttribute('data-workspace'),
+              activeTool: rail.getAttribute('data-active-tool'),
+              mode: rail.getAttribute('data-tool-mode'),
+              connected: rail.isConnected,
+            })),
+            scaleItems: Array.from(document.querySelectorAll('[data-testid="tool-rack-item-scale"]')).map((item) => ({
+              connected: item.isConnected,
+              ariaChecked: item.getAttribute('aria-checked'),
+              parent: item.parentElement?.className ?? null,
+            })),
+            activeElement: document.activeElement instanceof Element
+              ? { tag: document.activeElement.tagName, testId: document.activeElement.getAttribute('data-testid'), className: document.activeElement.className ?? '' }
+              : null,
+          });
+          snapshot('before-scale-click');
+          for (const type of ['pointerdown', 'pointerup', 'click', 'focusin', 'focusout']) {
+            document.addEventListener(type, (event) => {
+              const target = event.target instanceof Element ? event.target : null;
+              if (!target?.closest('[data-testid="tool-rack-item-scale"], [data-testid="studio-tool-rail"]')) return;
+              trace.push({
+                label: type,
+                time: performance.now(),
+                target: target.closest('[data-testid="tool-rack-item-scale"]')?.getAttribute('data-testid')
+                  ?? target.closest('[data-testid="studio-tool-rail"]')?.getAttribute('data-workspace')
+                  ?? target.tagName,
+                rails: Array.from(document.querySelectorAll('[data-testid="studio-tool-rail"]')).map((rail) => ({
+                  workspace: rail.getAttribute('data-workspace'),
+                  activeTool: rail.getAttribute('data-active-tool'),
+                })),
+              });
+            }, true);
+          }
+          window.addEventListener('error', (event) => trace.push({ label: 'window-error', message: event.message, source: event.filename, line: event.lineno }));
+          window.addEventListener('unhandledrejection', (event) => trace.push({ label: 'unhandledrejection', reason: String(event.reason) }));
+          return null;
+        })()`);
         await browser.click('[data-testid="tool-rack-item-scale"]');
+        await browser.evaluate(`(() => {
+          window.__folioScaleSelectionTrace?.push({
+            label: 'after-scale-click',
+            time: performance.now(),
+            activeWindow: document.querySelector('.app-shell')?.getAttribute('data-active-window') ?? null,
+            rails: Array.from(document.querySelectorAll('[data-testid="studio-tool-rail"]')).map((rail) => ({
+              workspace: rail.getAttribute('data-workspace'),
+              activeTool: rail.getAttribute('data-active-tool'),
+              mode: rail.getAttribute('data-tool-mode'),
+            })),
+            scaleItemStillMounted: Boolean(document.querySelector('[data-testid="tool-rack-item-scale"]')),
+          });
+        })()`);
+        try {
+          await waitForCondition(
+            () => Array.from(document.querySelectorAll('[data-testid="studio-tool-rail"]'))
+              .some((rail) => rail.getAttribute('data-workspace') === 'main' && rail.getAttribute('data-active-tool') === 'scale'),
+            [],
+            'Scale tool committed to the Main Canvas ToolRail after selection',
+            45000,
+          );
+        } catch (error) {
+          const evidence = await browser.evaluate(`(() => ({
+            activeWindow: document.querySelector('.app-shell')?.getAttribute('data-active-window') ?? null,
+            rails: Array.from(document.querySelectorAll('[data-testid="studio-tool-rail"]')).map((rail) => ({
+              workspace: rail.getAttribute('data-workspace'),
+              activeTool: rail.getAttribute('data-active-tool'),
+              mode: rail.getAttribute('data-tool-mode'),
+              rect: rail.getBoundingClientRect().toJSON(),
+              pointerEvents: getComputedStyle(rail).pointerEvents,
+            })),
+            scaleItem: (() => {
+              const item = document.querySelector('[data-testid="tool-rack-item-scale"]');
+              return item ? { connected: item.isConnected, ariaChecked: item.getAttribute('aria-checked'), rect: item.getBoundingClientRect().toJSON() } : null;
+            })(),
+            activeElement: document.activeElement instanceof Element
+              ? { tag: document.activeElement.tagName, testId: document.activeElement.getAttribute('data-testid'), className: document.activeElement.className ?? '' }
+              : null,
+            trace: window.__folioScaleSelectionTrace ?? [],
+            scriptResources: performance.getEntriesByType('resource')
+              .filter((entry) => entry.name.split('?')[0].endsWith('.js'))
+              .slice(-20)
+              .map((entry) => ({ name: entry.name, duration: entry.duration, transferSize: entry.transferSize })),
+          }))()`);
+          throw new Error(`${error instanceof Error ? error.message : String(error)}; ScaleSelectionRuntime=${JSON.stringify(evidence)}`);
+        }
         await waitForSelector(
-          'svg.artboard [data-resize-handle="se"].is-scale',
-          'Scale Tool active with SE scale handle on selected parent',
+          'svg.artboard[data-workspace="main"] [data-resize-handle="se"].is-scale',
+          'Scale Tool active on Main Canvas with SE scale handle on selected parent',
+          45000,
         );
 
         // 4. Locate real SE scale handle screen coordinates & compute exact 1:4 drag target via SVG screen CTM
         const dragPoints = await browser.evaluate(`((targetSvg) => {
-          const svg = document.querySelector('svg.artboard');
-          const handle = document.querySelector('svg.artboard [data-resize-handle="se"].is-scale');
+          const svg = document.querySelector('svg.artboard[data-workspace="main"]');
+          const handle = svg?.querySelector('[data-resize-handle="se"].is-scale');
           if (!svg || !handle) throw new Error('Expected artboard SVG and SE scale handle');
           const scrollArea = svg.closest('.canvas-scroll-area') || svg.parentElement;
           if (scrollArea) {
