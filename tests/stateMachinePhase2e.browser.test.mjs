@@ -142,6 +142,31 @@ async function dragPhonemeTimeline(browser, tokenId, deltaMs, { edge = 'move', a
     return { start, end };
   })()`);
 
+  // Capture the actual browser-generated pointer stream at the track so a
+  // failed assertion distinguishes missing native events from a rejected edit.
+  await browser.evaluate(`(() => {
+    const track = document.querySelector(${JSON.stringify(tokenSelector)})?.closest('.sm-phoneme-lane-track');
+    if (!track) throw new Error('Phoneme lane track missing before gesture instrumentation');
+    const trace = [];
+    window.__folioPhonemeDragTrace = trace;
+    for (const type of ['pointerdown', 'pointermove', 'pointerup', 'pointercancel', 'lostpointercapture']) {
+      track.addEventListener(type, (event) => {
+        const target = event.target instanceof Element ? event.target : null;
+        trace.push({
+          type: event.type,
+          pointerId: event.pointerId,
+          pointerType: event.pointerType,
+          button: event.button,
+          buttons: event.buttons,
+          clientX: event.clientX,
+          altKey: event.altKey,
+          targetTokenId: target?.closest('[data-phoneme-token-id]')?.getAttribute('data-phoneme-token-id') ?? null,
+          targetTag: target?.tagName ?? null,
+        });
+      }, true);
+    }
+  })()`);
+
   const modifiers = altKey ? 1 : 0;
   await browser.send('Input.dispatchMouseEvent', {
     type: 'mouseMoved',
@@ -175,6 +200,30 @@ async function dragPhonemeTimeline(browser, tokenId, deltaMs, { edge = 'move', a
     clickCount: 1,
     modifiers,
   });
+
+  const diagnostics = await browser.evaluate(`(() => {
+    const token = document.querySelector(${JSON.stringify(tokenSelector)});
+    const track = token?.closest('.sm-phoneme-lane-track');
+    const trace = window.__folioPhonemeDragTrace ?? [];
+    const details = {
+      edge: ${JSON.stringify(edge)},
+      altKey: ${Boolean(altKey)},
+      trace,
+      tokenLeft: token?.style.left ?? null,
+      tokenWidth: token?.style.width ?? null,
+      tokenDragging: token?.classList.contains('is-dragging') ?? false,
+      startValue: document.querySelector('[aria-label="Phoneme start ' + ${JSON.stringify(tokenId)} + '"]')?.value ?? null,
+      endValue: document.querySelector('[aria-label="Phoneme end ' + ${JSON.stringify(tokenId)} + '"]')?.value ?? null,
+      trackPointerCapture: trace.length ? track?.hasPointerCapture(trace.find((entry) => entry.type === 'pointerdown')?.pointerId ?? -1) ?? false : false,
+    };
+    window.__folioLastPhonemeDrag = details;
+    return details;
+  })()`);
+  if (!diagnostics.trace.some((event) => event.type === 'pointerdown') ||
+      !diagnostics.trace.some((event) => event.type === 'pointermove') ||
+      !diagnostics.trace.some((event) => event.type === 'pointerup')) {
+    throw new Error('Native phoneme pointer stream incomplete: ' + JSON.stringify(diagnostics));
+  }
 }
 
 async function readPersistedStateMachineState(browser, stateId) {
