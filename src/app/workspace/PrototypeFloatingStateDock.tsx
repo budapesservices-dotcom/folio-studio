@@ -203,7 +203,7 @@ export function PrototypeFloatingStateDock({
           aria-label={'Select ' + state.name + ', parent canvas ' + dimensions}
           title={dimensions}
           aria-pressed={selected}
-          onClick={() => parentAnchor ? onPathChange(safePath.slice(0, -1)) : onSelectState(state.id)}
+          onClick={() => parentAnchor ? onPathChange(safePath.length > 1 ? safePath[safePath.length - 2] : null) : onSelectState(state.id)}
           onContextMenu={(event) => {
             event.preventDefault();
             openContextMenu(state.id, event.clientX, event.clientY);

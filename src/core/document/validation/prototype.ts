@@ -366,8 +366,8 @@ export function isPrototypeScopeAST(
       while (cursor !== null && !completed.has(cursor)) {
         if (active.has(cursor)) return false;
         active.add(cursor);
-        const parent = statesById[cursor]?.parentStateId;
-        cursor = typeof parent === 'string' ? parent : null;
+        const parentStateId: string | null | undefined = statesById[cursor]?.parentStateId;
+        cursor = typeof parentStateId === 'string' ? parentStateId : null;
       }
       for (const visitedId of active) completed.add(visitedId);
     }

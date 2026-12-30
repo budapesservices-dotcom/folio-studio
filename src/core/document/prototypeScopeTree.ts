@@ -61,8 +61,8 @@ export function getPrototypeStatePath(scope: PrototypeScopeAST, stateId: string 
   while (cursor !== null && Object.hasOwn(scope.states, cursor) && !seen.has(cursor)) {
     seen.add(cursor);
     path.push(cursor);
-    const parent = scope.states[cursor].parentStateId;
-    cursor = typeof parent === 'string' ? parent : null;
+    const parentStateId: string | null | undefined = scope.states[cursor].parentStateId;
+    cursor = typeof parentStateId === 'string' ? parentStateId : null;
   }
   return path.reverse();
 }
