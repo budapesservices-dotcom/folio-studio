@@ -1,3 +1,4 @@
+import { NumericInput } from '../../NumericInput';
 import type { JSX } from 'preact';
 import type { Dispatch, StateUpdater } from 'preact/hooks';
 import {
@@ -136,9 +137,8 @@ export function renderSetLayerTransformEditor({
           <div class="nl-field-grid nl-field-grid-2">
             <label class="nl-field">
               <span>Move X (px)</span>
-              <input
+              <NumericInput
                 class="nl-input nl-tabular"
-                type="number"
                 step={1}
                 data-testid={isPrimaryRow ? 'nl-transform-move-x' : `nl-transform-move-x-${groupId}`}
                 value={visualVals.translateX}
@@ -150,9 +150,8 @@ export function renderSetLayerTransformEditor({
             </label>
             <label class="nl-field">
               <span>Move Y (px)</span>
-              <input
+              <NumericInput
                 class="nl-input nl-tabular"
-                type="number"
                 step={1}
                 data-testid={isPrimaryRow ? 'nl-transform-move-y' : `nl-transform-move-y-${groupId}`}
                 value={visualVals.translateY}
@@ -167,9 +166,8 @@ export function renderSetLayerTransformEditor({
           <div class="nl-field-grid nl-field-grid-2">
             <label class="nl-field">
               <span>Rotate (deg)</span>
-              <input
+              <NumericInput
                 class="nl-input nl-tabular"
-                type="number"
                 step={1}
                 data-testid={isPrimaryRow ? 'nl-transform-rotate' : `nl-transform-rotate-${groupId}`}
                 value={visualVals.rotate}
@@ -181,9 +179,8 @@ export function renderSetLayerTransformEditor({
             </label>
             <label class="nl-field">
               <span>{visualVals.uniformScale ? 'Scale' : 'Scale X'}</span>
-              <input
+              <NumericInput
                 class="nl-input nl-tabular"
-                type="number"
                 step={0.05}
                 data-testid={isPrimaryRow ? 'nl-transform-scale-x' : `nl-transform-scale-x-${groupId}`}
                 value={visualVals.scaleX}
@@ -203,9 +200,8 @@ export function renderSetLayerTransformEditor({
           {!visualVals.uniformScale && (
             <label class="nl-field">
               <span>Scale Y</span>
-              <input
+              <NumericInput
                 class="nl-input nl-tabular"
-                type="number"
                 step={0.05}
                 data-testid={isPrimaryRow ? 'nl-transform-scale-y' : `nl-transform-scale-y-${groupId}`}
                 value={visualVals.scaleY}

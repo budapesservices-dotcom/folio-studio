@@ -1,3 +1,4 @@
+import { NumericInput } from './NumericInput';
 import type { JSX } from 'preact';
 import type {
   AnimatableProperty,
@@ -400,8 +401,7 @@ export function PathStudioTrimTab({
               >
                 Start
               </span>
-              <input
-                type="number"
+              <NumericInput
                 class="ps-num"
                 min={0}
                 max={100}
@@ -445,8 +445,7 @@ export function PathStudioTrimTab({
               >
                 End
               </span>
-              <input
-                type="number"
+              <NumericInput
                 class="ps-num"
                 min={0}
                 max={100}
@@ -490,8 +489,7 @@ export function PathStudioTrimTab({
               >
                 Offset
               </span>
-              <input
-                type="number"
+              <NumericInput
                 class="ps-num"
                 min={-1000}
                 max={1000}
@@ -591,8 +589,7 @@ export function PathStudioTrimTab({
             >
               Step
             </span>
-            <input
-              type="number"
+            <NumericInput
               class="ps-num"
               min={0}
               max={5000}

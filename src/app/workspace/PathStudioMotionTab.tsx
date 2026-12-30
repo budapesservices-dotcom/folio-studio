@@ -1,3 +1,4 @@
+import { NumericInput } from './NumericInput';
 import type { JSX } from 'preact';
 import type {
   AnimatableProperty,
@@ -284,8 +285,7 @@ export function PathStudioMotionTab({
                 >
                   Rot
                 </span>
-                <input
-                  type="number"
+                <NumericInput
                   class="ps-num"
                   step={5}
                   min={-360}
@@ -410,8 +410,7 @@ export function PathStudioMotionTab({
               >
                 Start
               </span>
-              <input
-                type="number"
+              <NumericInput
                 class="ps-num"
                 min={0}
                 max={100}
@@ -457,8 +456,7 @@ export function PathStudioMotionTab({
               >
                 End
               </span>
-              <input
-                type="number"
+              <NumericInput
                 class="ps-num"
                 min={0}
                 max={100}
@@ -504,8 +502,7 @@ export function PathStudioMotionTab({
               >
                 Offset
               </span>
-              <input
-                type="number"
+              <NumericInput
                 class="ps-num"
                 min={-1000}
                 max={1000}
@@ -640,8 +637,7 @@ export function PathStudioMotionTab({
             >
               Step
             </span>
-            <input
-              type="number"
+            <NumericInput
               class="ps-num"
               min={0}
               max={5000}

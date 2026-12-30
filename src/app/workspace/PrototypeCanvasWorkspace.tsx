@@ -1,3 +1,4 @@
+import { NumericInput } from './NumericInput';
 import { createPortal, lazy, Suspense } from 'preact/compat';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'preact/hooks';
 import type {
@@ -1388,7 +1389,7 @@ export function PrototypeCanvasWorkspace({
                 {scope.followActiveTarget.widthMode === 'fixed' && (
                   <label class="prototype-field">
                     <span>Fixed width (optional)</span>
-                    <input type="number" min="0.1" max="100000" value={scope.followActiveTarget.fixedWidth ?? ''} onChange={(event) => patchFollowConfig({ fixedWidth: event.currentTarget.value === '' ? undefined : Number(event.currentTarget.value) })} />
+                    <NumericInput min="0.1" max="100000" value={scope.followActiveTarget.fixedWidth ?? ''} onChange={(event) => patchFollowConfig({ fixedWidth: event.currentTarget.value === '' ? undefined : Number(event.currentTarget.value) })} />
                   </label>
                 )}
                 <label class="prototype-field">
@@ -1400,16 +1401,16 @@ export function PrototypeCanvasWorkspace({
                 {scope.followActiveTarget.heightMode === 'fixed' && (
                   <label class="prototype-field">
                     <span>Fixed height (optional)</span>
-                    <input type="number" min="0.1" max="100000" value={scope.followActiveTarget.fixedHeight ?? ''} onChange={(event) => patchFollowConfig({ fixedHeight: event.currentTarget.value === '' ? undefined : Number(event.currentTarget.value) })} />
+                    <NumericInput min="0.1" max="100000" value={scope.followActiveTarget.fixedHeight ?? ''} onChange={(event) => patchFollowConfig({ fixedHeight: event.currentTarget.value === '' ? undefined : Number(event.currentTarget.value) })} />
                   </label>
                 )}
                 <label class="prototype-field">
                   <span>Offset X</span>
-                  <input data-testid="prototype-follow-offset-x" type="number" value={scope.followActiveTarget.offsetX ?? 0} onChange={(event) => patchFollowConfig({ offsetX: Number(event.currentTarget.value) })} />
+                  <NumericInput data-testid="prototype-follow-offset-x" value={scope.followActiveTarget.offsetX ?? 0} onChange={(event) => patchFollowConfig({ offsetX: Number(event.currentTarget.value) })} />
                 </label>
                 <label class="prototype-field">
                   <span>Offset Y</span>
-                  <input data-testid="prototype-follow-offset-y" type="number" value={scope.followActiveTarget.offsetY ?? 0} onChange={(event) => patchFollowConfig({ offsetY: Number(event.currentTarget.value) })} />
+                  <NumericInput data-testid="prototype-follow-offset-y" value={scope.followActiveTarget.offsetY ?? 0} onChange={(event) => patchFollowConfig({ offsetY: Number(event.currentTarget.value) })} />
                 </label>
               </div>
               <label class="prototype-check-field">
@@ -1483,11 +1484,11 @@ export function PrototypeCanvasWorkspace({
           <div class="prototype-fields-grid">
             <label class="prototype-field">
               <span>Card X</span>
-              <input type="number" value={activeState.graphPosition.x} onChange={(event) => updateGraphPosition('x', event.currentTarget.value)} />
+              <NumericInput value={activeState.graphPosition.x} onChange={(event) => updateGraphPosition('x', event.currentTarget.value)} />
             </label>
             <label class="prototype-field">
               <span>Card Y</span>
-              <input type="number" value={activeState.graphPosition.y} onChange={(event) => updateGraphPosition('y', event.currentTarget.value)} />
+              <NumericInput value={activeState.graphPosition.y} onChange={(event) => updateGraphPosition('y', event.currentTarget.value)} />
             </label>
           </div>
 
@@ -1518,8 +1519,7 @@ export function PrototypeCanvasWorkspace({
                 {(['x', 'y', 'width', 'height'] as const).map((property) => (
                   <label class="prototype-field" key={property}>
                     <span>{property.toUpperCase()}</span>
-                    <input
-                      type="number"
+                    <NumericInput
                       value={typeof selectedOverride[property] === 'number'
                         ? selectedOverride[property] as number
                         : selectedNode[property]}
@@ -1532,9 +1532,8 @@ export function PrototypeCanvasWorkspace({
               <div class="prototype-fields-grid" data-testid="prototype-artboard-visual-properties">
                 <label class="prototype-field">
                   <span>Rotation (°)</span>
-                  <input
+                  <NumericInput
                     data-testid="prototype-override-rotation"
-                    type="number"
                     step="1"
                     value={typeof selectedOverride.rotation === 'number' ? selectedOverride.rotation : selectedNode.rotation}
                     onChange={(event) => saveNumericOverride('rotation', Number(event.currentTarget.value))}
@@ -1542,9 +1541,8 @@ export function PrototypeCanvasWorkspace({
                 </label>
                 <label class="prototype-field">
                   <span>Opacity (0–1)</span>
-                  <input
+                  <NumericInput
                     data-testid="prototype-override-opacity"
-                    type="number"
                     min="0"
                     max="1"
                     step="0.05"
@@ -1645,8 +1643,7 @@ export function PrototypeCanvasWorkspace({
               <div class="prototype-scroll-range-fields">
                 <label class="prototype-field">
                   <span>Start progress</span>
-                  <input
-                    type="number"
+                  <NumericInput
                     min="0"
                     max="1"
                     step="0.01"
@@ -1656,8 +1653,7 @@ export function PrototypeCanvasWorkspace({
                 </label>
                 <label class="prototype-field">
                   <span>End progress</span>
-                  <input
-                    type="number"
+                  <NumericInput
                     min="0"
                     max="1"
                     step="0.01"
@@ -1741,8 +1737,7 @@ export function PrototypeCanvasWorkspace({
           )}
           <label class="prototype-field">
             <span>Transition duration (ms)</span>
-            <input
-              type="number"
+            <NumericInput
               min="0"
               max="10000"
               value={selectedEdge.motion.durationMs}
