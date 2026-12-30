@@ -65,6 +65,8 @@ export default function PrototypeStateGraph({
   viewportRef.current = { viewport, sharedCamera };
   const [connectionSourceId, setConnectionSourceId] = useState<string | null>(null);
   const [connectionPointer, setConnectionPointer] = useState<{ x: number; y: number } | null>(null);
+  const [searchQuery, setSearchQuery] = useState('');
+  const [mapFilter, setMapFilter] = useState<'all' | 'branch' | 'interactive'>('all');
 
   const [sharedGraphLeftInset, setSharedGraphLeftInset] = useState(0);
   const [sharedGraphRightInset, setSharedGraphRightInset] = useState(0);
@@ -169,6 +171,31 @@ export default function PrototypeStateGraph({
     ),
     [scope.states],
   );
+  const mapSearchEnabled = states.length > 20;
+  const normalizedSearchQuery = searchQuery.trim().toLocaleLowerCase();
+  const interactiveStateIds = useMemo(() => {
+    const result = new Set<string>();
+    for (const edge of Object.values(scope.transitions)) {
+      result.add(edge.sourceStateId);
+      if (edge.targetStateId) result.add(edge.targetStateId);
+      if (edge.action.type === 'setState') result.add(edge.action.targetStateId);
+      if (edge.action.type === 'toggleState') {
+        result.add(edge.action.stateAId);
+        result.add(edge.action.stateBId);
+      }
+    }
+    return result;
+  }, [scope.transitions]);
+  const matchingStateIds = useMemo(() => new Set(states
+    .filter((state) => {
+      const matchesName = !normalizedSearchQuery || state.name.toLocaleLowerCase().includes(normalizedSearchQuery);
+      const matchesFilter = mapFilter === 'all'
+        || (mapFilter === 'branch' && state.parentStateId !== null)
+        || (mapFilter === 'interactive' && interactiveStateIds.has(state.id));
+      return matchesName && matchesFilter;
+    })
+    .map((state) => state.id)), [states, normalizedSearchQuery, mapFilter, interactiveStateIds]);
+
   const minX = Math.min(0, ...states.map((state) => state.graphPosition.x));
   const minY = Math.min(0, ...states.map((state) => state.graphPosition.y));
   // Connector circles extend 7px outside each state card. Reserve a small
@@ -501,6 +528,22 @@ export default function PrototypeStateGraph({
     <div class={`prototype-graph-shell${sharedCamera ? ' is-shared-camera' : ''}`} data-testid="prototype-state-graph">
       <div class="prototype-graph-tools">
         <span>State graph · drag a connector to another state</span>
+        {mapSearchEnabled && (
+          <div class="prototype-graph-filters">
+            <input type="search" data-testid="prototype-graph-search"
+              aria-label="Search prototype states" placeholder="Cari state…"
+              value={searchQuery}
+              onInput={(event) => setSearchQuery(event.currentTarget.value)} />
+            <select data-testid="prototype-graph-filter" aria-label="Filter prototype states"
+              value={mapFilter}
+              onChange={(event) => setMapFilter(event.currentTarget.value as typeof mapFilter)}>
+              <option value="all">Semua state</option>
+              <option value="branch">State cabang</option>
+              <option value="interactive">State interaktif</option>
+            </select>
+            <span>{matchingStateIds.size}/{states.length}</span>
+          </div>
+        )}
         <div>
           <button type="button" aria-label="Zoom out prototype graph" onClick={() => adjustZoom(0.9)}>−</button>
           <span>{Math.round(viewport.zoom * 100)}%</span>
@@ -557,7 +600,7 @@ export default function PrototypeStateGraph({
               <g key={edge.id} class="prototype-graph-edge-group">
                 <path
                   d={d}
-                  class={`prototype-graph-edge ${selectedEdgeId === edge.id ? 'is-selected' : ''} ${selectedStateId === edge.sourceStateId || selectedStateId === edge.targetStateId ? 'is-related' : ''}`}
+                  class={`prototype-graph-edge ${selectedEdgeId === edge.id ? 'is-selected' : ''} ${selectedStateId === edge.sourceStateId || selectedStateId === edge.targetStateId ? 'is-related' : ''} ${mapSearchEnabled && !matchingStateIds.has(edge.sourceStateId) && !(edge.targetStateId && matchingStateIds.has(edge.targetStateId)) ? 'is-search-hidden' : ''}`}
                   markerEnd="url(#prototype-edge-arrow)"
                   data-testid="prototype-graph-edge-visual"
                   data-edge-visual-id={edge.id}
@@ -572,7 +615,7 @@ export default function PrototypeStateGraph({
             <button
               key={edge.id}
               type="button"
-              class={`prototype-graph-edge-inspector-trigger${selectedEdgeId === edge.id ? ' is-selected' : ''}`}
+              class={`prototype-graph-edge-inspector-trigger${selectedEdgeId === edge.id ? ' is-selected' : ''}${mapSearchEnabled && !matchingStateIds.has(edge.sourceStateId) && !(edge.targetStateId && matchingStateIds.has(edge.targetStateId)) ? ' is-search-hidden' : ''}`}
               data-edge-id={edge.id}
               data-testid={`prototype-graph-edge-inspector-${edge.id}`}
               aria-label={`Open settings for transition ${edge.id}`}
@@ -595,7 +638,7 @@ export default function PrototypeStateGraph({
             return (
               <div
                 key={state.id}
-                class={`prototype-graph-state prototype-state-card ${selectedStateId === state.id ? 'is-selected' : ''}`}
+                class={`prototype-graph-state prototype-state-card ${selectedStateId === state.id ? 'is-selected' : ''} ${mapSearchEnabled && !matchingStateIds.has(state.id) ? 'is-search-hidden' : ''}`}
                 data-prototype-state-id={state.id}
                 data-state-id={state.id}
                 data-testid="prototype-state-card"

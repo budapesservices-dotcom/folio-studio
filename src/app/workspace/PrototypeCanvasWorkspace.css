@@ -882,3 +882,5 @@
     transition-duration: 0ms !important;
   }
 }
+
+.prototype-graph-filters{display:flex;align-items:center;gap:6px;min-width:0}.prototype-graph-filters input,.prototype-graph-filters select{min-height:24px;max-width:150px;padding:3px 7px;border:1px solid var(--panel-border,rgba(255,255,255,.14));border-radius:5px;background:rgba(15,19,28,.82);color:inherit;font-size:10px}.prototype-graph-filters span{white-space:nowrap;font-variant-numeric:tabular-nums}.prototype-graph-state.is-search-hidden,.prototype-graph-edge-inspector-trigger.is-search-hidden{opacity:0!important;pointer-events:none!important}.prototype-graph-edge.is-search-hidden{opacity:0!important}
