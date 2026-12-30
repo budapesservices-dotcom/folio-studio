@@ -1187,17 +1187,17 @@ describe('Prototype Canvas Phase 2 — real Chromium end-to-end', () => {
         'double-click trigger update to reach the selected Prototype edge',
       );
       await browser.evaluate(`(() => {
-        const duration = document.querySelector('[data-testid=prototype-edge-inspector] input[type=number]');
+        const duration = document.querySelector('[data-testid=prototype-edge-inspector] input[role=spinbutton]');
         if (!duration) throw new Error('Prototype edge motion control is missing.');
         const setValue = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')?.set;
-        if (!setValue) throw new Error('Native number-input value setter is unavailable.');
+        if (!setValue) throw new Error('Native numeric-input value setter is unavailable.');
         setValue.call(duration, '640');
         duration.dispatchEvent(new Event('input', { bubbles: true }));
         duration.dispatchEvent(new Event('change', { bubbles: true }));
       })()`);
       await waitFor(
         browser,
-        'document.querySelector("[data-testid=prototype-edge-trigger-type]")?.value === "doubleClick" && document.querySelector("[data-testid=prototype-edge-inspector] input[type=number]")?.value === "640"',
+        'document.querySelector("[data-testid=prototype-edge-trigger-type]")?.value === "doubleClick" && document.querySelector("[data-testid=prototype-edge-inspector] input[role=spinbutton]")?.value === "640"',
         'trigger and motion updates to reach the selected Prototype edge',
       );
 
