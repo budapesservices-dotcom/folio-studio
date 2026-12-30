@@ -19,6 +19,7 @@ interface PrototypeStateGraphProps {
   onMoveState: (stateId: string, position: { x: number; y: number }) => void;
   onConnect: (sourceStateId: string, targetStateId: string) => void;
   onClose: () => void;
+  onAutoLayout: () => void;
   sharedCamera?: boolean;
 }
 
@@ -36,6 +37,7 @@ export default function PrototypeStateGraph({
   onMoveState,
   onConnect,
   onClose,
+  onAutoLayout,
   sharedCamera = false,
 }: PrototypeStateGraphProps) {
   const stageRef = useRef<HTMLDivElement | null>(null);
@@ -502,6 +504,9 @@ export default function PrototypeStateGraph({
           <span>{Math.round(viewport.zoom * 100)}%</span>
           <button type="button" aria-label="Zoom in prototype graph" onClick={() => adjustZoom(1.1)}>+</button>
           <button type="button" onClick={() => onViewportChange({ x: 24, y: 24, zoom: 1 })}>Fit</button>
+          <button type="button" data-testid="prototype-graph-auto-layout" onClick={onAutoLayout}>
+            Rapikan Peta
+          </button>
           <button
             type="button"
             class="prototype-graph-return-to-dock"
