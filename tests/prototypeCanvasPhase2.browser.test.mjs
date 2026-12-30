@@ -500,10 +500,10 @@ describe('Prototype Canvas Phase 2 — real Chromium end-to-end', () => {
       await browser.click('[data-testid="prototype-canvas-workspace-checkbox"]');
       await waitFor(browser, '!!document.querySelector("[data-testid=prototype-dock-add]")', 'Prototype Dock plus actions');
       await waitFor(browser, '!!document.querySelector("[data-testid=prototype-dock-map]")', 'direct Dock Map handle');
-      const mapHandleEvidence = await browser.evaluate(`() => {
+      const mapHandleEvidence = await browser.evaluate(`(() => {
         const button = document.querySelector('[data-testid="prototype-dock-map"]');
         return { exists: Boolean(button), disabled: button?.disabled ?? true, label: button?.getAttribute('aria-label') ?? null };
-      }`);
+      })()`);
       expect(mapHandleEvidence).toEqual({
         exists: true,
         disabled: false,
