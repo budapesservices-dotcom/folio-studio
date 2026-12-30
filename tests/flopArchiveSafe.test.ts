@@ -108,7 +108,7 @@ describe('FOLIO Safe Archive — ZIP header and allowlist enforcement', () => {
   it('exports a v3 archive and validates project, asset, and license evidence before returning a project', async () => {
     const fixture = await makeArchive();
     const imported = await parseFlopZipArchive(fixture.bytes);
-    expect(FLOP_ARCHIVE_CONTAINER_VERSION).toBe(2);
+    expect(FLOP_ARCHIVE_CONTAINER_VERSION).toBe(3);
     expect(imported.metadata.id).toBe(fixture.project.metadata.id);
     expect(imported.assets[0].sha256).toBe(fixture.assetHash);
     expect(imported.assets[0].source).toMatch(/^data:image\/png;base64,/);
