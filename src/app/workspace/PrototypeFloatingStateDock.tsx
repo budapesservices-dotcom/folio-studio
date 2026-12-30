@@ -128,9 +128,14 @@ export function PrototypeFloatingStateDock({
   const naturalDockWidth = Math.min(980, Math.max(190,
     56 + Math.min(5, visibleCardCount) * 98 + (visibleCardCount > 5 ? 24 : 0),
   ));
+  // The Dock is portaled to app-shell, not constrained to the artboard's width.
+  // Keep enough room for its visible cards and action controls, then cap at viewport width.
+  const availableDockWidth = Math.max(190, window.innerWidth - 24);
   const dockPositionStyle = layout ? {
     left: layout.centerX + 'px',
-    width: (expanded ? Math.min(layout.width, naturalDockWidth) : Math.min(360, Math.max(190, layout.width))) + 'px',
+    width: (expanded
+      ? Math.min(availableDockWidth, naturalDockWidth)
+      : Math.min(360, Math.max(190, layout.width))) + 'px',
   } : undefined;
   // Quick-add follows the selected card only when it belongs to the current
   // dock level; otherwise it branches from the breadcrumb's parent anchor.
@@ -200,6 +205,20 @@ export function PrototypeFloatingStateDock({
           data-testid={'prototype-dock-state-card-' + state.id}
           data-dock-testid={'prototype-dock-state-' + state.id}
           data-state-id={state.id}
+          onPointerEnter={(event) => {
+            // If this is the partially visible final card, reveal its settings control
+            // inside the horizontal Dock viewport before the user tries to activate it.
+            const cardWrap = (event.currentTarget as HTMLButtonElement).parentElement;
+            const scroller = cardWrap?.closest('.prototype-dock-cards') as HTMLDivElement | null;
+            const settings = cardWrap?.querySelector('.prototype-dock-card-settings') as HTMLButtonElement | null;
+            if (!scroller || !settings || getComputedStyle(settings).display === 'none') return;
+            const viewportRect = scroller.getBoundingClientRect();
+            const settingsRect = settings.getBoundingClientRect();
+            const rightOverflow = settingsRect.right - viewportRect.right + 8;
+            const leftOverflow = viewportRect.left - settingsRect.left + 8;
+            if (rightOverflow > 0) scroller.scrollLeft += rightOverflow;
+            else if (leftOverflow > 0) scroller.scrollLeft -= leftOverflow;
+          }}
           aria-label={'Select ' + state.name + ', parent canvas ' + dimensions}
           title={dimensions}
           aria-pressed={selected}
