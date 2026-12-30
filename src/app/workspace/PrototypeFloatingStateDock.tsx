@@ -33,6 +33,7 @@ interface PrototypeFloatingStateDockProps {
   onCreateBranch: (sourceStateId: string, trigger: PrototypeDockCreateTrigger) => void;
   onDuplicateState: (stateId: string) => void;
   onSetInitialState: (stateId: string) => void;
+  onSnapshotAccess: (stateId: string) => void;
   onDeleteState: (stateId: string) => void;
   onDeleteBranch: (stateId: string) => void;
   onReparentState: (stateId: string, parentStateId: string | null) => void;
@@ -70,6 +71,7 @@ export function PrototypeFloatingStateDock({
   onCreateBranch,
   onDuplicateState,
   onSetInitialState,
+  onSnapshotAccess,
   onDeleteState,
   onDeleteBranch,
   onReparentState,
@@ -210,6 +212,8 @@ export function PrototypeFloatingStateDock({
           aria-label={'Select ' + state.name + ', parent canvas ' + dimensions}
           title={dimensions}
           aria-pressed={selected}
+          onMouseEnter={() => onSnapshotAccess(state.id)}
+          onFocus={() => onSnapshotAccess(state.id)}
           onClick={() => parentAnchor ? onPathChange(safePath.length > 1 ? safePath[safePath.length - 2] : null) : onSelectState(state.id)}
           onContextMenu={(event) => {
             event.preventDefault();
@@ -412,7 +416,6 @@ export function PrototypeFloatingStateDock({
               onDeleteBranch(contextMenuState.id);
             }}>Hapus Cabang ({getPrototypeStateSubtreeIds(scope, contextMenuState.id).length})</button>
           {contextMenuHasLogic && <button type="button" role="menuitem" onClick={() => { setContextStateId(null); onOpenCustomLogic(contextMenuState.id); }}>Buka X-Ray Logic</button>}
-          <button type="button" role="menuitem" disabled={states.length <= 1} onClick={() => { setContextStateId(null); onDeleteState(contextMenuState.id); }}>Hapus</button>
         </div>
       )}
     </>

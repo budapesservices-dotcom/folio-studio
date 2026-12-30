@@ -597,6 +597,7 @@ export default function PrototypeStateGraph({
                 data-testid="prototype-state-card"
                 style={{ left: point.x, top: point.y, width: CARD_WIDTH, height: CARD_HEIGHT }}
                 onClick={() => onSelectState(state.id)}
+                onDblClick={() => { onSelectState(state.id); onClose(); }}
               >
                 <button
                   type="button"
@@ -611,6 +612,11 @@ export default function PrototypeStateGraph({
                 <div class="prototype-graph-state-meta">
                   <span>{state.layer}</span>
                   <span>{Object.keys(state.propertyOverrides).length} overrides</span>
+                  <button type="button" class="prototype-graph-state-edit"
+                    aria-label={`Edit ${state.name} on the active canvas`}
+                    onClick={(event) => { event.stopPropagation(); onSelectState(state.id); onClose(); }}>
+                    Edit
+                  </button>
                 </div>
                 <button
                   type="button"

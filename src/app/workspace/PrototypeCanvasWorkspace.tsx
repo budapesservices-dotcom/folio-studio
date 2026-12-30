@@ -1038,6 +1038,28 @@ export function PrototypeCanvasWorkspace({
     }, 'Move prototype state card');
   };
 
+  const autoLayoutPrototypeGraph = useCallback(() => {
+    if (!scope) return;
+    const positions = layoutPrototypeStateTree(scope);
+    const updates = Object.entries(positions).filter(([stateId, position]) => {
+      const current = scope.states[stateId]?.graphPosition;
+      return current && (current.x !== position.x || current.y !== position.y);
+    });
+    if (updates.length === 0) return;
+    const projectId = commandClient.getProjectSnapshot?.().metadata.id;
+    if (!projectId) return;
+    const transactionId = createId();
+    const target = { kind: 'project' as const, projectId };
+    const commands = updates.map(([stateId, position]) => commandClient.createEnvelope(
+      'prototype.scope.update',
+      target,
+      { scopeId, scopeKind, ownerId, mutation: { type: 'graph.position', stateId, position } },
+      'Arrange Prototype State Map',
+      transactionId,
+    ));
+    commandClient.executeTransaction(commands);
+  }, [commandClient, ownerId, scope, scopeId, scopeKind]);
+
   const updateGraphPosition = (axis: 'x' | 'y', raw: string) => {
     if (!activeState || !/^-?\d{1,6}(?:\.\d{1,3})?$/.test(raw)) return;
     const value = Number(raw);
@@ -1048,7 +1070,7 @@ export function PrototypeCanvasWorkspace({
   return (
     <div
       ref={panelRef}
-      class={'prototype-canvas-panel prototype-canvas-overlay' + (dockInteractionDisabled ? ' is-source-interacting' : '') + (uiMemory.inspectorOpen && activeState && !selectedEdge ? ' has-state-inspector' : '')}
+      class={'prototype-canvas-panel prototype-canvas-overlay' + (dockInteractionDisabled ? ' is-source-interacting' : '') + (showFlowGraph ? ' is-map-open' : '') + (uiMemory.inspectorOpen && activeState && !selectedEdge ? ' has-state-inspector' : '')}
       data-testid="prototype-canvas-panel"
       data-scope-id={scopeId}
       aria-label="Prototype Canvas"
@@ -1078,6 +1100,7 @@ export function PrototypeCanvasWorkspace({
               if (state) saveGraphPosition(state, position);
             }}
             onConnect={createTransition}
+            onAutoLayout={autoLayoutPrototypeGraph}
             onClose={() => {
               setShowFlowGraph(false);
               onUiMemoryChange({ inspectorOpen: false, selectedEdgeId: null });

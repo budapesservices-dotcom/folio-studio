@@ -3,6 +3,45 @@ import type { FolioDocument, PrototypeStateDef } from '../../core/document/types
 export const PROTOTYPE_DOCK_FRAME = Object.freeze({ width: 88, height: 56, padding: 4 });
 export type PrototypeDockSnapshotMode = 'normal' | 'tall-page' | 'wide-thin-strip';
 
+export interface PrototypeDockSnapshotCacheRecord {
+  cacheKey: string;
+  dataUrl: string | null;
+  artboardDataUrl?: string | null;
+  mode: PrototypeDockSnapshotMode;
+}
+export const PROTOTYPE_DOCK_SNAPSHOT_CACHE_MAX_ENTRIES = 24;
+export const PROTOTYPE_DOCK_SNAPSHOT_CACHE_MAX_BYTES = 8 * 1024 * 1024;
+
+function snapshotStringBytes(value: string | null | undefined): number {
+  if (!value) return 0;
+  try {
+    return new TextEncoder().encode(value).byteLength;
+  } catch {
+    return value.length * 2;
+  }
+}
+export function estimatePrototypeDockSnapshotBytes(record: PrototypeDockSnapshotCacheRecord): number {
+  return snapshotStringBytes(record.dataUrl) + snapshotStringBytes(record.artboardDataUrl);
+}
+
+/** Object insertion order is the LRU order: oldest first, most recently captured/accessed last. */
+export function trimPrototypeDockSnapshotCache<T extends PrototypeDockSnapshotCacheRecord>(
+  records: Readonly<Record<string, T>>,
+  limits: { maxEntries?: number; maxBytes?: number } = {},
+): Record<string, T> {
+  const maxEntries = Math.max(1, Math.floor(limits.maxEntries ?? PROTOTYPE_DOCK_SNAPSHOT_CACHE_MAX_ENTRIES));
+  const maxBytes = Math.max(1024, Math.floor(limits.maxBytes ?? PROTOTYPE_DOCK_SNAPSHOT_CACHE_MAX_BYTES));
+  const entries = Object.entries(records);
+  let bytes = entries.reduce((sum, [, record]) => sum + estimatePrototypeDockSnapshotBytes(record), 0);
+  while (entries.length > maxEntries || bytes > maxBytes) {
+    const removed = entries.shift();
+    if (!removed) break;
+    bytes -= estimatePrototypeDockSnapshotBytes(removed[1]);
+  }
+  return Object.fromEntries(entries);
+}
+
+
 export interface PrototypeDockSnapshotGeometry {
   mode: PrototypeDockSnapshotMode;
   viewBox: { x: number; y: number; width: number; height: number };
