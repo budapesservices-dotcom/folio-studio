@@ -1,6 +1,7 @@
 import { getEffectiveLayerStates, getLayerDescendantIds, moveLayer, type EffectiveLayerState } from '../../core/document/layers';
 import { classifyNodeListChange } from '../../core/document/nodeChanges';
 import { isTransparentColor } from '../../core/document/styling';
+import { getInlineTextEditHeight } from './inlineTextEditing';
 import type { DesignNode, FolioDocument, TextNode, VectorAnchorPoint } from '../../core/document/types';
 import {
   isCanvasToolId,
@@ -578,10 +579,15 @@ export function evaluateToolOperation(
         return { status: 'rejected', code: 'LOCKED_TARGET', reason: `Text node "${nodeId}" is locked.` };
       }
       const normalizedText = text.length > 0 ? text : 'Text';
-      if (existing.text === normalizedText) {
-        return { status: 'no-op', code: 'NO_CHANGES', reason: 'Inline text content did not change.' };
+      const expandedHeight = getInlineTextEditHeight(existing, normalizedText);
+      const resolvedNode: TextNode = {
+        ...existing,
+        text: normalizedText,
+        height: expandedHeight,
+      };
+      if (existing.text === normalizedText && existing.height === expandedHeight) {
+        return { status: 'no-op', code: 'NO_CHANGES', reason: 'Inline text content and bounds did not change.' };
       }
-      const resolvedNode: TextNode = { ...existing, text: normalizedText };
       return {
         status: 'ready',
         operation: sealValidatedOperation(operation, {
