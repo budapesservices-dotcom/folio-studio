@@ -1,25 +1,22 @@
 import { describe, expect, it, vi } from 'vitest';
 import { NumericInput } from '../src/app/workspace/NumericInput';
 
-interface InputVNode {
-  readonly type: unknown;
-  readonly props: Record<string, unknown>;
+interface MockInputElement {
+  type: string;
+  inputMode: string;
+  value: string;
 }
 
 interface MockInputEvent {
-  currentTarget: {
-    value: string;
-    dataset: Record<string, string | undefined>;
-  };
+  currentTarget: MockInputElement;
   preventDefault: ReturnType<typeof vi.fn>;
   defaultPrevented: boolean;
 }
 
-interface MockInputElement {
-  type: string;
-  inputMode: string;
-  dataset: Record<string, string>;
-  value: string;
+interface InputVNode {
+  readonly type: unknown;
+  readonly props: Record<string, unknown>;
+  readonly ref?: (element: MockInputElement | null) => void;
 }
 
 function getInput(tree: unknown): InputVNode {
@@ -28,9 +25,14 @@ function getInput(tree: unknown): InputVNode {
   return vnode;
 }
 
-function dispatch(handler: unknown, value: string): MockInputEvent {
+function createInput(value = '0'): MockInputElement {
+  return { type: 'number', inputMode: '', value };
+}
+
+function dispatch(handler: unknown, currentTarget: MockInputElement, value: string): MockInputEvent {
+  currentTarget.value = value;
   const event: MockInputEvent = {
-    currentTarget: { value, dataset: {} },
+    currentTarget,
     preventDefault: vi.fn(),
     defaultPrevented: false,
   };
@@ -39,7 +41,7 @@ function dispatch(handler: unknown, value: string): MockInputEvent {
 }
 
 describe('NumericInput decimal editing', () => {
-  it('keeps legacy number-field metadata and switches the mounted DOM control to text', () => {
+  it('switches the mounted control to text and restores an unfinished decimal draft after rerender', () => {
     const tree = NumericInput({ value: 0, min: 0, max: 1, step: 'any' });
     const input = getInput(tree);
     expect(input.props.type).toBe('number');
@@ -48,39 +50,38 @@ describe('NumericInput decimal editing', () => {
     expect(input.props.max).toBe(1);
     expect(input.props.inputMode).toBe('decimal');
 
-    const element: MockInputElement = {
-      type: 'number',
-      inputMode: '',
-      dataset: { folioNumericEditing: 'true', folioNumericDraft: '0.' },
-      value: '0',
-    };
-    const ref = (input as unknown as { ref?: (element: MockInputElement) => void }).ref;
-    expect(typeof ref).toBe('function');
-    ref?.(element);
+    const element = createInput();
+    expect(typeof input.ref).toBe('function');
+    input.ref?.(element);
     expect(element.type).toBe('text');
     expect(element.inputMode).toBe('decimal');
+
+    dispatch(input.props.onInput, element, '0.');
+    element.value = '0'; // Simulate a controlled rerender from the last committed number.
+    input.ref?.(element);
     expect(element.value).toBe('0.');
   });
 
   it('does not dispatch incomplete "." or "0." drafts but accepts 0.5', () => {
     const onInput = vi.fn();
     const input = getInput(NumericInput({ value: 0, onInput }));
-    const dot = dispatch(input.props.onInput, '.');
-    const partial = dispatch(input.props.onInput, '0.');
+    const element = createInput();
+    dispatch(input.props.onInput, element, '.');
+    dispatch(input.props.onInput, element, '0.');
     expect(onInput).not.toHaveBeenCalled();
-    expect(dot.currentTarget.dataset.folioNumericDraft).toBe('.');
-    expect(partial.currentTarget.dataset.folioNumericDraft).toBe('0.');
+    expect(element.value).toBe('0.');
 
-    const complete = dispatch(input.props.onInput, '0.5');
+    const complete = dispatch(input.props.onInput, element, '0.5');
     expect(onInput).toHaveBeenCalledTimes(1);
     expect(onInput.mock.calls[0][0]).toBe(complete);
-    expect(complete.currentTarget.dataset.folioNumericLastDispatched).toBe('0.5');
+    expect(element.value).toBe('0.5');
   });
 
   it('accepts leading-dot decimals and preserves the onChange callback contract', () => {
     const onChange = vi.fn();
     const input = getInput(NumericInput({ value: 0, onChange, min: 0, max: 1 }));
-    const event = dispatch(input.props.onInput, '.25');
+    const element = createInput();
+    const event = dispatch(input.props.onInput, element, '.25');
     expect(onChange).toHaveBeenCalledTimes(1);
     expect(onChange.mock.calls[0][0]).toBe(event);
   });
@@ -88,16 +89,23 @@ describe('NumericInput decimal editing', () => {
   it('restores the last committed value if an unfinished dot is blurred', () => {
     const onInput = vi.fn();
     const input = getInput(NumericInput({ value: 12, onInput }));
-    const inputEvent = dispatch(input.props.onInput, '.');
+    const element = createInput('12');
+    dispatch(input.props.onInput, element, '.');
     const blurEvent = {
-      currentTarget: {
-        value: '.',
-        dataset: inputEvent.currentTarget.dataset,
-      },
+      currentTarget: element,
     };
     (input.props.onBlur as (event: typeof blurEvent) => void)(blurEvent);
-    expect(blurEvent.currentTarget.value).toBe('12');
+    expect(element.value).toBe('12');
     expect(onInput).not.toHaveBeenCalled();
-    expect(blurEvent.currentTarget.dataset.folioNumericEditing).toBeUndefined();
+  });
+
+  it('dispatches an empty value so legacy form handlers can clear it to null', () => {
+    const onInput = vi.fn();
+    const input = getInput(NumericInput({ value: 2, onInput }));
+    const element = createInput('2');
+    const event = dispatch(input.props.onInput, element, '');
+    expect(onInput).toHaveBeenCalledTimes(1);
+    expect(onInput.mock.calls[0][0]).toBe(event);
+    expect(element.value).toBe('');
   });
 });

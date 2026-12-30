@@ -116,6 +116,14 @@ export function NumericInput(props: NumericInputProps) {
     state.editing = true;
     state.draft = raw;
 
+    // Clearing a field is a meaningful edit too. Forward it immediately so
+    // existing forms can map an empty string to null just like the old input.
+    if (raw === '') {
+      state.lastDispatched = '';
+      dispatchValue(event);
+      return;
+    }
+
     if (!isLiveNumericDraft(raw)) return;
     const parsed = Number(raw.trim());
     if (!Number.isFinite(parsed)) return;
