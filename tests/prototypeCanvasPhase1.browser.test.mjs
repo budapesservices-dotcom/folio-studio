@@ -348,57 +348,59 @@ async function waitForStableArtboardCenter(browser, workspace, snapshot, descrip
 
 async function readPrototypeOverlayEvidence(browser, workspace) {
   const windowId = workspace === 'main' ? 'main-canvas' : 'component-canvas';
-  const portalSelector = '.prototype-canvas-toggle-portal[data-window-id="' + windowId + '"]';
-  return browser.evaluate(`(() => {
-    const portal = document.querySelector(${JSON.stringify(portalSelector)});
-    const toggle = portal?.querySelector('[data-testid="prototype-canvas-toggle"]');
-    const overlayHost = document.querySelector('.prototype-canvas-overlay-host');
-    const panel = document.querySelector('[data-testid="prototype-canvas-panel"]');
-    const appShell = document.querySelector('.app-shell');
-    const sourceWindow = document.querySelector(${JSON.stringify('[data-window-id="' + windowId + '"]')});
-    const portalHost = portal?.parentElement;
-    const toggleRect = toggle?.getBoundingClientRect();
-    const hit = toggleRect
-      ? document.elementFromPoint(toggleRect.left + toggleRect.width / 2, toggleRect.top + toggleRect.height / 2)
-      : null;
-    const portalStyle = portal ? getComputedStyle(portal) : null;
-    const overlayStyle = overlayHost ? getComputedStyle(overlayHost) : null;
-    const panelStyle = panel ? getComputedStyle(panel) : null;
-    return {
-      portalFound: Boolean(portal),
-      portalHostAllowed: Boolean(portalHost && (portalHost === document.body || portalHost === document.fullscreenElement)),
-      portalPosition: portalStyle?.position ?? null,
-      portalZIndex: Number.parseInt(portalStyle?.zIndex ?? '0', 10),
-      portalPointerEvents: portalStyle?.pointerEvents ?? null,
-      toggleFound: Boolean(toggle),
-      toggleInViewport: Boolean(toggleRect && toggleRect.width > 0 && toggleRect.height > 0
-        && toggleRect.left >= 0 && toggleRect.top >= 0
-        && toggleRect.right <= window.innerWidth && toggleRect.bottom <= window.innerHeight),
-      hitInsidePortal: Boolean(hit && portal?.contains(hit)),
-      overlayHostFound: Boolean(overlayHost),
-      overlayHostParentIsAppShell: Boolean(overlayHost && overlayHost.parentElement === appShell),
-      overlayHostPosition: overlayStyle?.position ?? null,
-      overlayHostZIndex: Number.parseInt(overlayStyle?.zIndex ?? '0', 10),
-      sourceWindowZIndex: Number.parseInt(sourceWindow ? getComputedStyle(sourceWindow).zIndex : '0', 10),
-      overlayHostPointerEvents: overlayStyle?.pointerEvents ?? null,
-      panelFound: Boolean(panel),
-      panelPosition: panelStyle?.position ?? null,
-      panelInsideOverlayHost: Boolean(panel && overlayHost?.contains(panel)),
-      panelInsideSourceScrollArea: Boolean(panel?.closest('.canvas-scroll-area')),
-    };
-  })()`);
+  const windowSelector = '[data-window-id="' + windowId + '"]';
+  const toggleSelector = '.prototype-canvas-workspace-toggle[data-window-id="' + windowId + '"]';
+  const evaluateSource = [
+    '(() => {',
+    '  const sourceWindow = document.querySelector(' + JSON.stringify(windowSelector) + ');',
+    '  const toolbar = sourceWindow?.querySelector(".workspace-toolbar");',
+    '  const label = sourceWindow?.querySelector(' + JSON.stringify(toggleSelector) + ');',
+    '  const toggle = label?.querySelector("[data-testid=prototype-canvas-toggle]");',
+    '  const breakpointControls = Array.from(toolbar?.querySelectorAll(".breakpoint-switcher, .main-canvas-breakpoint-select") ?? []);',
+    '  const visibleBreakpointControl = breakpointControls.find((control) => getComputedStyle(control).display !== "none");',
+    '  const toggleRect = label?.getBoundingClientRect();',
+    '  const breakpointRect = visibleBreakpointControl?.getBoundingClientRect();',
+    '  const hit = toggleRect ? document.elementFromPoint(toggleRect.left + toggleRect.width / 2, toggleRect.top + toggleRect.height / 2) : null;',
+    '  const toggleStyle = label ? getComputedStyle(label) : null;',
+    '  const overlayHost = document.querySelector(".prototype-canvas-overlay-host");',
+    '  const panel = document.querySelector("[data-testid=prototype-canvas-panel]");',
+    '  const appShell = document.querySelector(".app-shell");',
+    '  const overlayStyle = overlayHost ? getComputedStyle(overlayHost) : null;',
+    '  const panelStyle = panel ? getComputedStyle(panel) : null;',
+    '  const overlapsBreakpointControl = Boolean(toggleRect && breakpointRect && toggleRect.left < breakpointRect.right && toggleRect.right > breakpointRect.left && toggleRect.top < breakpointRect.bottom && toggleRect.bottom > breakpointRect.top);',
+    '  return {',
+    '    portalFound: Boolean(document.querySelector(".prototype-canvas-toggle-portal")),',
+    '    toggleFound: Boolean(toggle),',
+    '    toggleInWorkspaceToolbar: Boolean(toolbar && label && toolbar.contains(label)),',
+    '    togglePosition: toggleStyle?.position ?? null,',
+    '    toggleInViewport: Boolean(toggleRect && toggleRect.width > 0 && toggleRect.height > 0 && toggleRect.left >= 0 && toggleRect.top >= 0 && toggleRect.right <= window.innerWidth && toggleRect.bottom <= window.innerHeight),',
+    '    hitInsideToggle: Boolean(hit && label?.contains(hit)),',
+    '    overlapsBreakpointControl,',
+    '    overlayHostFound: Boolean(overlayHost),',
+    '    overlayHostParentIsAppShell: Boolean(overlayHost && overlayHost.parentElement === appShell),',
+    '    overlayHostPosition: overlayStyle?.position ?? null,',
+    '    overlayHostZIndex: Number.parseInt(overlayStyle?.zIndex ?? "0", 10),',
+    '    sourceWindowZIndex: Number.parseInt(sourceWindow ? getComputedStyle(sourceWindow).zIndex : "0", 10),',
+    '    overlayHostPointerEvents: overlayStyle?.pointerEvents ?? null,',
+    '    panelFound: Boolean(panel),',
+    '    panelPosition: panelStyle?.position ?? null,',
+    '    panelInsideOverlayHost: Boolean(panel && overlayHost?.contains(panel)),',
+    '    panelInsideSourceScrollArea: Boolean(panel?.closest(".canvas-scroll-area")),',
+    '  };',
+    '})()',
+  ].join('\n');
+  return browser.evaluate(evaluateSource);
 }
 
-async function assertPrototypeOverlayUsesPortalLayer(browser, workspace) {
+async function assertPrototypeToggleAnchoredInWorkspaceToolbar(browser, workspace) {
   const evidence = await readPrototypeOverlayEvidence(browser, workspace);
-  expect(evidence.portalFound, JSON.stringify(evidence)).toBe(true);
-  expect(evidence.portalHostAllowed, JSON.stringify(evidence)).toBe(true);
-  expect(evidence.portalPosition).toBe('fixed');
-  expect(evidence.portalZIndex).toBeGreaterThan(1000);
-  expect(evidence.portalPointerEvents).toBe('auto');
+  expect(evidence.portalFound, JSON.stringify(evidence)).toBe(false);
   expect(evidence.toggleFound).toBe(true);
+  expect(evidence.toggleInWorkspaceToolbar, JSON.stringify(evidence)).toBe(true);
+  expect(evidence.togglePosition).toBe('static');
   expect(evidence.toggleInViewport, JSON.stringify(evidence)).toBe(true);
-  expect(evidence.hitInsidePortal, JSON.stringify(evidence)).toBe(true);
+  expect(evidence.hitInsideToggle, JSON.stringify(evidence)).toBe(true);
+  expect(evidence.overlapsBreakpointControl, JSON.stringify(evidence)).toBe(false);
   expect(evidence.overlayHostFound).toBe(true);
   expect(evidence.overlayHostParentIsAppShell).toBe(true);
   expect(evidence.overlayHostPosition).toBe('absolute');
@@ -416,14 +418,23 @@ async function assertPrototypeToggleKeepsArtboardAnchor(browser, workspace) {
   expect(initial, workspace + ' artboard should be mounted before Prototype toggle').not.toBeNull();
 
   const windowId = workspace === 'main' ? 'main-canvas' : 'component-canvas';
-  const portalSelector = '.prototype-canvas-toggle-portal[data-window-id="' + windowId + '"]';
-  const toggle = portalSelector + ' [data-testid="prototype-canvas-workspace-checkbox"]';
-  const checkbox = portalSelector + ' [data-testid="prototype-canvas-toggle"]';
-  await waitFor(browser, '!!document.querySelector(' + JSON.stringify(checkbox) + ')', workspace + ' portal toggle mounted');
+  const toggle = '[data-window-id="' + windowId + '"] .prototype-canvas-workspace-toggle';
+  const checkbox = toggle + ' [data-testid="prototype-canvas-toggle"]';
+  await waitFor(browser, '!!document.querySelector(' + JSON.stringify(checkbox) + ')', workspace + ' in-toolbar toggle mounted');
 
   await browser.click(toggle, { preserveViewportPosition: true });
   await waitFor(browser, '!!document.querySelector("[data-testid=prototype-canvas-panel]")', workspace + ' Prototype Canvas open');
-  await assertPrototypeOverlayUsesPortalLayer(browser, workspace);
+  await assertPrototypeToggleAnchoredInWorkspaceToolbar(browser, workspace);
+
+  const interactMode = workspace === 'main' ? 'main-prototype-interact-mode' : 'component-prototype-interact-mode';
+  const editMode = workspace === 'main' ? 'main-prototype-edit-mode' : 'component-prototype-edit-mode';
+  await browser.click('[data-testid="' + interactMode + '"]', { preserveViewportPosition: true });
+  await waitFor(browser, 'document.querySelector(' + JSON.stringify('[data-testid="' + interactMode + '"]') + ')?.getAttribute("aria-pressed") === "true"', workspace + ' Interact Mode selected');
+  await assertPrototypeToggleAnchoredInWorkspaceToolbar(browser, workspace);
+  await browser.click('[data-testid="' + editMode + '"]', { preserveViewportPosition: true });
+  await waitFor(browser, 'document.querySelector(' + JSON.stringify('[data-testid="' + editMode + '"]') + ')?.getAttribute("aria-pressed") === "true"', workspace + ' Edit Mode restored');
+  await assertPrototypeToggleAnchoredInWorkspaceToolbar(browser, workspace);
+
   try {
     await waitForStableArtboardCenter(browser, workspace, initial, workspace + ' artboard anchor after opening Prototype Canvas');
   } catch (error) {
@@ -434,12 +445,12 @@ async function assertPrototypeToggleKeepsArtboardAnchor(browser, workspace) {
 
   await browser.click(toggle, { preserveViewportPosition: true });
   await waitFor(browser, '!document.querySelector("[data-testid=prototype-canvas-panel]")', workspace + ' Prototype Canvas closed');
-  await waitFor(browser, 'document.querySelector(' + JSON.stringify(checkbox) + ')?.checked === false', workspace + ' portal toggle unchecked after closing');
+  await waitFor(browser, 'document.querySelector(' + JSON.stringify(checkbox) + ')?.checked === false', workspace + ' in-toolbar toggle unchecked after closing');
   await waitForStableArtboardCenter(browser, workspace, initial, workspace + ' artboard anchor after closing Prototype Canvas');
 
   await browser.click(toggle, { preserveViewportPosition: true });
   await waitFor(browser, '!!document.querySelector("[data-testid=prototype-canvas-panel]")', workspace + ' Prototype Canvas reopened');
-  await assertPrototypeOverlayUsesPortalLayer(browser, workspace);
+  await assertPrototypeToggleAnchoredInWorkspaceToolbar(browser, workspace);
   await waitForStableArtboardCenter(browser, workspace, initial, workspace + ' artboard anchor after reopening Prototype Canvas');
 }
 

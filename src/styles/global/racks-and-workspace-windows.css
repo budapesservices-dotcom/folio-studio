@@ -203,6 +203,7 @@
 .workspace-toolbar-draggable:active { cursor: grabbing; }
 .workspace-toolbar-draggable > .breadcrumb { flex: 1 1 auto; min-width: 70px; height: 100%; }
 .breadcrumb { display: flex; align-items: center; gap: 6px; min-width: 0; color: #8c96a8; font-size: 10.5px; }
+.workspace-toolbar > .breadcrumb { flex-wrap: wrap; row-gap: 6px; }
 .breadcrumb .icon-svg { width: 11px; height: 11px; }
 .breadcrumb strong { color: #d5dae5; font-weight: 600; white-space: nowrap; flex-shrink: 0; }
 .canvas-window-tools { display: flex; align-items: center; justify-content: flex-end; flex: 0 0 auto; gap: 6px; margin-left: 6px; min-width: 0; }
@@ -431,8 +432,6 @@
 .node-logic-empty > p { margin: 0; color: #8994a8; font-size: 11px; line-height: 1.6; }
 .node-logic-empty-note { margin-top: 7px; color: #656f82; font-size: 8px; font-weight: 750; letter-spacing: 1.2px; }
 
-
-
 .workspace-resize-handle {
   position: absolute;
   z-index: 3;
@@ -602,7 +601,6 @@
   .canvas-scroll-area { padding: 35px 22px 45px; }
 }
 
-
 @media (max-width: 700px) {
   body { min-width: 0; }
   .app-shell {
@@ -752,7 +750,6 @@
   background: rgba(229, 154, 76, 0.14);
 }
 
-
 .component-rack-card-actions {
   display: flex;
   flex-wrap: wrap;
@@ -850,11 +847,8 @@
 .layer-row.layer-not-on-canvas { opacity: .58; }
 .layer-row.layer-not-on-canvas:hover { opacity: 1; }
 
-
-
 /* Node Logic replaces the Tool Rail without changing the fixed Canvas track. */
 .app-shell.is-node-logic-active .layers-panel { left: 0; }
-
 
 /* Prototype Canvas visibility belongs to the active Canvas workspace header. */
 .prototype-canvas-workspace-toggle {
@@ -889,37 +883,3 @@
 /* Prototype UI is an overlay child of .canvas-stage; it does not reserve a pane. */
 .prototype-canvas-overlay-host{position:absolute;inset:0;pointer-events:none}
 
-
-/* Prototype switch is portaled to app chrome so side panels cannot occlude it. */
-.prototype-canvas-toggle-portal {
-  position: fixed;
-  z-index: 1250;
-  display: flex;
-  align-items: center;
-  height: 26px;
-  padding: 0 8px;
-  border: 1px solid rgba(255,255,255,.16);
-  border-radius: 7px;
-  background: rgba(22,26,35,.96);
-  box-shadow: 0 3px 12px rgba(0,0,0,.22);
-  pointer-events: auto;
-}
-.prototype-canvas-toggle-portal .prototype-canvas-workspace-toggle {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  color: #cbd4e5;
-  font-size: 10px;
-  line-height: 1;
-  white-space: nowrap;
-  cursor: pointer;
-}
-.prototype-canvas-toggle-portal input {
-  width: 13px;
-  height: 13px;
-  margin: 0;
-  accent-color: #91aaff;
-}
-.prototype-canvas-toggle-portal:focus-within {
-  border-color: rgba(145,170,255,.72);
-}
