@@ -91,12 +91,13 @@ async function waitForApp(browser, expression, description, timeout = 15000) {
  */
 async function dragPhonemeTimeline(browser, tokenId, deltaMs, { edge = 'move', altKey = false } = {}) {
   const tokenSelector = `[data-testid="sm-phoneme-lane-token-${tokenId}"]`;
+  const handleSelector = edge === 'move' ? null : `[data-phoneme-resize="${edge}"]`;
   const points = await browser.evaluate(`(() => {
     const token = document.querySelector(${JSON.stringify(tokenSelector)});
     const track = token?.closest('.sm-phoneme-lane-track');
     const target = ${JSON.stringify(edge)} === 'move'
       ? token
-      : token?.querySelector(`[data-phoneme-resize="${${JSON.stringify(edge)}}"]`);
+      : token?.querySelector(${JSON.stringify(handleSelector)});
     if (!token || !track || !target) {
       throw new Error('Phoneme drag target is missing: ' + ${JSON.stringify(edge)});
     }
