@@ -531,7 +531,7 @@
 }
 .prototype-dock-card-settings {
   position: absolute;
-  right: -3px;
+  right: 3px;
   bottom: 2px;
   z-index: 2;
   display: none;
