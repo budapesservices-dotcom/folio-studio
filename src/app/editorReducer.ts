@@ -419,25 +419,8 @@ function applyPrototypeScopeMutation(
       } else {
         states[mutation.stateId] = { ...existing, activeTargetNodeId: mutation.nodeId };
       }
-      const previousBindings = current.activeTargetBindings ?? [];
-      const boundIndex = previousBindings.findIndex((binding) => binding.targetStateId === mutation.stateId);
-      let activeTargetBindings = previousBindings;
-      if (boundIndex >= 0) {
-        if (mutation.nodeId === null) {
-          activeTargetBindings = previousBindings.filter((_, index) => index !== boundIndex);
-        } else {
-          const currentBinding = previousBindings[boundIndex];
-          const conflict = previousBindings.some((binding, index) =>
-            index !== boundIndex &&
-            binding.itemNodeId === mutation.nodeId &&
-            (binding.trigger ?? 'click') === (currentBinding.trigger ?? 'click'));
-          if (conflict) return null;
-          activeTargetBindings = previousBindings.map((binding, index) =>
-            index === boundIndex ? { ...binding, itemNodeId: mutation.nodeId! } : binding);
-        }
-      }
       // Follower target selection is independent from item-to-state routing.
-      // Editing or clearing this target must never rewrite Active Target bindings.
+      // Editing or clearing this target must never rewrite or reject Active Target bindings.
       return { ...current, states };
     }
     case 'state.delete': {
