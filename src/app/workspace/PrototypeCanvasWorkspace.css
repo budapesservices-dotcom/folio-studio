@@ -12,6 +12,11 @@
 .prototype-graph-wires marker path{fill:#8ea8fa}
 .prototype-graph-edge{fill:none;stroke:#7183a8;stroke-width:2.25;opacity:.22;pointer-events:none;cursor:default}.prototype-graph-edge.is-related{opacity:.82;stroke:#91a9da}.prototype-graph-edge.is-selected{opacity:1}
 .prototype-graph-edge.is-selected{stroke:#91b4ff;stroke-width:3.5}
+.prototype-graph-edge.is-isolation-hidden,
+.prototype-graph-edge-inspector-trigger.is-isolation-hidden {
+  opacity: 0 !important;
+  pointer-events: none !important;
+}
 .prototype-graph-edge-inspector-trigger{position:absolute;z-index:5;display:grid!important;place-items:center;width:22px;height:22px;min-height:22px;padding:0!important;border:1px solid rgba(189,207,255,.72)!important;border-radius:50%!important;background:rgba(41,58,96,.98)!important;box-shadow:0 3px 10px rgba(0,0,0,.38);transform:translate(-50%,-50%);pointer-events:auto}
 .prototype-graph-edge-inspector-trigger:hover,.prototype-graph-edge-inspector-trigger.is-selected{border-color:#c8d7ff!important;background:#526fae!important;box-shadow:0 0 0 4px rgba(142,168,250,.2),0 3px 10px rgba(0,0,0,.38)}
 .prototype-graph-edge-inspector-trigger span{display:block;width:0;height:0;border-left:5px solid transparent;border-right:5px solid transparent;border-top:7px solid #edf3ff;transform:translateY(1px)}
@@ -619,6 +624,21 @@
   font-size: 20px !important;
   line-height: 1;
 }
+.prototype-dock-map-button {
+  display: grid;
+  place-items: center;
+  width: 30px;
+  min-height: 28px;
+  padding: 0 !important;
+  border: 1px solid rgba(255,255,255,.2) !important;
+  border-radius: 7px !important;
+  background: rgba(255,255,255,.075) !important;
+  color: rgba(247,249,253,.95) !important;
+  font-size: 15px !important;
+  font-weight: 700;
+  line-height: 1;
+}
+.prototype-dock-map-button:hover { background: rgba(255,255,255,.14) !important; }
 .prototype-dock-empty { align-self: center; color: rgba(240,243,250,.62); font-size: 9px; }
 .prototype-floating-inspector {
   position: absolute;
