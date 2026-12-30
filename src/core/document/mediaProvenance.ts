@@ -83,6 +83,7 @@ export function createProjectAssetLicenseReport(project: FolioProject): ProjectA
   const records = project.assets
     .filter((asset): asset is AssetReference & { provenance: AssetProvenance } =>
       (asset.kind === 'image' || asset.kind === 'video') && Boolean(asset.provenance),
+    )
     .map((asset) => ({
       assetId: asset.id,
       assetName: asset.name,
