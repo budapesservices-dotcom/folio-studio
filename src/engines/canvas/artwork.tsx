@@ -1006,7 +1006,7 @@ export function NodeShape({
                           stroke-width={strokeAlign === 'center' ? sw : sw * 2}
                           stroke-linecap={node.style.strokeLinecap ?? 'round'}
                           stroke-linejoin={node.style.strokeLinejoin ?? 'round'}
-                          stroke-dasharray={dash.full ? resolveStrokeDasharray(node.style.strokeStyle, node.style.strokeDasharray) : dash.dasharray}
+                          stroke-dasharray={dash.full ? resolveStrokeDasharray(undefined, node.style.strokeDasharray) : dash.dasharray}
                           stroke-dashoffset={dash.full ? undefined : dash.dashoffset}
                         />
                       );
@@ -1024,7 +1024,7 @@ export function NodeShape({
                 stroke-width={strokeAlign === 'center' ? sw : sw * 2}
                 stroke-linecap={node.style.strokeLinecap ?? 'round'}
                 stroke-linejoin={node.style.strokeLinejoin ?? 'round'}
-                stroke-dasharray={resolveStrokeDasharray(node.style.strokeStyle, node.style.strokeDasharray)}
+                stroke-dasharray={resolveStrokeDasharray(undefined, node.style.strokeDasharray)}
                 clip-path={insideClipAttr}
               />
               ) : null
@@ -1064,7 +1064,7 @@ export function NodeShape({
                 stroke-width={sw}
                 stroke-linecap={node.style.strokeLinecap ?? 'round'}
                 stroke-linejoin={node.style.strokeLinejoin ?? 'round'}
-                stroke-dasharray={resolveStrokeDasharray(node.style.strokeStyle, node.style.strokeDasharray)}
+                stroke-dasharray={resolveStrokeDasharray(undefined, node.style.strokeDasharray)}
                 pointer-events={!mask && node.isContainer ? 'all' : undefined}
               />
               ) : null
