@@ -1,4 +1,4 @@
-import { attachFrameToParent, findInnermostContainingFrame } from '../../../core/document/frameNesting';
+import { attachFrameToParent, attachNodeToParent, findInnermostContainingFrame } from '../../../core/document/frameNesting';
 import {
   createEllipseNode,
   createFrameNode,
@@ -23,6 +23,15 @@ import {
 } from './types';
 
 import { getCanvasUnitsPerPixel } from './geometry';
+
+function attachDrawnNodeToAutoLayoutParent(
+  node: DesignNode,
+  context: CanvasToolContext,
+): DesignNode {
+  const parent = findInnermostContainingFrame(context.document.nodes, node);
+  if (!parent?.layout || parent.layout.mode === 'none') return node;
+  return attachNodeToParent(node, parent);
+}
 
 function getDrawDocWidth(context: CanvasToolContext): number {
   return context.effectiveDocWidth ?? context.document.width;
@@ -210,7 +219,7 @@ function buildDrawnNode(
       return createFrameNode(box.x, box.y, box.width, box.height, { name: 'Section', isSection: true });
     case 'draw-rect': {
       const base = createRectNode(context.document.nodes.length);
-      return {
+      return attachDrawnNodeToAutoLayoutParent({
         ...base,
         x: box.x,
         y: box.y,
@@ -222,33 +231,42 @@ function buildDrawnNode(
           ...shapeStrokeStyle,
           radius: Math.min(12, Math.floor(Math.min(box.width, box.height) / 5)),
         },
-      };
+      }, context);
     }
     case 'draw-ellipse': {
       const base = createEllipseNode(context.document.nodes.length);
-      return {
+      return attachDrawnNodeToAutoLayoutParent({
         ...base,
         x: box.x,
         y: box.y,
         width: Math.max(8, box.width),
         height: Math.max(8, box.height),
         style: { ...base.style, fill: opts.fillColor, ...shapeStrokeStyle },
-      };
+      }, context);
     }
     case 'draw-triangle': {
       const node = createTriangleNode(box.x, box.y, box.width, box.height);
-      return { ...node, style: { ...node.style, fill: opts.fillColor, ...shapeStrokeStyle } };
+      return attachDrawnNodeToAutoLayoutParent(
+        { ...node, style: { ...node.style, fill: opts.fillColor, ...shapeStrokeStyle } },
+        context,
+      );
     }
     case 'draw-polygon': {
       const sides = session.sidesOverride ?? opts.polygonSides;
       const node = createPolygonNode(box.x, box.y, box.width, box.height, sides);
-      return { ...node, style: { ...node.style, fill: opts.fillColor, ...shapeStrokeStyle } };
+      return attachDrawnNodeToAutoLayoutParent(
+        { ...node, style: { ...node.style, fill: opts.fillColor, ...shapeStrokeStyle } },
+        context,
+      );
     }
     case 'draw-star': {
       const spikes = session.spikesOverride ?? opts.starPoints;
       const innerRatio = session.innerRatioOverride ?? opts.starInnerRatio;
       const node = createStarNode(box.x, box.y, box.width, box.height, spikes, innerRatio);
-      return { ...node, style: { ...node.style, fill: opts.fillColor, ...shapeStrokeStyle } };
+      return attachDrawnNodeToAutoLayoutParent(
+        { ...node, style: { ...node.style, fill: opts.fillColor, ...shapeStrokeStyle } },
+        context,
+      );
     }
     case 'draw-text': {
       const base = createTextNode(context.document.nodes.length);
@@ -267,7 +285,7 @@ function buildDrawnNode(
       const fitted = isClickFallback
         ? measureTextIntrinsicBounds(textValue, nextStyle)
         : null;
-      return {
+      return attachDrawnNodeToAutoLayoutParent({
         ...base,
         x: box.x,
         y: box.y,
@@ -275,7 +293,7 @@ function buildDrawnNode(
         height: fitted ? Math.max(16, fitted.height) : Math.max(16, box.height),
         text: textValue,
         style: nextStyle,
-      };
+      }, context);
     }
     default: {
       const base = createRectNode(context.document.nodes.length);

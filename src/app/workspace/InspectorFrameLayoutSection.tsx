@@ -22,6 +22,7 @@ import type {
   ScrollSnapType,
 } from '../../core/document/types';
 import { isShapeContainerNode } from '../../core/document/layers';
+import { clearLayoutTokenBindings } from '../../core/document/tokens';
 import { isUnconfiguredDefaultTextNode } from '../../engines/layout/autoLayout';
 import type { AutoLayoutConstructionPlan } from '../../engines/layout';
 import { AutoLayoutConstructionPreviewCard } from './AutoLayoutConstructionPreviewCard';
@@ -129,10 +130,10 @@ interface InspectorFrameLayoutSectionInnerProps extends InspectorFrameLayoutSect
 function getEffectiveOverflow(node: DesignNode): LayoutOverflow {
   if (node.layout?.overflow) return node.layout.overflow;
   if (node.type === 'frame') {
-    return node.clipContent === false ? 'visible' : 'hidden';
+    return node.clipContent === false ? 'visible' : 'clip';
   }
   if (isShapeContainerNode(node)) {
-    return node.clipContent === true ? 'hidden' : 'visible';
+    return node.clipContent === true ? 'clip' : 'visible';
   }
   return 'visible';
 }
@@ -142,6 +143,14 @@ function getEffectivePaddingMode(layout: NodeLayoutConfig): LayoutPaddingMode {
   const p = layout.padding;
   const isUniform = p.top === p.right && p.right === p.bottom && p.bottom === p.left;
   return isUniform ? 'uniform' : 'per-side';
+}
+
+/** Uniform mode always writes all four sides, including a deliberate zero value. */
+export function buildUniformPaddingValues(
+  padding: NodeLayoutConfig['padding'],
+): NodeLayoutConfig['padding'] {
+  const value = padding.top ?? 16;
+  return { top: value, right: value, bottom: value, left: value };
 }
 
 function isHorizontalDirection(direction: LayoutDirection): boolean {
@@ -255,9 +264,22 @@ function InspectorFrameLayoutSectionInner(props: InspectorFrameLayoutSectionInne
       ...patch,
       padding: patch.padding ? { ...layout.padding, ...patch.padding } : layout.padding,
     };
+    const editsPadding = patch.padding !== undefined;
+    const editsGap =
+      patch.gap !== undefined ||
+      patch.columnGap !== undefined ||
+      patch.rowGap !== undefined;
     const nodePatch: Partial<DesignNode> = {
       ...(extraNodePatch ?? {}),
       layout: nextLayout,
+      ...(selectedNode.tokenBindings && (editsPadding || editsGap)
+        ? {
+            tokenBindings: clearLayoutTokenBindings(selectedNode.tokenBindings, {
+              padding: editsPadding,
+              gap: editsGap,
+            }),
+          }
+        : {}),
     };
     onUpdateSelected(nodePatch);
     if (nextLayout.mode !== 'none') {
@@ -936,10 +958,9 @@ function InspectorFrameLayoutSectionInner(props: InspectorFrameLayoutSectionInne
                     class={`framer-seg-btn${paddingMode === 'uniform' ? ' is-active' : ''}`}
                     aria-pressed={paddingMode === 'uniform'}
                     onClick={() => {
-                      const val = layout.padding.top ?? 16;
                       commitContainerLayout({
                         paddingMode: 'uniform',
-                        padding: { top: val, right: val, bottom: val, left: val },
+                        padding: buildUniformPaddingValues(layout.padding),
                       });
                     }}
                   >
@@ -1040,14 +1061,16 @@ function InspectorFrameLayoutSectionInner(props: InspectorFrameLayoutSectionInne
                   {(
                     [
                       { value: 'visible', label: 'Vis' },
-                      { value: 'hidden', label: 'Clip' },
+                      { value: 'clip', label: 'Clip' },
                       { value: 'scroll-y', label: 'Scr Y' },
                       { value: 'scroll-x', label: 'Scr X' },
                       { value: 'auto', label: 'Auto' },
                     ] as const
                   ).map((opt) => {
                     const isActive =
-                      overflow === opt.value || (overflow === 'scroll' && opt.value === 'scroll-y');
+                      overflow === opt.value ||
+                      (opt.value === 'clip' && overflow === 'hidden') ||
+                      (overflow === 'scroll' && opt.value === 'scroll-y');
                     return (
                       <button
                         key={opt.value}

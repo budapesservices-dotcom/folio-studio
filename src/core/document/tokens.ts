@@ -54,6 +54,21 @@ export function toDesignTokenThemeSlug(themeName: string): string {
   return slug || 'theme';
 }
 
+/**
+ * Removes spacing-token bindings after a user explicitly edits literal Stack/Grid
+ * spacing in the Inspector. Empty objects are intentional: they clear the prior
+ * binding through the Native Command patch without disturbing unrelated bindings.
+ */
+export function clearLayoutTokenBindings(
+  bindings: NodeTokenBindings,
+  edited: { padding?: boolean; gap?: boolean },
+): NodeTokenBindings {
+  const next = { ...bindings };
+  if (edited.padding) delete next.padding;
+  if (edited.gap) delete next.gap;
+  return next;
+}
+
 export const TOKEN_BINDING_CATEGORY_MAP: Record<keyof NodeTokenBindings, DesignTokenCategory> = {
   fill: 'color',
   stroke: 'color',

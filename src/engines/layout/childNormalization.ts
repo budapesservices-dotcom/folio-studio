@@ -90,11 +90,19 @@ export function classifyChildrenFlowRoles(
   const visibleChildren = children.filter((c) => c.visible && c.onCanvas !== false);
 
   for (const child of children) {
-    if (isOutOfFlowPosition(child.layoutChild?.position)) {
+    const position = child.layoutChild?.position;
+    if (isOutOfFlowPosition(position)) {
       result.set(child.id, {
         nodeId: child.id,
         isOutOfFlow: true,
         role: 'explicit-absolute',
+      });
+    } else if (position === 'relative' || position === 'sticky') {
+      // Explicit flow positioning wins over overlap/name-based decoration heuristics.
+      result.set(child.id, {
+        nodeId: child.id,
+        isOutOfFlow: false,
+        role: 'in-flow',
       });
     }
   }
@@ -387,6 +395,19 @@ export function normalizeChildForFlex(
     return nextNode;
   }
 
+  // A moved in-flow child must start from its new Stack slot, not inherit a freeform
+  // visual translation from its previous parent. Keep x/y intact: they are world-space
+  // geometry used to preserve descendant offsets until the Auto-Layout solver re-slots it.
+  if (options.fromDifferentParent) {
+    if (nextNode.visualOffset) {
+      nextNode = { ...nextNode, visualOffset: undefined };
+    }
+    if (!nextLayoutChild?.position) {
+      nextLayoutChild = { ...(nextLayoutChild ?? {}), position: 'relative' };
+      nextNode = { ...nextNode, layoutChild: nextLayoutChild };
+    }
+  }
+
   if (nextNode.type === 'text' && !hasExplicitChildSizing(nextNode)) {
     const maxW =
       options.maxMeasureWidth !== undefined && options.maxMeasureWidth > 0
@@ -470,13 +491,25 @@ export interface NormalizeChildForGridOptions {
  */
 export function normalizeChildForGrid(
   node: DesignNode,
-  _options: NormalizeChildForGridOptions = {},
+  options: NormalizeChildForGridOptions = {},
 ): DesignNode {
   let nextLayoutChild = node.layoutChild;
   let nextNode = node;
 
   if (isOutOfFlowPosition(nextLayoutChild?.position)) {
     return nextNode;
+  }
+
+  // Match Flex reparent semantics: in-flow Grid children begin at their solved cell,
+  // while out-of-flow children retain their explicit visual positioning.
+  if (options.fromDifferentParent) {
+    if (nextNode.visualOffset) {
+      nextNode = { ...nextNode, visualOffset: undefined };
+    }
+    if (!nextLayoutChild?.position) {
+      nextLayoutChild = { ...(nextLayoutChild ?? {}), position: 'relative' };
+      nextNode = { ...nextNode, layoutChild: nextLayoutChild };
+    }
   }
 
   if (

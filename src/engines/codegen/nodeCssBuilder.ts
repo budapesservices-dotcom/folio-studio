@@ -97,6 +97,8 @@ function emitOverflowAndScrollSnap(layout: NodeLayoutConfig, declarations: strin
   } else if (layout.overflow === 'scroll-x') {
     declarations.push('overflow-x: auto;');
     declarations.push('overflow-y: hidden;');
+  } else if (layout.overflow === 'clip') {
+    declarations.push('overflow: clip;');
   } else if (layout.overflow === 'hidden') {
     declarations.push('overflow: hidden;');
   } else if (layout.overflow === 'visible') {
@@ -720,7 +722,7 @@ export function buildNodeCssDeclarations(
       && !node.layout?.overflow
       && node.clipContent === true;
     if (frameClipsChildren) {
-      declarations.push('overflow: hidden;');
+      declarations.push('overflow: clip;');
       declarations.push('isolation: isolate;');
     }
     if (isShapeContainer && node.pointerEvents !== 'none') {

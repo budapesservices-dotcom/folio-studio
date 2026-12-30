@@ -104,8 +104,10 @@ export interface SelectTransformSession {
   previewNodes?: DesignNode[];
   hudLabel?: string;
   snapLock?: SnapLockState | null;
-  /** V2.3: flow child dragged freely inside Stack/Grid; writes `visualOffset` only (slot untouched). */
+  /** Candidate flow roots for the explicit Ctrl+Alt+Drag visual-translate override. */
   visualOffsetDrag?: { rootId: string };
+  /** Normal design-mode drags of in-flow Stack/Grid children may reorder only, never mutate x/y. */
+  flowLayoutDragLocked?: boolean;
   autoLayoutReorder?: {
     containerId: string;
     containerBounds: Bounds;

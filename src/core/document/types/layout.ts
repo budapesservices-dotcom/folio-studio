@@ -46,7 +46,7 @@ export type LayoutJustifyContent =
   | 'space-around'
   | 'space-evenly';
 export type LayoutAlignItems = 'start' | 'center' | 'end' | 'stretch';
-export type LayoutOverflow = 'visible' | 'hidden' | 'scroll' | 'scroll-y' | 'scroll-x' | 'auto';
+export type LayoutOverflow = 'visible' | 'clip' | 'hidden' | 'scroll' | 'scroll-y' | 'scroll-x' | 'auto';
 export type LayoutPaddingMode = 'uniform' | 'per-side';
 export type GridColumnsMode = 'fixed' | 'auto-fit' | 'custom';
 export type GridRowsMode = 'auto' | 'fixed' | 'custom';
@@ -77,7 +77,7 @@ export interface NodeLayoutConfig {
   /** Custom CSS grid-template-rows expression when gridRowsMode === 'custom'. */
   gridTemplateRows?: string;
   padding: NodePadding;
-  /** Optional Framer-style overflow behavior (visible, hidden, scroll, scroll-y, scroll-x, auto). */
+  /** Optional CSS overflow behavior (visible, clip, hidden, scroll, scroll-y, scroll-x, auto). */
   overflow?: LayoutOverflow;
   /** Optional CSS Scroll Snap container axis. */
   scrollSnapType?: ScrollSnapType;

@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { createInitialProject, createRectNode } from '../src/core/document/factory';
+import { createEllipseNode, createFrameNode, createInitialProject, createRectNode } from '../src/core/document/factory';
+import { attachNodeToParent } from '../src/core/document/frameNesting';
 import { getActiveDocument } from '../src/core/document/project';
 import type { DocumentAddress, NativeNodeRef } from '../src/core/document/ast';
 import type { NativeCommandContext } from '../src/core/commands/types';
@@ -56,7 +57,7 @@ function nodeRef(address: DocumentAddress, nodeId = 'shared-node'): NativeNodeRe
 }
 
 function makeCommand(
-  type: 'node.transform' | 'node.set-properties',
+  type: 'node.create' | 'node.transform' | 'node.set-properties',
   address: DocumentAddress,
   payload: unknown,
   extras: Record<string, unknown> = {},
@@ -201,6 +202,69 @@ describe('node.transform', () => {
 
     expect(result.status).toBe('applied');
     expect(currentNode(fixture.store)).toMatchObject({ x: 45, onCanvas: false });
+  });
+});
+
+describe('node.create — Auto-Layout child placement', () => {
+  it('solves newly-created Frame and Ellipse children into the Stack padding slot before committing', () => {
+    const fixture = createFixture();
+    const stack = createFrameNode(100, 50, 300, 240, { name: 'Creation Stack' });
+    stack.id = 'creation-stack';
+    stack.layout = {
+      mode: 'flex',
+      direction: 'column',
+      wrap: 'nowrap',
+      justifyContent: 'start',
+      alignItems: 'start',
+      gap: 0,
+      padding: { top: 50, right: 24, bottom: 20, left: 30 },
+    };
+    fixture.store.dispatchLegacyAction({ type: 'replace-project', project: {
+      ...fixture.project,
+      pages: fixture.project.pages.map((page) => ({
+        ...page,
+        document: { ...page.document, nodes: [stack] },
+      })),
+    }});
+    const currentProject = fixture.store.getSnapshot().editorState.project;
+    const page = currentProject.pages[0];
+    const address: DocumentAddress = {
+      projectId: currentProject.metadata.id,
+      owner: { kind: 'page', id: page.id },
+      documentId: page.document.id,
+    };
+    const frame = attachNodeToParent(
+      { ...createFrameNode(780, -120, 60, 32, { name: 'New Frame' }), id: 'new-frame' },
+      stack,
+    );
+    const ellipse = attachNodeToParent(
+      { ...createEllipseNode(0), id: 'new-ellipse', x: 790, y: -115, width: 28, height: 28 },
+      stack,
+    );
+    const command = makeCommand('node.create', address, { nodes: [frame, ellipse] });
+    const context: NativeCommandContext = {
+      ...fixture.context,
+      capabilities: ['node.create'],
+    };
+
+    const result = executeNativeCommand(fixture.store, command, context);
+    expect(result.status).toBe('applied');
+    expect(currentNode(fixture.store, 'new-frame')).toMatchObject({
+      parentId: 'creation-stack',
+      layoutChild: { position: 'relative' },
+      x: 130,
+      y: 100,
+      width: 60,
+      height: 32,
+    });
+    expect(currentNode(fixture.store, 'new-ellipse')).toMatchObject({
+      parentId: 'creation-stack',
+      layoutChild: { position: 'relative' },
+      x: 130,
+      y: 132,
+      width: 28,
+      height: 28,
+    });
   });
 });
 

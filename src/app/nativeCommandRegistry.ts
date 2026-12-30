@@ -1,5 +1,8 @@
 import type { EditorAction } from './editorReducer';
-import type { DesignNode, FolioDocument } from '../core/document/types';
+import type { DesignNode, DesignTokenCollection, FolioDocument } from '../core/document/types';
+import { isAutoLayoutContainerNode } from '../core/document/layers';
+import { applyAutoLayoutToNodes } from '../engines/layout/autoLayout';
+import { normalizeChildForFlex, normalizeChildForGrid } from '../engines/layout/childNormalization';
 import { computeInvertedSelectionIds, computeSimilarSelectionIds } from '../core/document/selectionQueries';
 import {
   validateAnimationCreateClipPayload,
@@ -69,6 +72,8 @@ export interface NativeCommandAdapterContext {
   resolvedNodes: readonly DesignNode[];
   /** Current selected node IDs in the editor state (used by selection.invert / selection.select-similar). */
   selectedNodeIds?: readonly string[];
+  /** Project tokens used when solving newly-created children inside Stack/Grid containers. */
+  designTokens?: DesignTokenCollection;
   /** Live canonical component master document reference verified by CAS before reducer execution. */
   liveComponentMasterDocument?: FolioDocument;
 }
@@ -110,9 +115,42 @@ export const NATIVE_COMMAND_REGISTRY = Object.freeze({
     allowedTargets: Object.freeze(['document'] as const),
     requiredPermission: 'node.create',
     validatePayload: validateNodeCreatePayload,
-    toEditorActions(command: NativeCommand): readonly EditorAction[] {
+    toEditorActions(command: NativeCommand, context: NativeCommandAdapterContext): readonly EditorAction[] {
       if (command.type !== 'node.create') return [];
-      return [{ type: 'add-nodes', nodes: command.payload.nodes }];
+      const existingNodes = context.document?.nodes ?? [];
+      const createdNodes = command.payload.nodes;
+      const nodeById = new Map<string, DesignNode>([
+        ...existingNodes.map((node) => [node.id, node] as const),
+        ...createdNodes.map((node) => [node.id, node] as const),
+      ]);
+      let hasNewFlowChild = false;
+      const normalizedCreatedNodes = createdNodes.map((node) => {
+        const parent = node.parentId ? nodeById.get(node.parentId) : undefined;
+        if (!isAutoLayoutContainerNode(parent)) return node;
+        hasNewFlowChild = true;
+        if (parent.layout.mode === 'flex') {
+          return normalizeChildForFlex(node, { fromDifferentParent: true, previousParentMode: 'none' });
+        }
+        return normalizeChildForGrid(node, { fromDifferentParent: true, previousParentMode: 'none' });
+      });
+
+      if (!hasNewFlowChild || existingNodes.length + normalizedCreatedNodes.length === 0) {
+        return [{ type: 'add-nodes', nodes: normalizedCreatedNodes }];
+      }
+
+      // Creation and reparenting must converge on the same canonical Stack/Grid slot.
+      // Solve the complete document so nested parent containers are positioned before
+      // their newly-created descendants, then commit geometry for the new nodes only.
+      const solvedNodes = applyAutoLayoutToNodes(
+        [...existingNodes, ...normalizedCreatedNodes],
+        undefined,
+        context.designTokens,
+      );
+      const solvedById = new Map(solvedNodes.map((node) => [node.id, node]));
+      return [{
+        type: 'add-nodes',
+        nodes: normalizedCreatedNodes.map((node) => solvedById.get(node.id) ?? node),
+      }];
     },
   }),
   'node.replace': Object.freeze({

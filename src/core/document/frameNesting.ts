@@ -138,11 +138,11 @@ export function getSingleSelectedFrameParent(
   return canUseAxisAlignedFrameBounds(parent, nodeById) ? parent : null;
 }
 
-/** Attaches a newly-created Frame to a parent without changing its drawn geometry. */
-export function attachFrameToParent(
-  child: FrameNode,
+/** Attaches a newly-created node to a Frame without changing its drawn geometry. */
+export function attachNodeToParent<T extends DesignNode>(
+  child: T,
   parent: FrameNode,
-): FrameNode {
+): T {
   const parentUsesAutoLayout = Boolean(parent.layout && parent.layout.mode !== 'none');
   return {
     ...child,
@@ -151,12 +151,21 @@ export function attachFrameToParent(
       ? {
           layoutChild: {
             ...(child.layoutChild ?? {}),
+            position: child.layoutChild?.position ?? 'relative',
             widthMode: 'fixed' as const,
             heightMode: 'fixed' as const,
           },
         }
       : {}),
-  };
+  } as T;
+}
+
+/** Attaches a newly-created Frame to a parent without changing its drawn geometry. */
+export function attachFrameToParent(
+  child: FrameNode,
+  parent: FrameNode,
+): FrameNode {
+  return attachNodeToParent(child, parent);
 }
 
 /** Creates a centered nested Frame for Quick Add, respecting the parent's padding/content area. */

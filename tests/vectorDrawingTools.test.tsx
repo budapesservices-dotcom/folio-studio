@@ -13,7 +13,7 @@ vi.mock('preact/hooks', () => ({
   useCallback: (fn: unknown) => fn,
 }));
 
-import { createInitialProject } from '../src/core/document/factory';
+import { createFrameNode, createInitialProject } from '../src/core/document/factory';
 import { getActiveDocument } from '../src/core/document/project';
 import { createDefaultDesignTokens } from '../src/core/document/tokens';
 import { validateProject } from '../src/core/document/validation';
@@ -292,6 +292,39 @@ describe('Vector-Native Drawing Tool Suite — Registry & Workspace Integration'
     expect(STUDIO_TOOL_KEYBINDINGS.eraser).toEqual(['E']);
     expect(STUDIO_TOOL_KEYBINDINGS['paint-bucket']).toEqual(['J']);
     expect(STUDIO_TOOL_KEYBINDINGS.eyedropper).toEqual(['I']);
+  });
+});
+
+describe('Stack/Grid drawing placement', () => {
+  it('attaches a newly drawn Ellipse to the containing Stack so the Native layout solver can place it in the padded flow', () => {
+    const stack = createFrameNode(100, 50, 300, 240, { name: 'Drawing Stack' });
+    stack.id = 'drawing-stack';
+    stack.layout = {
+      mode: 'flex',
+      direction: 'column',
+      wrap: 'nowrap',
+      justifyContent: 'start',
+      alignItems: 'start',
+      gap: 0,
+      padding: { top: 50, right: 24, bottom: 20, left: 30 },
+    };
+    const ctx = makeContext([stack]);
+    const ellipseTool = getStudioTool('draw-ellipse');
+    const down = ellipseTool.onPointerDown(
+      makePointer({ point: { x: 150, y: 120 } }),
+      ctx,
+    );
+    const up = ellipseTool.onPointerUp(
+      makePointer({ point: { x: 200, y: 160 } }),
+      { ...ctx, session: down.session ?? null },
+    );
+
+    expect(up.createNodes).toHaveLength(1);
+    expect(up.createNodes?.[0]).toMatchObject({
+      type: 'ellipse',
+      parentId: 'drawing-stack',
+      layoutChild: { widthMode: 'fixed', heightMode: 'fixed' },
+    });
   });
 });
 

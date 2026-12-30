@@ -1,5 +1,6 @@
 import { getClippingMaskBaseId, getEffectiveLayerStates } from '../core/document/layers';
 import { getProjectApplications } from '../core/document/applications';
+import { getProjectDesignTokens } from '../core/document/tokens';
 import { areDocumentsStructurallyEqual } from '../core/document/equality';
 import {
   freezeImmutableGraph,
@@ -1312,6 +1313,7 @@ function prepareCommandStep(
     document: targetDocument,
     resolvedNodes,
     selectedNodeIds: snapshot.editorState.selectedNodeIds,
+    designTokens: getProjectDesignTokens(snapshot.editorState.project),
     ...(liveComponentMasterDocument ? { liveComponentMasterDocument } : {}),
   };
   let candidateState = snapshot.editorState;

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { createFrameNode, createInitialProject, createRectNode, createTextNode } from '../src/core/document/factory';
+import { createEllipseNode, createFrameNode, createInitialProject, createRectNode, createTextNode } from '../src/core/document/factory';
 import { getActiveDocument, getActivePage } from '../src/core/document/project';
 import type { DesignNode, FolioDocument, FrameNode, RectNode, TextNode } from '../src/core/document/types';
 import { validateProject } from '../src/core/document/validation';
@@ -9,7 +9,12 @@ import { compilePageHtmlCss } from '../src/engines/codegen/htmlCssCompiler';
 import { hitTestNodesAtPoint } from '../src/engines/canvas/hitTest';
 import { selectTool } from '../src/engines/canvas/tools/select';
 import type { CanvasToolContext, CanvasToolPointerInput } from '../src/engines/canvas/tools/types';
-import { areInspectorFrameLayoutPropsEqual } from '../src/app/workspace/InspectorFrameLayoutSection';
+import {
+  areInspectorFrameLayoutPropsEqual,
+  buildUniformPaddingValues,
+} from '../src/app/workspace/InspectorFrameLayoutSection';
+import { clearLayoutTokenBindings } from '../src/core/document/tokens';
+import { normalizeChildForFlex, normalizeChildForGrid } from '../src/engines/layout/childNormalization';
 
 function makeFrame(
   id: string,
@@ -139,6 +144,121 @@ describe('Framer-Grade Frame Auto-Layout Engine', () => {
 
     expect(aOut.x).toBe(80); // padLeft(20) + 60
     expect(bOut.x).toBe(200); // 80 + 60 + 60
+  });
+
+  it('clears stale visual translations when in-flow Frame/Ellipse nodes enter Stack and Grid, while preserving absolute children', () => {
+    const stack = makeFrame('incoming-stack', 100, 60, 300, 240, {
+      mode: 'flex',
+      direction: 'column',
+      wrap: 'nowrap',
+      justifyContent: 'start',
+      alignItems: 'start',
+      gap: 0,
+      padding: { top: 50, right: 24, bottom: 20, left: 30 },
+    });
+    const incomingFrame = {
+      ...createFrameNode(0),
+      id: 'incoming-frame',
+      parentId: stack.id,
+      x: 130,
+      y: 60,
+      width: 60,
+      height: 32,
+      visualOffset: { x: 18, y: -70 },
+    };
+    const normalizedFrame = normalizeChildForFlex(incomingFrame, { fromDifferentParent: true });
+    expect(normalizedFrame.visualOffset).toBeUndefined();
+    expect(normalizedFrame.layoutChild?.position).toBe('relative');
+    const solvedStack = computeAutoLayoutNodes([stack, normalizedFrame]);
+    const solvedFrame = solvedStack.find((node) => node.id === 'incoming-frame')!;
+    expect(solvedFrame.x).toBe(130);
+    expect(solvedFrame.y).toBe(110);
+
+    const grid = makeFrame('incoming-grid', 360, 60, 280, 220, {
+      mode: 'grid',
+      direction: 'row',
+      wrap: 'nowrap',
+      justifyContent: 'start',
+      alignItems: 'stretch',
+      gridColumns: 1,
+      gap: 0,
+      columnGap: 0,
+      rowGap: 0,
+      padding: { top: 40, right: 20, bottom: 20, left: 30 },
+    });
+    const sourceEllipse = createEllipseNode(0);
+    const incomingEllipse = {
+      ...sourceEllipse,
+      id: 'incoming-ellipse',
+      parentId: grid.id,
+      x: 390,
+      y: 60,
+      width: 28,
+      height: 28,
+      visualOffset: { x: 14, y: -90 },
+    };
+    const normalizedEllipse = normalizeChildForGrid(incomingEllipse, { fromDifferentParent: true });
+    expect(normalizedEllipse.visualOffset).toBeUndefined();
+    expect(normalizedEllipse.layoutChild?.position).toBe('relative');
+    const solvedGrid = computeAutoLayoutNodes([grid, normalizedEllipse]);
+    const solvedEllipse = solvedGrid.find((node) => node.id === 'incoming-ellipse')!;
+    expect(solvedEllipse.x).toBe(390);
+    expect(solvedEllipse.y).toBe(100);
+
+    const absoluteChild = {
+      ...incomingEllipse,
+      id: 'absolute-decoration',
+      layoutChild: { position: 'absolute' as const },
+    };
+    const normalizedAbsolute = normalizeChildForGrid(absoluteChild, { fromDifferentParent: true });
+    expect(normalizedAbsolute.visualOffset).toEqual({ x: 14, y: -90 });
+  });
+
+  it('keeps Pad: 0 and Gap: 0 exact in solved Stack geometry and emitted CSS, and clips overflow at the Frame edge', () => {
+    const zeroFrame = makeFrame('zero-spacing-stack', 80, 60, 260, 180, {
+      mode: 'flex',
+      direction: 'column',
+      wrap: 'nowrap',
+      justifyContent: 'start',
+      alignItems: 'start',
+      gap: 0,
+      padding: { top: 0, right: 0, bottom: 0, left: 0 },
+      paddingMode: 'uniform',
+      overflow: 'clip',
+    }, { clipContent: true });
+    const first = makeRect('zero-first', zeroFrame.id, 80, 20);
+    const second = makeRect('zero-second', zeroFrame.id, 80, 20);
+    const solved = computeAutoLayoutNodes([zeroFrame, first, second]);
+    expect(solved.find((node) => node.id === 'zero-first')?.x).toBe(80);
+    expect(solved.find((node) => node.id === 'zero-first')?.y).toBe(60);
+    expect(solved.find((node) => node.id === 'zero-second')?.y).toBe(80);
+    expect(getLayerFrameClipAncestorIds(solved, 'zero-first')).toEqual(['zero-spacing-stack']);
+
+    const project = createInitialProject();
+    getActivePage(project).document.nodes = solved;
+    const roundTripped = JSON.parse(JSON.stringify(project));
+    expect(validateProject(roundTripped).ok).toBe(true);
+    const compiled = compilePageHtmlCss(roundTripped, getActivePage(roundTripped));
+    expect(compiled.cssFile.content).toContain('gap: 0px;');
+    expect(compiled.cssFile.content).toContain('padding: 0px;');
+    expect(compiled.cssFile.content).toContain('overflow: clip;');
+  });
+
+  it('Uniform padding overwrites every prior side and manual spacing edits clear only their matching token bindings', () => {
+    expect(buildUniformPaddingValues({
+      top: 0,
+      right: 24,
+      bottom: 40,
+      left: 12,
+    })).toEqual({ top: 0, right: 0, bottom: 0, left: 0 });
+
+    expect(clearLayoutTokenBindings({
+      fill: 'color-primary',
+      gap: 'spacing-12',
+      padding: 'spacing-24',
+    }, { padding: true, gap: true })).toEqual({
+      fill: 'color-primary',
+    });
   });
 
   it('supports weighted Fill (fr) and Relative (%) sizing with Min/Max bounds', () => {
@@ -483,7 +603,7 @@ describe('Framer-Grade Frame Auto-Layout Engine', () => {
       ...modifiers,
     });
 
-    // V2.3: dragging the single in-flow child `text-1` adjusts `visualOffset` without hijacking `flex-1` or breaking layout slot
+    // Layout mode (including Ctrl-only drag) must not write a free visual offset.
     const childDown = selectTool.onPointerDown(
       makePtr(solvedText1.x + 10, solvedText1.y + 10, 'text-1'),
       ctx,
@@ -496,8 +616,23 @@ describe('Framer-Grade Frame Auto-Layout Engine', () => {
       makePtr(solvedText1.x + 110, solvedText1.y + 70, 'text-1', { ctrlKey: true }),
       { ...ctx, session: childMoved.session ?? null },
     );
-    expect(childUp.commitNodes).toHaveLength(1);
-    const offsetText1 = childUp.commitNodes!.find((n) => n.id === 'text-1')!;
+    expect(childUp.commitNodes).toBeUndefined();
+
+    // Ctrl+Alt+Drag is the explicit visual-translate override (visualOffset -> CSS translateX/Y).
+    const offsetDown = selectTool.onPointerDown(
+      makePtr(solvedText1.x + 10, solvedText1.y + 10, 'text-1'),
+      ctx,
+    );
+    const offsetMoved = selectTool.onPointerMove(
+      makePtr(solvedText1.x + 110, solvedText1.y + 70, 'text-1', { ctrlKey: true, altKey: true }),
+      { ...ctx, session: offsetDown.session ?? null },
+    );
+    const offsetUp = selectTool.onPointerUp(
+      makePtr(solvedText1.x + 110, solvedText1.y + 70, 'text-1', { ctrlKey: true, altKey: true }),
+      { ...ctx, session: offsetMoved.session ?? null },
+    );
+    expect(offsetUp.commitNodes).toHaveLength(1);
+    const offsetText1 = offsetUp.commitNodes!.find((n) => n.id === 'text-1')!;
     expect(offsetText1.x).toBe(solvedText1.x);
     expect(offsetText1.y).toBe(solvedText1.y);
     expect(offsetText1.visualOffset).toEqual({ x: 100, y: 60 });

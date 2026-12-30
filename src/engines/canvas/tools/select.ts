@@ -48,6 +48,7 @@ import {
 } from '../geometry';
 import {
   applyWorldDeltaToVisualOffset,
+  isFlowChildInsideAutoLayout,
   resolveFlowChildVisualDragRoots,
 } from './freeformVisualDrag';
 import type { CanvasToolContext, CanvasToolHandler, CanvasToolId, CanvasToolTransition, SelectTransformSession } from './types';
@@ -863,7 +864,12 @@ function createSelectTool(id: CanvasToolId, exactLayer: boolean, uniformScale = 
 
       const hit = context.selectableNodes.find((node) => node.id === event.targetNodeId);
       if (!hit) return {};
-      const toggleMulti = Boolean(event.ctrlKey || event.metaKey || event.shiftKey);
+      // Ctrl+Alt is reserved for explicit visual translation of in-flow layout children,
+      // rather than being interpreted as the usual additive-selection gesture.
+      const visualOffsetModifier = event.altKey && (event.ctrlKey || event.metaKey);
+      const toggleMulti = Boolean(
+        ((event.ctrlKey || event.metaKey) && !visualOffsetModifier) || event.shiftKey,
+      );
       const scope = exactLayer ? [hit.id] : getCanvasClickSelectionIds(context.canvasNodes, hit.id);
       const scopeSelected = scope.every((id) => context.selectedNodeIds.includes(id));
 
@@ -906,7 +912,8 @@ function createSelectTool(id: CanvasToolId, exactLayer: boolean, uniformScale = 
       const bounds = getBounds(moving);
       if (!moving.length || !bounds) return { selection: nextIds, preventDefault: true };
 
-      // Check if we are dragging a single flow child root inside an Auto-Layout container
+      // Resolve flow-child roots once so layout mode can reorder them and the explicit
+      // Ctrl+Alt modifier can translate them without changing their slots.
       const movingIdSet = new Set(moving.map((n) => n.id));
       const movingRoots = moving.filter((n) => !n.parentId || !movingIdSet.has(n.parentId));
       let autoLayoutReorder:
@@ -919,15 +926,23 @@ function createSelectTool(id: CanvasToolId, exactLayer: boolean, uniformScale = 
         | undefined;
       // V2.3: single or multiple flow children inside Stack/Grid drag freely via `visualOffset`
       // (slot, unselected siblings, gap/padding untouched) unless a single-child drag crosses a sibling midpoint.
+      const flowNodeById = new Map(context.canvasNodes.map((n) => [n.id, n]));
+      const flowLayoutDragRoots = uniformScale
+        ? []
+        : movingRoots.filter((root) => isFlowChildInsideAutoLayout(root, flowNodeById));
       const visualDragRoots = uniformScale
         ? []
-        : resolveFlowChildVisualDragRoots(movingRoots, new Map(context.canvasNodes.map((n) => [n.id, n])));
+        : resolveFlowChildVisualDragRoots(movingRoots, flowNodeById);
       const visualDragRoot = visualDragRoots[0] ?? null;
-      if (movingRoots.length === 1 && !uniformScale) {
+      const flowLayoutDragLocked = flowLayoutDragRoots.length > 0;
+      if (
+        movingRoots.length === 1 &&
+        !uniformScale &&
+        !event.altKey &&
+        flowLayoutDragRoots.some((root) => root.id === movingRoots[0].id)
+      ) {
         const dragRoot = movingRoots[0];
-        const pos = dragRoot.layoutChild?.position;
-        const outOfFlow = pos === 'absolute' || pos === 'fixed' || pos === 'sticky';
-        if (!outOfFlow && dragRoot.parentId) {
+        if (dragRoot.parentId) {
           const parentContainer = context.canvasNodes.find((n) => n.id === dragRoot.parentId);
           if (isAutoLayoutContainer(parentContainer)) {
             const containerScopeNodes = resolveTransformScopeNodes(
@@ -964,8 +979,9 @@ function createSelectTool(id: CanvasToolId, exactLayer: boolean, uniformScale = 
           ids: moving.map((n) => n.id),
           selectionIds: nextIds,
           uniformScale,
-          cloneMode: event.altKey,
+          cloneMode: event.altKey && !(event.ctrlKey || event.metaKey),
           ...(visualDragRoot ? { visualOffsetDrag: { rootId: visualDragRoot.id } } : {}),
+          ...(flowLayoutDragLocked ? { flowLayoutDragLocked: true } : {}),
           ...(autoLayoutReorder ? { autoLayoutReorder } : {}),
         },
         capturePointer: true,
@@ -1407,10 +1423,12 @@ function createSelectTool(id: CanvasToolId, exactLayer: boolean, uniformScale = 
         }
       }
 
-      const cloneMode = Boolean(event.altKey);
+      const visualOffsetModifier = Boolean(event.altKey && (event.ctrlKey || event.metaKey));
+      const cloneMode = Boolean(event.altKey && !visualOffsetModifier);
 
-      // On-Canvas Auto-Layout Drag-to-Reorder when dragging a flow child inside its Flex/Grid parent
-      if (!cloneMode && session.autoLayoutReorder) {
+      // In normal layout mode, in-flow Stack/Grid children are moved by reordering their
+      // sibling slot. Ctrl+Alt+Drag explicitly opts into visual translation instead.
+      if (!cloneMode && !visualOffsetModifier && session.autoLayoutReorder) {
         const initialScope = session.autoLayoutReorder.containerScopeNodes;
         const parentContainer =
           initialScope?.find((n) => n.id === session.autoLayoutReorder?.containerId) ??
@@ -1429,7 +1447,7 @@ function createSelectTool(id: CanvasToolId, exactLayer: boolean, uniformScale = 
             undefined,
             reorderNodeById,
           );
-          if (reorderSlot && (!session.visualOffsetDrag || reorderSlot.move)) {
+          if (reorderSlot) {
             const reorderLocalDelta = dragRoot.parentId
               ? worldDeltaToParentLocal(
                   computeAncestorChainMatrix(dragRoot, reorderNodeById),
@@ -1496,7 +1514,7 @@ function createSelectTool(id: CanvasToolId, exactLayer: boolean, uniformScale = 
         }
       }
 
-      if (!cloneMode && session.visualOffsetDrag) {
+      if (!cloneMode && visualOffsetModifier && session.visualOffsetDrag) {
         const nodeById = new Map(context.canvasNodes.map((n) => [n.id, n]));
         const sessionIdSet = new Set(session.nodes.map((n) => n.id));
         const sessionRoots = session.nodes.filter((n) => !n.parentId || !sessionIdSet.has(n.parentId));
@@ -1544,6 +1562,25 @@ function createSelectTool(id: CanvasToolId, exactLayer: boolean, uniformScale = 
             preventDefault: true,
           };
         }
+      }
+
+      if (!cloneMode && session.flowLayoutDragLocked) {
+        // A flow child outside a valid reorder slot must never fall through to the
+        // freeform x/y mover. Clear any stale drag preview when the pointer leaves the slot area.
+        return {
+          session: {
+            ...session,
+            previewNodes: undefined,
+            snapLock: null,
+            ...(session.autoLayoutReorder
+              ? { autoLayoutReorder: { ...session.autoLayoutReorder, slot: null } }
+              : {}),
+          },
+          previewNodes: null,
+          previewCreateNodes: null,
+          guides: [],
+          preventDefault: true,
+        };
       }
 
       const moveBaseNodes =
@@ -1802,6 +1839,15 @@ function createSelectTool(id: CanvasToolId, exactLayer: boolean, uniformScale = 
           );
           return {
             ...(changed && session.previewNodes ? { commitNodes: session.previewNodes } : {}),
+            session: null,
+            previewNodes: null,
+            previewCreateNodes: null,
+            guides: [],
+            preventDefault: true,
+          };
+        }
+        if (session.flowLayoutDragLocked) {
+          return {
             session: null,
             previewNodes: null,
             previewCreateNodes: null,
