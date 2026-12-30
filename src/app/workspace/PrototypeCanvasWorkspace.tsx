@@ -14,6 +14,7 @@ import type {
   PrototypeTransitionEdge,
   PrototypeTrigger,
   PrototypeAction,
+  PrototypeScopeMutation,
 } from '../../core/document/types';
 import {
   createAdjacentPrototypeArtboardState,
@@ -23,6 +24,7 @@ import {
   getPrototypeArtboardScreenPosition,
 } from './prototypeArtboardLayout';
 import type { PrototypeArtboardDirection } from './prototypeArtboardLayout';
+import { calculatePrototypeStateTreeLayout, getPrototypeStateSubtreeIds, normalizePrototypeScopeV1ToV2 } from '../../core/document/prototypeScopeTree';
 import type { PrototypeScopeUiMemory } from './prototypeScopeUiMemory';
 import type { MainCanvasCommandClient } from '../mainCanvasCommandClient';
 import type { PrototypeDockCreateTrigger, PrototypeDockSnapshot } from './PrototypeFloatingStateDock';
@@ -133,7 +135,7 @@ export function PrototypeCanvasWorkspace({
   components,
   assets,
   designTokens,
-  scope,
+  scope: sourceScope,
   previewStateId,
   selectedNodeIds = [],
   onSelectNode,
@@ -145,6 +147,11 @@ export function PrototypeCanvasWorkspace({
   commandClient,
   onOpenCustomLogic,
 }: PrototypeCanvasWorkspaceProps) {
+  const scope = useMemo(
+    () => sourceScope ? normalizePrototypeScopeV1ToV2(sourceScope) : undefined,
+    [sourceScope],
+  );
+
   const previewSyncIdentityRef = useRef<{
     scopeId: string;
     previewStateId: string | null | undefined;
@@ -521,6 +528,23 @@ export function PrototypeCanvasWorkspace({
     return result;
   }, [commandClient, ownerId, scopeId, scopeKind]);
 
+  const executePrototypeMutations = useCallback((
+    mutations: readonly PrototypeScopeMutation[],
+    description: string,
+  ) => {
+    const projectId = commandClient.getProjectSnapshot?.().metadata.id;
+    if (!projectId || mutations.length === 0) return null;
+    const transactionId = createId().replace(/^state-/, 'prototype-transaction-');
+    const commands = mutations.map((mutation) => commandClient.createEnvelope(
+      'prototype.scope.update',
+      { kind: 'project', projectId },
+      { scopeId, scopeKind, ownerId, mutation },
+      description,
+      transactionId,
+    ));
+    return commandClient.executeTransaction(commands);
+  }, [commandClient, ownerId, scopeId, scopeKind]);
+
   const selectState = (stateId: string) => {
     // Selecting a state changes the graph focus, not the inspector visibility.
     // In Flow view, only the midpoint transition control may open an inspector.
@@ -558,14 +582,17 @@ export function PrototypeCanvasWorkspace({
     if (!states[sourceStateId]) return;
     const created = createAdjacentPrototypeArtboardState(states, sourceStateId, direction, createId());
     if (!created) return;
-    const result = update({ type: 'state.create', state: created }, 'Add adjacent prototype artboard');
+    const result = update({
+      type: 'state.create',
+      state: { ...created, parentStateId: states[sourceStateId].parentStateId ?? null },
+    }, 'Add adjacent prototype artboard');
     if (result.status !== 'applied') return;
     onUiMemoryChange({
       selectedStateId: created.id,
       selectedNodeId: null,
       selectedEdgeId: null,
       inspectorOpen: false,
-      dockPathStateIds: [],
+      activeBranchParentId: null,
     });
   };
 
@@ -575,17 +602,21 @@ export function PrototypeCanvasWorkspace({
     if (!states[sourceStateId] || (triggerType === 'scrollTrigger' && !scrollSectionId)) return;
     const created = createAdjacentPrototypeArtboardState(states, sourceStateId, 'right', createId());
     if (!created) return;
-    // The scope has exactly one Base State (the initial state). Every
-    // branch target is a Modifier; Click is a transition trigger, not a layer.
     const nextState: PrototypeStateDef = {
       ...created,
       layer: 'modifier',
+      parentStateId: sourceStateId,
     };
-    const createResult = update({ type: 'state.create', state: nextState }, 'Create prototype dock state');
-    if (createResult.status !== 'applied') return;
 
     if (triggerType === 'empty') {
-      onUiMemoryChange({ selectedStateId: nextState.id, selectedEdgeId: null, inspectorOpen: false });
+      const result = update({ type: 'state.create', state: nextState }, 'Create prototype child state');
+      if (result.status !== 'applied') return;
+      onUiMemoryChange({
+        selectedStateId: nextState.id,
+        selectedEdgeId: null,
+        inspectorOpen: false,
+        activeBranchParentId: sourceStateId,
+      });
       return;
     }
 
@@ -604,20 +635,16 @@ export function PrototypeCanvasWorkspace({
       action: { type: 'setState', targetStateId: nextState.id },
       motion: { easing: 'ease-out', durationMs: 180 },
     };
-    const transitionResult = update({ type: 'transition.create', edge }, 'Connect prototype dock branch');
-    if (transitionResult.status !== 'applied') {
-      update({ type: 'state.delete', stateId: nextState.id }, 'Roll back incomplete prototype dock branch');
-      return;
-    }
-    const currentDockPath = uiMemory.dockPathStateIds.filter((pathId) => Boolean(scope?.states[pathId]));
-    const nextDockPath = currentDockPath[currentDockPath.length - 1] === sourceStateId
-      ? currentDockPath
-      : [...currentDockPath, sourceStateId];
+    const result = executePrototypeMutations([
+      { type: 'state.create', state: nextState },
+      { type: 'transition.create', edge },
+    ], 'Create prototype state and transition');
+    if (result?.status !== 'applied') return;
     onUiMemoryChange({
       selectedStateId: nextState.id,
       selectedEdgeId: null,
       inspectorOpen: false,
-      dockPathStateIds: nextDockPath,
+      activeBranchParentId: sourceStateId,
     });
   };
 
@@ -637,7 +664,7 @@ export function PrototypeCanvasWorkspace({
       selectedStateId: duplicate.id,
       selectedEdgeId: null,
       inspectorOpen: false,
-      dockPathStateIds: [],
+      activeBranchParentId: null,
     });
   };
 
@@ -648,17 +675,57 @@ export function PrototypeCanvasWorkspace({
   };
 
   const deleteDockState = (stateId: string) => {
-    if (!scope?.states[stateId] || stateEntries.length <= 1) return;
+    const deletedState = scope?.states[stateId];
+    if (!deletedState || stateEntries.length <= 1) return;
     const nextId = scope.initialStateId === stateId
       ? stateEntries.find((state) => state.id !== stateId)?.id ?? null
       : scope.initialStateId ?? stateEntries.find((state) => state.id !== stateId)?.id ?? null;
-    update({ type: 'state.delete', stateId }, 'Delete prototype dock state');
+    const result = update({ type: 'state.delete', stateId }, 'Delete prototype dock state');
+    if (result.status !== 'applied') return;
     onUiMemoryChange({
       selectedStateId: nextId,
       selectedEdgeId: null,
       inspectorOpen: false,
-      dockPathStateIds: uiMemory.dockPathStateIds.filter((pathId) => pathId !== stateId),
+      activeBranchParentId: uiMemory.activeBranchParentId === stateId
+        ? deletedState.parentStateId ?? null
+        : uiMemory.activeBranchParentId,
     });
+  };
+
+  const deleteDockBranch = (stateId: string) => {
+    if (!scope?.states[stateId] || stateEntries.length <= 1) return;
+    const subtreeIds = getPrototypeStateSubtreeIds(scope, stateId);
+    if (subtreeIds.length === 0 || subtreeIds.length >= stateEntries.length) return;
+    const root = scope.states[stateId];
+    const confirmed = window.confirm(
+      `Hapus cabang "${root.name}" beserta ${subtreeIds.length - 1} state turunannya? Total ${subtreeIds.length} state akan dihapus.`,
+    );
+    if (!confirmed) return;
+    const result = update({ type: 'state.delete-branch', stateId }, 'Delete prototype state branch');
+    if (result.status !== 'applied') return;
+    const remaining = stateEntries.filter((state) => !subtreeIds.includes(state.id));
+    const selectedStateId = remaining.find((state) => state.id === scope.initialStateId)?.id
+      ?? remaining[0]?.id ?? null;
+    onUiMemoryChange({
+      selectedStateId,
+      selectedEdgeId: null,
+      inspectorOpen: false,
+      activeBranchParentId: uiMemory.activeBranchParentId && subtreeIds.includes(uiMemory.activeBranchParentId)
+        ? root.parentStateId ?? null
+        : uiMemory.activeBranchParentId,
+    });
+  };
+
+  const reparentDockState = (stateId: string, parentStateId: string | null) => {
+    if (!scope?.states[stateId]) return;
+    const result = update({ type: 'state.reparent', stateId, parentStateId }, 'Reparent prototype state');
+    if (result.status === 'applied') {
+      onUiMemoryChange({
+        activeBranchParentId: uiMemory.activeBranchParentId === stateId
+          ? parentStateId
+          : uiMemory.activeBranchParentId,
+      });
+    }
   };
 
   const openDockCustomLogic = (stateId: string) => {
@@ -1043,6 +1110,17 @@ export function PrototypeCanvasWorkspace({
               if (state) saveGraphPosition(state, position);
             }}
             onConnect={createTransition}
+            onAutoLayout={() => {
+              if (!scope) return;
+              const positions = calculatePrototypeStateTreeLayout(scope);
+              const mutations: PrototypeScopeMutation[] = Object.entries(positions).flatMap(([stateId, position]) => {
+                const state = scope.states[stateId];
+                return state && (state.graphPosition.x !== position.x || state.graphPosition.y !== position.y)
+                  ? [{ type: 'graph.position' as const, stateId, position }]
+                  : [];
+              });
+              if (mutations.length > 0) executePrototypeMutations(mutations, 'Auto-layout prototype state map');
+            }}
             onClose={() => {
               setShowFlowGraph(false);
               onUiMemoryChange({ inspectorOpen: false, selectedEdgeId: null });
@@ -1225,7 +1303,7 @@ export function PrototypeCanvasWorkspace({
             parentWidth={document.width}
             parentHeight={document.height}
             expanded={uiMemory.dockExpanded}
-            pathStateIds={uiMemory.dockPathStateIds}
+            activeBranchParentId={uiMemory.activeBranchParentId}
             onExpandedChange={(dockExpanded) => {
               if (!dockExpanded) {
                 setShowFlowGraph(false);
@@ -1237,12 +1315,14 @@ export function PrototypeCanvasWorkspace({
               }
               onUiMemoryChange({ dockExpanded: true });
             }}
-            onPathChange={(dockPathStateIds) => onUiMemoryChange({ dockPathStateIds })}
+            onPathChange={(activeBranchParentId) => onUiMemoryChange({ activeBranchParentId })}
             onSelectState={selectState}
             onCreateBranch={createDockBranch}
             onDuplicateState={duplicateDockState}
             onSetInitialState={setDockInitialState}
             onDeleteState={deleteDockState}
+            onDeleteBranch={deleteDockBranch}
+            onReparentState={reparentDockState}
             onOpenSettings={openDockSettings}
             onOpenCustomLogic={openDockCustomLogic}
             onOpenGraph={() => {
