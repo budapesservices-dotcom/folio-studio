@@ -1456,9 +1456,11 @@ describe('Prototype Canvas Phase 1 render gate and state freeze (Chromium)', () 
             .map((card) => card.getAttribute('data-state-id')),
         };
       })()`);
-      expect(memoryBeforeUnmount.cardStateIds).toHaveLength(2);
+      const expectedCardStateIds = [...memoryBeforeUnmount.cardStateIds].sort();
+      expect(memoryBeforeUnmount.cardStateIds.length).toBeGreaterThan(1);
+      expect(new Set(memoryBeforeUnmount.cardStateIds).size).toBe(memoryBeforeUnmount.cardStateIds.length);
       expect(memoryBeforeUnmount.selectedStateId).toBeTruthy();
-      expect(memoryBeforeUnmount.cardStateIds).toContain(memoryBeforeUnmount.selectedStateId);
+      expect(expectedCardStateIds).toContain(memoryBeforeUnmount.selectedStateId);
 
       await clickPrototypeCanvasToggle(browser);
       await waitFor(browser, '!document.querySelector("[data-testid=prototype-canvas-panel]")', 'Prototype Canvas unmount on hide');
@@ -1469,13 +1471,16 @@ describe('Prototype Canvas Phase 1 render gate and state freeze (Chromium)', () 
       expect(hiddenState).toEqual({ panel: false, cards: 0, toggle: false });
 
       await clickPrototypeCanvasToggle(browser);
-      await waitFor(
-        browser,
-        '(() => { const cards = Array.from(document.querySelectorAll(".prototype-dock-state-card[data-state-id]")); return cards.length === 2 && cards.some((card) => card.getAttribute("data-state-id") === ' +
-          JSON.stringify(memoryBeforeUnmount.selectedStateId) +
-          ' && card.getAttribute("aria-pressed") === "true"); })()',
-        'scoped card memory restore',
-      );
+      const restoreCardMemoryExpression = `(() => {
+        const cards = Array.from(document.querySelectorAll('.prototype-dock-state-card[data-state-id]'));
+        const actualCardStateIds = cards.map((card) => card.getAttribute('data-state-id')).sort();
+        const expectedCardStateIds = ${JSON.stringify(expectedCardStateIds)};
+        const selectedCard = document.querySelector('.prototype-dock-state-card.is-selected[data-state-id]');
+        return JSON.stringify(actualCardStateIds) === JSON.stringify(expectedCardStateIds)
+          && selectedCard?.getAttribute('data-state-id') === ${JSON.stringify(memoryBeforeUnmount.selectedStateId)}
+          && selectedCard?.getAttribute('aria-pressed') === 'true';
+      })()`;
+      await waitFor(browser, restoreCardMemoryExpression, 'scoped card memory restore');
       const memoryAfterRemount = await browser.evaluate(`(() => {
         const scopeId = document.querySelector('.prototype-canvas-panel small')?.textContent ?? '';
         const memoryByScope = JSON.parse(localStorage.getItem('folio.prototype-canvas.graph-ui-memory.v1') || '{}');
@@ -1485,10 +1490,11 @@ describe('Prototype Canvas Phase 1 render gate and state freeze (Chromium)', () 
           selectedStateId: memoryByScope[scopeId]?.selectedStateId ?? null,
           selectedCardStateId: selectedCard?.getAttribute('data-state-id') ?? null,
           cardStateIds: Array.from(document.querySelectorAll('.prototype-dock-state-card[data-state-id]'))
-            .map((card) => card.getAttribute('data-state-id')),
+            .map((card) => card.getAttribute('data-state-id')).sort(),
         };
       })()`);
-      expect(memoryAfterRemount.cardStateIds).toHaveLength(2);
+      expect(memoryAfterRemount.scopeId).toBe(memoryBeforeUnmount.scopeId);
+      expect(memoryAfterRemount.cardStateIds).toEqual(expectedCardStateIds);
       expect(memoryAfterRemount.selectedStateId).toBe(memoryBeforeUnmount.selectedStateId);
       expect(memoryAfterRemount.selectedCardStateId).toBe(memoryBeforeUnmount.selectedStateId);
     } catch (error) {
