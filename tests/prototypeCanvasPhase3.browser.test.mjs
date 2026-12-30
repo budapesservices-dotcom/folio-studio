@@ -600,7 +600,7 @@ describe('Prototype Canvas Phase 3 runtime (real Chromium)', () => {
             Math.abs(follower.height - target.height) < 0.5;
         })()`,
         'vertical follower locks X and matches the rendered target bounds');
-      const result = await fixture.browser.evaluate(`() => {
+      const result = await fixture.browser.evaluate(`(() => {
         const scene = window.__folioActiveTargetScene;
         const dot = scene.indicator.group.getBoundingClientRect();
         const target = scene.byId.get('side-settings').group.getBoundingClientRect();
@@ -612,7 +612,7 @@ describe('Prototype Canvas Phase 3 runtime (real Chromium)', () => {
           targetTop: target.top,
           targetHeight: target.height,
         };
-      }`);
+      })()`);
       expect(Math.abs(result.x - initialLeft)).toBeLessThan(0.5);
       expect(Math.abs(result.y - result.targetTop)).toBeLessThan(0.5);
       expect(Math.abs(result.width - mounted.indicatorBounds.width)).toBeLessThan(0.5);
