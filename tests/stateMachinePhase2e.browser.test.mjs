@@ -82,6 +82,82 @@ async function waitForApp(browser, expression, description, timeout = 15000) {
 }
 
 
+
+/**
+ * Drives a real Chromium mouse gesture through CDP so native Pointer Events,
+ * pointer capture, and modifier keys behave exactly as they do for a user.
+ * Synthetic PointerEvent dispatches do not create an active browser pointer
+ * and therefore cannot faithfully exercise setPointerCapture().
+ */
+async function dragPhonemeTimeline(browser, tokenId, deltaMs, { edge = 'move', altKey = false } = {}) {
+  const tokenSelector = `[data-testid="sm-phoneme-lane-token-${tokenId}"]`;
+  const points = await browser.evaluate(`(() => {
+    const token = document.querySelector(${JSON.stringify(tokenSelector)});
+    const track = token?.closest('.sm-phoneme-lane-track');
+    const target = ${JSON.stringify(edge)} === 'move'
+      ? token
+      : token?.querySelector(`[data-phoneme-resize="${${JSON.stringify(edge)}}"]`);
+    if (!token || !track || !target) {
+      throw new Error('Phoneme drag target is missing: ' + ${JSON.stringify(edge)});
+    }
+    const durationMs = Number.parseFloat(
+      track.parentElement?.querySelector('.sm-phoneme-lane-ruler span:last-child')?.textContent ?? '',
+    );
+    const trackRect = track.getBoundingClientRect();
+    const targetRect = target.getBoundingClientRect();
+    if (!(durationMs > 0 && trackRect.width > 0 && targetRect.width > 0 && targetRect.height > 0)) {
+      throw new Error('Invalid phoneme drag geometry');
+    }
+    const start = {
+      x: targetRect.left + targetRect.width / 2,
+      y: targetRect.top + targetRect.height / 2,
+    };
+    const end = {
+      x: start.x + trackRect.width * (${Number(deltaMs)} / durationMs),
+      y: start.y,
+    };
+    const hit = document.elementFromPoint(start.x, start.y);
+    if (!hit || !(hit === target || target.contains(hit))) {
+      throw new Error('Phoneme drag target is occluded at pointer-down');
+    }
+    return { start, end };
+  })()`);
+
+  const modifiers = altKey ? 1 : 0;
+  await browser.send('Input.dispatchMouseEvent', {
+    type: 'mouseMoved',
+    x: points.start.x,
+    y: points.start.y,
+    modifiers,
+  });
+  await browser.send('Input.dispatchMouseEvent', {
+    type: 'mousePressed',
+    x: points.start.x,
+    y: points.start.y,
+    button: 'left',
+    buttons: 1,
+    clickCount: 1,
+    modifiers,
+  });
+  await browser.send('Input.dispatchMouseEvent', {
+    type: 'mouseMoved',
+    x: points.end.x,
+    y: points.end.y,
+    button: 'left',
+    buttons: 1,
+    modifiers,
+  });
+  await browser.send('Input.dispatchMouseEvent', {
+    type: 'mouseReleased',
+    x: points.end.x,
+    y: points.end.y,
+    button: 'left',
+    buttons: 0,
+    clickCount: 1,
+    modifiers,
+  });
+}
+
 async function readPersistedStateMachineState(browser, stateId) {
   return browser.evaluate(
     `(async()=> {
@@ -1097,32 +1173,7 @@ describe('Phase 2E — Native Animation State Machine V1 (Chromium E2E)', () => 
 
         // Drag the M interval on the lane. The pointer gesture must update both
         // numeric fields while preserving its 300ms duration and a single timing edit.
-        await browser.evaluate(`(() => {
-          const token = document.querySelector('[data-testid="sm-phoneme-lane-token-${secondPhonemeId}"]');
-          const track = token?.closest('.sm-phoneme-lane-track');
-          if (!token || !track) throw new Error('M phoneme lane token or track is missing');
-          const rect = track.getBoundingClientRect();
-          const durationText = track.parentElement?.querySelector('.sm-phoneme-lane-ruler span:last-child')?.textContent ?? '';
-          const durationMs = Number.parseFloat(durationText);
-          if (!Number.isFinite(durationMs) || durationMs <= 0 || rect.width <= 0) {
-            throw new Error('M phoneme lane has invalid time or width metrics');
-          }
-          const startMs = Number(document.querySelector('[aria-label="Phoneme start ${secondPhonemeId}"]')?.value);
-          const endMs = Number(document.querySelector('[aria-label="Phoneme end ${secondPhonemeId}"]')?.value);
-          const startX = rect.left + rect.width * (((startMs + endMs) / 2) / durationMs);
-          const nextX = startX + rect.width * (24 / durationMs);
-          const dispatch = (type, clientX) => token.dispatchEvent(new PointerEvent(type, {
-            bubbles: true,
-            cancelable: true,
-            pointerId: 41,
-            button: 0,
-            buttons: type === 'pointerup' ? 0 : 1,
-            clientX,
-          }));
-          dispatch('pointerdown', startX);
-          dispatch('pointermove', nextX);
-          dispatch('pointerup', nextX);
-        })()`);
+        await dragPhonemeTimeline(browser, secondPhonemeId, 24);
         await waitForApp(
           browser,
           `document.querySelector('[aria-label="Phoneme start ${secondPhonemeId}"]')?.value === '220' && document.querySelector('[aria-label="Phoneme end ${secondPhonemeId}"]')?.value === '520'`,
@@ -1130,25 +1181,7 @@ describe('Phase 2E — Native Animation State Machine V1 (Chromium E2E)', () => 
         );
 
         // Alt temporarily disables snapping; retain half-step precision in both ends.
-        await browser.evaluate(`(() => {
-          const token = document.querySelector('[data-testid="sm-phoneme-lane-token-${secondPhonemeId}"]');
-          const track = token?.closest('.sm-phoneme-lane-track');
-          if (!token || !track) throw new Error('M phoneme lane is missing for Alt precision');
-          const rect = track.getBoundingClientRect();
-          const durationMs = Number.parseFloat(track.parentElement?.querySelector('.sm-phoneme-lane-ruler span:last-child')?.textContent ?? '');
-          const startMs = Number(document.querySelector('[aria-label="Phoneme start ${secondPhonemeId}"]')?.value);
-          const endMs = Number(document.querySelector('[aria-label="Phoneme end ${secondPhonemeId}"]')?.value);
-          if (!(rect.width > 0 && durationMs > 0)) throw new Error('Invalid phoneme lane dimensions for Alt precision');
-          const x = rect.left + rect.width * (((startMs + endMs) / 2) / durationMs);
-          const nextX = x + rect.width * (13.5 / durationMs);
-          const dispatch = (target, type, clientX) => target.dispatchEvent(new PointerEvent(type, {
-            bubbles: true, cancelable: true, pointerId: 42, button: 0,
-            buttons: type === 'pointerup' ? 0 : 1, clientX, altKey: true,
-          }));
-          dispatch(token, 'pointerdown', x);
-          dispatch(token, 'pointermove', nextX);
-          dispatch(token, 'pointerup', nextX);
-        })()`);
+        await dragPhonemeTimeline(browser, secondPhonemeId, 13.5, { altKey: true });
         await waitForApp(
           browser,
           `document.querySelector('[aria-label="Phoneme start ${secondPhonemeId}"]')?.value === '233.5' && document.querySelector('[aria-label="Phoneme end ${secondPhonemeId}"]')?.value === '533.5'`,
@@ -1156,24 +1189,7 @@ describe('Phase 2E — Native Animation State Machine V1 (Chromium E2E)', () => 
         );
 
         // Resize the left edge: the end remains fixed and the start snaps to 10ms.
-        await browser.evaluate(`(() => {
-          const token = document.querySelector('[data-testid="sm-phoneme-lane-token-${secondPhonemeId}"]');
-          const handle = token?.querySelector('[data-phoneme-resize="start"]');
-          const track = token?.closest('.sm-phoneme-lane-track');
-          if (!token || !handle || !track) throw new Error('M phoneme start resize handle is missing');
-          const rect = track.getBoundingClientRect();
-          const durationMs = Number.parseFloat(track.parentElement?.querySelector('.sm-phoneme-lane-ruler span:last-child')?.textContent ?? '');
-          const startMs = Number(document.querySelector('[aria-label="Phoneme start ${secondPhonemeId}"]')?.value);
-          const x = rect.left + rect.width * (startMs / durationMs);
-          const nextX = x + rect.width * (17 / durationMs);
-          const dispatch = (type, clientX) => handle.dispatchEvent(new PointerEvent(type, {
-            bubbles: true, cancelable: true, pointerId: 43, button: 0,
-            buttons: type === 'pointerup' ? 0 : 1, clientX,
-          }));
-          dispatch('pointerdown', x);
-          dispatch('pointermove', nextX);
-          dispatch('pointerup', nextX);
-        })()`);
+        await dragPhonemeTimeline(browser, secondPhonemeId, 17, { edge: 'start' });
         await waitForApp(
           browser,
           `document.querySelector('[aria-label="Phoneme start ${secondPhonemeId}"]')?.value === '250' && document.querySelector('[aria-label="Phoneme end ${secondPhonemeId}"]')?.value === '533.5'`,
@@ -1181,24 +1197,7 @@ describe('Phase 2E — Native Animation State Machine V1 (Chromium E2E)', () => 
         );
 
         // Resize the right edge: the start remains fixed while the end is extended.
-        await browser.evaluate(`(() => {
-          const token = document.querySelector('[data-testid="sm-phoneme-lane-token-${secondPhonemeId}"]');
-          const handle = token?.querySelector('[data-phoneme-resize="end"]');
-          const track = token?.closest('.sm-phoneme-lane-track');
-          if (!token || !handle || !track) throw new Error('M phoneme end resize handle is missing');
-          const rect = track.getBoundingClientRect();
-          const durationMs = Number.parseFloat(track.parentElement?.querySelector('.sm-phoneme-lane-ruler span:last-child')?.textContent ?? '');
-          const endMs = Number(document.querySelector('[aria-label="Phoneme end ${secondPhonemeId}"]')?.value);
-          const x = rect.left + rect.width * (endMs / durationMs);
-          const nextX = x + rect.width * (26 / durationMs);
-          const dispatch = (type, clientX) => handle.dispatchEvent(new PointerEvent(type, {
-            bubbles: true, cancelable: true, pointerId: 44, button: 0,
-            buttons: type === 'pointerup' ? 0 : 1, clientX,
-          }));
-          dispatch('pointerdown', x);
-          dispatch('pointermove', nextX);
-          dispatch('pointerup', nextX);
-        })()`);
+        await dragPhonemeTimeline(browser, secondPhonemeId, 26, { edge: 'end' });
         await waitForApp(
           browser,
           `document.querySelector('[aria-label="Phoneme start ${secondPhonemeId}"]')?.value === '250' && document.querySelector('[aria-label="Phoneme end ${secondPhonemeId}"]')?.value === '560'`,
