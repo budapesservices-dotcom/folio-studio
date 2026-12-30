@@ -724,10 +724,7 @@ export function PrototypeCanvasWorkspace({
 
   const reparentDockState = (stateId: string, parentStateId: string | null) => {
     if (!scope?.states[stateId] || (parentStateId !== null && !scope.states[parentStateId])) return;
-    const result = update({ type: 'state.reparent', stateId, parentStateId }, 'Move prototype state in Dock hierarchy');
-    if (result.status === 'applied' && uiMemory.activeBranchParentId === stateId) {
-      onUiMemoryChange({ activeBranchParentId: parentStateId });
-    }
+    update({ type: 'state.reparent', stateId, parentStateId }, 'Move prototype state in Dock hierarchy');
   };
 
   const openDockCustomLogic = (stateId: string) => {
