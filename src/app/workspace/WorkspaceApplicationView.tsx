@@ -76,6 +76,7 @@ export function WorkspaceApplicationView({ workspace }: WorkspaceApplicationView
     handleInsertImageFiles,
     handleReplaceImageFile,
     handleUploadMediaAsset,
+    handleImportStockMedia,
     handleImportFontFiles,
     designSystem,
     deleteLayersSafely,
@@ -540,6 +541,7 @@ export function WorkspaceApplicationView({ workspace }: WorkspaceApplicationView
         onInsertImageFiles={handleInsertImageFiles}
         onReplaceImageFile={handleReplaceImageFile}
         onUploadMediaAsset={handleUploadMediaAsset}
+        onImportStockMedia={handleImportStockMedia}
         onImportFontFiles={handleImportFontFiles}
         runtimeNodeOverrides={activeLogicRuntime?.nodeOverrides}
         runtimeExplicitNodeOverrides={activeLogicRuntime?.explicitNodeOverrides}

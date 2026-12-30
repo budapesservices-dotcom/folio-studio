@@ -8,3 +8,4 @@ export type {
   ProjectAssetPickerProps,
   UploadMediaAssetResult,
 } from './ProjectAssetPicker';
+export type { StockMediaSearchItem, StockMediaKind } from '../../../core/document/stockMedia';

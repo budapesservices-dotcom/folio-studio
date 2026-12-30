@@ -15,6 +15,7 @@ import {
   subscribeAssetCacheUpdates,
 } from '../../core/persistence/assetStore';
 import type { AssetReference, FolioProject, ImageNode } from '../../core/document/types';
+import { createAssetProvenanceSnapshot, isStockMediaSearchItem, type StockMediaSearchItem } from '../../core/document/stockMedia';
 import type { EditorTarget } from '../editorContext';
 import type { CanonicalEditorStore } from '../editorStore';
 import type { MainCanvasCommandClient, WorkspaceCommandClient } from '../mainCanvasCommandClient';
@@ -349,10 +350,114 @@ export function useMediaAndFontsLifecycle({
     setNotice,
   ]);
 
+  const handleImportStockMedia = useCallback(async (
+    item: StockMediaSearchItem,
+    workerUrl: string,
+    targetEditor: EditorTarget = activeEditorId,
+  ): Promise<{ asset: AssetReference | null; error?: string }> => {
+    if (isHydrating) return { asset: null };
+    if (!isStockMediaSearchItem(item)) return { asset: null, error: 'The stock provider returned incomplete media or license metadata.' };
+
+    try {
+      const provenance = createAssetProvenanceSnapshot(item);
+      const existingAssets = canonicalStore.getSnapshot().editorState.project.assets;
+      let asset: AssetReference;
+
+      if (item.provider === 'unsplash') {
+        if (!workerUrl) return { asset: null, error: 'Configure your FOLIO Stock Media Worker URL before importing Unsplash media.' };
+        if (!item.downloadTrackingUrl) return { asset: null, error: 'Unsplash did not provide a download-tracking URL. This result cannot be imported.' };
+        const tracked = await fetch(`${workerUrl.replace(/\/+$/, '')}/v1/track-unsplash-download`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ downloadTrackingUrl: item.downloadTrackingUrl }),
+        });
+        if (!tracked.ok) {
+          const payload = await tracked.json().catch(() => null) as { error?: string } | null;
+          throw new Error(payload?.error ?? `Unsplash download tracking failed (HTTP ${tracked.status}).`);
+        }
+        asset = {
+          id: `stock-unsplash-${item.providerAssetId}`,
+          name: item.name,
+          kind: 'image',
+          mimeType: 'image/jpeg',
+          source: item.sourceUrl,
+          createdAt: new Date().toISOString(),
+          ...(item.width ? { width: item.width } : {}),
+          ...(item.height ? { height: item.height } : {}),
+          provenance,
+        };
+      } else if (item.provider === 'wikimedia-commons' && !workerUrl) {
+        // Wikimedia file URLs are public. Without a proxy, preserve the source URL and
+        // the exact file license rather than silently converting an external URL to an unlicensed local copy.
+        asset = {
+          id: `stock-wikimedia-${item.providerAssetId}`,
+          name: item.name,
+          kind: item.mediaKind,
+          mimeType: item.mimeType,
+          source: item.sourceUrl,
+          createdAt: new Date().toISOString(),
+          ...(item.width ? { width: item.width } : {}),
+          ...(item.height ? { height: item.height } : {}),
+          ...(item.durationSec !== undefined ? { durationSec: item.durationSec } : {}),
+          provenance,
+        };
+      } else {
+        if (!workerUrl) {
+          return {
+            asset: null,
+            error: `${item.provider} media must be downloaded through your FOLIO Stock Media Worker. Configure its URL first.`,
+          };
+        }
+        const response = await fetch(`${workerUrl.replace(/\/+$/, '')}/v1/import`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ provider: item.provider, sourceUrl: item.sourceUrl }),
+        });
+        if (!response.ok) {
+          const payload = await response.json().catch(() => null) as { error?: string } | null;
+          throw new Error(payload?.error ?? `Stock media download failed (HTTP ${response.status}).`);
+        }
+        const blob = await response.blob();
+        const mimeType = (response.headers.get('Content-Type') ?? item.mimeType).split(';')[0].trim().toLowerCase();
+        const fileName = response.headers.get('X-Folio-File-Name') || item.name;
+        const file = new File([blob], fileName, { type: mimeType });
+        const ingested = item.mediaKind === 'video'
+          ? await ingestVideoFile(file, existingAssets)
+          : await ingestImageFile(file, existingAssets);
+        asset = { ...ingested.asset, provenance };
+        if (ingested.portabilityWarning) setNotice(ingested.portabilityWarning);
+      }
+
+      const targetClient = targetEditor === 'component' ? componentCommandClient : mainCommandClient;
+      const result = targetClient.upsertAsset(asset, `Import ${item.provider} media "${item.name}"`);
+      if (result.status !== 'applied' && result.status !== 'no-op') {
+        return { asset: null, error: 'FOLIO could not register the imported stock asset.' };
+      }
+      if (targetEditor === 'component') {
+        mainCommandClient.upsertAsset(asset, `Register shared stock asset "${item.name}"`);
+      }
+      const suffix = asset.source.startsWith('https://') ? ' (linked source)' : ' (stored in project assets)';
+      setNotice(`Imported ${item.provider} ${item.mediaKind} "${item.name}"${suffix}. License and attribution details were recorded.`);
+      return { asset };
+    } catch (error) {
+      const msg = error instanceof Error ? error.message : 'Unable to import this stock media item.';
+      setNotice(`${item.name}: ${msg}`);
+      return { asset: null, error: msg };
+    }
+  }, [
+    activeEditorId,
+    canonicalStore,
+    componentCommandClient,
+    isHydrating,
+    mainCommandClient,
+    setNotice,
+  ]);
+
   return {
     handleInsertImageFiles,
     handleReplaceImageFile,
     handleUploadMediaAsset,
+    handleImportStockMedia,
     handleImportFontFiles,
   };
 }

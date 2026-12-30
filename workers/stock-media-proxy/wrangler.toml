@@ -1,0 +1,8 @@
+name = "folio-stock-media-proxy"
+main = "index.ts"
+compatibility_date = "2026-12-30"
+workers_dev = true
+
+[vars]
+# Comma-separated production editor origins. Leave empty for local development only.
+ALLOWED_ORIGINS = "http://localhost:5173"

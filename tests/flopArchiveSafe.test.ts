@@ -105,7 +105,7 @@ function rebuildWithManifest(
 }
 
 describe('FOLIO Safe Archive — ZIP header and allowlist enforcement', () => {
-  it('exports a v2 archive and validates project and asset SHA-256 before returning a project', async () => {
+  it('exports a v3 archive and validates project, asset, and license evidence before returning a project', async () => {
     const fixture = await makeArchive();
     const imported = await parseFlopZipArchive(fixture.bytes);
     expect(FLOP_ARCHIVE_CONTAINER_VERSION).toBe(2);

@@ -46,6 +46,7 @@ import {
   ProjectAssetPicker,
   type UploadMediaAssetResult,
 } from './mediaFill';
+import type { StockMediaSearchItem } from '../../core/document/stockMedia';
 import { NumericUnitInput } from './NumericUnitInput';
 
 export interface InspectorAppearanceSectionProps {
@@ -58,6 +59,7 @@ export interface InspectorAppearanceSectionProps {
   onUpdateSelectedStyle: (patch: Record<string, unknown>) => void;
   onReplaceImageFile?: (nodeId: string, file: File, options?: { keepAlt?: boolean }) => void;
   onUploadMediaAsset?: (file: File, kind: 'image' | 'video') => Promise<UploadMediaAssetResult>;
+  onImportStockMedia?: (item: StockMediaSearchItem, workerUrl: string) => Promise<UploadMediaAssetResult>;
   onConvertToPath?: () => void;
   onCommitEdit: () => void;
 }
@@ -113,6 +115,7 @@ export function InspectorAppearanceSection({
   onUpdateSelectedStyle,
   onReplaceImageFile,
   onUploadMediaAsset,
+  onImportStockMedia,
   onConvertToPath,
   onCommitEdit,
 }: InspectorAppearanceSectionProps) {
@@ -464,6 +467,7 @@ export function InspectorAppearanceSection({
                   onCommitEdit();
                 }}
                 onUploadMediaAsset={onUploadMediaAsset}
+                onImportStockMedia={onImportStockMedia}
                 onClose={() => setImagePickerOpen(false)}
               />
             )}
@@ -830,6 +834,7 @@ export function InspectorAppearanceSection({
               onChange={(nextPaint, commit) => updateActiveFill(nextPaint, commit)}
               onCommitEdit={onCommitEdit}
               onUploadMediaAsset={onUploadMediaAsset}
+              onImportStockMedia={onImportStockMedia}
             />
           ) : activeGradient ? (
             <div class="folio-gradient-box">

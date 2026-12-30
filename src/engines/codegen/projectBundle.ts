@@ -7,6 +7,15 @@ import { sanitizeProjectNetworkSecrets } from '../../core/document/networkSecret
 import type { FolioPage, FolioProject } from '../../core/document/types';
 import { getActivePage } from '../../core/document/project';
 import {
+  buildProjectAssetCreditsHtml,
+  buildProjectAssetCreditsMarkdown,
+  createProjectAssetLicenseReport,
+  PROJECT_ASSET_CREDITS_HTML_PATH,
+  PROJECT_ASSET_CREDITS_PATH,
+  PROJECT_ASSET_LICENSE_REPORT_PATH,
+  serializeProjectAssetLicenseReport,
+} from '../../core/document/mediaProvenance';
+import {
   extractAssetBinaryBytesSync,
   getAssetBundlePath,
 } from '../../core/persistence/assetStore';
@@ -741,10 +750,46 @@ export async function buildCompiledProjectBundle(
   for (const item of scaffold) {
     entryMap.set(item.path, item);
   }
+  const licenseReport = createProjectAssetLicenseReport(project);
+  const hasMediaCredits =
+    licenseReport.records.length > 0 || licenseReport.unverifiedExternalReferences.length > 0;
+
   for (const file of compiled.files) {
-    // Compiled files & user modules always take precedence over scaffold placeholders
-    entryMap.set(file.path, { path: file.path, content: file.content });
+    // Compiled files & user modules always take precedence over scaffold placeholders.
+    // Every generated HTML entry links to a separate, readable media-credit page when needed.
+    let content = file.content;
+    if (hasMediaCredits && /\.html?$/i.test(file.path) && typeof content === 'string') {
+      const depth = file.path.split('/').length - 1;
+      const prefix = '../'.repeat(depth);
+      const link = `<footer aria-label="Media credits" style="margin:24px auto 0;padding:12px 16px;max-width:960px;text-align:center;font:12px/1.5 system-ui,sans-serif;color:#64748b"><a href="${prefix}licenses/credits.html" rel="noopener noreferrer">Media credits &amp; licenses</a></footer>`;
+      content = /<\/body>/i.test(content)
+        ? content.replace(/<\/body>/i, `${link}\n</body>`)
+        : `${content}\n${link}`;
+    }
+    entryMap.set(file.path, { path: file.path, content });
   }
+  if (hasMediaCredits) {
+    const readme = entryMap.get('README.md');
+    if (readme && typeof readme.content === 'string' && !readme.content.includes('Media credits & licenses')) {
+      entryMap.set('README.md', {
+        path: 'README.md',
+        content: `${readme.content.trimEnd()}\n\n## Media credits & licenses\n\nSee [CREDITS.md](CREDITS.md) and [licenses/asset-licenses.json](licenses/asset-licenses.json) for the imported media sources, creators, licenses, attribution requirements, and external URLs that still need review.\n`,
+      });
+    }
+  }
+
+  entryMap.set(PROJECT_ASSET_LICENSE_REPORT_PATH, {
+    path: PROJECT_ASSET_LICENSE_REPORT_PATH,
+    content: serializeProjectAssetLicenseReport(project),
+  });
+  entryMap.set(PROJECT_ASSET_CREDITS_PATH, {
+    path: PROJECT_ASSET_CREDITS_PATH,
+    content: buildProjectAssetCreditsMarkdown(project),
+  });
+  entryMap.set(PROJECT_ASSET_CREDITS_HTML_PATH, {
+    path: PROJECT_ASSET_CREDITS_HTML_PATH,
+    content: buildProjectAssetCreditsHtml(project),
+  });
 
   // Asset optimization: safe SVG minification + deterministic content-hash deduplication
   let assetCount = 0;

@@ -1,4 +1,10 @@
 import { migrateProjectToV2 } from '../document/migrations';
+import {
+  buildProjectAssetCreditsMarkdown,
+  PROJECT_ASSET_CREDITS_PATH,
+  PROJECT_ASSET_LICENSE_REPORT_PATH,
+  serializeProjectAssetLicenseReport,
+} from '../document/mediaProvenance';
 import { sanitizeProjectNetworkSecrets } from '../document/networkSecrets';
 import { requireValidProject } from '../document/validation';
 import type { AssetReference, FolioProject } from '../document/types';
@@ -18,11 +24,12 @@ export const FLOP_ARCHIVE_MANIFEST_PATH = 'manifest.json';
 export const FLOP_ARCHIVE_PROJECT_PATH = 'project.json';
 export const FLOP_ARCHIVE_ASSET_SCHEME = 'folio-archive://';
 export const FLOP_ARCHIVE_CONTAINER_FORMAT = 'flop-archive' as const;
-export const FLOP_ARCHIVE_CONTAINER_VERSION = 2 as const;
+export const FLOP_ARCHIVE_CONTAINER_VERSION = 3 as const;
+export const FLOP_ARCHIVE_LEGACY_CONTAINER_VERSION = 2 as const;
 
 export interface FlopArchiveManifestEntry {
   readonly path: string;
-  readonly role: 'project' | 'asset';
+  readonly role: 'project' | 'asset' | 'license' | 'credits';
   readonly sha256: string;
   readonly byteLength: number;
   readonly assetId?: string;
@@ -248,6 +255,20 @@ export async function serializeProjectToFlopZip(project: FolioProject): Promise<
   }
 
   const archivedProject: FolioProject = { ...validatedProject, assets: rewrittenAssets };
+  const licenseReportBytes = new TextEncoder().encode(serializeProjectAssetLicenseReport(archivedProject));
+  const creditsBytes = new TextEncoder().encode(buildProjectAssetCreditsMarkdown(archivedProject));
+  manifestEntries.push({
+    path: PROJECT_ASSET_LICENSE_REPORT_PATH,
+    role: 'license',
+    sha256: await computeBytesSha256(licenseReportBytes),
+    byteLength: licenseReportBytes.byteLength,
+  });
+  manifestEntries.push({
+    path: PROJECT_ASSET_CREDITS_PATH,
+    role: 'credits',
+    sha256: await computeBytesSha256(creditsBytes),
+    byteLength: creditsBytes.byteLength,
+  });
   const projectJson = JSON.stringify(archivedProject, null, 2);
   const projectBytes = new TextEncoder().encode(projectJson);
   manifestEntries.unshift({
@@ -271,6 +292,8 @@ export async function serializeProjectToFlopZip(project: FolioProject): Promise<
   const entries: ZipArchiveEntry[] = [
     { path: FLOP_ARCHIVE_MANIFEST_PATH, content: JSON.stringify(manifest, null, 2) },
     { path: FLOP_ARCHIVE_PROJECT_PATH, content: projectJson },
+    { path: PROJECT_ASSET_LICENSE_REPORT_PATH, content: licenseReportBytes },
+    { path: PROJECT_ASSET_CREDITS_PATH, content: creditsBytes },
     ...assetEntries,
   ];
   const zipBytes = buildZipArchive(entries);
@@ -316,9 +339,12 @@ export async function parseFlopZipArchive(bytes: Uint8Array): Promise<FolioProje
     throw new Error('Invalid .flop archive: manifest.json must contain an object.');
   }
   const manifest = manifestValue as Record<string, unknown>;
+  const archiveVersion = manifest.containerVersion;
+  const supportsLegacyArchive = archiveVersion === FLOP_ARCHIVE_LEGACY_CONTAINER_VERSION;
+  const supportsLicenseArchive = archiveVersion === FLOP_ARCHIVE_CONTAINER_VERSION;
   if (
     manifest.containerFormat !== FLOP_ARCHIVE_CONTAINER_FORMAT ||
-    manifest.containerVersion !== FLOP_ARCHIVE_CONTAINER_VERSION
+    (!supportsLegacyArchive && !supportsLicenseArchive)
   ) {
     throw new Error('Unsupported .flop archive container format or version. Re-export using the current FOLIO version.');
   }
@@ -340,7 +366,7 @@ export async function parseFlopZipArchive(bytes: Uint8Array): Promise<FolioProje
     const record = rawEntry as Record<string, unknown>;
     if (
       typeof record.path !== 'string' ||
-      (record.role !== 'project' && record.role !== 'asset') ||
+      (record.role !== 'project' && record.role !== 'asset' && record.role !== 'license' && record.role !== 'credits') ||
       typeof record.sha256 !== 'string' ||
       !/^[a-f0-9]{64}$/i.test(record.sha256) ||
       !Number.isSafeInteger(record.byteLength) ||
@@ -352,15 +378,17 @@ export async function parseFlopZipArchive(bytes: Uint8Array): Promise<FolioProje
     if (
       path === FLOP_ARCHIVE_MANIFEST_PATH ||
       (record.role === 'project' && path !== FLOP_ARCHIVE_PROJECT_PATH) ||
-      (record.role === 'asset' && (!path.startsWith('assets/') || path.split('/').length !== 2))
+      (record.role === 'asset' && (!path.startsWith('assets/') || path.split('/').length !== 2)) ||
+      (record.role === 'license' && path !== PROJECT_ASSET_LICENSE_REPORT_PATH) ||
+      (record.role === 'credits' && path !== PROJECT_ASSET_CREDITS_PATH)
     ) {
       throw new Error('Invalid .flop archive manifest: entry path is outside the strict allowlist.');
     }
     if (record.role === 'asset' && (typeof record.assetId !== 'string' || typeof record.mimeType !== 'string')) {
       throw new Error('Invalid .flop archive manifest: asset hash record is missing its asset identity or MIME type.');
     }
-    if (record.role === 'project' && (record.assetId !== undefined || record.mimeType !== undefined)) {
-      throw new Error('Invalid .flop archive manifest: project entry has unexpected asset metadata.');
+    if (record.role !== 'asset' && (record.assetId !== undefined || record.mimeType !== undefined)) {
+      throw new Error('Invalid .flop archive manifest: non-asset entry has unexpected asset metadata.');
     }
     if (manifestEntries.has(path)) {
       throw new Error('Invalid .flop archive manifest: duplicate entry path "' + path + '".');
@@ -469,6 +497,7 @@ export async function parseFlopZipArchive(bytes: Uint8Array): Promise<FolioProje
   const allowedPaths = new Set<string>([
     FLOP_ARCHIVE_MANIFEST_PATH,
     FLOP_ARCHIVE_PROJECT_PATH,
+    ...(supportsLicenseArchive ? [PROJECT_ASSET_LICENSE_REPORT_PATH, PROJECT_ASSET_CREDITS_PATH] : []),
     ...referencedAssetPaths,
   ]);
   if (byPath.size !== allowedPaths.size || Array.from(byPath.keys()).some((path) => !allowedPaths.has(path))) {
@@ -486,6 +515,57 @@ export async function parseFlopZipArchive(bytes: Uint8Array): Promise<FolioProje
     manifest.projectFormatVersion !== candidate.formatVersion
   ) {
     throw new Error('Invalid .flop archive: manifest project identity or format version does not match project.json.');
+  }
+
+  if (supportsLicenseArchive) {
+    const verifyAuxiliaryEntry = async (path: string, role: 'license' | 'credits'): Promise<Uint8Array> => {
+      const payload = byPath.get(path);
+      const integrity = manifestEntries.get(path);
+      if (!payload || !integrity || integrity.role !== role) {
+        throw new Error('Invalid .flop archive: required media license record is missing from the manifest or ZIP.');
+      }
+      if (payload.byteLength !== integrity.byteLength || await computeBytesSha256(payload) !== integrity.sha256) {
+        throw new Error('Invalid .flop archive: media license record integrity check failed for "' + path + '".');
+      }
+      return payload;
+    };
+    const licenseReportBytes = await verifyAuxiliaryEntry(PROJECT_ASSET_LICENSE_REPORT_PATH, 'license');
+    await verifyAuxiliaryEntry(PROJECT_ASSET_CREDITS_PATH, 'credits');
+    let reportValue: unknown;
+    try {
+      reportValue = parseProjectJsonSafe(textDecoder.decode(licenseReportBytes));
+    } catch {
+      throw new Error('Invalid .flop archive: licenses/asset-licenses.json is not valid JSON.');
+    }
+    if (typeof reportValue !== 'object' || reportValue === null || Array.isArray(reportValue)) {
+      throw new Error('Invalid .flop archive: asset license report must contain an object.');
+    }
+    const report = reportValue as Record<string, unknown>;
+    const projectAssets = candidate.assets as unknown[];
+    const expectedRecords = projectAssets
+      .filter((asset) => typeof asset === 'object' && asset !== null && !Array.isArray(asset))
+      .map((asset) => asset as Record<string, unknown>)
+      .filter((asset) =>
+        (asset.kind === 'image' || asset.kind === 'video') &&
+        typeof asset.provenance === 'object' && asset.provenance !== null && !Array.isArray(asset.provenance)
+      )
+      .map((asset) => ({
+        assetId: asset.id,
+        assetName: asset.name,
+        mediaKind: asset.kind,
+        mimeType: asset.mimeType,
+        provenance: asset.provenance,
+      }));
+    const reportRecords = Array.isArray(report.records) ? report.records : [];
+    if (
+      report.schemaVersion !== 1 ||
+      report.projectId !== metadata.id ||
+      report.projectName !== metadata.name ||
+      report.projectUpdatedAt !== metadata.updatedAt ||
+      JSON.stringify(reportRecords) !== JSON.stringify(expectedRecords)
+    ) {
+      throw new Error('Invalid .flop archive: media license report does not match the project asset provenance.');
+    }
   }
 
   candidate.assets = resolvedAssets;

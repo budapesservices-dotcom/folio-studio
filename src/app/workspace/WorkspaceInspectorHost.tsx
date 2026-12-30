@@ -25,6 +25,7 @@ import type { useWorkspaceMotionBridge } from './useWorkspaceMotionBridge';
 import type { useWorkspaceWindows } from './useWorkspaceWindows';
 import type { PrototypeNodeOverride } from '../../engines/prototype/overrideResolution';
 import type { RigEditorController } from './useRigEditorController';
+import type { StockMediaSearchItem } from '../../core/document/stockMedia';
 
 export interface WorkspaceInspectorHostProps {
   project: FolioProject;
@@ -61,6 +62,11 @@ export interface WorkspaceInspectorHostProps {
   onUploadMediaAsset?: (
     file: File,
     kind: 'image' | 'video',
+    targetEditor?: EditorTarget,
+  ) => Promise<{ asset: AssetReference | null; error?: string }>;
+  onImportStockMedia?: (
+    item: StockMediaSearchItem,
+    workerUrl: string,
     targetEditor?: EditorTarget,
   ) => Promise<{ asset: AssetReference | null; error?: string }>;
   onImportFontFiles: (files: readonly File[], targetEditor?: EditorTarget) => Promise<void>;
@@ -102,6 +108,7 @@ export function WorkspaceInspectorHost({
   onInsertImageFiles,
   onReplaceImageFile,
   onUploadMediaAsset,
+  onImportStockMedia,
   onImportFontFiles,
   runtimeNodeOverrides,
   runtimeExplicitNodeOverrides,
@@ -273,6 +280,11 @@ export function WorkspaceInspectorHost({
       onUploadMediaAsset={
         onUploadMediaAsset
           ? (file, kind) => onUploadMediaAsset(file, kind, activeEditorId)
+          : undefined
+      }
+      onImportStockMedia={
+        onImportStockMedia
+          ? (item, workerUrl) => onImportStockMedia(item, workerUrl, activeEditorId)
           : undefined
       }
       onSelectNode={(nodeId) => {

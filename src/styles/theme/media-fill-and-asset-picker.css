@@ -526,3 +526,62 @@
   overflow: hidden;
   text-overflow: ellipsis;
 }
+
+
+.folio-stock-media-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  max-height: 340px;
+  overflow-y: auto;
+}
+
+.folio-stock-media-provider-row,
+.folio-stock-media-worker-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.folio-stock-media-provider-row select {
+  min-width: 0;
+  flex: 1;
+}
+
+.folio-stock-media-worker-config {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  padding: 8px;
+  border: 1px solid var(--border-subtle, rgba(255,255,255,.12));
+  border-radius: 6px;
+  background: rgba(0,0,0,.16);
+}
+
+.folio-stock-media-worker-row input {
+  min-width: 0;
+  flex: 1;
+}
+
+.folio-stock-media-help {
+  font-size: 9.5px;
+  line-height: 1.45;
+  color: var(--text-muted, #94a3b8);
+}
+
+.folio-stock-media-card {
+  min-width: 0;
+  overflow: hidden;
+}
+
+.folio-stock-media-license-link {
+  font-size: 9.5px;
+  color: var(--text-secondary, #a5b4fc);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+.folio-stock-media-import-btn {
+  width: 100%;
+  margin-top: 3px;
+}

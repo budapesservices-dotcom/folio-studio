@@ -340,6 +340,7 @@ export function useWorkspaceApplicationController() {
     handleInsertImageFiles,
     handleReplaceImageFile,
     handleUploadMediaAsset,
+    handleImportStockMedia,
     handleImportFontFiles,
   } = useMediaAndFontsLifecycle({
     project: state.project,
@@ -740,6 +741,7 @@ export function useWorkspaceApplicationController() {
     handleInsertImageFiles,
     handleReplaceImageFile,
     handleUploadMediaAsset,
+    handleImportStockMedia,
     handleImportFontFiles,
     designSystem,
     deleteLayersSafely,
