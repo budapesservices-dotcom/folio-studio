@@ -58,6 +58,7 @@ import {
   validateStateMachineDeletePayload,
   validateStateMachineUpdatePayload,
   validateTokensUpdatePayload,
+  validatePrototypeScopeUpdatePayload,
 } from '../src/core/commands/validation';
 
 const RAW_COMMAND_VALIDATION_FILES = import.meta.glob<string>(
@@ -76,6 +77,7 @@ const EXPECTED_SUBMODULES = [
   'nodesAndLayers.ts',
   'projectAndComponents.ts',
   'systemsAndAssets.ts',
+  'prototypeScope.ts',
 ] as const;
 
 describe('core/commands/validation modularization', () => {
@@ -164,6 +166,7 @@ describe('core/commands/validation modularization', () => {
       validateSelectionSelectSimilarPayload,
       validateEmptyCommandPayload,
       validateTokensUpdatePayload,
+      validatePrototypeScopeUpdatePayload,
       validateComponentUpdateContractPayload,
       validateCodeUpdateModulesPayload,
       validateLogicCreateGraphPayload,
