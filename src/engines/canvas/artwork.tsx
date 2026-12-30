@@ -45,6 +45,7 @@ import { resolveAssetDisplayUrl } from '../../core/persistence/assetStore';
 import { evaluateComponentInstanceWithRigsAtTime } from '../animation/componentRigEvaluationBridge';
 import { computeAutoLayoutNodes } from '../layout/autoLayout';
 import { sanitizeMaskIdSegment } from './svgIds';
+import { getCanvasContainerCaptionMetrics } from './canvasCaptionMetrics';
 import {
   buildFrameClipAncestorMap,
   buildLayerClipMaskMap,
@@ -685,27 +686,28 @@ export function NodeShape({
               bottomLeft: cornerRadii.bottomLeft > 0 ? Math.max(0, cornerRadii.bottomLeft - strokeDelta) : 0,
             }
           : undefined;
+        const captionText = `${node.name}${node.semanticTag ? ` · <${node.semanticTag}>` : ''}${
+          node.layout && node.layout.mode !== 'none'
+            ? ` · ${node.layout.mode === 'grid'
+              ? `grid(${node.layout.gridColumnsMode === 'auto-fit' ? 'auto-fit' : node.layout.gridColumnsMode === 'custom' ? 'custom' : (node.layout.gridColumns ?? 2)})`
+              : `flex-${node.layout.direction === 'column' || node.layout.direction === 'column-reverse' ? 'col' : 'row'}`}`
+            : ''
+        }`;
+        const captionMetrics = getCanvasContainerCaptionMetrics(node.width, node.height, captionText.length);
         return (
           <g>
             {!mask && (
               <text
-                x={node.x + 2}
-                y={node.y - 8}
+                data-folio-container-caption={node.isSection ? 'section' : 'frame'}
+                x={node.x + captionMetrics.offsetX}
+                y={node.y - captionMetrics.offsetY}
                 fill={node.isSection ? '#8B7CF6' : '#7D879B'}
-                font-size="11"
+                font-size={captionMetrics.fontSize}
                 font-family="Inter, system-ui, sans-serif"
                 font-weight="600"
                 pointer-events="none"
               >
-                {node.name}
-                {node.semanticTag ? ` · <${node.semanticTag}>` : ''}
-                {node.layout && node.layout.mode !== 'none'
-                  ? ` · ${
-                      node.layout.mode === 'grid'
-                        ? `grid(${node.layout.gridColumnsMode === 'auto-fit' ? 'auto-fit' : node.layout.gridColumnsMode === 'custom' ? 'custom' : (node.layout.gridColumns ?? 2)})`
-                        : `flex-${node.layout.direction === 'column' || node.layout.direction === 'column-reverse' ? 'col' : 'row'}`
-                    }`
-                  : ''}
+                {captionText}
               </text>
             )}
             {renderBackdropBlurOverlay(node, mask, rx, false, cornerRadii)}
@@ -1958,6 +1960,12 @@ export function NodeArtwork({
     const childFrameClipMap = buildFrameClipAncestorMap(resolvedChildren, childNodeById);
     const childStates = getEffectiveLayerStates(resolvedChildren);
     const instanceMaskPrefix = `${maskPrefix}-inst-${sanitizeMaskIdSegment(node.id)}`;
+    const componentCaption = node.name || component?.name || 'Component';
+    const componentCaptionMetrics = getCanvasContainerCaptionMetrics(
+      node.width,
+      node.height,
+      componentCaption.length,
+    );
     return (
       <g
         data-node-id={emitNodeId ? node.id : undefined}
@@ -1969,6 +1977,18 @@ export function NodeArtwork({
         style={blendStyle}
         class="canvas-node component-instance-artwork"
       >
+        <text
+          data-folio-container-caption="component"
+          x={node.x + componentCaptionMetrics.offsetX}
+          y={node.y - componentCaptionMetrics.offsetY}
+          fill="#7D879B"
+          font-size={componentCaptionMetrics.fontSize}
+          font-family="Inter, system-ui, sans-serif"
+          font-weight="600"
+          pointer-events="none"
+        >
+          {componentCaption}
+        </text>
         {component && !blockedByCycle ? (
           <g transform={`translate(${node.x} ${node.y}) scale(${scaleX} ${scaleY})`}>
             <defs>

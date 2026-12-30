@@ -47,6 +47,7 @@ import { useCanvasViewportPanZoom } from './useCanvasViewportPanZoom';
 import { useCanvasRigInteractions } from './useCanvasRigInteractions';
 import { useCanvasMotionPathInteractions } from './useCanvasMotionPathInteractions';
 import { useCanvasOverlayDerivatives } from './useCanvasOverlayDerivatives';
+import { getCanvasArtboardCaptionStyle } from './canvasCaptionMetrics';
 import { CanvasBottomHeightBar, ViewportFoldGuide } from './pageHeight';
 import './canvas.css';
 
@@ -1613,7 +1614,10 @@ export function Canvas({
           willChange: 'transform',
         }}
       >
-        <div class="artboard-label">
+        <div
+          class="artboard-label"
+          style={getCanvasArtboardCaptionStyle(invZoom, pasteboardInsets.left)}
+        >
           <span>
             {document.name}
             {workspace === 'main' && activeBreakpoint !== 'desktop'
