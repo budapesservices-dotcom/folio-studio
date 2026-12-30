@@ -11,15 +11,18 @@ function id(): string {
   return `00000000-0000-4000-8000-${(sequence++).toString(16).padStart(12, '0')}`;
 }
 
-function createFixture() {
+function createFixture(includeManualTarget = false) {
   const project = createInitialProject('Prototype command project');
   const page = project.pages[0];
   const pageNode = { ...createRectNode(), id: 'page-menu-layer' };
+  const manualTargetNode = includeManualTarget
+    ? { ...createRectNode(), id: 'manual-follower-target' }
+    : null;
   project.pages = [{
     ...page,
     id: 'page-main',
     route: '/',
-    document: { ...page.document, id: 'page-document', nodes: [pageNode] },
+    document: { ...page.document, id: 'page-document', nodes: manualTargetNode ? [pageNode, manualTargetNode] : [pageNode] },
     prototypeScope: {
       schemaVersion: 1,
       scopeId: 'page:page-main',
@@ -383,7 +386,7 @@ describe('Prototype Canvas Phase 3 Native Command mutations', () => {
     expect(f.store.getSnapshot().editorState.project.pages[0].document.nodes).toHaveLength(1);
   });
   it('keeps manual follower target edits and clears independent from Active Target routing bindings', () => {
-    const f = createFixture();
+    const f = createFixture(true);
     const bindings = [{ itemNodeId: 'page-menu-layer', targetStateId: 'open', trigger: 'click' as const }];
 
     expect(f.mutate({ type: 'scope.active-target-bindings.set', bindings }).status).toBe('applied');
@@ -417,7 +420,7 @@ describe('Prototype Canvas Phase 3 Native Command mutations', () => {
   });
 
   it('updates only changed binding-owned follower targets and preserves manual targets', () => {
-    const f = createFixture();
+    const f = createFixture(true);
     const bindings = [
       { itemNodeId: 'page-menu-layer', targetStateId: 'open', trigger: 'click' as const },
       { itemNodeId: 'page-menu-layer', targetStateId: 'closed', trigger: 'hover' as const },
