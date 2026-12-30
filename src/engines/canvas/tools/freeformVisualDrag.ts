@@ -16,7 +16,7 @@ import { isAutoLayoutContainer } from '../autoLayoutHandles';
 
 const round2 = (v: number): number => Math.round(v * 100) / 100;
 
-function isFlowChildInsideAutoLayout(
+export function isFlowChildInsideAutoLayout(
   node: DesignNode,
   nodeById: ReadonlyMap<string, DesignNode>,
 ): boolean {
