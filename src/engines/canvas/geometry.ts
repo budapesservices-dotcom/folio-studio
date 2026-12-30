@@ -604,7 +604,12 @@ export function resizeNodes(
     pivotSpace?: 'world' | 'parent-local';
   } = {},
 ): DesignNode[] {
-  const minimum = 1;
+  const isShapeSelection = nodes.length > 0 && nodes.every((node) =>
+    node.type === 'rect' ||
+    node.type === 'ellipse' ||
+    (node.type === 'path' && node.pathKind !== 'line' && node.pathKind !== 'arrow'),
+  );
+  const minimum = isShapeSelection ? 1 : 8;
   const isCorner = handle === 'nw' || handle === 'ne' || handle === 'se' || handle === 'sw';
   const lockAspect = isCorner || Boolean(options.uniformScale) || Boolean(options.constrainAspect);
   const explicitPivot =

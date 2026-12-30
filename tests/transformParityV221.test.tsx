@@ -1060,6 +1060,25 @@ describe('FOLIO Studio V2.2.1 — Transform Parity & Reference Origin Completion
       }
     });
 
+    it('keeps the existing 8px minimum for text and non-shape objects', () => {
+      const text = {
+        ...createTextNode(0),
+        id: 'resize-min-text',
+        x: 100,
+        y: 100,
+        width: 100,
+        height: 40,
+      };
+      const [resized] = resizeNodes(
+        [text],
+        { x: text.x, y: text.y, width: text.width, height: text.height },
+        'e',
+        -99,
+        0,
+      );
+      expect(resized.width).toBe(8);
+    });
+
     it.each([false, true])(
       'preserves diagonal, horizontal, and vertical %s line/arrow geometry on side drags',
       (arrowEnd) => {
