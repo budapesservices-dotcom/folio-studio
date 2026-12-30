@@ -3,17 +3,37 @@ name: Canvas Animation Runtime bundle decomposition
 on:
   pull_request:
     branches: [main]
+    paths:
+      - 'src/engines/canvas/**'
+      - 'src/engines/animation/**'
+      - 'src/core/**'
+      - 'vite.config.ts'
+      - 'index.html'
+      - 'package.json'
+      - 'package-lock.json'
+      - 'scripts/build-with-chunk-audit.mjs'
+      - 'scripts/verify-canvas-animation-runtime.mjs'
   push:
     branches:
       - perf/canvas-animation-runtime-decomposition
       - feat/prototype-phase2-dual-projection
+    paths:
+      - 'src/engines/canvas/**'
+      - 'src/engines/animation/**'
+      - 'src/core/**'
+      - 'vite.config.ts'
+      - 'index.html'
+      - 'package.json'
+      - 'package-lock.json'
+      - 'scripts/build-with-chunk-audit.mjs'
+      - 'scripts/verify-canvas-animation-runtime.mjs'
   workflow_dispatch:
 
 permissions:
   contents: read
 
 concurrency:
-  group: folio-canvas-animation-runtime-${{ github.workflow }}-${{ github.ref }}
+  group: folio-canvas-animation-runtime-${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: true
 
 jobs:
@@ -42,12 +62,12 @@ jobs:
         run: npm --prefix "$RUNNER_TEMP/folio-canvas-runtime-before" ci --no-audit --no-fund
       - name: Build and capture baseline chunk graph
         run: |
-          node scripts/build-with-chunk-audit.mjs             "$RUNNER_TEMP/folio-canvas-runtime-before"             "$RUNNER_TEMP/folio-canvas-runtime-before.json"
+          node scripts/build-with-chunk-audit.mjs "$RUNNER_TEMP/folio-canvas-runtime-before" "$RUNNER_TEMP/folio-canvas-runtime-before.json"
       - name: Build and capture candidate chunk graph
         run: |
-          node scripts/build-with-chunk-audit.mjs             "$GITHUB_WORKSPACE"             "$RUNNER_TEMP/folio-canvas-runtime-after.json"
+          node scripts/build-with-chunk-audit.mjs "$GITHUB_WORKSPACE" "$RUNNER_TEMP/folio-canvas-runtime-after.json"
       - name: Compare sizes and enforce static-load boundaries
         run: |
-          node scripts/verify-canvas-animation-runtime.mjs             "$RUNNER_TEMP/folio-canvas-runtime-before"             "$GITHUB_WORKSPACE"             "$RUNNER_TEMP/folio-canvas-runtime-before.json"             "$RUNNER_TEMP/folio-canvas-runtime-after.json"
+          node scripts/verify-canvas-animation-runtime.mjs "$RUNNER_TEMP/folio-canvas-runtime-before" "$GITHUB_WORKSPACE" "$RUNNER_TEMP/folio-canvas-runtime-before.json" "$RUNNER_TEMP/folio-canvas-runtime-after.json"
       - name: Verify production dependency policy
         run: npm run verify:production-bundle
