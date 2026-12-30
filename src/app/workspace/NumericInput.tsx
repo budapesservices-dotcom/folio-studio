@@ -85,7 +85,7 @@ export function NumericInput(props: NumericInputProps) {
       // Preact applies the virtual number type before calling this ref.
       // Switching the real DOM control to text is what preserves "0." drafts.
       element.type = 'text';
-      element.inputMode = inputMode ?? 'decimal';
+      element.inputMode = typeof inputMode === 'string' ? inputMode : 'decimal';
       if (element.dataset.folioNumericEditing === 'true') {
         element.value = element.dataset.folioNumericDraft ?? element.value;
       }

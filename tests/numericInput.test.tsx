@@ -15,6 +15,13 @@ interface MockInputEvent {
   defaultPrevented: boolean;
 }
 
+interface MockInputElement {
+  type: string;
+  inputMode: string;
+  dataset: Record<string, string>;
+  value: string;
+}
+
 function getInput(tree: unknown): InputVNode {
   const vnode = tree as InputVNode;
   if (vnode.type !== 'input') throw new Error('NumericInput should render a single input element.');
@@ -41,13 +48,13 @@ describe('NumericInput decimal editing', () => {
     expect(input.props.max).toBe(1);
     expect(input.props.inputMode).toBe('decimal');
 
-    const element = {
+    const element: MockInputElement = {
       type: 'number',
       inputMode: '',
       dataset: { folioNumericEditing: 'true', folioNumericDraft: '0.' },
       value: '0',
     };
-    (input.props.ref as (element: typeof element) => void)(element as unknown as HTMLInputElement);
+    (input.props.ref as (element: MockInputElement) => void)(element);
     expect(element.type).toBe('text');
     expect(element.inputMode).toBe('decimal');
     expect(element.value).toBe('0.');
