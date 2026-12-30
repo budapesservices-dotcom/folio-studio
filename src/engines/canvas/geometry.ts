@@ -281,6 +281,8 @@ function solveBoxResize(
     fromCenter?: boolean;
     explicitPivot?: { x: number; y: number } | null;
     minimum: number;
+    /** Reference length for proportional resizing of degenerate line/arrow bounds. */
+    aspectScaleBasis?: number;
   },
 ): {
   left: number;
@@ -292,7 +294,11 @@ function solveBoxResize(
   pivotX: number;
   pivotY: number;
 } {
-  const { lockAspect, fromCenter, explicitPivot, minimum } = options;
+  const { lockAspect, fromCenter, explicitPivot, minimum, aspectScaleBasis } = options;
+  const resolvedAspectBasis =
+    typeof aspectScaleBasis === 'number' && Number.isFinite(aspectScaleBasis) && aspectScaleBasis > 0
+      ? Math.max(minimum, aspectScaleBasis)
+      : null;
   const safeBoundsW = Math.max(1, bounds.width);
   const safeBoundsH = Math.max(1, bounds.height);
   const minW = Math.min(minimum, safeBoundsW);
@@ -325,14 +331,20 @@ function solveBoxResize(
     }
     const distX = handleX - effectivePivotX;
     const distY = handleY - effectivePivotY;
-    const rawScaleX = Math.abs(distX) > 1e-3 ? (distX + dx) / distX : 1;
-    const rawScaleY = Math.abs(distY) > 1e-3 ? (distY + dy) / distY : 1;
-    const minimumScaleX = minW / safeBoundsW;
-    const minimumScaleY = minH / safeBoundsH;
+    const rawScaleX = resolvedAspectBasis && (handle.includes('e') || handle.includes('w'))
+      ? 1 + (handle.includes('e') ? dx : -dx) / resolvedAspectBasis
+      : Math.abs(distX) > 1e-3 ? (distX + dx) / distX : 1;
+    const rawScaleY = resolvedAspectBasis && (handle.includes('n') || handle.includes('s'))
+      ? 1 + (handle.includes('s') ? dy : -dy) / resolvedAspectBasis
+      : Math.abs(distY) > 1e-3 ? (distY + dy) / distY : 1;
+    const minimumScaleX = resolvedAspectBasis ? minimum / resolvedAspectBasis : minW / safeBoundsW;
+    const minimumScaleY = resolvedAspectBasis ? minimum / resolvedAspectBasis : minH / safeBoundsH;
     let sx = handle.includes('e') || handle.includes('w') ? Math.max(minimumScaleX, rawScaleX) : 1;
     let sy = handle.includes('n') || handle.includes('s') ? Math.max(minimumScaleY, rawScaleY) : 1;
     if (lockAspect) {
-      const minUniform = Math.max(minimumScaleX, minimumScaleY);
+      const minUniform = resolvedAspectBasis
+        ? minimum / resolvedAspectBasis
+        : Math.max(minimumScaleX, minimumScaleY);
       const chosen =
         handle === 'n' || handle === 's'
           ? sy
@@ -363,15 +375,17 @@ function solveBoxResize(
   if (lockAspect) {
     const signedWidthChange =
       ((handle.includes('e') ? dx : handle.includes('w') ? -dx : 0) * multiplier) /
-      Math.max(minimum, safeBoundsW);
+      (resolvedAspectBasis ?? Math.max(minimum, safeBoundsW));
     const signedHeightChange =
       ((handle.includes('s') ? dy : handle.includes('n') ? -dy : 0) * multiplier) /
-      Math.max(minimum, safeBoundsH);
+      (resolvedAspectBasis ?? Math.max(minimum, safeBoundsH));
     const scaleChange =
       Math.abs(signedWidthChange) >= Math.abs(signedHeightChange)
         ? signedWidthChange
         : signedHeightChange;
-    const minimumScale = Math.max(minW / safeBoundsW, minH / safeBoundsH);
+    const minimumScale = resolvedAspectBasis
+      ? minimum / resolvedAspectBasis
+      : Math.max(minW / safeBoundsW, minH / safeBoundsH);
     const scale = Math.max(minimumScale, 1 + scaleChange);
     const nextWidth = bounds.width * scale;
     const nextHeight = bounds.height * scale;
@@ -579,6 +593,8 @@ export function resizeNodes(
     constrainAspect?: boolean;
     origin?: ReferenceOriginInput;
     pivot?: { x: number; y: number };
+    /** Reference length for proportional resizing of degenerate line/arrow bounds. */
+    aspectScaleBasis?: number;
     nodeById?: ReadonlyMap<string, DesignNode>;
     /** Bounds are already expressed in each target's parent-local coordinate space. */
     boundsSpace?: 'world' | 'parent-local';
@@ -588,7 +604,7 @@ export function resizeNodes(
     pivotSpace?: 'world' | 'parent-local';
   } = {},
 ): DesignNode[] {
-  const minimum = 8;
+  const minimum = 1;
   const isCorner = handle === 'nw' || handle === 'ne' || handle === 'se' || handle === 'sw';
   const lockAspect = isCorner || Boolean(options.uniformScale) || Boolean(options.constrainAspect);
   const explicitPivot =
@@ -603,6 +619,7 @@ export function resizeNodes(
       fromCenter: options.fromCenter,
       explicitPivot,
       minimum,
+      aspectScaleBasis: options.aspectScaleBasis,
     });
     return applyCompositionScaleToNodes(nodes, bounds, {
       factorX: solved.scaleX,
@@ -650,6 +667,7 @@ export function resizeNodes(
         fromCenter: options.fromCenter,
         explicitPivot: localPivot,
         minimum,
+        aspectScaleBasis: options.aspectScaleBasis,
       });
 
       const sxMag = Math.max(1e-4, Math.abs(node.scaleX ?? 1));
@@ -693,6 +711,7 @@ export function resizeNodes(
     fromCenter: options.fromCenter,
     explicitPivot,
     minimum,
+    aspectScaleBasis: options.aspectScaleBasis,
   });
   const fontScale =
     !lockAspect && (handle === 'e' || handle === 'w')

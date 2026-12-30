@@ -16,10 +16,15 @@ const hookMocks = vi.hoisted(() => ({
 vi.mock('preact/hooks', () => hookMocks);
 
 import {
+  createEllipseNode,
   createFrameNode,
   createInitialProject,
+  createLineNode,
+  createPolygonNode,
   createRectNode,
+  createStarNode,
   createTextNode,
+  createTriangleNode,
 } from '../src/core/document/factory';
 import { getActivePage } from '../src/core/document/project';
 import { nodeLocalPointToWorld } from '../src/core/document/vector';
@@ -58,7 +63,7 @@ import {
   resolveNodeEffectiveSvgTransform,
 } from '../src/engines/canvas/transformUtils';
 import { toNodeLocalPoint } from '../src/engines/canvas/hitTest';
-import { resizeNodes, rotateNodesAroundPivot } from '../src/engines/canvas/geometry';
+import { resizeNodes, rotateNodesAroundPivot, type ResizeHandle } from '../src/engines/canvas/geometry';
 import { scaleTool, selectTool } from '../src/engines/canvas/tools/select';
 import type { CanvasToolContext, CanvasToolPointerInput } from '../src/engines/canvas/tools/types';
 import {
@@ -1008,4 +1013,102 @@ describe('FOLIO Studio V2.2.1 — Transform Parity & Reference Origin Completion
       expect(validateProject(legacyProject).ok).toBe(true);
     });
   });
+  describe('Canvas resize regressions — minimum size and line proportions', () => {
+    it('allows closed shapes to shrink below 8px from every side and corner handle', () => {
+      const shapes: DesignNode[] = [
+        { ...createRectNode(0), id: 'resize-min-rect', x: 100, y: 100, width: 100, height: 80 },
+        { ...createEllipseNode(0), id: 'resize-min-ellipse', x: 100, y: 100, width: 100, height: 80 },
+        { ...createTriangleNode(100, 100, 100, 80), id: 'resize-min-triangle' },
+        createPolygonNode(100, 100, 100, 80, 6),
+        createStarNode(100, 100, 100, 80, 5),
+      ];
+      const cases: Array<{
+        handle: ResizeHandle;
+        dx: number;
+        dy: number;
+        axis: 'width' | 'height' | 'both';
+      }> = [
+        { handle: 'n', dx: 0, dy: 79, axis: 'height' },
+        { handle: 'e', dx: -99, dy: 0, axis: 'width' },
+        { handle: 's', dx: 0, dy: -79, axis: 'height' },
+        { handle: 'w', dx: 99, dy: 0, axis: 'width' },
+        { handle: 'nw', dx: 99, dy: 79, axis: 'both' },
+        { handle: 'ne', dx: -99, dy: 79, axis: 'both' },
+        { handle: 'se', dx: -99, dy: -79, axis: 'both' },
+        { handle: 'sw', dx: 99, dy: -79, axis: 'both' },
+      ];
+
+      for (const shape of shapes) {
+        for (const scenario of cases) {
+          const bounds = { x: shape.x, y: shape.y, width: shape.width, height: shape.height };
+          const [resized] = resizeNodes(
+            [shape],
+            bounds,
+            scenario.handle,
+            scenario.dx,
+            scenario.dy,
+          );
+          if (scenario.axis === 'width') {
+            expect(resized.width, `${shape.type} via ${scenario.handle}`).toBeLessThan(8);
+          } else if (scenario.axis === 'height') {
+            expect(resized.height, `${shape.type} via ${scenario.handle}`).toBeLessThan(8);
+          } else {
+            expect(resized.width, `${shape.type} via ${scenario.handle} width`).toBeLessThan(8);
+            expect(resized.height, `${shape.type} via ${scenario.handle} height`).toBeLessThan(8);
+          }
+        }
+      }
+    });
+
+    it.each([false, true])(
+      'preserves diagonal, horizontal, and vertical %s line/arrow geometry on side drags',
+      (arrowEnd) => {
+        const lines = [
+          createLineNode(100, 100, 300, 200, { arrowEnd }),
+          createLineNode(100, 100, 300, 100, { arrowEnd }),
+          createLineNode(100, 100, 100, 300, { arrowEnd }),
+        ];
+        const scenarios: Array<{ handle: ResizeHandle; dx: number; dy: number }> = [
+          { handle: 'n', dx: 0, dy: -20 },
+          { handle: 'e', dx: 40, dy: 0 },
+          { handle: 's', dx: 0, dy: 20 },
+          { handle: 'w', dx: -40, dy: 0 },
+        ];
+
+        for (const line of lines) {
+          const before = {
+            x: line.points[1].x - line.points[0].x,
+            y: line.points[1].y - line.points[0].y,
+          };
+          const beforeLength = Math.hypot(before.x, before.y);
+
+          for (const scenario of scenarios) {
+            const context = makeToolContext([line], [line.id]);
+            const start = { x: line.x + line.width / 2, y: line.y + line.height / 2 };
+            const down = selectTool.onPointerDown(
+              makePointer(start, { resizeHandle: scenario.handle }),
+              context,
+            );
+            const moved = selectTool.onPointerMove(
+              makePointer(
+                { x: start.x + scenario.dx, y: start.y + scenario.dy },
+                { ctrlKey: true },
+              ),
+              { ...context, session: down.session ?? null },
+            );
+            const resized = moved.previewNodes?.find((node) => node.id === line.id);
+            expect(resized?.type).toBe('path');
+            const nextLine = resized as PathNode;
+            const after = {
+              x: nextLine.points[1].x - nextLine.points[0].x,
+              y: nextLine.points[1].y - nextLine.points[0].y,
+            };
+            expect(before.x * after.y - before.y * after.x).toBeCloseTo(0, 2);
+            expect(Math.hypot(after.x, after.y)).toBeGreaterThan(beforeLength);
+          }
+        }
+      },
+    );
+  });
+
 });

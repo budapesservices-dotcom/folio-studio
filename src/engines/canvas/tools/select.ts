@@ -1252,7 +1252,15 @@ function createSelectTool(id: CanvasToolId, exactLayer: boolean, uniformScale = 
         const nodeLocksAspect = session.nodes.some(
           (node) => selectedResizeIds.has(node.id) && Boolean(node.aspectRatioLocked),
         );
-        const lockAspect = isCorner || Boolean(session.uniformScale) || event.shiftKey || nodeLocksAspect;
+        const selectedLine = context.selectedNodes.length === 1 &&
+          context.selectedNodes[0].type === 'path' &&
+          (context.selectedNodes[0].pathKind === 'line' || context.selectedNodes[0].pathKind === 'arrow');
+        const aspectBounds = session.resizeLocalBounds ?? session.bounds;
+        const aspectScaleBasis = selectedLine
+          ? Math.max(1, Math.hypot(aspectBounds.width, aspectBounds.height))
+          : undefined;
+        const lockAspect =
+          isCorner || Boolean(session.uniformScale) || event.shiftKey || nodeLocksAspect || selectedLine;
         const affineResize = Boolean(
           session.resizeLocalBounds &&
           session.resizeWorldToLocal &&
@@ -1356,7 +1364,8 @@ function createSelectTool(id: CanvasToolId, exactLayer: boolean, uniformScale = 
               affineDelta.y,
               {
                 fromCenter: event.altKey && !resolvedOrigin && !localResolvedPivot,
-                constrainAspect: event.shiftKey || nodeLocksAspect,
+                constrainAspect: event.shiftKey || nodeLocksAspect || selectedLine,
+                ...(aspectScaleBasis !== undefined ? { aspectScaleBasis } : {}),
                 ...(localResolvedPivot ? { pivot: localResolvedPivot, pivotSpace: 'parent-local' as const } : {}),
                 ...(resolvedOrigin ? { origin: resolvedOrigin } : {}),
                 boundsSpace: 'parent-local',
@@ -1373,7 +1382,8 @@ function createSelectTool(id: CanvasToolId, exactLayer: boolean, uniformScale = 
               {
                 uniformScale: Boolean(session.uniformScale),
                 fromCenter: event.altKey && !resolvedOrigin && !resolvedPivot,
-                constrainAspect: event.shiftKey || nodeLocksAspect,
+                constrainAspect: event.shiftKey || nodeLocksAspect || selectedLine,
+                ...(aspectScaleBasis !== undefined ? { aspectScaleBasis } : {}),
                 ...(resolvedPivot ? { pivot: resolvedPivot } : {}),
                 ...(resolvedOrigin ? { origin: resolvedOrigin } : {}),
                 nodeById,
