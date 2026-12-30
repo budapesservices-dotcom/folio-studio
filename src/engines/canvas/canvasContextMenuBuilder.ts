@@ -184,9 +184,17 @@ export function buildCanvasContextMenuEntries({
         kind: 'item',
         id: 'remove-canvas',
         label: 'Remove from Canvas',
+        onSelect: contextMenuActions.onRemoveFromCanvas,
+      });
+    }
+    if (contextMenuActions.onDeleteSelection) {
+      entries.push({
+        kind: 'item',
+        id: 'delete-selection',
+        label: 'Delete',
         shortcut: ['Delete'],
         tone: 'danger',
-        onSelect: contextMenuActions.onRemoveFromCanvas,
+        onSelect: contextMenuActions.onDeleteSelection,
       });
     }
   } else {

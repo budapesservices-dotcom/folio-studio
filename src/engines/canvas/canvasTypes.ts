@@ -43,6 +43,7 @@ export interface CanvasContextMenuActions {
   readonly onToggleVisible?: () => void;
   readonly onToggleLock?: () => void;
   readonly onRemoveFromCanvas?: () => void;
+  readonly onDeleteSelection?: () => void;
   readonly onSaveAsComponent?: () => void;
   readonly onUnpackComponent?: (nodeId: string) => void;
   readonly onToggleShapeContainer?: (nodeId: string, nextContainer: boolean) => void;

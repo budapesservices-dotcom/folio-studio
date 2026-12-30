@@ -68,6 +68,7 @@ export function useWorkspaceApplicationController() {
   const [mainRigPosesByRigId, setMainRigPosesByRigId] = useState<DocumentRigPoseInput>({});
   const [componentRigPosesByRigId, setComponentRigPosesByRigId] = useState<DocumentRigPoseInput>({});
   const deleteSelectedBoneRef = useRef<(() => void) | null>(null);
+  const deleteLayersSafelyRef = useRef<((editorId: EditorTarget, nodeIds: string[]) => void) | null>(null);
   const hasSelectedBoneRef = useRef(false);
 
   const windows = useWorkspaceWindows({ setActiveEditorId, setNotice });
@@ -363,7 +364,7 @@ export function useWorkspaceApplicationController() {
     shortcutsModalOpen: dialogs.shortcutsModalOpen, newProjectDialogOpen: dialogs.newProjectDialogOpen,
     diagnosticsModalOpen: dialogs.diagnosticsModalOpen, projectLibraryOpen: dialogs.projectLibraryOpen,
     templateStudioOpen: dialogs.templateStudioOpen,
-    motionExportOpen: toolShell.motionExportOpen, selectionSourceRef, clipboardRef, getCommandClient,
+    motionExportOpen: toolShell.motionExportOpen, clipboardRef, getCommandClient,
     openShortcutsModal: dialogs.openShortcutsModal,
     copySelection: selectionActions.copySelection, cutSelection: selectionActions.cutSelection,
     pasteSelection: selectionActions.pasteSelection, duplicateSelection: selectionActions.duplicateSelection,
@@ -382,6 +383,7 @@ export function useWorkspaceApplicationController() {
       if (primaryId) layers.toggleLayerPropertyFromRow(primaryId, property);
     },
     onBeginLayerRename: (nodeId) => { if (!windows.layersVisible) windows.setLayersVisible(true); layers.beginLayerRename(nodeId); },
+    onDeleteSelected: (target, nodeIds) => deleteLayersSafelyRef.current?.(target, nodeIds),
     onDeleteSelectedBone: () => deleteSelectedBoneRef.current?.(),
     onToggleFocusCanvas: () => chromeActionsRef.current?.toggleFocusCanvas(),
     onToggleStudioPanel: (panel) => chromeActionsRef.current?.toggleStudioPanel(panel),
@@ -439,6 +441,7 @@ export function useWorkspaceApplicationController() {
     onUpdateDesignTokens: designSystem.updateDesignTokens,
     setNotice,
   });
+  deleteLayersSafelyRef.current = deleteLayersSafely;
 
   const clearTransientRigPoses = useCallback(
     (scope: EditorTarget, filter?: { rigId?: string; boneId?: string }) => {

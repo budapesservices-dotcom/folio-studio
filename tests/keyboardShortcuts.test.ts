@@ -145,6 +145,16 @@ describe('keyboardShortcuts catalog and logic', () => {
     }
   });
 
+  it('documents Delete and Backspace as permanent selected-layer deletion', () => {
+    const deletion = STUDIO_KEYBOARD_SHORTCUTS.find((entry) => entry.id === 'global-remove-from-canvas');
+    expect(deletion).toMatchObject({
+      action: 'Delete selected layers',
+      description: 'Permanently delete selected layers from the active document and Canvas.',
+      keys: ['Delete'],
+      alternateKeys: ['Backspace'],
+    });
+  });
+
   it('recognizes ? and Ctrl/Cmd+/ as shortcut cheat-sheet triggers', () => {
     expect(isShortcutHelpTrigger({ key: '?', ctrlKey: false, metaKey: false, altKey: false, shiftKey: true })).toBe(true);
     expect(isShortcutHelpTrigger({ key: '/', ctrlKey: true, metaKey: false, altKey: false, shiftKey: false })).toBe(true);

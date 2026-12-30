@@ -368,14 +368,13 @@ const GLOBAL_SHORTCUTS: readonly KeyboardShortcutEntry[] = [
   },
   {
     id: 'global-remove-from-canvas',
-    action: 'Remove from canvas',
-    description: 'Hide selected layers from canvas while keeping source layers in the Layers panel.',
+    action: 'Delete selected layers',
+    description: 'Permanently delete selected layers from the active document and Canvas.',
     keys: ['Delete'],
     alternateKeys: ['Backspace'],
     workspace: 'global',
     category: 'editing-history',
-    scopeNote: 'Canvas focus',
-    keywords: ['delete', 'backspace', 'clear', 'hide'],
+    keywords: ['delete', 'backspace', 'remove', 'permanent'],
   },
   {
     id: 'global-deselect',

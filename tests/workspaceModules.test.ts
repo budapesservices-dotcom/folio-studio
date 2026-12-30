@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { createInitialProject, createRectNode, createTextNode } from '../src/core/document/factory';
 import { getLayerPanelRows } from '../src/core/document/layers';
+import { buildCanvasContextMenuEntries } from '../src/engines/canvas/canvasContextMenuBuilder';
+import type { CanvasContextMenuActions } from '../src/engines/canvas/canvasTypes';
 import { getActivePage } from '../src/core/document/project';
 import type { DesignNode, GroupNode } from '../src/core/document/types';
 import {
@@ -487,5 +489,43 @@ describe('workspace modularity & architectural boundary regressions', () => {
       expect(source, `${path} must not call editorReducer`).not.toMatch(/\beditorReducer\s*\(/);
       expect(source, `${path} must not call commitEditorTransition`).not.toMatch(/\bcommitEditorTransition\s*\(/);
     }
+  });
+});
+
+
+describe('canvas context menu deletion', () => {
+  it('offers permanent Delete separately from Remove from Canvas', () => {
+    const node = { ...createRectNode(), id: 'canvas-delete-target', name: 'Canvas Delete Target' };
+    let deleted = false;
+    let removedFromCanvas = false;
+    const actions = {
+      onDeleteSelection: () => { deleted = true; },
+      onRemoveFromCanvas: () => { removedFromCanvas = true; },
+    } as unknown as CanvasContextMenuActions;
+
+    const menu = buildCanvasContextMenuEntries({
+      hasObjectContext: true,
+      selectedNodes: [node],
+      selectedNodeIds: [node.id],
+      canvasNodes: [node],
+      workspace: 'main',
+      zoom: 1,
+      documentBackground: '#ffffff',
+      contextMenuActions: actions,
+    });
+    const deleteEntry = menu.entries.find((entry) => entry.kind === 'item' && entry.id === 'delete-selection');
+    const removeEntry = menu.entries.find((entry) => entry.kind === 'item' && entry.id === 'remove-canvas');
+
+    expect(deleteEntry).toMatchObject({ label: 'Delete', shortcut: ['Delete'], tone: 'danger' });
+    expect(removeEntry).toMatchObject({ label: 'Remove from Canvas' });
+    if (deleteEntry?.kind === 'item') deleteEntry.onSelect();
+    expect(deleted).toBe(true);
+    expect(removedFromCanvas).toBe(false);
+  });
+
+  it('routes Delete and Backspace through safe deletion regardless of selection origin', () => {
+    const shortcutSource = RAW_APP_FILES['../src/app/workspace/useWorkspaceShortcuts.ts'] ?? '';
+    expect(shortcutSource).toContain('onDeleteSelected(activeEditorId, ids)');
+    expect(shortcutSource).not.toContain("selectionSourceRef.current === 'layers'");
   });
 });

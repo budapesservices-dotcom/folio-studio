@@ -40,7 +40,6 @@ export interface UseWorkspaceShortcutsOptions {
   projectLibraryOpen?: boolean;
   templateStudioOpen?: boolean;
   motionExportOpen?: boolean;
-  selectionSourceRef: RefObject<'layers' | 'canvas'>;
   clipboardRef: RefObject<StudioClipboardPayload | null>;
   getCommandClient: (target: EditorTarget) => MainCanvasCommandClient | WorkspaceCommandClient;
   openShortcutsModal: () => void;
@@ -54,6 +53,7 @@ export interface UseWorkspaceShortcutsOptions {
   onArrangeOrder?: (target: EditorTarget, action: ArrangeOrderAction) => void;
   onToggleSelectedProperty?: (target: EditorTarget, property: 'visible' | 'locked') => void;
   onBeginLayerRename?: (nodeId: string) => void;
+  onDeleteSelected: (target: EditorTarget, nodeIds: string[]) => void;
   onDeleteSelectedBone?: () => void;
   onToggleFocusCanvas?: () => void;
   onToggleStudioPanel?: (panel: StudioPanelShortcutTarget) => void;
@@ -75,7 +75,6 @@ export function useWorkspaceShortcuts({
   projectLibraryOpen = false,
   templateStudioOpen = false,
   motionExportOpen = false,
-  selectionSourceRef,
   clipboardRef,
   getCommandClient,
   openShortcutsModal,
@@ -89,6 +88,7 @@ export function useWorkspaceShortcuts({
   onArrangeOrder,
   onToggleSelectedProperty,
   onBeginLayerRename,
+  onDeleteSelected,
   onDeleteSelectedBone,
   onToggleFocusCanvas,
   onToggleStudioPanel,
@@ -363,13 +363,8 @@ export function useWorkspaceShortcuts({
           return;
         }
         if (ids.length > 0) {
-          if (selectionSourceRef.current === 'layers') {
-            event.preventDefault();
-            setNotice('Right-click a layer and choose Delete to remove it from Layers and Canvas.');
-          } else {
-            event.preventDefault();
-            activeClient.setNodesCanvasState(ids, false, 'Remove from canvas');
-          }
+          event.preventDefault();
+          onDeleteSelected(activeEditorId, ids);
           return;
         }
       }

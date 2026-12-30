@@ -15,6 +15,7 @@ export interface BuildCanvasContextMenuExtrasOptions {
   onCut: (target: EditorTarget) => void;
   onPaste: (target: EditorTarget) => void;
   onDuplicate: (target: EditorTarget) => void;
+  onDeleteSelected: (target: EditorTarget, nodeIds: string[]) => void;
   onToggleLayerProperty: (nodeId: string, property: 'visible' | 'locked') => void;
   onSaveAsComponent?: (selectedNodes: DesignNode[], allNodes: readonly DesignNode[]) => void;
   onUnpackComponent: (target: EditorTarget, nodeId: string) => void;
@@ -34,6 +35,7 @@ export function buildCanvasContextMenuExtras(
     onCut,
     onPaste,
     onDuplicate,
+    onDeleteSelected,
     onToggleLayerProperty,
     onSaveAsComponent,
     onUnpackComponent,
@@ -58,6 +60,11 @@ export function buildCanvasContextMenuExtras(
     onRemoveFromCanvas: () => {
       if (selectedNodeIds.length > 0) {
         commandClient.setNodesCanvasState(selectedNodeIds, false, 'Remove from canvas');
+      }
+    },
+    onDeleteSelection: () => {
+      if (selectedNodeIds.length > 0) {
+        onDeleteSelected(workspace, [...selectedNodeIds]);
       }
     },
     ...(onSaveAsComponent
