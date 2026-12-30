@@ -3,8 +3,17 @@
  * ============================================================================ */
 
 .inspector-panel {
+  /* The panel is an overlay; only its real controls should intercept Canvas input. */
+  pointer-events: none;
   border-left: 1px solid var(--line);
   background: var(--panel);
+}
+
+/* Re-enable the interactive parts without making the decorative panel rectangle a hit target. */
+.inspector-panel .panel-resize-handle,
+.inspector-panel .node-logic-right-sidebar-portal-host:not(.is-inactive),
+.inspector-panel .inspector-content:not(.inspector-empty-state) {
+  pointer-events: auto;
 }
 
 .inspector-heading {
