@@ -499,6 +499,11 @@ describe('Prototype Canvas Phase 2 — real Chromium end-to-end', () => {
       await openSeededApp(browser, vite);
       await browser.click('[data-testid="prototype-canvas-workspace-checkbox"]');
       await waitFor(browser, '!!document.querySelector("[data-testid=prototype-dock-add]")', 'Prototype Dock plus actions');
+      await waitFor(browser, '!!document.querySelector("[data-testid=prototype-dock-map]")', 'direct Dock Map handle');
+      await browser.click('[data-testid="prototype-dock-map"]', { preserveViewportPosition: true });
+      await waitFor(browser, '!!document.querySelector("[data-testid=prototype-state-graph]")', 'open full-screen Map from Dock handle');
+      await browser.click('[data-testid="prototype-graph-return-to-dock"]', { preserveViewportPosition: true });
+      await waitFor(browser, '!document.querySelector("[data-testid=prototype-state-graph]")', 'return from Map to Prototype Dock');
       await browser.click('[data-testid="prototype-dock-add"]', { preserveViewportPosition: true });
       await waitFor(browser, '!!document.querySelector("[data-testid=prototype-flow-toggle]")', 'Prototype Dock Flow / Graph menu item');
       await waitFor(browser, 'getComputedStyle(document.querySelector("[data-testid=prototype-floating-dock]")).position === "absolute" && document.querySelector("[data-testid=prototype-floating-dock]")?.parentElement?.classList.contains("app-shell")', 'Prototype State Dock mounted inside app shell');
