@@ -302,11 +302,29 @@ function applyPrototypeScopeMutation(
     return next;
   }
   if (mutation.type === 'scope.active-target-bindings.set') {
-    if (mutation.bindings && mutation.bindings.some((binding) => !current.states[binding.targetStateId])) return null;
-    const next = { ...current };
-    if (mutation.bindings && mutation.bindings.length > 0) next.activeTargetBindings = mutation.bindings;
-    else delete next.activeTargetBindings;
-    return next;
+    const nextBindings = mutation.bindings ?? [];
+    if (nextBindings.some((binding) => !current.states[binding.targetStateId])) return null;
+    const states = { ...current.states };
+    // Clear only targets still owned by the previous binding. A manually changed
+    // state target must not be removed when an unrelated binding is replaced.
+    for (const previous of current.activeTargetBindings ?? []) {
+      const state = states[previous.targetStateId];
+      const next = nextBindings.find((binding) => binding.targetStateId === previous.targetStateId);
+      if (state?.activeTargetNodeId === previous.itemNodeId &&
+          (!next || next.itemNodeId !== previous.itemNodeId)) {
+        const { activeTargetNodeId: _activeTargetNodeId, ...withoutTarget } = state;
+        states[previous.targetStateId] = withoutTarget;
+      }
+    }
+    for (const binding of nextBindings) {
+      const state = states[binding.targetStateId];
+      if (!state) return null;
+      states[binding.targetStateId] = { ...state, activeTargetNodeId: binding.itemNodeId };
+    }
+    const nextScope = { ...current, states };
+    if (nextBindings.length > 0) nextScope.activeTargetBindings = nextBindings;
+    else delete nextScope.activeTargetBindings;
+    return nextScope;
   }
   if (mutation.type === 'scope.mouse-tracking.set') {
     const next = { ...current };
@@ -391,7 +409,27 @@ function applyPrototypeScopeMutation(
       } else {
         states[mutation.stateId] = { ...existing, activeTargetNodeId: mutation.nodeId };
       }
-      return { ...current, states };
+      const previousBindings = current.activeTargetBindings ?? [];
+      const boundIndex = previousBindings.findIndex((binding) => binding.targetStateId === mutation.stateId);
+      let activeTargetBindings = previousBindings;
+      if (boundIndex >= 0) {
+        if (mutation.nodeId === null) {
+          activeTargetBindings = previousBindings.filter((_, index) => index !== boundIndex);
+        } else {
+          const currentBinding = previousBindings[boundIndex];
+          const conflict = previousBindings.some((binding, index) =>
+            index !== boundIndex &&
+            binding.itemNodeId === mutation.nodeId &&
+            (binding.trigger ?? 'click') === (currentBinding.trigger ?? 'click'));
+          if (conflict) return null;
+          activeTargetBindings = previousBindings.map((binding, index) =>
+            index === boundIndex ? { ...binding, itemNodeId: mutation.nodeId! } : binding);
+        }
+      }
+      const nextScope = { ...current, states };
+      if (activeTargetBindings.length > 0) nextScope.activeTargetBindings = activeTargetBindings;
+      else delete nextScope.activeTargetBindings;
+      return nextScope;
     }
     case 'state.delete': {
       if (Object.keys(current.states).length <= 1 || existing.layer === 'base') return null;
