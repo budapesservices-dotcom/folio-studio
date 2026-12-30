@@ -1,3 +1,4 @@
+import { NumericInput } from '../../NumericInput';
 import type { JSX } from 'preact';
 import type { DesignNode } from '../../../../core/document/types';
 import { renderVariablePicker } from '../shared/sharedControls';
@@ -52,9 +53,8 @@ function renderEventControls(ctx: NodeLogicFieldContext): JSX.Element {
       <div class="nl-field-grid nl-field-grid-2">
         <label class="nl-field">
           <span>Debounce (ms)</span>
-          <input
+          <NumericInput
             class="nl-input nl-tabular"
-            type="number"
             min={0}
             max={60000}
             step={1}
@@ -68,9 +68,8 @@ function renderEventControls(ctx: NodeLogicFieldContext): JSX.Element {
         </label>
         <label class="nl-field">
           <span>Throttle (ms)</span>
-          <input
+          <NumericInput
             class="nl-input nl-tabular"
-            type="number"
             min={0}
             max={60000}
             step={1}
@@ -236,9 +235,8 @@ export function renderEventNodeFields(ctx: NodeLogicFieldContext): JSX.Element |
           {mode !== 'page-scroll' && renderAstTargetPicker(ctx, 'Observed layer', scopedAstNodes)}
           <label class="nl-field">
             <span>Visibility threshold (0 – 1)</span>
-            <input
+            <NumericInput
               class="nl-input nl-tabular"
-              type="number"
               min={0}
               max={1}
               step={0.1}

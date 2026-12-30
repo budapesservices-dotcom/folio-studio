@@ -1,3 +1,4 @@
+import { NumericInput } from '../../NumericInput';
 import type { JSX } from 'preact';
 import { analyzeRegexPattern } from '../../../../engines/codegen/sanitize';
 import { LOGIC_COMPARE_OPERATORS } from '../../../../engines/prototype';
@@ -200,9 +201,8 @@ export function renderLogicNodeFields(ctx: NodeLogicFieldContext): JSX.Element |
           <div class="nl-field-grid nl-field-grid-2">
             <label class="nl-field">
               <span>A fallback</span>
-              <input
+              <NumericInput
                 class="nl-input nl-tabular"
-                type="number"
                 value={typeof node.data.a === 'number' ? node.data.a : 0}
                 onInput={(event) => onUpdateNodeData(node.id, { a: Number(event.currentTarget.value) || 0 })}
               />
@@ -210,9 +210,8 @@ export function renderLogicNodeFields(ctx: NodeLogicFieldContext): JSX.Element |
             {op !== 'clamp' && op !== 'map-range' && (
               <label class="nl-field">
                 <span>B fallback</span>
-                <input
+                <NumericInput
                   class="nl-input nl-tabular"
-                  type="number"
                   value={typeof node.data.b === 'number' ? node.data.b : 1}
                   onInput={(event) => onUpdateNodeData(node.id, { b: Number(event.currentTarget.value) || 0 })}
                 />
@@ -223,18 +222,16 @@ export function renderLogicNodeFields(ctx: NodeLogicFieldContext): JSX.Element |
             <div class="nl-field-grid nl-field-grid-2">
               <label class="nl-field">
                 <span>Min</span>
-                <input
+                <NumericInput
                   class="nl-input nl-tabular"
-                  type="number"
                   value={typeof node.data.min === 'number' ? node.data.min : 0}
                   onInput={(event) => onUpdateNodeData(node.id, { min: Number(event.currentTarget.value) || 0 })}
                 />
               </label>
               <label class="nl-field">
                 <span>Max</span>
-                <input
+                <NumericInput
                   class="nl-input nl-tabular"
-                  type="number"
                   value={typeof node.data.max === 'number' ? node.data.max : 100}
                   onInput={(event) => onUpdateNodeData(node.id, { max: Number(event.currentTarget.value) || 0 })}
                 />
@@ -246,18 +243,16 @@ export function renderLogicNodeFields(ctx: NodeLogicFieldContext): JSX.Element |
               <div class="nl-field-grid nl-field-grid-2">
                 <label class="nl-field">
                   <span>In Min</span>
-                  <input
+                  <NumericInput
                     class="nl-input nl-tabular"
-                    type="number"
                     value={typeof node.data.inMin === 'number' ? node.data.inMin : 0}
                     onInput={(event) => onUpdateNodeData(node.id, { inMin: Number(event.currentTarget.value) || 0 })}
                   />
                 </label>
                 <label class="nl-field">
                   <span>In Max</span>
-                  <input
+                  <NumericInput
                     class="nl-input nl-tabular"
-                    type="number"
                     value={typeof node.data.inMax === 'number' ? node.data.inMax : 100}
                     onInput={(event) => onUpdateNodeData(node.id, { inMax: Number(event.currentTarget.value) || 0 })}
                   />
@@ -266,18 +261,16 @@ export function renderLogicNodeFields(ctx: NodeLogicFieldContext): JSX.Element |
               <div class="nl-field-grid nl-field-grid-2">
                 <label class="nl-field">
                   <span>Out Min</span>
-                  <input
+                  <NumericInput
                     class="nl-input nl-tabular"
-                    type="number"
                     value={typeof node.data.outMin === 'number' ? node.data.outMin : 0}
                     onInput={(event) => onUpdateNodeData(node.id, { outMin: Number(event.currentTarget.value) || 0 })}
                   />
                 </label>
                 <label class="nl-field">
                   <span>Out Max</span>
-                  <input
+                  <NumericInput
                     class="nl-input nl-tabular"
-                    type="number"
                     value={typeof node.data.outMax === 'number' ? node.data.outMax : 1}
                     onInput={(event) => onUpdateNodeData(node.id, { outMax: Number(event.currentTarget.value) || 0 })}
                   />
@@ -342,9 +335,8 @@ export function renderLogicNodeFields(ctx: NodeLogicFieldContext): JSX.Element |
               ) : (
                 <label class="nl-field">
                   <span>Decimals</span>
-                  <input
+                  <NumericInput
                     class="nl-input nl-tabular"
-                    type="number"
                     min={0}
                     max={6}
                     value={typeof node.data.decimals === 'number' ? node.data.decimals : 2}

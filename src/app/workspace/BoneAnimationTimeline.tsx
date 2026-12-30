@@ -1,3 +1,4 @@
+import { NumericInput } from './NumericInput';
 import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
 import type { JSX } from 'preact';
 import type {
@@ -551,8 +552,7 @@ export function BoneAnimationTimeline({
             {activeClip && (
               <label class="mt-duration-field" title="Clip duration in milliseconds">
                 <span>Dur</span>
-                <input
-                  type="number"
+                <NumericInput
                   min={100}
                   max={60000}
                   step={100}
@@ -649,8 +649,7 @@ export function BoneAnimationTimeline({
             <div class="bone-timeline-kf-inline" data-testid="bone-timeline-kf-inspector">
               <label class="mt-inspector-field" title="Selected keyframe time in milliseconds">
                 <span>Key</span>
-                <input
-                  type="number"
+                <NumericInput
                   min={0}
                   max={activeClip.durationMs}
                   step={10}

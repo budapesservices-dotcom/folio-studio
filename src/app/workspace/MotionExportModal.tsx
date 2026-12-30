@@ -1,3 +1,4 @@
+import { NumericInput } from './NumericInput';
 import { createPortal } from 'preact/compat';
 import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
 import { useStudioPortalContainer } from '../../shared/ui/portalHost';
@@ -586,8 +587,7 @@ export function MotionExportModal({
               <div class="mex-row-3">
                 <label class="mex-field">
                   <span class="mex-field-label">Start (ms)</span>
-                  <input
-                    type="number"
+                  <NumericInput
                     class="mex-input"
                     min={0}
                     max={Math.max(0, safeEndMs - 50)}
@@ -604,8 +604,7 @@ export function MotionExportModal({
 
                 <label class="mex-field">
                   <span class="mex-field-label">End (ms)</span>
-                  <input
-                    type="number"
+                  <NumericInput
                     class="mex-input"
                     min={safeStartMs + 50}
                     max={60000}

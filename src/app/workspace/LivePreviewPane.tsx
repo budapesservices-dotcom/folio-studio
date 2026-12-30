@@ -1,3 +1,4 @@
+import { NumericInput } from './NumericInput';
 import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks';
 import type {
   BreakpointId,
@@ -521,8 +522,7 @@ export function LivePreviewPane({
                           return (
                             <label key={param.id} class="live-preview-sm-param">
                               <span class="live-preview-sm-param-name">{param.name}</span>
-                              <input
-                                type="number"
+                              <NumericInput
                                 step="any"
                                 class="live-preview-sm-num-input"
                                 data-testid={`live-preview-sm-param-${param.id}`}
