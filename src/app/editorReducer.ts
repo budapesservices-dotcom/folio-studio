@@ -483,8 +483,6 @@ function applyPrototypeScopeMutation(
       }
       return { ...current, states };
     }
-    case 'state.delete':
-      return deletePrototypeStates(current, new Set([mutation.stateId]), true);
     case 'initial.set': {
       const states = Object.fromEntries(Object.entries(current.states).map(([id, state]) => [
         id, { ...state, layer: id === mutation.stateId ? 'base' as const : 'modifier' as const },

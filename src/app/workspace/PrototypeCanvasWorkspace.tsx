@@ -33,6 +33,7 @@ import {
   getPrototypeDockSnapshotGeometry,
   getPrototypeDockStateFocusBounds,
   serializePrototypeArtboardSvg,
+  trimPrototypeDockSnapshotCache,
 } from './prototypeDockSnapshot';
 import './PrototypeCanvasWorkspace.css';
 
@@ -352,10 +353,35 @@ export function PrototypeCanvasWorkspace({
         && previous.artboardDataUrl === artboardDataUrl
         && previous.mode === mode
       ) return current;
-      return { ...current, [stateId]: { cacheKey, dataUrl, artboardDataUrl, mode } };
+      const next = { ...current };
+      delete next[stateId];
+      next[stateId] = { cacheKey, dataUrl, artboardDataUrl, mode };
+      return trimPrototypeDockSnapshotCache(next);
     });
     setSnapshotJob((current) => current?.stateId === stateId ? null : current);
   }, []);
+
+  const onSnapshotAccess = useCallback((stateId: string) => {
+    setSnapshotRecords((current) => {
+      const record = current[stateId];
+      const lastKey = Object.keys(current)[Object.keys(current).length - 1];
+      if (!record || lastKey === stateId) return current;
+      const next = { ...current };
+      delete next[stateId];
+      next[stateId] = record;
+      return next;
+    });
+  }, []);
+
+  useEffect(() => {
+    setSnapshotRecords((current) => {
+      const entries = Object.entries(current).filter(([stateId, record]) =>
+        stateEntries.some((state) => state.id === stateId) &&
+        snapshotCacheKeys.get(stateId) === record.cacheKey,
+      );
+      return entries.length === Object.keys(current).length ? current : Object.fromEntries(entries);
+    });
+  }, [snapshotCacheKeys, stateEntries]);
 
   const inspectorRightInset = (() => {
     const shell = panelRef.current?.closest<HTMLElement>('.app-shell');
@@ -1280,6 +1306,7 @@ export function PrototypeCanvasWorkspace({
             states={stateEntries}
             selectedStateId={activeStateId}
             snapshots={validSnapshotRecords}
+            onSnapshotAccess={onSnapshotAccess}
             parentWidth={document.width}
             parentHeight={document.height}
             expanded={uiMemory.dockExpanded}
