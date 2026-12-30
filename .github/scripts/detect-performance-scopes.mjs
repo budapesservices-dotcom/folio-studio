@@ -45,7 +45,7 @@ try {
     let files = [];
 
     if (eventName === 'pull_request' && event.pull_request?.base?.sha) {
-      files = changedFiles(event.pull_request.base.sha, '...');
+      files = changedFiles(event.pull_request.base.sha, '..');
     } else if (eventName === 'push' && event.before && event.after) {
       if (/^0+$/.test(event.before)) {
         allScopes();
@@ -61,7 +61,9 @@ try {
     const broadRuntimeChange = matches(
       /^(src\/engines\/(canvas|animation)|src\/core)\//i,
     ) || matches(
-      /^(package\.json|package-lock\.json|vite\.config\.ts|\.github\/)/i,
+      /^(package\.json|package-lock\.json|vite\.config\.ts)$/i,
+    ) || matches(
+      /^\.github\/scripts\/detect-performance-scopes\.mjs$/i,
     );
 
     const outputs = {
