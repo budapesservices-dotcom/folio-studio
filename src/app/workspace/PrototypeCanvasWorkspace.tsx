@@ -278,7 +278,11 @@ export function PrototypeCanvasWorkspace({
       ? previous.scopeId !== scopeId
         || previous.previewStateId !== previewStateId
         || previous.initialStateId !== scope?.initialStateId
-      : Boolean(previewStateId && scope?.states[previewStateId]);
+      : Boolean(
+          previewStateId
+          && previewStateId !== scope?.initialStateId
+          && scope?.states[previewStateId],
+        );
     previewSyncIdentityRef.current = {
       scopeId,
       previewStateId,
@@ -286,9 +290,9 @@ export function PrototypeCanvasWorkspace({
     };
     if (!externalPreviewChanged) return;
 
-    // An actual runtime preview is authoritative. On the first mount without
-    // an active runtime preview, preserve the user's valid locally-selected
-    // Prototype board instead of forcing Initial over it.
+    // On first mount, a non-initial runtime state is an explicit preview.
+    // The initial state is also the runtime's Reset fallback, so it must not
+    // overwrite a valid editor-only board selection restored from UI memory.
     const nextStateId = previewStateId && scope?.states[previewStateId]
       ? previewStateId
       : (scope?.initialStateId ?? null);
