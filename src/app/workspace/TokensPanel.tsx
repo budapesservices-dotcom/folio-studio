@@ -1,3 +1,4 @@
+import { NumericInput } from './NumericInput';
 import type { RefObject } from 'preact';
 import { useMemo, useState } from 'preact/hooks';
 import type {
@@ -372,9 +373,8 @@ export function TokensPanel({
               />
             </div>
           ) : (
-            <input
+            <NumericInput
               class="tokens-value-input"
-              type="number"
               min="0"
               aria-label="New numeric value"
               value={newValue}
@@ -459,9 +459,8 @@ export function TokensPanel({
                     </div>
                   ) : (
                     <div class="tokens-number-wrap">
-                      <input
+                      <NumericInput
                         class="tokens-value-input"
-                        type="number"
                         min="0"
                         aria-label={`Edit ${token.name} value`}
                         value={typeof resolvedVal === 'number' ? resolvedVal : 0}

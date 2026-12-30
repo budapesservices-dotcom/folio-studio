@@ -1,3 +1,4 @@
+import { NumericInput } from './workspace/NumericInput';
 import type { ComponentChildren } from 'preact';
 import { createPortal } from 'preact/compat';
 import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks';
@@ -639,8 +640,7 @@ export function ToolOptionsBar({
           {toolId === 'draw-polygon' && (
             <label class="studio-opt-field">
               <span>Sides</span>
-              <input
-                type="number"
+              <NumericInput
                 min="3"
                 max="12"
                 value={toolOptions.polygonSides}
@@ -655,8 +655,7 @@ export function ToolOptionsBar({
             <>
               <label class="studio-opt-field">
                 <span>Points</span>
-                <input
-                  type="number"
+                <NumericInput
                   min="3"
                   max="16"
                   value={toolOptions.starPoints}
@@ -668,8 +667,7 @@ export function ToolOptionsBar({
               </label>
               <label class="studio-opt-field">
                 <span>Ratio</span>
-                <input
-                  type="number"
+                <NumericInput
                   min="20"
                   max="85"
                   value={Math.round(toolOptions.starInnerRatio * 100)}
@@ -685,8 +683,7 @@ export function ToolOptionsBar({
           {toolId === 'smooth' && (
             <label class="studio-opt-field">
               <span>Radius</span>
-              <input
-                type="number"
+              <NumericInput
                 min="12"
                 max="96"
                 value={toolOptions.smoothRadius}
@@ -719,8 +716,7 @@ export function ToolOptionsBar({
               </label>
               <label class="studio-opt-field">
                 <span>W</span>
-                <input
-                  type="number"
+                <NumericInput
                   min="0"
                   max="24"
                   step="0.5"

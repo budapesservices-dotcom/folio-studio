@@ -1,3 +1,4 @@
+import { NumericInput } from './NumericInput';
 import { useEffect, useLayoutEffect, useState } from 'preact/hooks';
 import type { JSX } from 'preact';
 import type { AnimationClip, RigDefinition, StateMachineParameter } from '../../core/document/types';
@@ -483,8 +484,7 @@ export function StateMachinePanel({
                             updateMachine(next, `Rename parameter "${param.name}"`);
                           }}
                         />
-                        <input
-                          type="number"
+                        <NumericInput
                           class="sm-input sm-input-num sm-param-num-input"
                           aria-label={`${param.name} ${isLivePlaying ? 'live' : 'default'} value`}
                           data-testid={`sm-param-input-${param.id}`}

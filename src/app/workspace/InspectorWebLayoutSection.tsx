@@ -1,3 +1,4 @@
+import { NumericInput } from './NumericInput';
 /**
  * @deprecated Legacy Web Layout Inspector module kept for backwards compatibility
  * with existing workspace module boundary tests (`tests/workspaceModules.test.ts`).
@@ -331,9 +332,8 @@ export function InspectorWebLayoutSection({
                 <div class="field-grid single-row">
                   <label class="field-label">
                     Columns
-                    <input
+                    <NumericInput
                       class="number-field"
-                      type="number"
                       min="1"
                       max="12"
                       aria-label="Grid columns"
@@ -346,9 +346,8 @@ export function InspectorWebLayoutSection({
                   </label>
                   <label class="field-label">
                     Row gap
-                    <input
+                    <NumericInput
                       class="number-field"
-                      type="number"
                       min="0"
                       aria-label="Grid row gap"
                       value={layout.rowGap ?? layout.gap}
@@ -363,9 +362,8 @@ export function InspectorWebLayoutSection({
 
               <label class="field-label range-label">
                 Gap
-                <input
+                <NumericInput
                   class="number-field"
-                  type="number"
                   min="0"
                   aria-label="Layout gap"
                   value={layout.gap}
@@ -379,10 +377,9 @@ export function InspectorWebLayoutSection({
               <div class="field-label range-label">Padding (T / R / B / L)</div>
               <div class="padding-quad-grid">
                 {(['top', 'right', 'bottom', 'left'] as const).map((side) => (
-                  <input
+                  <NumericInput
                     key={side}
                     class="number-field"
-                    type="number"
                     min="0"
                     aria-label={`Padding ${side}`}
                     title={`Padding ${side}`}
@@ -497,9 +494,8 @@ export function InspectorWebLayoutSection({
             {isContainer && layout.mode === 'grid' && (
               <label class="field-label">
                 Columns override
-                <input
+                <NumericInput
                   class="number-field"
-                  type="number"
                   min="1"
                   max="12"
                   placeholder={String(layout.gridColumns ?? 2)}

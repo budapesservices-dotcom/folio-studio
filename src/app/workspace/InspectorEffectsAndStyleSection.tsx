@@ -1,3 +1,4 @@
+import { NumericInput } from './NumericInput';
 import {
   BLEND_MODES,
   createDefaultLinearGradientFill,
@@ -292,9 +293,8 @@ export function InspectorEffectsAndStyleSection({
                             : 'Radial'}
                       </span>
                       <div class="style-layer-opacity">
-                        <input
+                        <NumericInput
                           class="number-field style-mini-number"
-                          type="number"
                           min="0"
                           max="100"
                           step="5"
@@ -351,9 +351,8 @@ export function InspectorEffectsAndStyleSection({
                         {paint.type === 'linear-gradient' && (
                           <div class="style-inline-row">
                             <span class="style-inline-label">Angle</span>
-                            <input
+                            <NumericInput
                               class="number-field style-mini-number"
-                              type="number"
                               min="0"
                               max="360"
                               step="15"
@@ -385,9 +384,8 @@ export function InspectorEffectsAndStyleSection({
                                   updateStopAt(fillIndex, stopIndex, { color: event.currentTarget.value })
                                 }
                               />
-                              <input
+                              <NumericInput
                                 class="number-field style-mini-number"
-                                type="number"
                                 min="0"
                                 max="100"
                                 step="5"
