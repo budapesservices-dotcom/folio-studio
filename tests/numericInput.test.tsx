@@ -22,9 +22,19 @@ function getInput(tree: unknown): InputVNode {
   return vnode;
 }
 
-function dispatch(handler: unknown, value: string) {
-  const event = { currentTarget: { value }, preventDefault: vi.fn(), defaultPrevented: false };
-  (handler as (event: typeof event) => void)(event);
+interface MockInputEvent {
+  currentTarget: { value: string };
+  preventDefault: ReturnType<typeof vi.fn>;
+  defaultPrevented: boolean;
+}
+
+function dispatch(handler: unknown, value: string): MockInputEvent {
+  const event: MockInputEvent = {
+    currentTarget: { value },
+    preventDefault: vi.fn(),
+    defaultPrevented: false,
+  };
+  (handler as (event: MockInputEvent) => void)(event);
   return event;
 }
 
@@ -62,10 +72,10 @@ describe('NumericInput decimal editing', () => {
     const tree = NumericInput({ value: 12, onInput });
     const input = getInput(tree);
     dispatch(input.props.onInput, '.');
-    const event = { currentTarget: { value: '.' } };
-    (input.props.onBlur as (event: typeof event) => void)(event);
+    const blurEvent = { currentTarget: { value: '.' } };
+    (input.props.onBlur as (event: { currentTarget: { value: string } }) => void)(blurEvent);
 
-    expect(event.currentTarget.value).toBe('12');
+    expect(blurEvent.currentTarget.value).toBe('12');
     expect(onInput).not.toHaveBeenCalled();
   });
 });
