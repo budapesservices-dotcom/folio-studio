@@ -575,7 +575,15 @@ describe('FOLIO V2.3 — Real Chromium Full Transform E2E (Composition Scale + C
           const out = {};
           for (const id of nodeIds) {
             const el = svg.querySelector('[data-node-id="' + CSS.escape(id) + '"]');
-            const r = el?.getBoundingClientRect();
+            // Component instance wrappers also include an external name caption
+            // above the artwork. Measure the transformed artwork viewport, not
+            // that decorative label.
+            const measuredElement = el?.classList.contains('component-instance-artwork')
+              ? Array.from(el.children).find((child) =>
+                  child.tagName.toLowerCase() === 'g' && child.hasAttribute('transform'),
+                ) ?? el
+              : el;
+            const r = measuredElement?.getBoundingClientRect();
             if (!r || r.width <= 0 || r.height <= 0) {
               throw new Error('Expected rendered Main Canvas SVG element with non-zero bounds for ' + id);
             }
