@@ -1337,7 +1337,10 @@ describe('Prototype Canvas Phase 2 — real Chromium end-to-end', () => {
         'document.querySelector("[data-testid=main-prototype-interact-mode]")?.getAttribute("aria-pressed") === "true"',
         'Main Canvas Interact Mode',
       );
-      const before = await browser.evaluate('(() => ({ a: document.querySelector("[data-node-id=scroll-instance-a]")?.querySelectorAll("text").length ?? -1, b: document.querySelector("[data-node-id=scroll-instance-b]")?.querySelectorAll("text").length ?? -1 }))()');
+      // Component instance wrappers include a decorative name caption next
+      // to their artwork. Measure only the transformed artwork group so the
+      // caption cannot masquerade as an extra component text node.
+      const before = await browser.evaluate('(() => { const count = (id) => { const instance = document.querySelector("[data-node-id=" + JSON.stringify(id) + "].component-instance-artwork"); const artwork = Array.from(instance?.children ?? []).find((child) => child.tagName.toLowerCase() === "g" && child.hasAttribute("transform")); return artwork?.querySelectorAll("text").length ?? -1; }; return { a: count("scroll-instance-a"), b: count("scroll-instance-b") }; })()');
       expect(before).toEqual({ a: 1, b: 1 });
 
       const previewHtml = await buildSavedProjectLivePreviewHtml(browser, seed.pageId);
@@ -1415,13 +1418,13 @@ describe('Prototype Canvas Phase 2 — real Chromium end-to-end', () => {
       expect(scrollSources.some((source) => source.ownedFrame && source.opaqueSandboxOrigin)).toBe(true);
       await waitFor(
         browser,
-        'document.querySelector("[data-node-id=scroll-instance-a]")?.querySelectorAll("text").length === 0 && document.querySelector("[data-node-id=scroll-instance-b]")?.querySelectorAll("text").length === 1',
+        '(() => { const count = (id) => { const instance = document.querySelector("[data-node-id=" + JSON.stringify(id) + "].component-instance-artwork"); const artwork = Array.from(instance?.children ?? []).find((child) => child.tagName.toLowerCase() === "g" && child.hasAttribute("transform")); return artwork?.querySelectorAll("text").length ?? -1; }; return count("scroll-instance-a") === 0 && count("scroll-instance-b") === 1; })()',
         'forwarded scrollTrigger to affect only scroll-instance-a while preserving scroll-instance-b',
         30000,
       );
       await browser.evaluate('if (window.__folioPhase2ScrollPump) clearInterval(window.__folioPhase2ScrollPump)');
       expect(await browser.evaluate('window.__folioPhase2ScrollSources.some((source) => source.ownedFrame && source.opaqueSandboxOrigin)')).toBe(true);
-      const after = await browser.evaluate('(() => ({ a: document.querySelector("[data-node-id=scroll-instance-a]")?.textContent ?? "", b: document.querySelector("[data-node-id=scroll-instance-b]")?.textContent ?? "" }))()');
+      const after = await browser.evaluate('(() => { const text = (id) => { const instance = document.querySelector("[data-node-id=" + JSON.stringify(id) + "].component-instance-artwork"); const artwork = Array.from(instance?.children ?? []).find((child) => child.tagName.toLowerCase() === "g" && child.hasAttribute("transform")); return artwork?.textContent ?? ""; }; return { a: text("scroll-instance-a"), b: text("scroll-instance-b") }; })()');
       const normalizedAfter = {
         a: after.a.replace(/\s+/g, ''),
         b: after.b.replace(/\s+/g, ''),
