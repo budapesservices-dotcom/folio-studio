@@ -3,11 +3,37 @@
  * ============================================================================ */
 
 .inspector-panel {
+  /* Sidebars float over workspace content; their decorative surface must let
+     pointer input reach the Canvas underneath. Re-enable only real controls. */
+  pointer-events: none;
   border-left: 1px solid var(--line);
   background: var(--panel);
 }
 
+/* The empty-state shell is transparent to Canvas hit testing, while its
+   actual quick-add controls remain usable. */
+.inspector-panel .inspector-content:has(.inspector-empty) {
+  pointer-events: none;
+}
+.inspector-panel .inspector-content:has(.inspector-empty) button,
+.inspector-panel .inspector-content:has(.inspector-empty) [role="button"] {
+  pointer-events: auto;
+}
+.inspector-panel .panel-resize-handle,
+.inspector-panel .node-logic-right-sidebar-portal-host:not(.is-inactive),
+.inspector-panel .inspector-content:not(:has(.inspector-empty)) {
+  pointer-events: auto;
+}
+
+/* Keep the left resize grip inside a narrow 4px strip. The previous 8px hit
+   area overlapped the centered Main Canvas Prototype controls at small widths. */
+.inspector-panel > .panel-resize-handle-left {
+  width: 4px;
+}
+
 .inspector-heading {
+  /* Decorative header chrome must not occlude toolbar controls underneath. */
+  pointer-events: none;
   min-height: 38px;
   height: 38px;
   padding: 0 12px;
@@ -17,6 +43,13 @@
 
 .inspector-heading .panel-kicker {
   display: none;
+}
+.inspector-heading button,
+.inspector-heading [role="button"] {
+  pointer-events: auto;
+}
+.inspector-heading .panel-context-indicator {
+  pointer-events: none;
 }
 
 .inspector-heading h2 {
