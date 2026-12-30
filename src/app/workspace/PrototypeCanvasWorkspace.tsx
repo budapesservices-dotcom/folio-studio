@@ -33,6 +33,7 @@ import {
   getPrototypeDockSnapshotGeometry,
   getPrototypeDockStateFocusBounds,
   serializePrototypeArtboardSvg,
+  limitPrototypeDockSnapshotRecords,
 } from './prototypeDockSnapshot';
 import './PrototypeCanvasWorkspace.css';
 
@@ -337,7 +338,7 @@ export function PrototypeCanvasWorkspace({
     const records: Record<string, PrototypeDockSnapshot> = {};
     for (const state of stateEntries) {
       const record = snapshotRecords[state.id];
-      if (record && record.cacheKey === snapshotCacheKeys.get(state.id)) records[state.id] = record;
+      if (record) records[state.id] = record;
     }
     return records;
   }, [snapshotRecords, snapshotCacheKeys, stateEntries]);
@@ -357,7 +358,11 @@ export function PrototypeCanvasWorkspace({
         && previous.artboardDataUrl === artboardDataUrl
         && previous.mode === mode
       ) return current;
-      return { ...current, [stateId]: { cacheKey, dataUrl, artboardDataUrl, mode } };
+      const { [stateId]: _previous, ...withoutPrevious } = current;
+      return limitPrototypeDockSnapshotRecords({
+        ...withoutPrevious,
+        [stateId]: { cacheKey, dataUrl, artboardDataUrl, mode },
+      });
     });
     setSnapshotJob((current) => current?.stateId === stateId ? null : current);
   }, []);
