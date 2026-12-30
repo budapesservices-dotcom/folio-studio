@@ -68,7 +68,7 @@ function createFixture() {
 }
 
 describe('Prototype scope Native Command Engine', () => {
-  it('creates and edits Modifiers, tracks graph position, and prevents deleting the Base State', () => {
+  it('creates and edits Modifiers, promotes a replacement Base State, and protects the final state', () => {
     const f = createFixture();
     const create = f.mutate({
       type: 'state.create',
@@ -93,10 +93,13 @@ describe('Prototype scope Native Command Engine', () => {
     expect(scope.states['menu-expanded'].graphPosition).toEqual({ x: 480, y: 180 });
 
     expect(f.mutate({ type: 'state.delete', stateId: 'menu-expanded' }).status).toBe('applied');
-    expect(f.mutate({ type: 'state.delete', stateId: 'closed' }).status).not.toBe('applied');
+    expect(f.mutate({ type: 'state.delete', stateId: 'closed' }).status).toBe('applied');
     scope = f.store.getSnapshot().editorState.project.pages[0].prototypeScope!;
     expect(scope.states['menu-expanded']).toBeUndefined();
-    expect(scope.initialStateId).toBe('closed');
+    expect(scope.states.closed).toBeUndefined();
+    expect(scope.initialStateId).toBe('open');
+    expect(scope.states.open.layer).toBe('base');
+    expect(f.mutate({ type: 'state.delete', stateId: 'open' }).status).not.toBe('applied');
   });
 
 

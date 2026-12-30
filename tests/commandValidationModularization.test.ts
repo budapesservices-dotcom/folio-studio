@@ -75,6 +75,7 @@ const EXPECTED_SUBMODULES = [
   'nodeSchema.ts',
   'nodesAndLayers.ts',
   'projectAndComponents.ts',
+  'prototypeStateMutations.ts',
   'systemsAndAssets.ts',
 ] as const;
 

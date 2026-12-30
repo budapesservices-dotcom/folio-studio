@@ -35,6 +35,7 @@ import {
   isPrototypeAnimationBinding,
 } from '../../document/validation/prototype';
 import { isActiveTargetBindingsMutationPayload } from './activeTargetBindings';
+import { isPrototypeStateMutationPayload } from './prototypeStateMutations';
 import {
   type ValidationOutcome,
   cloneRuntimeData,
@@ -103,16 +104,8 @@ export function validatePrototypeScopeUpdatePayload(
         !isNonEmptyString(mutation.stateId, 128) || !isNonEmptyString(mutation.name, 160)) {
       return invalid('INVALID_PAYLOAD', 'Renaming a prototype state requires a state ID and non-empty name.');
     }
-  } else if (kind === 'state.delete' || kind === 'state.delete-branch' || kind === 'initial.set') {
-    if (!hasOnlyKeys(mutation, ['type', 'stateId']) || !isNonEmptyString(mutation.stateId, 128)) {
-      return invalid('INVALID_PAYLOAD', 'This prototype state operation requires a valid state ID.');
-    }
-  } else if (kind === 'state.reparent') {
-    if (!hasOnlyKeys(mutation, ['type', 'stateId', 'parentStateId']) ||
-        !isNonEmptyString(mutation.stateId, 128) ||
-        !(mutation.parentStateId === null || isNonEmptyString(mutation.parentStateId, 128))) {
-      return invalid('INVALID_PAYLOAD', 'Reparenting requires a state ID and a valid parent state ID or null.');
-    }
+  } else if (kind === 'state.delete' || kind === 'state.delete-branch' || kind === 'initial.set' || kind === 'state.reparent') {
+    if (!isPrototypeStateMutationPayload(mutation)) return invalid('INVALID_PAYLOAD', 'The prototype state mutation is malformed.');
   } else if (kind === 'override.upsert') {
     const allowed = ['x', 'y', 'width', 'height', 'rotation', 'opacity', 'visible', 'fill', 'stroke',
       'strokeWidth', 'text', 'style', 'effects', 'cssFilters', 'surface3d', 'transformOrigin',
