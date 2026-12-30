@@ -428,6 +428,7 @@ describe('Prototype scope branch organization mutations', () => {
 
   it('rejects subtree deletion that would remove the entire scope', () => {
     const f = createFixture();
+    expect(f.mutate({ type: 'state.reparent', stateId: 'open', parentStateId: 'closed' }).status).toBe('applied');
     expect(f.mutate({ type: 'state.delete-branch', stateId: 'closed' }).status).not.toBe('applied');
     expect(Object.keys(f.store.getSnapshot().editorState.project.pages[0].prototypeScope!.states)).toHaveLength(2);
   });
