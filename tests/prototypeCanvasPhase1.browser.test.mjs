@@ -1446,20 +1446,51 @@ describe('Prototype Canvas Phase 1 render gate and state freeze (Chromium)', () 
       );
       expect(initialAfterReset).toMatch(/^(page|component):/);
 
+      const memoryBeforeUnmount = await browser.evaluate(`(() => {
+        const scopeId = document.querySelector('.prototype-canvas-panel small')?.textContent ?? '';
+        const memoryByScope = JSON.parse(localStorage.getItem('folio.prototype-canvas.graph-ui-memory.v1') || '{}');
+        return {
+          scopeId,
+          selectedStateId: memoryByScope[scopeId]?.selectedStateId ?? null,
+          cardStateIds: Array.from(document.querySelectorAll('.prototype-dock-state-card[data-state-id]'))
+            .map((card) => card.getAttribute('data-state-id')),
+        };
+      })()`);
+      expect(memoryBeforeUnmount.cardStateIds).toHaveLength(2);
+      expect(memoryBeforeUnmount.selectedStateId).toBeTruthy();
+      expect(memoryBeforeUnmount.cardStateIds).toContain(memoryBeforeUnmount.selectedStateId);
+
       await clickPrototypeCanvasToggle(browser);
       await waitFor(browser, '!document.querySelector("[data-testid=prototype-canvas-panel]")', 'Prototype Canvas unmount on hide');
       const hiddenState = await browser.evaluate(
-        '({panel:!!document.querySelector("[data-testid=prototype-canvas-panel]"),cards:document.querySelectorAll("[data-state-id]").length,' +
+        '({panel:!!document.querySelector("[data-testid=prototype-canvas-panel]"),cards:document.querySelectorAll(".prototype-dock-state-card[data-state-id]").length,' +
         'toggle:document.querySelector("[data-testid=prototype-canvas-toggle]")?.checked})',
       );
       expect(hiddenState).toEqual({ panel: false, cards: 0, toggle: false });
 
       await clickPrototypeCanvasToggle(browser);
-      await waitFor(browser, 'document.querySelectorAll("[data-state-id]").length === 2', 'scoped card memory restore');
-      const memoryAfterRemount = await browser.evaluate(
-        'JSON.parse(localStorage.getItem("folio.prototype-canvas.graph-ui-memory.v1") || "{}")[document.querySelector(".prototype-canvas-panel small").textContent] || {}',
+      await waitFor(
+        browser,
+        '(() => { const cards = Array.from(document.querySelectorAll(".prototype-dock-state-card[data-state-id]")); return cards.length === 2 && cards.some((card) => card.getAttribute("data-state-id") === ' +
+          JSON.stringify(memoryBeforeUnmount.selectedStateId) +
+          ' && card.getAttribute("aria-pressed") === "true"); })()',
+        'scoped card memory restore',
       );
-      expect(memoryAfterRemount.selectedStateId).toBeTruthy();
+      const memoryAfterRemount = await browser.evaluate(`(() => {
+        const scopeId = document.querySelector('.prototype-canvas-panel small')?.textContent ?? '';
+        const memoryByScope = JSON.parse(localStorage.getItem('folio.prototype-canvas.graph-ui-memory.v1') || '{}');
+        const selectedCard = document.querySelector('.prototype-dock-state-card.is-selected[data-state-id]');
+        return {
+          scopeId,
+          selectedStateId: memoryByScope[scopeId]?.selectedStateId ?? null,
+          selectedCardStateId: selectedCard?.getAttribute('data-state-id') ?? null,
+          cardStateIds: Array.from(document.querySelectorAll('.prototype-dock-state-card[data-state-id]'))
+            .map((card) => card.getAttribute('data-state-id')),
+        };
+      })()`);
+      expect(memoryAfterRemount.cardStateIds).toHaveLength(2);
+      expect(memoryAfterRemount.selectedStateId).toBe(memoryBeforeUnmount.selectedStateId);
+      expect(memoryAfterRemount.selectedCardStateId).toBe(memoryBeforeUnmount.selectedStateId);
     } catch (error) {
       await logBrowserFailure(
         browser,
