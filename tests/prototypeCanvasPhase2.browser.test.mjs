@@ -228,7 +228,6 @@ async function seedCustomLogicProject(browser) {
   return browser.evaluate('(' + (async function seed(load) {
     const factory = await load('/src/core/document/factory.ts');
     const persistence = await load('/src/core/persistence/indexedDb.ts');
-    const helpers = await load('/src/app/workspace/nodeLogicGraphHelpers.ts');
     const project = factory.createInitialProject('Prototype Canvas Phase 2 Custom Logic Browser');
     const page = project.pages.find((item) => item.id === project.activePageId) ?? project.pages[0];
     const source = factory.createRectNode();
@@ -246,9 +245,44 @@ async function seedCustomLogicProject(browser) {
     target.width = 140;
     target.height = 56;
     page.document.nodes = [source, target];
-    const graph = helpers.createLogicPresetGraph('toggle-visibility', project, page);
-    const guardNodeId = graph.nodes[0].id;
-    const sideEffectNodeId = graph.nodes[1].id;
+    // Keep this browser fixture self-contained. The public Node Logic helper
+    // barrel also exports the Character Controller preset and eagerly loads
+    // unrelated rig, animation, and physics modules that this two-node fixture
+    // does not exercise.
+    const guardNodeId = 'logic-guard-node';
+    const sideEffectNodeId = 'logic-side-effect-node';
+    const graph = {
+      nodes: [
+        {
+          id: guardNodeId,
+          type: 'event.on-click',
+          x: 48,
+          y: 96,
+          data: { targetNodeId: source.id, mode: 'click' },
+        },
+        {
+          id: sideEffectNodeId,
+          type: 'action.set-layer',
+          x: 340,
+          y: 96,
+          data: {
+            targetNodeId: target.id,
+            property: 'visible',
+            visibleMode: 'toggle',
+            transitionMs: 200,
+          },
+        },
+      ],
+      connections: [
+        {
+          id: 'logic-guard-to-side-effect',
+          sourceNodeId: guardNodeId,
+          sourcePortId: 'exec',
+          targetNodeId: sideEffectNodeId,
+          targetPortId: 'exec',
+        },
+      ],
+    };
     const patch = {
       guardNodeIds: [guardNodeId],
       sideEffectNodeIds: [sideEffectNodeId],
