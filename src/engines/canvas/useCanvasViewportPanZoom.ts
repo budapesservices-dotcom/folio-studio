@@ -69,7 +69,7 @@ export function useCanvasViewportPanZoom({
   toolSessionRef,
   emitViewportUpdateRef,
   panOrigin = 'center',
-}: UseCanvasViewportPanZoomParams {
+}: UseCanvasViewportPanZoomParams) {
   const panRef = useRef<PanSession | null>(null);
   const [isPanning, setIsPanning] = useState(false);
   const [renderedSvgWidth, setRenderedSvgWidth] = useState<number>(0);
