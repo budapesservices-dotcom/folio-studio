@@ -500,10 +500,21 @@ describe('Prototype Canvas Phase 2 — real Chromium end-to-end', () => {
       await browser.click('[data-testid="prototype-canvas-workspace-checkbox"]');
       await waitFor(browser, '!!document.querySelector("[data-testid=prototype-dock-add]")', 'Prototype Dock plus actions');
       await waitFor(browser, '!!document.querySelector("[data-testid=prototype-dock-map]")', 'direct Dock Map handle');
+      const mapHandleEvidence = await browser.evaluate(`() => {
+        const button = document.querySelector('[data-testid="prototype-dock-map"]');
+        return { exists: Boolean(button), disabled: button?.disabled ?? true, label: button?.getAttribute('aria-label') ?? null };
+      }`);
+      expect(mapHandleEvidence).toEqual({
+        exists: true,
+        disabled: false,
+        label: 'Open full-screen Prototype Map',
+      });
       await browser.click('[data-testid="prototype-dock-map"]', { preserveViewportPosition: true });
       await waitFor(browser, '!!document.querySelector("[data-testid=prototype-state-graph]")', 'open full-screen Map from Dock handle');
+      await waitFor(browser, 'document.querySelector("[data-testid=prototype-dock-map]")?.getAttribute("aria-expanded") === "true"', 'Dock Map handle reflects the open Map');
       await browser.click('[data-testid="prototype-graph-return-to-dock"]', { preserveViewportPosition: true });
       await waitFor(browser, '!document.querySelector("[data-testid=prototype-state-graph]")', 'return from Map to Prototype Dock');
+      await waitFor(browser, 'document.querySelector("[data-testid=prototype-dock-map]")?.getAttribute("aria-expanded") === "false"', 'Dock Map handle reflects the closed Map');
       await browser.click('[data-testid="prototype-dock-add"]', { preserveViewportPosition: true });
       await waitFor(browser, '!!document.querySelector("[data-testid=prototype-flow-toggle]")', 'Prototype Dock Flow / Graph menu item');
       await waitFor(browser, 'getComputedStyle(document.querySelector("[data-testid=prototype-floating-dock]")).position === "absolute" && document.querySelector("[data-testid=prototype-floating-dock]")?.parentElement?.classList.contains("app-shell")', 'Prototype State Dock mounted inside app shell');
