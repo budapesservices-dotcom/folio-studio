@@ -114,7 +114,7 @@ jobs:
             exit 0
           fi
           git fetch --no-tags --depth=1 origin "$PR_BASE_SHA"
-          changed_files="$(git diff --name-only "$PR_BASE_SHA...HEAD")"
+          changed_files="$(git diff --name-only "$PR_BASE_SHA" "$GITHUB_SHA")"
           if grep -Eq '^(src/.*\.(ts|tsx|js|jsx|mjs|css|svg|json)$|index\.html$|vite\.config\.ts$|package(-lock)?\.json$|scripts/(build-|measure-production-chunks|compare-production-chunks))' <<<"$changed_files"; then
             echo "run=true" >> "$GITHUB_OUTPUT"
           else
