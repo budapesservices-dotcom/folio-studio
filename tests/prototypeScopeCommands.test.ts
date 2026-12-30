@@ -93,10 +93,13 @@ describe('Prototype scope Native Command Engine', () => {
     expect(scope.states['menu-expanded'].graphPosition).toEqual({ x: 480, y: 180 });
 
     expect(f.mutate({ type: 'state.delete', stateId: 'menu-expanded' }).status).toBe('applied');
-    expect(f.mutate({ type: 'state.delete', stateId: 'closed' }).status).not.toBe('applied');
+    expect(f.mutate({ type: 'state.delete', stateId: 'closed' }).status).toBe('applied');
+    expect(f.mutate({ type: 'state.delete', stateId: 'open' }).status).not.toBe('applied');
     scope = f.store.getSnapshot().editorState.project.pages[0].prototypeScope!;
     expect(scope.states['menu-expanded']).toBeUndefined();
-    expect(scope.initialStateId).toBe('closed');
+    expect(scope.states.closed).toBeUndefined();
+    expect(scope.initialStateId).toBe('open');
+    expect(Object.keys(scope.states)).toEqual(['open']);
   });
 
   it('coalesces repeated card drag updates into a single history entry', () => {
@@ -400,7 +403,7 @@ describe('Prototype scope branch organization mutations', () => {
     const scope = f.store.getSnapshot().editorState.project.pages[0].prototypeScope!;
     expect(scope.schemaVersion).toBe(2);
     expect(scope.states.leaf.parentStateId).toBe('open');
-    expect(scope.states.open.parentStateId).toBe('closed');
+    expect(scope.states.open.parentStateId).toBeNull();
     expect(scope.states.branch).toBeUndefined();
   });
 
