@@ -64,7 +64,17 @@ export function validatePrototypeScopeUpdatePayload(
     if (!hasOnlyKeys(mutation, ['type', 'state']) || !isPrototypeStateDef(mutation.state)) {
       return invalid('INVALID_PAYLOAD', 'Creating a prototype state requires a complete valid state definition.');
     }
-  } else if (kind === 'state.active-target.set') {
+  } else if (kind === 'state.reparent') {
+    if (!hasOnlyKeys(mutation, ['type', 'stateId', 'parentStateId']) ||
+        !isNonEmptyString(mutation.stateId, 128) ||
+        !(mutation.parentStateId === null || isNonEmptyString(mutation.parentStateId, 128))) {
+      return invalid('INVALID_PAYLOAD', 'Reparenting requires a state ID and a valid parent state ID or null.');
+    }
+  } else if (kind === 'state.delete-branch') {
+    if (!hasOnlyKeys(mutation, ['type', 'stateId']) || !isNonEmptyString(mutation.stateId, 128)) {
+      return invalid('INVALID_PAYLOAD', 'Deleting a prototype branch requires a root state ID.');
+    }
+  } else if (kind === 'state.active-target.set')
     if (!hasOnlyKeys(mutation, ['type', 'stateId', 'nodeId']) ||
         !isNonEmptyString(mutation.stateId, 128) ||
         !(mutation.nodeId === null || isNonEmptyString(mutation.nodeId, 128))) {
