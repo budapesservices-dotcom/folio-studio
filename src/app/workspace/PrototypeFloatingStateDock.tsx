@@ -333,7 +333,17 @@ export function PrototypeFloatingStateDock({
         </nav>
       )}
       <div class="prototype-dock-content">
-        <div class="prototype-dock-cards" role="list" aria-label="Prototype states">
+        <div
+          class="prototype-dock-cards"
+          role="list"
+          aria-label="Prototype states"
+          onWheel={(event) => {
+            if (Math.abs(event.deltaY) > Math.abs(event.deltaX)) {
+              event.preventDefault();
+              event.currentTarget.scrollLeft += event.deltaY;
+            }
+          }}
+        >
           {parentState && renderCard(parentState, true)}
           {visibleStates.filter((state) => state.layer === 'base').map((state) => renderCard(state))}
           {visibleStates.some((state) => state.layer === 'base') && visibleStates.some((state) => state.layer === 'modifier') && (

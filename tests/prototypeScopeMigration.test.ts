@@ -15,7 +15,7 @@ describe('Prototype Scope v1 → v2 read-time normalization',()=>{
     edge2:edge('edge2','root','ambiguous'),
     edge3:edge('edge3','other','ambiguous'),
    },
-  } as PrototypeScopeAST;
+  } as unknown as PrototypeScopeAST;
   const normalized=normalizePrototypeScopeV2(scope);
   expect(normalized.schemaVersion).toBe(2);
   expect(normalized.states.root.parentStateId).toBeNull();
@@ -30,7 +30,7 @@ describe('Prototype Scope v1 → v2 read-time normalization',()=>{
    schemaVersion:1,scopeId:'page:home',scopeKind:'page',initialStateId:'root',
    states:{root:state('root'),a:state('a'),b:state('b')},
    transitions:{ab:edge('ab','a','b'),ba:edge('ba','b','a')},
-  } as PrototypeScopeAST;
+  } as unknown as PrototypeScopeAST;
   const normalized=normalizePrototypeScopeV2(scope);
   expect(normalized.states.a.parentStateId).toBeNull();
   expect(normalized.states.b.parentStateId).toBeNull();
@@ -44,7 +44,7 @@ describe('Prototype Scope v1 → v2 read-time normalization',()=>{
     leaf:{...state('leaf'),parentStateId:'child'},
     unrelated:{...state('unrelated'),parentStateId:null},
    },
-  } as PrototypeScopeAST;
+  } as unknown as PrototypeScopeAST;
   expect(getPrototypeStateSubtreeIds(scope,'root')).toEqual(['root','child','leaf']);
   expect(getPrototypeStateSubtreeIds(scope,'unknown')).toEqual([]);
  });

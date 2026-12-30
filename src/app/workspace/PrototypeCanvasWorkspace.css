@@ -330,7 +330,8 @@
   background: rgba(22,26,35,.8);
   color: rgba(237,241,249,.72);
   white-space: nowrap;
-  backdrop-filter: blur(12px);
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
 }
 .prototype-dock-breadcrumb > button,
 .prototype-dock-breadcrumb span button {
@@ -370,9 +371,13 @@
   overflow-x: auto;
   overflow-y: hidden;
   padding: 8px 2px 0;
-  scrollbar-width: thin;
-  scrollbar-color: rgba(255,255,255,.22) transparent;
+  scrollbar-width: none;
+  scrollbar-color: transparent transparent;
+  mask-image: linear-gradient(90deg, #000 0, #000 8px, rgba(0,0,0,.94) calc(100% - 18px), transparent 100%);
+  -webkit-mask-image: linear-gradient(90deg, #000 0, #000 8px, rgba(0,0,0,.94) calc(100% - 18px), transparent 100%);
+  overscroll-behavior-x: contain;
 }
+.prototype-dock-cards::-webkit-scrollbar{display:none;width:0;height:0}
 .prototype-dock-card-wrap {
   position: relative;
   display: flex;
@@ -575,8 +580,8 @@
   background: rgba(22,26,35,.97);
   color: rgba(247,249,253,.96);
   box-shadow: 0 10px 28px rgba(0,0,0,.36);
-  backdrop-filter: blur(16px);
-  -webkit-backdrop-filter: blur(16px);
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
   bottom: auto;
   left: auto;
 }
