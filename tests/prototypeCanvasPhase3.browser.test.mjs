@@ -556,7 +556,7 @@ describe('Prototype Canvas Phase 3 runtime (real Chromium)', () => {
   browserIt('locks X and follows stacked target height in a vertical sidebar', async () => {
     const fixture = await createFixture('folio-prototype-active-target-vertical-');
     try {
-      await mountBoundActiveTargetScene(fixture.browser, {
+      const mounted = await mountBoundActiveTargetScene(fixture.browser, {
         indicator: { id: 'side-indicator', x: 18, y: 45, width: 14, height: 16 },
         nodes: [
           { id: 'side-overview', x: 70, y: 50, width: 90, height: 40 },
@@ -589,17 +589,34 @@ describe('Prototype Canvas Phase 3 runtime (real Chromium)', () => {
       await waitFor(fixture.browser,
         'window.__folioActiveTargetScene.currentStateId === "settings"',
         'vertical sidebar item binding');
+      const initialLeft = mounted.indicatorBounds.left;
       await waitFor(fixture.browser,
-        '(() => { const r = window.__folioActiveTargetScene.indicator.group.getBoundingClientRect(); return Math.abs(r.left - 18) < 1 && Math.abs(r.top - 200) < 1 && Math.abs(r.height - 130) < 1; })()',
-        'vertical follower locks X while matching stacked target height');
+        `(() => {
+          const scene = window.__folioActiveTargetScene;
+          const follower = scene.indicator.group.getBoundingClientRect();
+          const target = scene.byId.get('side-settings').group.getBoundingClientRect();
+          return Math.abs(follower.left - ${initialLeft}) < 0.5 &&
+            Math.abs(follower.top - target.top) < 0.5 &&
+            Math.abs(follower.height - target.height) < 0.5;
+        })()`,
+        'vertical follower locks X and matches the rendered target bounds');
       const result = await fixture.browser.evaluate(`(() => {
-        const dot = window.__folioActiveTargetScene.indicator.group.getBoundingClientRect();
-        return { x: dot.left, y: dot.top, width: dot.width, height: dot.height };
+        const scene = window.__folioActiveTargetScene;
+        const dot = scene.indicator.group.getBoundingClientRect();
+        const target = scene.byId.get('side-settings').group.getBoundingClientRect();
+        return {
+          x: dot.left,
+          y: dot.top,
+          width: dot.width,
+          height: dot.height,
+          targetTop: target.top,
+          targetHeight: target.height,
+        };
       })()`);
-      expect(result.x).toBeCloseTo(18, 0);
-      expect(Math.abs(result.y - 200)).toBeLessThan(1);
-      expect(result.width).toBeCloseTo(14, 0);
-      expect(result.height).toBeCloseTo(130, 0);
+      expect(Math.abs(result.x - initialLeft)).toBeLessThan(0.5);
+      expect(Math.abs(result.y - result.targetTop)).toBeLessThan(0.5);
+      expect(Math.abs(result.width - mounted.indicatorBounds.width)).toBeLessThan(0.5);
+      expect(Math.abs(result.height - result.targetHeight)).toBeLessThan(0.5);
     } finally {
       await fixture.browser.evaluate('window.__folioActiveTargetScene && window.__folioActiveTargetScene.dispose()').catch(() => undefined);
       await closeFixture(fixture);
