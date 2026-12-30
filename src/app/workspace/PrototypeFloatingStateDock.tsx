@@ -344,6 +344,16 @@ export function PrototypeFloatingStateDock({
           {visibleStates.length === 0 && <span class="prototype-dock-empty">No child states yet</span>}
         </div>
         <div class="prototype-dock-actions">
+          <button
+            type="button"
+            class="prototype-dock-map-button"
+            data-testid="prototype-dock-map"
+            aria-label="Open full-screen Prototype Map"
+            title="Open full-screen Prototype Map"
+            aria-expanded={flowGraphOpen}
+            disabled={flowGraphOpen}
+            onClick={onOpenGraph}
+          >⌃</button>
           <div class="prototype-dock-add-wrap">
             <button
               type="button"
