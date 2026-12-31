@@ -22,6 +22,9 @@ async function startViteApp() {
     await server.close();
     throw new Error('Vite did not expose an HTTP server address.');
   }
+  await server.warmupRequest('/src/core/document/factory.ts');
+  await server.warmupRequest('/src/core/persistence/indexedDb.ts');
+  await server.waitForRequestsIdle();
   return { url: 'http://127.0.0.1:' + address.port + '/', close: () => server.close() };
 }
 

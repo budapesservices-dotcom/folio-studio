@@ -84,6 +84,7 @@ export function PrototypeFloatingStateDock({
   const [quickAddOpen, setQuickAddOpen] = useState(false);
   const [contextStateId, setContextStateId] = useState<string | null>(null);
   const [contextMenuPosition, setContextMenuPosition] = useState({ left: 0, top: 0 });
+  const [contextMenuAnchor, setContextMenuAnchor] = useState({ x: 0, y: 0 });
   const stateById = useMemo(() => new Map(states.map((state) => [state.id, state])), [states]);
   const transitions = useMemo(() => Object.values(scope.transitions), [scope.transitions]);
   const childrenByState = useMemo(() => {
@@ -173,6 +174,25 @@ export function PrototypeFloatingStateDock({
     return () => window.removeEventListener('keydown', handleDockKeyDown, true);
   }, [expanded]);
 
+  useLayoutEffect(() => {
+    if (!contextStateId) return;
+    const menu = document.querySelector<HTMLElement>('.prototype-dock-context-menu');
+    if (!menu) return;
+    const reposition = () => {
+      const bounds = menu.getBoundingClientRect();
+      const left = Math.max(8, Math.min(contextMenuAnchor.x, window.innerWidth - bounds.width - 8));
+      const top = Math.max(8, Math.min(contextMenuAnchor.y - bounds.height, window.innerHeight - bounds.height - 8));
+      setContextMenuPosition((previous) =>
+        Math.abs(previous.left - left) < 0.5 && Math.abs(previous.top - top) < 0.5
+          ? previous
+          : { left, top },
+      );
+    };
+    reposition();
+    window.addEventListener('resize', reposition);
+    return () => window.removeEventListener('resize', reposition);
+  }, [contextStateId, contextMenuAnchor.x, contextMenuAnchor.y]);
+
   const incomingEdges = (stateId: string) => transitions.filter((edge) =>
     edge.action.type === 'setState' && edge.action.targetStateId === stateId,
   );
@@ -183,10 +203,8 @@ export function PrototypeFloatingStateDock({
     setQuickAddOpen(false);
     setContextStateId(stateId);
 
-    setContextMenuPosition({
-      left: Math.max(8, Math.min(clientX, window.innerWidth - 190)),
-      top: Math.max(8, Math.min(clientY, window.innerHeight - 190)),
-    });
+    setContextMenuAnchor({ x: clientX, y: clientY });
+    setContextMenuPosition({ left: clientX, top: clientY });
   };
 
   const renderCard = (state: PrototypeStateDef, parentAnchor = false) => {
