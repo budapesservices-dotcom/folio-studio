@@ -511,7 +511,26 @@ export function Canvas({
     nudgeCoalescerRef.current?.flush();
   };
 
+  const flushPendingNudgeRef = useRef(flushPendingNudge);
+  flushPendingNudgeRef.current = flushPendingNudge;
+
+  // Close a nudge history group before the selection, document, or active tool changes.
+  useLayoutEffect(() => {
+    flushPendingNudge();
+  }, [selectionKey, document.id, toolId]);
+
   useEffect(() => () => flushPendingNudge(), [toolId]);
+
+  // Flush synchronously in capture phase so Undo/Redo observes the nudge commit first.
+  useEffect(() => {
+    const handleHistoryShortcut = (event: KeyboardEvent) => {
+      if (!(event.ctrlKey || event.metaKey) || event.altKey) return;
+      const key = event.key.toLowerCase();
+      if (key === 'z' || key === 'y') flushPendingNudgeRef.current();
+    };
+    window.addEventListener('keydown', handleHistoryShortcut, true);
+    return () => window.removeEventListener('keydown', handleHistoryShortcut, true);
+  }, []);
 
   const blurCleanupRef = useRef<() => void>(() => {});
   blurCleanupRef.current = () => {
@@ -708,6 +727,7 @@ export function Canvas({
     zoom,
     canvasUnitsPerPixel,
     effectiveDocWidth,
+    activeBreakpoint,
     spatialIndex: staticSceneData.spatialIndex,
     staticNodeById: staticSceneData.nodeById,
     childrenByParent: staticSceneData.childrenByParent,
@@ -1101,6 +1121,7 @@ export function Canvas({
   };
 
   const handlePointerDown = (event: JSX.TargetedPointerEvent<SVGSVGElement>) => {
+    flushPendingNudge();
     if (prototypeMode === 'interact') {
       event.stopPropagation();
       return;
