@@ -69,7 +69,7 @@ async function clickPrototypeCanvasToggle(browser) {
 }
 
 async function ensurePrototypeDockExpanded(browser, description = 'Prototype State Dock expanded') {
-  const dockSelector = await browser.evaluate(`() => {
+  const dockSelector = await browser.evaluate(`(() => {
     const panel = document.querySelector('[data-testid="prototype-canvas-panel"]');
     const scopeId = panel?.getAttribute('data-scope-id');
     if (!scopeId) throw new Error('Prototype Canvas scope identity is missing.');
@@ -77,7 +77,7 @@ async function ensurePrototypeDockExpanded(browser, description = 'Prototype Sta
       .find((candidate) => candidate.getAttribute('data-scope-id') === scopeId);
     if (!dock) return null;
     return '[data-testid="prototype-floating-dock"][data-scope-id="' + scopeId + '"]';
-  }`);
+  })()`);
   if (!dockSelector) {
     await waitFor(browser, '!!document.querySelector("[data-testid=prototype-floating-dock]")', description + ' mounted');
     throw new Error('Prototype State Dock for the active panel scope was not mounted.');
