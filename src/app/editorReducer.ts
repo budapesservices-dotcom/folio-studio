@@ -395,11 +395,39 @@ function applyPrototypeScopeMutation(
     return next;
   }
   if (mutation.type === 'scope.active-target-bindings.set') {
-    if (mutation.bindings && mutation.bindings.some((binding) => !current.states[binding.targetStateId])) return null;
-    const next = { ...current };
-    if (mutation.bindings && mutation.bindings.length > 0) next.activeTargetBindings = mutation.bindings;
-    else delete next.activeTargetBindings;
-    return next;
+    const nextBindings = mutation.bindings ?? [];
+    if (nextBindings.some((binding) => !current.states[binding.targetStateId])) return null;
+    const previousBindings = current.activeTargetBindings ?? [];
+    const states = { ...current.states };
+
+    // Release a follower target only when it still matches the item owned by
+    // the binding being removed or replaced. A manual target edit takes ownership.
+    for (const previous of previousBindings) {
+      const state = states[previous.targetStateId];
+      const next = nextBindings.find((binding) => binding.targetStateId === previous.targetStateId);
+      if (state?.activeTargetNodeId === previous.itemNodeId &&
+          (!next || next.itemNodeId !== previous.itemNodeId)) {
+        const { activeTargetNodeId: _activeTargetNodeId, ...withoutTarget } = state;
+        states[previous.targetStateId] = withoutTarget;
+      }
+    }
+
+    // Initialize only newly-added or changed bindings. Reapplying the full
+    // routing list must not overwrite manually edited follower targets.
+    for (const binding of nextBindings) {
+      const state = states[binding.targetStateId];
+      if (!state) return null;
+      const previous = previousBindings.find((item) => item.targetStateId === binding.targetStateId);
+      const bindingChanged = !previous || previous.itemNodeId !== binding.itemNodeId;
+      if (bindingChanged && state.activeTargetNodeId === undefined) {
+        states[binding.targetStateId] = { ...state, activeTargetNodeId: binding.itemNodeId };
+      }
+    }
+
+    const nextScope = { ...current, states };
+    if (nextBindings.length > 0) nextScope.activeTargetBindings = nextBindings;
+    else delete nextScope.activeTargetBindings;
+    return nextScope;
   }
   if (mutation.type === 'scope.mouse-tracking.set') {
     const next = { ...current };
@@ -492,6 +520,8 @@ function applyPrototypeScopeMutation(
       } else {
         states[mutation.stateId] = { ...existing, activeTargetNodeId: mutation.nodeId };
       }
+      // Follower target selection is independent from item-to-state routing.
+      // Editing or clearing this target must never rewrite or reject Active Target bindings.
       return { ...current, states };
     }
     case 'state.delete':

@@ -11,15 +11,18 @@ function id(): string {
   return `00000000-0000-4000-8000-${(sequence++).toString(16).padStart(12, '0')}`;
 }
 
-function createFixture() {
+function createFixture(includeManualTarget = false) {
   const project = createInitialProject('Prototype command project');
   const page = project.pages[0];
   const pageNode = { ...createRectNode(), id: 'page-menu-layer' };
+  const manualTargetNode = includeManualTarget
+    ? { ...createRectNode(), id: 'manual-follower-target' }
+    : null;
   project.pages = [{
     ...page,
     id: 'page-main',
     route: '/',
-    document: { ...page.document, id: 'page-document', nodes: [pageNode] },
+    document: { ...page.document, id: 'page-document', nodes: manualTargetNode ? [pageNode, manualTargetNode] : [pageNode] },
     prototypeScope: {
       schemaVersion: 1,
       scopeId: 'page:page-main',
@@ -385,6 +388,74 @@ describe('Prototype Canvas Phase 3 Native Command mutations', () => {
     expect(scope.states.open.activeTargetNodeId).toBeUndefined();
     expect(f.store.getSnapshot().editorState.project.pages[0].document.nodes).toHaveLength(1);
   });
+  it('keeps manual follower target edits and clears independent from Active Target routing bindings', () => {
+    const f = createFixture(true);
+    const bindings = [{ itemNodeId: 'page-menu-layer', targetStateId: 'open', trigger: 'click' as const }];
+
+    expect(f.mutate({ type: 'scope.active-target-bindings.set', bindings }).status).toBe('applied');
+    let scope = f.store.getSnapshot().editorState.project.pages[0].prototypeScope!;
+    expect(scope.activeTargetBindings).toEqual(bindings);
+    expect(scope.states.open.activeTargetNodeId).toBe('page-menu-layer');
+
+    expect(f.mutate({
+      type: 'state.active-target.set',
+      stateId: 'open',
+      nodeId: 'manual-follower-target',
+    }).status).toBe('applied');
+    scope = f.store.getSnapshot().editorState.project.pages[0].prototypeScope!;
+    expect(scope.activeTargetBindings).toEqual(bindings);
+    expect(scope.states.open.activeTargetNodeId).toBe('manual-follower-target');
+
+    expect(executeNativeCommand(f.store, f.projectCommand('history.undo', {}), f.context).status).toBe('applied');
+    scope = f.store.getSnapshot().editorState.project.pages[0].prototypeScope!;
+    expect(scope.activeTargetBindings).toEqual(bindings);
+    expect(scope.states.open.activeTargetNodeId).toBe('page-menu-layer');
+
+    expect(executeNativeCommand(f.store, f.projectCommand('history.redo', {}), f.context).status).toBe('applied');
+    scope = f.store.getSnapshot().editorState.project.pages[0].prototypeScope!;
+    expect(scope.activeTargetBindings).toEqual(bindings);
+    expect(scope.states.open.activeTargetNodeId).toBe('manual-follower-target');
+
+    expect(f.mutate({ type: 'state.active-target.set', stateId: 'open', nodeId: null }).status).toBe('applied');
+    scope = f.store.getSnapshot().editorState.project.pages[0].prototypeScope!;
+    expect(scope.activeTargetBindings).toEqual(bindings);
+    expect(scope.states.open.activeTargetNodeId).toBeUndefined();
+  });
+
+  it('updates only changed binding-owned follower targets and preserves manual targets', () => {
+    const f = createFixture(true);
+    const bindings = [
+      { itemNodeId: 'page-menu-layer', targetStateId: 'open', trigger: 'click' as const },
+      { itemNodeId: 'page-menu-layer', targetStateId: 'closed', trigger: 'hover' as const },
+    ];
+
+    expect(f.mutate({ type: 'scope.active-target-bindings.set', bindings }).status).toBe('applied');
+    let scope = f.store.getSnapshot().editorState.project.pages[0].prototypeScope!;
+    expect(scope.states.open.activeTargetNodeId).toBe('page-menu-layer');
+    expect(scope.states.closed.activeTargetNodeId).toBe('page-menu-layer');
+
+    expect(f.mutate({
+      type: 'state.active-target.set',
+      stateId: 'open',
+      nodeId: 'manual-follower-target',
+    }).status).toBe('applied');
+    expect(f.mutate({
+      type: 'scope.active-target-bindings.set',
+      bindings: [bindings[1]],
+    }).status).toBe('applied');
+
+    scope = f.store.getSnapshot().editorState.project.pages[0].prototypeScope!;
+    expect(scope.activeTargetBindings).toEqual([bindings[1]]);
+    expect(scope.states.open.activeTargetNodeId).toBe('manual-follower-target');
+    expect(scope.states.closed.activeTargetNodeId).toBe('page-menu-layer');
+
+    expect(f.mutate({ type: 'scope.active-target-bindings.set', bindings: null }).status).toBe('applied');
+    scope = f.store.getSnapshot().editorState.project.pages[0].prototypeScope!;
+    expect(scope.activeTargetBindings).toBeUndefined();
+    expect(scope.states.open.activeTargetNodeId).toBe('manual-follower-target');
+    expect(scope.states.closed.activeTargetNodeId).toBeUndefined();
+  });
+
 });
 
 describe('Prototype scope branch organization mutations', () => {
