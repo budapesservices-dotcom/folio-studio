@@ -652,16 +652,18 @@ function buildTransformEnvelope(
   nodes: readonly DesignNode[],
   description: string,
   transactionId: string,
+  coalesceKey?: string,
 ): NativeCommandEnvelope<string, unknown> {
   const astView = commandClient.getActiveAstView();
   const makeRef = (nodeId: string) => ({ document: astView.address, nodeId });
+  const coalesceField = coalesceKey ? { coalesceKey } : {};
   const hasExtended = nodes.some((node) => classifyNodeChange(projectedNodesById.get(node.id), node).hasExtendedChange);
   if (hasExtended) {
     if (nodes.length === 1) {
       return commandClient.createEnvelope(
         'node.replace',
         { kind: 'node', ref: makeRef(nodes[0].id) },
-        { node: stripUndefinedEntries(nodes[0]) },
+        { node: stripUndefinedEntries(nodes[0]), ...coalesceField },
         description,
         transactionId,
       );
@@ -669,7 +671,7 @@ function buildTransformEnvelope(
     return commandClient.createEnvelope(
       'node.update-many',
       { kind: 'document', address: astView.address },
-      { nodes: nodes.map((node) => stripUndefinedEntries(node)) },
+      { nodes: nodes.map((node) => stripUndefinedEntries(node)), ...coalesceField },
       description,
       transactionId,
     );
@@ -681,7 +683,7 @@ function buildTransformEnvelope(
   return commandClient.createEnvelope(
     'node.transform',
     { kind: 'document', address: astView.address },
-    { nodes: entries },
+    { nodes: entries, ...coalesceField },
     description,
     transactionId,
   );
@@ -809,6 +811,7 @@ export function createToolOperationExecutor(options: ToolOperationExecutorOption
             payload.nodes,
             description ?? 'Transform on canvas',
             batchTransactionId,
+            payload.coalesceKey,
           );
           opCommandIndex.set(i, commandEnvelopes.length);
           opMutationKind.set(i, 'transform');

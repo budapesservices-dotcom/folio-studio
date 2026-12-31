@@ -197,6 +197,7 @@ export function extractToolOperationsFromTransition(
         {
           kind: 'transform-nodes',
           nodes: transition.commitNodes,
+          ...(transition.coalesceKey ? { coalesceKey: transition.coalesceKey } : {}),
         },
         { description: getDefaultMutationDescription(toolId, 'transform-nodes') },
       ),

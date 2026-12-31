@@ -336,6 +336,7 @@ export interface CanvasToolTransition {
   zoom?: number;
   operations?: readonly ToolOperation[];
   guides?: SnapGuide[];
+  coalesceKey?: string | null;
   capturePointer?: boolean;
   preventDefault?: boolean;
 }

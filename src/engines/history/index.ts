@@ -20,3 +20,10 @@ export type {
   PageDeltaEntry,
   ProjectDelta,
 } from './deltaHistory';
+
+export {
+  buildCanonicalOpSignature,
+  serializeOpCoalesceKey,
+  type OpCoalesceKind,
+  type OpSignature,
+} from './opSignature';

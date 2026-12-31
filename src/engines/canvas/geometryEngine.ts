@@ -415,6 +415,7 @@ export function evaluateToolOperation(
         operation: sealValidatedOperation(operation, {
           kind: 'transform-nodes',
           nodes: [...updated],
+          ...(operation.payload.coalesceKey ? { coalesceKey: operation.payload.coalesceKey } : {}),
         }) as ValidatedToolOperation,
       };
     }
