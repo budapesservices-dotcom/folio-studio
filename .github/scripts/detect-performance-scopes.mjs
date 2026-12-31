@@ -11,15 +11,34 @@ if (!eventPath || !outputPath) {
 
 const event = JSON.parse(readFileSync(eventPath, 'utf8'));
 
+const PERFORMANCE_SCOPE_COMMANDS = [
+  { scope: 'skinning', command: 'npm run benchmark:path-skinning -- --scale=standard --samples=20' },
+  { scope: 'perf-tests', command: 'npm run test:perf' },
+  { scope: 'physics', command: 'npm run benchmark:physics -- --scale=all --samples=100' },
+  { scope: 'character-rig', command: 'npm run benchmark:character-rig -- --scale=all --samples=100' },
+];
+
 function writeOutputs(values) {
   appendFileSync(
     outputPath,
-    Object.entries(values).map(([key, value]) => `${key}=${value ? 'true' : 'false'}`).join('\n') + '\n',
+    Object.entries(values)
+      .map(([key, value]) => `${key}=${typeof value === 'boolean' ? (value ? 'true' : 'false') : value}`)
+      .join('\n') + '\n',
   );
 }
 
-function allScopes() {
+function writePerformanceScopes(outputs) {
+  const selectedScopes = PERFORMANCE_SCOPE_COMMANDS
+    .filter(({ scope }) => outputs[scope === 'perf-tests' ? 'perf_tests' : scope === 'character-rig' ? 'character_rig' : scope]);
   writeOutputs({
+    ...outputs,
+    run_any: selectedScopes.length > 0,
+    matrix: JSON.stringify({ include: selectedScopes }),
+  });
+}
+
+function allScopes() {
+  writePerformanceScopes({
     run_all: true,
     skinning: true,
     perf_tests: true,
@@ -77,7 +96,7 @@ try {
     console.info('Changed files considered for performance validation:');
     for (const file of files) console.info(`- ${file}`);
     console.info('Selected performance scopes:', outputs);
-    writeOutputs(outputs);
+    writePerformanceScopes(outputs);
   }
 } catch (error) {
   console.error('Could not safely determine changed performance scopes. Running all benchmarks instead.', error);
