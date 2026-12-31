@@ -472,19 +472,9 @@ function buildFrameResizeReflowPreview(
       const dir = parent.layout.direction ?? 'row';
       const isRow = dir === 'row' || dir === 'row-reverse';
       const crossChanged = isFlex ? (isRow ? heightChanged : widthChanged) : heightChanged;
-      if (crossChanged) {
-        const parentAlign = parent.layout.alignItems ?? (isFlex ? 'start' : 'stretch');
-        if (nextChild.alignSelf === 'stretch') {
-          if (parentAlign === 'stretch') {
-            nextChild.alignSelf = 'start';
-          } else {
-            delete nextChild.alignSelf;
-          }
-          mutated = true;
-        } else if (parentAlign === 'stretch' && (!nextChild.alignSelf || nextChild.alignSelf === 'auto')) {
-          nextChild.alignSelf = 'start';
-          mutated = true;
-        }
+      if (crossChanged && nextChild.alignSelf === 'stretch') {
+        delete nextChild.alignSelf;
+        mutated = true;
       }
     }
     if (mutated) node = { ...node, layoutChild: nextChild };
@@ -510,9 +500,14 @@ function buildFrameResizeReflowPreview(
   if (!reflowContainerIds.length) return adjusted;
   const adjustedById = new Map(adjusted.map((node) => [node.id, node]));
   let workingNodes = context.canvasNodes.map((node) => adjustedById.get(node.id) ?? node);
+  const ctxWithBreakpoint = context as {
+    activeBreakpoint?: 'desktop' | 'tablet' | 'mobile';
+    breakpoint?: 'desktop' | 'tablet' | 'mobile';
+  };
+  const activeBreakpoint = ctxWithBreakpoint.activeBreakpoint ?? ctxWithBreakpoint.breakpoint ?? 'desktop';
   for (const containerId of reflowContainerIds) {
     workingNodes = computeAutoLayoutNodes(workingNodes, {
-      breakpoint: 'desktop',
+      breakpoint: activeBreakpoint,
       tokens: context.designTokens,
       onlyContainerId: containerId,
     });
@@ -522,7 +517,13 @@ function buildFrameResizeReflowPreview(
   // Return the complete transform scope so pointer-up can compare and commit the
   // reflowed descendants atomically instead of dropping the preview as a length mismatch.
   const outputScope = resizedNodes.length < session.nodes.length ? session.nodes : resizedNodes;
-  return outputScope.map((node) => solvedById.get(node.id) ?? node);
+  return outputScope.map((node) => {
+    const original = originalById.get(node.id);
+    if (original && isNodeEffectivelyLocked(original, canvasById, context.layerStates)) {
+      return original;
+    }
+    return solvedById.get(node.id) ?? node;
+  });
 }
 
 export function isNodeEffectivelyLocked(

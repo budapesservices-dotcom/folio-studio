@@ -373,6 +373,182 @@ describe('P0.3 Auto Layout Resize Solver', () => {
     expect(css).toContain('width: 280px;');
     expect(css).toContain('height: 140px;');
     expect(css.some((d) => d.includes('align-self: stretch'))).toBe(false);
+    expect(css.some((d) => d.includes('align-self: flex-start'))).toBe(false);
     expect(css.some((d) => d.startsWith('flex: '))).toBe(false);
+    expect(finalChild.layoutChild?.alignSelf).toBeUndefined();
+  });
+
+  it('(g) native solver: explicit fixed wins over stretch in both Flex and Grid containers', () => {
+    const flexParent: FrameNode = {
+      ...createFrameNode(0, 0),
+      id: 'flex-stretch-parent',
+      x: 0,
+      y: 0,
+      width: 400,
+      height: 200,
+      layout: {
+        mode: 'flex',
+        direction: 'row',
+        alignItems: 'stretch',
+        justifyContent: 'start',
+        gap: 0,
+        padding: { top: 0, right: 0, bottom: 0, left: 0 },
+      },
+    };
+    const flexFixedChild: RectNode = {
+      ...createRectNode(),
+      id: 'flex-fixed-child',
+      parentId: flexParent.id,
+      x: 0,
+      y: 0,
+      width: 100,
+      height: 70,
+      layoutChild: { widthMode: 'fixed', heightMode: 'fixed' },
+    };
+
+    const solvedFlex = computeAutoLayoutNodes([flexParent, flexFixedChild]);
+    expect(solvedFlex.find((n) => n.id === flexFixedChild.id)?.height).toBeCloseTo(70, 1);
+
+    const gridParent: FrameNode = {
+      ...createFrameNode(0, 0),
+      id: 'grid-stretch-parent',
+      x: 0,
+      y: 0,
+      width: 400,
+      height: 200,
+      layout: {
+        mode: 'grid',
+        direction: 'row',
+        gridColumns: 2,
+        alignItems: 'stretch',
+        justifyContent: 'start',
+        gap: 0,
+        padding: { top: 0, right: 0, bottom: 0, left: 0 },
+      },
+    };
+    const gridTallSibling: RectNode = {
+      ...createRectNode(),
+      id: 'grid-tall-sibling',
+      parentId: gridParent.id,
+      x: 0,
+      y: 0,
+      width: 150,
+      height: 180,
+      layoutChild: { widthMode: 'fixed', heightMode: 'fixed' },
+    };
+    const gridFixedChild: RectNode = {
+      ...createRectNode(),
+      id: 'grid-fixed-child',
+      parentId: gridParent.id,
+      x: 0,
+      y: 0,
+      width: 150,
+      height: 60,
+      layoutChild: { widthMode: 'fixed', heightMode: 'fixed' },
+    };
+
+    const solvedGrid = computeAutoLayoutNodes([gridParent, gridTallSibling, gridFixedChild]);
+    expect(solvedGrid.find((n) => n.id === gridFixedChild.id)?.height).toBeCloseTo(60, 1);
+  });
+
+  it('(h) reflow preview respects active non-desktop breakpoint from context', () => {
+    const parent: FrameNode = {
+      ...createFrameNode(0, 0),
+      id: 'bp-parent',
+      x: 0,
+      y: 0,
+      width: 400,
+      height: 200,
+      layout: {
+        mode: 'flex',
+        direction: 'row',
+        alignItems: 'start',
+        justifyContent: 'start',
+        gap: 10,
+        padding: { top: 0, right: 0, bottom: 0, left: 0 },
+      },
+      responsive: {
+        mobile: { layoutDirection: 'column', gap: 20 },
+      },
+    };
+    const c1: RectNode = {
+      ...createRectNode(),
+      id: 'bp-c1',
+      parentId: parent.id,
+      x: 0,
+      y: 0,
+      width: 100,
+      height: 40,
+      layoutChild: { widthMode: 'fixed', heightMode: 'fixed' },
+    };
+    const c2: RectNode = {
+      ...createRectNode(),
+      id: 'bp-c2',
+      parentId: parent.id,
+      x: 0,
+      y: 0,
+      width: 100,
+      height: 40,
+      layoutChild: { widthMode: 'fixed', heightMode: 'fixed' },
+    };
+
+    const solvedMobile = computeAutoLayoutNodes([parent, c1, c2], { breakpoint: 'mobile' });
+    const startTarget = solvedMobile.find((n) => n.id === parent.id)!;
+    const downCtx = { ...makeContext(solvedMobile, [parent.id], null), activeBreakpoint: 'mobile' as const };
+    const startPoint = { x: startTarget.x + startTarget.width, y: startTarget.y + startTarget.height };
+    const downRes = selectTool.onPointerDown?.(
+      makePointerEvent(startPoint, { resizeHandle: 'e' }),
+      downCtx,
+    );
+    expect(downRes?.session).toBeTruthy();
+
+    const moveCtx = { ...makeContext(solvedMobile, [parent.id], downRes!.session!), activeBreakpoint: 'mobile' as const };
+    const moveRes = selectTool.onPointerMove?.(
+      makePointerEvent({ x: startPoint.x + 40, y: startPoint.y }, { resizeHandle: 'e' }),
+      moveCtx,
+    );
+    const previewC2 = moveRes?.previewNodes?.find((n) => n.id === c2.id)!;
+    // In mobile column layout with gap=20, c2 is stacked vertically at y = 40 + 20 = 60, x = 0
+    expect(previewC2.x).toBeCloseTo(0, 1);
+    expect(previewC2.y).toBeCloseTo(60, 1);
+  });
+
+  it('(i) locked descendant is not mutated when parent container is resized/reflowed', () => {
+    const parent: FrameNode = {
+      ...createFrameNode(0, 0),
+      id: 'lock-parent',
+      x: 0,
+      y: 0,
+      width: 300,
+      height: 200,
+      layout: {
+        mode: 'flex',
+        direction: 'row',
+        alignItems: 'start',
+        justifyContent: 'start',
+        gap: 0,
+        padding: { top: 0, right: 0, bottom: 0, left: 0 },
+      },
+    };
+    const lockedChild: RectNode = {
+      ...createRectNode(),
+      id: 'locked-descendant',
+      parentId: parent.id,
+      x: 15,
+      y: 25,
+      width: 80,
+      height: 50,
+      locked: true,
+      layoutChild: { widthMode: 'fill', heightMode: 'fixed' },
+    };
+
+    const preview = runResizeDrag([parent, lockedChild], parent.id, 'e', 100, 0);
+    const lockedPreview = preview.find((n) => n.id === lockedChild.id);
+    if (lockedPreview) {
+      expect(lockedPreview.x).toBe(15);
+      expect(lockedPreview.y).toBe(25);
+      expect(lockedPreview.width).toBe(80);
+      expect(lockedPreview.height).toBe(50);
+    }
   });
 });

@@ -755,12 +755,13 @@ function solveFlexContainer(
           : Math.max(...line.map((item) => item.crossSize), 1);
 
       for (const item of line) {
+        const cfg = item.node.layoutChild;
         const effectiveAlign =
-          item.node.layoutChild?.alignSelf && item.node.layoutChild.alignSelf !== 'auto'
-            ? item.node.layoutChild.alignSelf
+          cfg?.alignSelf && cfg.alignSelf !== 'auto'
+            ? cfg.alignSelf
             : align;
-        if (item.isFillCross || effectiveAlign === 'stretch') {
-          const cfg = item.node.layoutChild;
+        const hasExplicitFixedCross = cfg?.heightMode === 'fixed';
+        if (item.isFillCross || (!hasExplicitFixedCross && effectiveAlign === 'stretch')) {
           item.crossSize = clampSize(lineCrossTarget, cfg?.minHeight, cfg?.maxHeight);
         }
       }
@@ -774,12 +775,13 @@ function solveFlexContainer(
           : Math.max(...line.map((item) => item.crossSize), 1);
 
       for (const item of line) {
-        const effectiveAlign =
-          item.node.layoutChild?.alignSelf && item.node.layoutChild.alignSelf !== 'auto'
-            ? item.node.layoutChild.alignSelf
-            : align;
         const cfg = item.node.layoutChild;
-        if (item.isFillCross || effectiveAlign === 'stretch') {
+        const effectiveAlign =
+          cfg?.alignSelf && cfg.alignSelf !== 'auto'
+            ? cfg.alignSelf
+            : align;
+        const hasExplicitFixedCross = cfg?.widthMode === 'fixed';
+        if (item.isFillCross || (!hasExplicitFixedCross && effectiveAlign === 'stretch')) {
           item.crossSize = clampSize(lineCrossTarget, cfg?.minWidth, cfg?.maxWidth);
         } else if (
           item.isTextWidthHug &&
@@ -1056,13 +1058,14 @@ function solveGridContainer(
     spanHeight = Math.max(1, spanHeight + rowGap * (rowSpan - 1));
 
     const heightMode = childCfg?.heightMode ?? 'fixed';
+    const hasExplicitFixedHeight = childCfg?.heightMode === 'fixed';
     const effectiveAlign =
       childCfg?.alignSelf && childCfg.alignSelf !== 'auto' ? childCfg.alignSelf : align;
     const ratio = parseAspectRatioNumeric(childCfg?.aspectRatio);
     let nextH: number;
     if (ratio && heightMode !== 'fill') {
       nextH = clampSize(nextW / ratio, childCfg?.minHeight, childCfg?.maxHeight);
-    } else if (heightMode === 'fill' || effectiveAlign === 'stretch' || rowSpan > 1) {
+    } else if (heightMode === 'fill' || (!hasExplicitFixedHeight && effectiveAlign === 'stretch') || rowSpan > 1) {
       nextH = clampSize(spanHeight, childCfg?.minHeight, childCfg?.maxHeight);
     } else if (heightMode === 'relative') {
       const pct = Math.max(1, childCfg?.heightPercent ?? 100) / 100;
