@@ -714,7 +714,7 @@ export function usePrototypeCanvasWorkspaceBridge({
     currentStateForScope,
     onPrototypeAction,
     runScopeTransition,
-    setTransientNodeOverridesByScope,
+    updateTransientNodeOverridesByScope,
   ]);
 
   const setScopeMode = useCallback((
