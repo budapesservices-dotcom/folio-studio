@@ -124,11 +124,6 @@ jobs:
         run: npx vite build
       - name: Verify production dependency graph and bundle leakage
         run: npm run verify:production-bundle
-      - name: Upload verified Pages artifact
-        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
-        uses: actions/upload-pages-artifact@184611a949513b20f61dfa428290541c8711cfdf # v5.0.1
-        with:
-          path: ./dist
       - name: Build post-PR #46 baseline and compare raw/gzip chunks
         if: steps.chunk_scope.outputs.run == 'true'
         env:
@@ -142,6 +137,11 @@ jobs:
           node scripts/measure-production-chunks.mjs "$BASELINE_DIR/dist" "$RUNNER_TEMP/folio-chunks-before.json"
           node scripts/measure-production-chunks.mjs dist "$RUNNER_TEMP/folio-chunks-after.json"
           node scripts/compare-production-chunks.mjs "$RUNNER_TEMP/folio-chunks-before.json" "$RUNNER_TEMP/folio-chunks-after.json"
+      - name: Upload verified Pages artifact
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        uses: actions/upload-pages-artifact@184611a949513b20f61dfa428290541c8711cfdf # v5.0.1
+        with:
+          path: ./dist
 
   verify:
     name: verify
