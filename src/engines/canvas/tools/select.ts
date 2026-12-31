@@ -467,6 +467,17 @@ function buildFrameResizeReflowPreview(
         mutated = true;
       }
     }
+    if (isFlowChild && parent?.layout) {
+      const isFlex = parent.layout.mode === 'flex';
+      const dir = parent.layout.direction ?? 'row';
+      const isRow = dir === 'row' || dir === 'row-reverse';
+      const crossChanged = isFlex ? (isRow ? heightChanged : widthChanged) : heightChanged;
+      if (crossChanged && nextChild.alignSelf === 'stretch') {
+        // A user resizing a stretched child explicitly detaches that axis from stretch.
+        delete nextChild.alignSelf;
+        mutated = true;
+      }
+    }
     if (mutated) node = { ...node, layoutChild: nextChild };
     return node;
   });
