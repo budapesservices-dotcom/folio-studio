@@ -26,6 +26,7 @@ export interface PrototypeCanvasPhase2HostProps {
   project: FolioProject;
   activePageId: string;
   activeEditorId: EditorTarget;
+  prototypeMode: 'edit' | 'interact';
   editingComponentId?: string | null;
   sourceDocument?: FolioDocument | null;
   previewStateId?: string | null;
@@ -53,6 +54,7 @@ export function PrototypeCanvasPhase2Host({
   project,
   activePageId,
   activeEditorId,
+  prototypeMode,
   editingComponentId,
   sourceDocument,
   previewStateId,
@@ -185,6 +187,7 @@ export function PrototypeCanvasPhase2Host({
             pages={project.pages.map((page) => ({ id: page.id, name: page.name }))}
             document={sourceCanvasDocument}
             workspace={scopeKind === 'component' ? 'component' : 'main'}
+            prototypeMode={prototypeMode}
             components={project.components}
             assets={project.assets}
             designTokens={project.designTokens}

@@ -374,17 +374,6 @@
   scrollbar-width: none;
   scrollbar-color: transparent transparent;
 }
-.prototype-floating-dock:has(.prototype-dock-cards.is-source-overlap) { pointer-events: none; }
-.prototype-floating-dock:has(.prototype-dock-cards.is-source-overlap) .prototype-dock-breadcrumb,
-.prototype-floating-dock:has(.prototype-dock-cards.is-source-overlap) .prototype-dock-actions,
-.prototype-floating-dock:has(.prototype-dock-cards.is-source-overlap) .prototype-dock-add-menu,
-.prototype-floating-dock:has(.prototype-dock-cards.is-source-overlap) .prototype-dock-card-wrap:not(.is-source-hit-overlap),
-.prototype-floating-dock:has(.prototype-dock-cards.is-source-overlap) .prototype-dock-card-wrap.is-source-hit-overlap .prototype-dock-card-meta button { pointer-events: auto; }
-.prototype-dock-cards.is-source-overlap { pointer-events: none; }
-.prototype-dock-cards.is-source-overlap .prototype-dock-card-wrap { pointer-events: auto; }
-.prototype-dock-cards.is-source-overlap .prototype-dock-card-wrap.is-source-hit-overlap { pointer-events: none; }
-.prototype-dock-cards.is-source-overlap .prototype-dock-card-wrap.is-source-hit-overlap .prototype-dock-card-meta { pointer-events: none; }
-.prototype-dock-cards.is-source-overlap .prototype-dock-card-wrap.is-source-hit-overlap .prototype-dock-card-meta button { pointer-events: auto; }
 .prototype-dock-cards.is-overflowing {
   mask-image: linear-gradient(90deg, #000 0%, #000 calc(100% - 24px), transparent 100%);
   -webkit-mask-image: linear-gradient(90deg, #000 0%, #000 calc(100% - 24px), transparent 100%);
@@ -787,24 +776,6 @@
 .prototype-floating-dock .prototype-dock-actions button,
 .prototype-floating-dock .prototype-dock-add-menu { pointer-events: auto; }
 
-/* The default button rule above re-enables Dock thumbnails even when their wrapper
-   is click-through. Keep overlapping previews inert; separate metadata actions
-   remain enabled by the rules above. */
-.prototype-dock-cards.is-source-overlap
-.prototype-dock-card-wrap.is-source-hit-overlap
-.prototype-dock-state-card {
-  pointer-events: none !important;
-}
-.prototype-dock-cards.is-source-overlap
-.prototype-dock-card-wrap.is-source-hit-overlap
-.prototype-dock-state-card * {
-  pointer-events: none !important;
-}
-.prototype-dock-cards.is-source-overlap
-.prototype-dock-card-wrap.is-source-hit-overlap
-.prototype-dock-card-meta button {
-  pointer-events: auto !important;
-}
 
 
 /* Flow Graph owns pointer input while the Dock remains a visual floating rail.

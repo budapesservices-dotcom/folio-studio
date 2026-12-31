@@ -67,6 +67,7 @@ interface PrototypeCanvasWorkspaceProps {
   pages: readonly { id: string; name: string }[];
   document: FolioDocument;
   workspace: 'main' | 'component';
+  prototypeMode: 'edit' | 'interact';
   components: readonly ComponentDefinition[];
   assets: readonly AssetReference[];
   designTokens?: DesignTokenCollection;
@@ -133,6 +134,7 @@ export function PrototypeCanvasWorkspace({
   pages,
   document,
   workspace,
+  prototypeMode,
   components,
   assets,
   designTokens,
@@ -179,7 +181,7 @@ export function PrototypeCanvasWorkspace({
   } | null>(null);
   const [dockPortalTarget, setDockPortalTarget] = useState<HTMLElement | null>(null);
   const [dockLayout, setDockLayout] = useState<{ centerX: number; width: number } | null>(null);
-  const [dockInteractionDisabled, setDockInteractionDisabled] = useState(false);
+  const dockInteractionDisabled = prototypeMode === 'interact';
 
   useEffect(() => {
     setRenameDraft('');
@@ -212,31 +214,9 @@ export function PrototypeCanvasWorkspace({
       const source = scrollArea.querySelector<SVGSVGElement>(
         `.canvas-stage svg.artboard[data-workspace="${workspace}"]`,
       );
-      if (!source) {
-        setDockInteractionDisabled(false);
-        return;
-      }
-      setDockInteractionDisabled(source.dataset.prototypeMode === 'interact');
+      if (!source) return;
       const sourceRect = source.getBoundingClientRect();
       if (sourceRect.width <= 0 || sourceRect.height <= 0) return;
-      const dockCards = appShell.querySelector<HTMLElement>('.prototype-dock-cards');
-      if (dockCards) {
-        const sourceHitRects = Array.from(source.querySelectorAll<SVGGraphicsElement>('[data-node-id]'))
-          .filter((node) => getComputedStyle(node).pointerEvents !== 'none')
-          .map((node) => node.getBoundingClientRect())
-          .filter((rect) => rect.width > 1 && rect.height > 1);
-        let hasSourceOverlap = false;
-        for (const card of Array.from(dockCards.querySelectorAll<HTMLElement>('.prototype-dock-card-wrap'))) {
-          const cardRect = card.getBoundingClientRect();
-          const overlapsSourceHit = sourceHitRects.some((nodeRect) =>
-            cardRect.left < nodeRect.right && cardRect.right > nodeRect.left
-            && cardRect.top < nodeRect.bottom && cardRect.bottom > nodeRect.top,
-          );
-          card.classList.toggle('is-source-hit-overlap', overlapsSourceHit);
-          hasSourceOverlap ||= overlapsSourceHit;
-        }
-        dockCards.classList.toggle('is-source-overlap', hasSourceOverlap);
-      }
       const next = {
         // The overlay root is portaled to .app-shell. Position its local origin at
         // the visible scroll viewport, but keep every overlay node out of scroll content.
@@ -281,15 +261,7 @@ export function PrototypeCanvasWorkspace({
     mutationObserver?.observe(scrollArea, {
       childList: true,
       subtree: true,
-      attributes: true,
-      attributeFilter: ['data-prototype-mode'],
     });
-    const dockCards = appShell.querySelector<HTMLElement>('.prototype-dock-cards');
-    if (dockCards) {
-      resizeObserver?.observe(dockCards);
-      mutationObserver?.observe(dockCards, { childList: true, subtree: true });
-      dockCards.addEventListener('scroll', updateSourceBoard, { passive: true });
-    }
     const windowLayoutObserver = workspaceWindow && typeof MutationObserver !== 'undefined'
       ? new MutationObserver(updateSourceBoard)
       : null;
@@ -300,7 +272,6 @@ export function PrototypeCanvasWorkspace({
       mutationObserver?.disconnect();
       windowLayoutObserver?.disconnect();
       scrollArea.removeEventListener('scroll', updateSourceBoard);
-      dockCards?.removeEventListener('scroll', updateSourceBoard);
       window.removeEventListener('resize', updateSourceBoard);
       window.removeEventListener('scroll', updateSourceBoard, true);
     };

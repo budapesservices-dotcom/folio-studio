@@ -1038,7 +1038,7 @@ export function MainCanvasWindow({
                     pan={pan}
                     onPanChange={onPanChange}
                     workspaceOverlay={prototypeCanvasToggleEnabled && prototypeCanvasVisible && prototypeCanvasOverlayProps ? (
-                      <PrototypeCanvasOverlay {...prototypeCanvasOverlayProps} zoom={zoom} pan={pan} onPanChange={onPanChange ?? (() => {})} onZoomChange={(next) => onZoomChange(next)} />
+                      <PrototypeCanvasOverlay {...prototypeCanvasOverlayProps} prototypeMode={prototypeMode} zoom={zoom} pan={pan} onPanChange={onPanChange ?? (() => {})} onZoomChange={(next) => onZoomChange(next)} />
                     ) : undefined}
                     onToolOperation={onToolOperation}
                     onToolOperationBatch={onToolOperationBatch}
@@ -1146,7 +1146,7 @@ export function MainCanvasWindow({
                 pan={pan}
                 onPanChange={onPanChange}
                 workspaceOverlay={prototypeCanvasToggleEnabled && prototypeCanvasVisible && prototypeCanvasOverlayProps ? (
-                  <PrototypeCanvasOverlay {...prototypeCanvasOverlayProps} zoom={zoom} pan={pan} onPanChange={onPanChange ?? (() => {})} onZoomChange={(next) => onZoomChange(next)} />
+                  <PrototypeCanvasOverlay {...prototypeCanvasOverlayProps} prototypeMode={prototypeMode} zoom={zoom} pan={pan} onPanChange={onPanChange ?? (() => {})} onZoomChange={(next) => onZoomChange(next)} />
                 ) : undefined}
                 onToolOperation={onToolOperation}
                 onToolOperationBatch={onToolOperationBatch}
@@ -1708,7 +1708,7 @@ export function ComponentCanvasWindow({
                 pan={pan}
                 onPanChange={onPanChange}
                 workspaceOverlay={prototypeCanvasToggleEnabled && prototypeCanvasVisible && prototypeCanvasOverlayProps ? (
-                  <PrototypeCanvasOverlay {...prototypeCanvasOverlayProps} zoom={zoom} pan={pan} onPanChange={onPanChange ?? (() => {})} onZoomChange={(next) => onZoomChange(next)} />
+                  <PrototypeCanvasOverlay {...prototypeCanvasOverlayProps} prototypeMode={prototypeMode} zoom={zoom} pan={pan} onPanChange={onPanChange ?? (() => {})} onZoomChange={(next) => onZoomChange(next)} />
                 ) : undefined}
                 onToolOperation={onToolOperation}
                 onToolOperationBatch={onToolOperationBatch}
