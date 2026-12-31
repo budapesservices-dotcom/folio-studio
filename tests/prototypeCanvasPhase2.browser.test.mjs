@@ -1460,7 +1460,7 @@ describe('Prototype Canvas Phase 2 — real Chromium end-to-end', () => {
       try {
         await waitFor(
           browser,
-          'document.querySelector("[data-node-id=scroll-instance-a]")?.querySelectorAll("text").length === 0 && document.querySelector("[data-node-id=scroll-instance-b]")?.querySelectorAll("text").length === 1',
+          'document.querySelector("[data-node-id=scroll-instance-a]")?.textContent?.includes("INSTANCE SCROLL MARKER") === false && document.querySelector("[data-node-id=scroll-instance-b]")?.textContent?.includes("INSTANCE SCROLL MARKER") === true',
           'forwarded scrollTrigger to affect only scroll-instance-a while preserving scroll-instance-b',
           30000,
         );
@@ -1468,7 +1468,7 @@ describe('Prototype Canvas Phase 2 — real Chromium end-to-end', () => {
         const bridgeDiagnostics = await browser.evaluate(
           'window.__folioPrototypeBridgeDebug?.filter((entry) => String(entry.stage ?? "").startsWith("scroll-") || entry.stage === "transient-node-overrides-committed") ?? []',
         );
-        const currentArtwork = await browser.evaluate('(() => ({ a: document.querySelector("[data-node-id=scroll-instance-a]")?.querySelectorAll("text").length ?? -1, b: document.querySelector("[data-node-id=scroll-instance-b]")?.querySelectorAll("text").length ?? -1, visibleOverrideIds: document.querySelector("svg.artboard[data-workspace=main]")?.getAttribute("data-test-visible-override-ids") ?? null }))()');
+        const currentArtwork = await browser.evaluate('(() => ({ aHasMarker: document.querySelector("[data-node-id=scroll-instance-a]")?.textContent?.includes("INSTANCE SCROLL MARKER") ?? null, bHasMarker: document.querySelector("[data-node-id=scroll-instance-b]")?.textContent?.includes("INSTANCE SCROLL MARKER") ?? null, aText: document.querySelector("[data-node-id=scroll-instance-a]")?.textContent ?? null, bText: document.querySelector("[data-node-id=scroll-instance-b]")?.textContent ?? null }))()');
         throw new Error(String(error) + '; bridgeDiagnostics=' + JSON.stringify(bridgeDiagnostics) + '; currentArtwork=' + JSON.stringify(currentArtwork));
       }
       await browser.evaluate('if (window.__folioPhase2ScrollPump) clearInterval(window.__folioPhase2ScrollPump)');
