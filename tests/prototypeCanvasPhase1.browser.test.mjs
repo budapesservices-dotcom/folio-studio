@@ -69,6 +69,16 @@ async function clickPrototypeCanvasToggle(browser) {
 }
 
 async function ensurePrototypeDockExpanded(browser, description = 'Prototype State Dock expanded') {
+  // The Dock is lazy-loaded independently for each active panel scope. Wait for
+  // the matching scope, not merely any Dock instance; another scope may mount
+  // first while the active panel is still resolving its own Suspense boundary.
+  const scopedDockReadyExpression = `(() => {
+    const panel = document.querySelector('[data-testid="prototype-canvas-panel"]');
+    const scopeId = panel?.getAttribute('data-scope-id');
+    return Boolean(scopeId && Array.from(document.querySelectorAll('[data-testid="prototype-floating-dock"]'))
+      .some((candidate) => candidate.getAttribute('data-scope-id') === scopeId));
+  })()`;
+  await waitFor(browser, scopedDockReadyExpression, description + ' mounted for active panel scope');
   const dockSelector = await browser.evaluate(`(() => {
     const panel = document.querySelector('[data-testid="prototype-canvas-panel"]');
     const scopeId = panel?.getAttribute('data-scope-id');
@@ -79,8 +89,7 @@ async function ensurePrototypeDockExpanded(browser, description = 'Prototype Sta
     return '[data-testid="prototype-floating-dock"][data-scope-id="' + scopeId + '"]';
   })()`);
   if (!dockSelector) {
-    await waitFor(browser, '!!document.querySelector("[data-testid=prototype-floating-dock]")', description + ' mounted');
-    throw new Error('Prototype State Dock for the active panel scope was not mounted.');
+    throw new Error('Prototype State Dock disappeared after its active panel scope mounted.');
   }
   const dockState = await browser.evaluate(
     'document.querySelector(' + JSON.stringify(dockSelector) + ')?.getAttribute("data-dock-state") ?? null',
@@ -1561,18 +1570,43 @@ describe('Prototype Canvas Phase 1 render gate and state freeze (Chromium)', () 
       );
       expect(initialAfterReset).toMatch(/^(page|component):/);
 
+      // Keep this memory test on a non-root branch. The Dock intentionally
+      // renders only the active tree level, so a root reset has one visible
+      // parent card even when the scope contains several descendants.
+      const rootStateSelector = '[data-testid="prototype-dock-select-state-' + sourceStateId + '"]';
+      await browser.click(rootStateSelector, { preserveViewportPosition: true });
+      await waitFor(
+        browser,
+        'JSON.parse(localStorage.getItem("folio.prototype-canvas.graph-ui-memory.v2") || "{}")[document.querySelector("[data-testid=prototype-canvas-panel]").getAttribute("data-scope-id")]?.selectedStateId === ' + JSON.stringify(sourceStateId),
+        'select root state before scoped memory snapshot',
+      );
+      const rootBranchSelector = '[data-testid="prototype-dock-branch-' + sourceStateId + '"]';
+      await browser.click(rootBranchSelector, { preserveViewportPosition: true });
+      await waitFor(browser, `(() => {
+        const panel = document.querySelector('[data-testid="prototype-canvas-panel"]');
+        const memory = JSON.parse(localStorage.getItem('folio.prototype-canvas.graph-ui-memory.v2') || '{}')[panel?.getAttribute('data-scope-id')];
+        return memory?.activeBranchParentId === ${JSON.stringify(sourceStateId)}
+          && document.querySelectorAll('.prototype-dock-state-card[data-state-id]').length === 2
+          && Boolean(document.querySelector(${JSON.stringify('[data-dock-testid="prototype-dock-state-' + firstBranchId + '"]')}));
+      })()`, 'open the populated root branch before scoped memory snapshot');
+
       const memoryBeforeUnmount = await browser.evaluate(`(() => {
-        const scopeId = document.querySelector('.prototype-canvas-panel small')?.textContent ?? '';
+        const panel = document.querySelector('[data-testid="prototype-canvas-panel"]');
+        const scopeId = panel?.getAttribute('data-scope-id') ?? '';
         const memoryByScope = JSON.parse(localStorage.getItem('folio.prototype-canvas.graph-ui-memory.v2') || '{}');
         return {
           scopeId,
           selectedStateId: memoryByScope[scopeId]?.selectedStateId ?? null,
+          activeBranchParentId: memoryByScope[scopeId]?.activeBranchParentId ?? null,
           cardStateIds: Array.from(document.querySelectorAll('.prototype-dock-state-card[data-state-id]'))
             .map((card) => card.getAttribute('data-state-id')),
         };
       })()`);
       const expectedCardStateIds = [...memoryBeforeUnmount.cardStateIds].sort();
       expect(memoryBeforeUnmount.cardStateIds.length).toBeGreaterThan(1);
+      expect(memoryBeforeUnmount.cardStateIds).toContain(sourceStateId);
+      expect(memoryBeforeUnmount.cardStateIds).toContain(firstBranchId);
+      expect(memoryBeforeUnmount.activeBranchParentId).toBe(sourceStateId);
       expect(new Set(memoryBeforeUnmount.cardStateIds).size).toBe(memoryBeforeUnmount.cardStateIds.length);
       expect(memoryBeforeUnmount.selectedStateId).toBeTruthy();
       expect(expectedCardStateIds).toContain(memoryBeforeUnmount.selectedStateId);
@@ -1590,8 +1624,12 @@ describe('Prototype Canvas Phase 1 render gate and state freeze (Chromium)', () 
         const cards = Array.from(document.querySelectorAll('.prototype-dock-state-card[data-state-id]'));
         const actualCardStateIds = cards.map((card) => card.getAttribute('data-state-id')).sort();
         const expectedCardStateIds = ${JSON.stringify(expectedCardStateIds)};
+        const panel = document.querySelector('[data-testid="prototype-canvas-panel"]');
+        const scopeId = panel?.getAttribute('data-scope-id') ?? '';
+        const memory = JSON.parse(localStorage.getItem('folio.prototype-canvas.graph-ui-memory.v2') || '{}')[scopeId];
         const selectedCard = document.querySelector('.prototype-dock-state-card.is-selected[data-state-id]');
         return JSON.stringify(actualCardStateIds) === JSON.stringify(expectedCardStateIds)
+          && memory?.activeBranchParentId === ${JSON.stringify(memoryBeforeUnmount.activeBranchParentId)}
           && selectedCard?.getAttribute('data-state-id') === ${JSON.stringify(memoryBeforeUnmount.selectedStateId)}
           && selectedCard?.getAttribute('aria-pressed') === 'true';
       })()`;
@@ -1603,6 +1641,7 @@ describe('Prototype Canvas Phase 1 render gate and state freeze (Chromium)', () 
         return {
           scopeId,
           selectedStateId: memoryByScope[scopeId]?.selectedStateId ?? null,
+          activeBranchParentId: memoryByScope[scopeId]?.activeBranchParentId ?? null,
           selectedCardStateId: selectedCard?.getAttribute('data-state-id') ?? null,
           cardStateIds: Array.from(document.querySelectorAll('.prototype-dock-state-card[data-state-id]'))
             .map((card) => card.getAttribute('data-state-id')).sort(),
@@ -1610,6 +1649,7 @@ describe('Prototype Canvas Phase 1 render gate and state freeze (Chromium)', () 
       })()`);
       expect(memoryAfterRemount.scopeId).toBe(memoryBeforeUnmount.scopeId);
       expect(memoryAfterRemount.cardStateIds).toEqual(expectedCardStateIds);
+      expect(memoryAfterRemount.activeBranchParentId).toBe(memoryBeforeUnmount.activeBranchParentId);
       expect(memoryAfterRemount.selectedStateId).toBe(memoryBeforeUnmount.selectedStateId);
       expect(memoryAfterRemount.selectedCardStateId).toBe(memoryBeforeUnmount.selectedStateId);
     } catch (error) {
