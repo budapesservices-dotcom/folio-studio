@@ -10,13 +10,14 @@ permissions:
   contents: read
 
 concurrency:
-  group: folio-verification-${{ github.workflow }}-${{ github.ref }}
+  group: folio-verification-${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: true
 
 jobs:
-  verify:
+  quality:
+    name: Static quality and dependency audit
     runs-on: ubuntu-latest
-    timeout-minutes: 60
+    timeout-minutes: 20
     steps:
       - name: Check out repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -27,48 +28,104 @@ jobs:
           cache: npm
       - name: Use npm 10.9.9
         run: npm install -g npm@10.9.9 --no-audit --no-fund
+      - name: Install dependencies
+        run: npm ci --no-audit --no-fund
       - name: Audit production dependencies
         run: npm audit --omit=dev --audit-level=high
-      - name: Install dependencies
-        id: install_deps
-        run: npm ci --no-audit --no-fund
-      - name: Type-check
-        id: type_check
-        run: npm run check
-      - name: Lint
-        id: lint
+      - name: Type-check and source-policy lint
         run: npm run lint
+
+  unit:
+    name: Unit, .flop, and export regression suite
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Set up Node.js
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+      - name: Use npm 10.9.9
+        run: npm install -g npm@10.9.9 --no-audit --no-fund
+      - name: Install dependencies
+        run: npm ci --no-audit --no-fund
       - name: Install isolated official React DOM test runtime
-        id: install_react_dom_test_runtime
         run: |
           mkdir -p "$RUNNER_TEMP/folio-react-dom-runtime"
           npm install --prefix "$RUNNER_TEMP/folio-react-dom-runtime" --no-save --no-package-lock --no-audit --no-fund react@19.3.1 react-dom@19.3.1
           echo "FOLIO_REACT_DOM_NODE_MODULES=$RUNNER_TEMP/folio-react-dom-runtime/node_modules" >> "$GITHUB_ENV"
-      - name: Run Curvature unit, .flop, and export regression tests
-        if: ${{ always() && steps.install_deps.outcome == 'success' && steps.type_check.outcome == 'success' && steps.lint.outcome == 'success' }}
-        run: npx vitest run tests/vectorTools.test.ts tests/flopArchiveSafe.test.ts tests/editingAndVisualExport.test.ts
-      - name: Run Curvature Chromium regression tests — Main and Component Canvas
-        if: ${{ always() && steps.install_deps.outcome == 'success' && steps.type_check.outcome == 'success' && steps.lint.outcome == 'success' }}
-        run: npx vitest run --fileParallelism=false tests/curvatureTool.browser.test.mjs
-      - name: Run tests
-        if: ${{ always() && steps.install_deps.outcome == 'success' && steps.type_check.outcome == 'success' && steps.lint.outcome == 'success' }}
-        timeout-minutes: 15
-        run: npm test
-      - name: Preact animation render-budget benchmark (1, 8, 32 Component Instances)
-        run: npm run benchmark:preact-render
-      - name: Native Path Skinning benchmark telemetry (512, 6.1k, 24.5k anchors)
-        run: npm run benchmark:path-skinning -- --scale=standard --samples=20
-      - name: Canvas snapping performance telemetry — translation and resize (1.5k, 5k, 10k objects)
-        run: npm run benchmark:snapping
-      - name: Character Physics performance telemetry (1, 4, 16, 32 characters)
-        run: npm run benchmark:physics -- --scale=all --samples=100
-      - name: Integrated Character Physics + Rig + Secondary Motion telemetry (1, 4, 16, 32 actors)
-        run: npm run benchmark:character-rig -- --scale=all --samples=100
-      - name: Build production bundle
-        id: build_production
-        if: ${{ always() && steps.install_deps.outcome == 'success' && steps.type_check.outcome == 'success' && steps.lint.outcome == 'success' }}
-        run: npm run build
-      - name: Build post-PR #46 main baseline and compare raw/gzip chunks
+      - name: Run the complete unit suite exactly once
+        run: npm run test:unit
+
+  browser:
+    name: Chromium browser regression — shard ${{ matrix.shard }}/2
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2]
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Set up Node.js
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+      - name: Use npm 10.9.9
+        run: npm install -g npm@10.9.9 --no-audit --no-fund
+      - name: Install dependencies
+        run: npm ci --no-audit --no-fund
+      - name: Install isolated official React DOM test runtime
+        run: |
+          mkdir -p "$RUNNER_TEMP/folio-react-dom-runtime"
+          npm install --prefix "$RUNNER_TEMP/folio-react-dom-runtime" --no-save --no-package-lock --no-audit --no-fund react@19.3.1 react-dom@19.3.1
+          echo "FOLIO_REACT_DOM_NODE_MODULES=$RUNNER_TEMP/folio-react-dom-runtime/node_modules" >> "$GITHUB_ENV"
+      - name: Run all browser tests in this deterministic file shard
+        run: npm run test:browser -- --shard=${{ matrix.shard }}/2
+
+  build:
+    name: Production build and bundle integrity
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Set up Node.js
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+      - name: Use npm 10.9.9
+        run: npm install -g npm@10.9.9 --no-audit --no-fund
+      - name: Install dependencies
+        run: npm ci --no-audit --no-fund
+      - name: Detect whether source changes require historical chunk comparison
+        id: chunk_scope
+        shell: bash
+        env:
+          PR_BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: |
+          if [[ "$GITHUB_EVENT_NAME" != "pull_request" ]]; then
+            echo "run=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          git fetch --no-tags --depth=1 origin "$PR_BASE_SHA"
+          changed_files="$(git diff --name-only "$PR_BASE_SHA" "$GITHUB_SHA")"
+          if grep -Eq '^(src/.*\.(ts|tsx|js|jsx|mjs|css|svg|json)$|index\.html$|vite\.config\.ts$|package(-lock)?\.json$|scripts/(build-|measure-production-chunks|compare-production-chunks))' <<<"$changed_files"; then
+            echo "run=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "run=false" >> "$GITHUB_OUTPUT"
+          fi
+      - name: Build production bundle (type-check already passed in quality job)
+        run: npx vite build
+      - name: Verify production dependency graph and bundle leakage
+        run: npm run verify:production-bundle
+      - name: Build post-PR #46 baseline and compare raw/gzip chunks
+        if: steps.chunk_scope.outputs.run == 'true'
         env:
           BASELINE_SHA: f9d8701af5a499fa6c7320826e65f69beafcf81a
         run: |
@@ -76,11 +133,37 @@ jobs:
           BASELINE_DIR="$RUNNER_TEMP/folio-phase1-baseline"
           git worktree add --detach "$BASELINE_DIR" "$BASELINE_SHA"
           npm --prefix "$BASELINE_DIR" ci --no-audit --no-fund
-          npm --prefix "$BASELINE_DIR" run check
           node scripts/build-baseline-for-chunk-audit.mjs "$BASELINE_DIR"
           node scripts/measure-production-chunks.mjs "$BASELINE_DIR/dist" "$RUNNER_TEMP/folio-chunks-before.json"
           node scripts/measure-production-chunks.mjs dist "$RUNNER_TEMP/folio-chunks-after.json"
           node scripts/compare-production-chunks.mjs "$RUNNER_TEMP/folio-chunks-before.json" "$RUNNER_TEMP/folio-chunks-after.json"
-      - name: Verify production dependency graph and bundle leakage
-        if: ${{ always() && steps.build_production.outcome == 'success' }}
-        run: npm run verify:production-bundle
+
+  verify:
+    name: verify
+    if: always()
+    needs: [quality, unit, browser, build]
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    steps:
+      - name: Require every mandatory quality gate to pass
+        env:
+          QUALITY_RESULT: ${{ needs.quality.result }}
+          UNIT_RESULT: ${{ needs.unit.result }}
+          BROWSER_RESULT: ${{ needs.browser.result }}
+          BUILD_RESULT: ${{ needs.build.result }}
+        run: |
+          failed=0
+          for gate_result in \
+            "QUALITY:$QUALITY_RESULT" \
+            "UNIT:$UNIT_RESULT" \
+            "BROWSER:$BROWSER_RESULT" \
+            "BUILD:$BUILD_RESULT"; do
+            gate="${gate_result%%:*}"
+            result="${gate_result#*:}"
+            echo "$gate: $result"
+            if [[ "$result" != "success" ]]; then
+              echo "::error title=Required quality gate failed::$gate finished with $result"
+              failed=1
+            fi
+          done
+          exit "$failed"

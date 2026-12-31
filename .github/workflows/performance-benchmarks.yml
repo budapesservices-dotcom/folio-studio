@@ -1,0 +1,115 @@
+name: FOLIO performance benchmarks
+
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - 'src/engines/canvas/**'
+      - 'src/engines/animation/**'
+      - 'src/core/**'
+      - 'tests/**/*.perf.test.ts'
+      - 'tests/**/*Snapping*'
+      - 'tests/**/*snapping*'
+      - 'tests/**/*PathSkinning*'
+      - 'tests/**/*pathSkinning*'
+      - 'tests/**/*Physics*'
+      - 'tests/**/*physics*'
+      - 'tests/**/*Rig*'
+      - 'tests/**/*rig*'
+      - 'scripts/**/*benchmark*'
+      - 'scripts/**/*Benchmark*'
+      - 'package.json'
+      - 'package-lock.json'
+      - 'vite.config.ts'
+      - '.github/scripts/detect-performance-scopes.mjs'
+      - '.github/workflows/performance-benchmarks.yml'
+      - '.github/workflows/ci.yml'
+  push:
+    branches: [main]
+    paths:
+      - 'src/engines/canvas/**'
+      - 'src/engines/animation/**'
+      - 'src/core/**'
+      - 'tests/**/*.perf.test.ts'
+      - 'tests/**/*Snapping*'
+      - 'tests/**/*snapping*'
+      - 'tests/**/*PathSkinning*'
+      - 'tests/**/*pathSkinning*'
+      - 'tests/**/*Physics*'
+      - 'tests/**/*physics*'
+      - 'tests/**/*Rig*'
+      - 'tests/**/*rig*'
+      - 'scripts/**/*benchmark*'
+      - 'scripts/**/*Benchmark*'
+      - 'package.json'
+      - 'package-lock.json'
+      - 'vite.config.ts'
+      - '.github/scripts/detect-performance-scopes.mjs'
+      - '.github/workflows/performance-benchmarks.yml'
+      - '.github/workflows/ci.yml'
+  schedule:
+    - cron: '17 18 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: folio-performance-${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  detect:
+    name: Detect affected performance scopes
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      run_all: ${{ steps.scopes.outputs.run_all }}
+      skinning: ${{ steps.scopes.outputs.skinning }}
+      perf_tests: ${{ steps.scopes.outputs.perf_tests }}
+      physics: ${{ steps.scopes.outputs.physics }}
+      character_rig: ${{ steps.scopes.outputs.character_rig }}
+      run_any: ${{ steps.scopes.outputs.run_any }}
+      matrix: ${{ steps.scopes.outputs.matrix }}
+    steps:
+      - name: Check out repository and comparison history
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 1
+      - name: Set up Node.js
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .nvmrc
+      - name: Resolve benchmark scopes (fail-safe to all scopes)
+        id: scopes
+        run: node .github/scripts/detect-performance-scopes.mjs
+
+  benchmark:
+    name: Performance — ${{ matrix.scope }}
+    needs: detect
+    if: needs.detect.outputs.run_any == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    strategy:
+      fail-fast: false
+      matrix: ${{ fromJSON(needs.detect.outputs.matrix) }}
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Set up Node.js
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+      - name: Use npm 10.9.9
+        run: npm install -g npm@10.9.9 --no-audit --no-fund
+      - name: Install dependencies
+        run: npm ci --no-audit --no-fund
+      - name: Install isolated official React DOM test runtime
+        if: matrix.scope == 'perf-tests'
+        run: |
+          mkdir -p "$RUNNER_TEMP/folio-react-dom-runtime"
+          npm install --prefix "$RUNNER_TEMP/folio-react-dom-runtime" --no-save --no-package-lock --no-audit --no-fund react@19.3.1 react-dom@19.3.1
+          echo "FOLIO_REACT_DOM_NODE_MODULES=$RUNNER_TEMP/folio-react-dom-runtime/node_modules" >> "$GITHUB_ENV"
+      - name: Run selected benchmark without changing its thresholds
+        run: ${{ matrix.command }}
