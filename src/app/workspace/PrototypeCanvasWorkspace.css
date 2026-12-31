@@ -396,7 +396,7 @@
 .prototype-dock-state-card {
   position: relative;
   display: flex !important;
-  flex: 0 0 56px;
+  flex: 0 0 88px;
   align-items: stretch;
   width: 88px;
   min-width: 0;

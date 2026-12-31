@@ -313,6 +313,7 @@
 .canvas-primary-stage{position:relative;display:flex;flex:1 1 0%;min-width:0;min-height:0;overflow:hidden}
 .canvas-primary-stage>.canvas-workspace,.canvas-primary-stage>.page-rig-workspace-split{flex:1 1 0%;min-width:0;min-height:0}
 .canvas-primary-stage:not(.has-prototype-dock){display:contents}
+.canvas-primary-stage.has-prototype-dock{box-sizing:border-box;padding-bottom:var(--prototype-dock-reserved-height,88px)}
 .canvas-workspace {
   position: relative;
   display: flex;

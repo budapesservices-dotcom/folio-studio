@@ -2228,6 +2228,7 @@ describe('Prototype Canvas Phase 1 render gate and state freeze (Chromium)', () 
             : null,
           hitInsidePrototypeBoard: Boolean(hit?.closest('.prototype-canvas-artboard')),
           hitInsideSourceCanvas: Boolean(source && hit && source.contains(hit)),
+          reservedDockSpace: source?.closest('.canvas-primary-stage') ? getComputedStyle(source.closest('.canvas-primary-stage')).paddingBottom : null,
           hitElement: hit?.outerHTML?.slice(0, 220) ?? null,
         };
       })()`);
@@ -2236,6 +2237,7 @@ describe('Prototype Canvas Phase 1 render gate and state freeze (Chromium)', () 
       expect(sourceHitEvidence.snapshotPointerEvents).toBe('none');
       expect(sourceHitEvidence.edgeAddPointerEvents).toBe('auto');
       expect(sourceHitEvidence.hitInsidePrototypeBoard, JSON.stringify(sourceHitEvidence)).toBe(false);
+      expect(Number.parseFloat(sourceHitEvidence.reservedDockSpace ?? '0')).toBeGreaterThan(0);
       expect(sourceHitEvidence.hitInsideSourceCanvas, JSON.stringify(sourceHitEvidence)).toBe(true);
       await browser.click('.component-canvas-window .canvas-stage svg.artboard[data-workspace="component"] [data-node-id="component-trigger"]', { preserveViewportPosition: true });
       await waitFor(

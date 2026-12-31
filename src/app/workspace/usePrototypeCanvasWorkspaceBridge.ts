@@ -22,7 +22,9 @@ import {
 import type { PrototypeNodeOverride } from '../../engines/prototype/overrideResolution';
 import type {
   PrototypeScopeEventRuntime,
+  PrototypeTransientNodeOverridesByScope,
   ReversibleHoverOrigin,
+  SetPrototypeTransientNodeOverridesByScope,
 } from '../../engines/prototype/prototypeInteractionBridge';
 import type { PrototypeCanvasMode, PrototypeScopeRuntimeMemory } from './prototypeScopeRuntimeMemory';
 import type {
@@ -278,6 +280,20 @@ export function usePrototypeCanvasWorkspaceBridge({
   const [transientNodeOverridesByScope, setTransientNodeOverridesByScope] = useState<
     Record<string, Readonly<Record<string, PrototypeNodeOverride>>>
   >({});
+  const transientNodeOverridesByScopeRef = useRef<PrototypeTransientNodeOverridesByScope>(transientNodeOverridesByScope);
+  const updateTransientNodeOverridesByScope = useCallback<SetPrototypeTransientNodeOverridesByScope>((updater) => {
+    const current = transientNodeOverridesByScopeRef.current;
+    const next = updater(current);
+    if (next === current) return;
+    transientNodeOverridesByScopeRef.current = next;
+    setTransientNodeOverridesByScope(next);
+    if (import.meta.env.MODE === 'test') {
+      const overrideIds = Object.values(next).flatMap((scopedOverrides) => Object.keys(scopedOverrides));
+      if (overrideIds.some((nodeId) => nodeId.startsWith('scroll-instance-'))) {
+        recordPrototypeBridgeDebug({ stage: 'transient-node-overrides-committed', overrideIds });
+      }
+    }
+  }, []);
   const [runtimeStateOverridesByScope, setRuntimeStateOverridesByScope] = useState<
     Record<string, Readonly<Record<string, PrototypeNodeOverride>>>
   >({});
@@ -319,7 +335,7 @@ export function usePrototypeCanvasWorkspaceBridge({
     scopeId: string,
     overrides: Readonly<Record<string, PrototypeNodeOverride>> | null,
   ) => {
-    setTransientNodeOverridesByScope((current) => {
+    updateTransientNodeOverridesByScope((current) => {
       if (!overrides || Object.keys(overrides).length === 0) {
         if (!Object.prototype.hasOwnProperty.call(current, scopeId)) return current;
         const next = { ...current };
@@ -328,7 +344,7 @@ export function usePrototypeCanvasWorkspaceBridge({
       }
       return { ...current, [scopeId]: overrides };
     });
-  }, []);
+  }, [updateTransientNodeOverridesByScope]);
 
   const setScopeRuntimeStateOverrides = useCallback((
     scopeId: string,
@@ -665,7 +681,7 @@ export function usePrototypeCanvasWorkspaceBridge({
     const eventMemory = uiMemoryByScopeRef.current[scopeId] ?? DEFAULT_PROTOTYPE_SCOPE_RUNTIME_MEMORY;
     if (!scope || eventMemory.mode !== 'interact') return;
     void import('../../engines/prototype/prototypeInteractionBridge').then((bridge) => {
-      const overlayHandlers = bridge.createPrototypeOverlayVisibilityHandlers(setTransientNodeOverridesByScope);
+      const overlayHandlers = bridge.createPrototypeOverlayVisibilityHandlers(updateTransientNodeOverridesByScope);
       bridge.dispatchPrototypeScopeEvent({
         scopeId,
         scope,
@@ -1092,7 +1108,7 @@ export function usePrototypeCanvasWorkspaceBridge({
       if (disposed) return;
       const bufferedProgress = pendingProgressEvents.splice(0);
       detachQueueListeners();
-      const overlayHandlers = interactionBridge.createPrototypeOverlayVisibilityHandlers(setTransientNodeOverridesByScope);
+      const overlayHandlers = interactionBridge.createPrototypeOverlayVisibilityHandlers(updateTransientNodeOverridesByScope);
       detach = scrollBridge.attachPrototypeScrollExperienceBridge({
         pageScopeId,
         activePageScope: activePage.prototypeScope,
@@ -1101,7 +1117,7 @@ export function usePrototypeCanvasWorkspaceBridge({
         pageAmbientOverrides,
         getPageState: (scopeId, scope) => currentStateForScope(scopeId, scope, pageMemory),
         componentInstanceStateByPageScopeRef,
-        setComponentInstanceOverridesByPageScope: setTransientNodeOverridesByScope,
+        setComponentInstanceOverridesByPageScope: updateTransientNodeOverridesByScope,
         loadRuntime: loadPrototypeScopeEventRuntime,
         runScopeTransition,
         initialProgressEvents: bufferedProgress,
@@ -1121,7 +1137,7 @@ export function usePrototypeCanvasWorkspaceBridge({
   }, [
     activePage.prototypeScope, components, currentStateForScope,
     onPrototypeAction, pageAmbientOverrides, pageDocument, pageMemory, pageMemory.mode,
-    pageScopeId, runScopeTransition,
+    pageScopeId, runScopeTransition, updateTransientNodeOverridesByScope,
   ]);
 
   useEffect(() => () => {

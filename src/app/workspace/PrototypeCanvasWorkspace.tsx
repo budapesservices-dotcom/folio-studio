@@ -192,11 +192,19 @@ export function PrototypeCanvasWorkspace({
       `[data-window-id="${workspace === 'main' ? 'main-canvas' : 'component-canvas'}"]`,
     );
     const scrollArea = workspaceWindow?.querySelector<HTMLElement>('.canvas-scroll-area');
+    const primaryStage = workspaceWindow?.querySelector<HTMLElement>('.canvas-primary-stage');
     if (!panel || !appShell || !workspaceWindow || !scrollArea) return;
     setDockPortalTarget((previous) => previous === appShell ? previous : appShell);
     const updateSourceBoard = () => {
       const shellRect = appShell.getBoundingClientRect();
       const workspaceRect = workspaceWindow.getBoundingClientRect();
+      const dockHeight = uiMemory.dockExpanded ? 88 : 32;
+      const dockTop = shellRect.bottom - dockHeight;
+      const reservedDockSpace = Math.max(0, Math.min(dockHeight, workspaceRect.bottom - dockTop));
+      const reservedDockValue = `${reservedDockSpace}px`;
+      if (primaryStage?.style.getPropertyValue('--prototype-dock-reserved-height') !== reservedDockValue) {
+        primaryStage?.style.setProperty('--prototype-dock-reserved-height', reservedDockValue);
+      }
       const nextDockLayout = {
         centerX: workspaceRect.left - shellRect.left + workspaceRect.width / 2,
         width: Math.max(0, Math.min(980, Math.max(420, workspaceRect.width * 0.72), workspaceRect.width - 24)),
@@ -273,13 +281,14 @@ export function PrototypeCanvasWorkspace({
     windowLayoutObserver?.observe(appShell, { attributes: true, attributeFilter: ['style', 'class'] });
     return () => {
       resizeObserver?.disconnect();
+      primaryStage?.style.removeProperty('--prototype-dock-reserved-height');
       mutationObserver?.disconnect();
       windowLayoutObserver?.disconnect();
       scrollArea.removeEventListener('scroll', updateSourceBoard);
       window.removeEventListener('resize', updateSourceBoard);
       window.removeEventListener('scroll', updateSourceBoard, true);
     };
-  }, [workspace, sharedViewport.x, sharedViewport.y, sharedViewport.zoom, document.width, document.height, scopeId]);
+  }, [workspace, sharedViewport.x, sharedViewport.y, sharedViewport.zoom, document.width, document.height, scopeId, uiMemory.dockExpanded]);
 
   useEffect(() => {
     const previous = previewSyncIdentityRef.current;
