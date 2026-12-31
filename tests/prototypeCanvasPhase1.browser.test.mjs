@@ -69,21 +69,33 @@ async function clickPrototypeCanvasToggle(browser) {
 }
 
 async function ensurePrototypeDockExpanded(browser, description = 'Prototype State Dock expanded') {
-  await waitFor(browser, '!!document.querySelector("[data-testid=prototype-floating-dock]")', description + ' mounted');
+  const dockSelector = await browser.evaluate(`() => {
+    const panel = document.querySelector('[data-testid="prototype-canvas-panel"]');
+    const scopeId = panel?.getAttribute('data-scope-id');
+    if (!scopeId) throw new Error('Prototype Canvas scope identity is missing.');
+    const dock = Array.from(document.querySelectorAll('[data-testid="prototype-floating-dock"]'))
+      .find((candidate) => candidate.getAttribute('data-scope-id') === scopeId);
+    if (!dock) return null;
+    return '[data-testid="prototype-floating-dock"][data-scope-id="' + scopeId + '"]';
+  }`);
+  if (!dockSelector) {
+    await waitFor(browser, '!!document.querySelector("[data-testid=prototype-floating-dock]")', description + ' mounted');
+    throw new Error('Prototype State Dock for the active panel scope was not mounted.');
+  }
   const dockState = await browser.evaluate(
-    'document.querySelector("[data-testid=prototype-floating-dock]")?.getAttribute("data-dock-state") ?? null',
+    'document.querySelector(' + JSON.stringify(dockSelector) + ')?.getAttribute("data-dock-state") ?? null',
   );
   if (dockState === 'resting') {
-    // The resting pill is nested inside a Dock that is still completing its
-    // collapse transform. Wait for the real hit target to stop moving before
-    // dispatching mouse input; otherwise mousedown can land on its old position.
-    await browser.click('[data-testid="prototype-dock-expand"]', { waitForStableClick: true });
+    // Wait for the real pill to finish its collapse transition, then issue a
+    // user-level pointer click to the control owned by this exact scope.
+    await browser.click(dockSelector + ' [data-testid="prototype-dock-expand"]', { waitForStableClick: true });
   }
   await waitFor(
     browser,
-    'document.querySelector("[data-testid=prototype-floating-dock]")?.getAttribute("data-dock-state") === "expanded"',
+    '(() => { const dock = document.querySelector(' + JSON.stringify(dockSelector) + '); if (!dock || dock.getAttribute("data-dock-state") !== "expanded") return false; const scopeId = dock.getAttribute("data-scope-id"); const memory = JSON.parse(localStorage.getItem("folio.prototype-canvas.graph-ui-memory.v2") || "{}"); return memory[scopeId]?.dockExpanded === true; })()',
     description,
   );
+  return dockSelector;
 }
 
 async function clickDockStateCard(browser, stateId) {
@@ -1158,8 +1170,12 @@ describe('Prototype Canvas Phase 1 render gate and state freeze (Chromium)', () 
         addMenuUnmounted: !document.querySelector('.prototype-dock-add-menu'),
       }))()`);
       expect(foldedEvidence).toEqual({ pillHeight: 32, stateCardsUnmounted: true, addMenuUnmounted: true });
-      await ensurePrototypeDockExpanded(browser);
-      await waitFor(browser, 'document.querySelectorAll(".prototype-dock-state-card").length === 3', 'Expanded Dock after Resting Pill');
+      const mainDockSelector = await ensurePrototypeDockExpanded(browser, 'Main Canvas Dock expanded after Resting Pill');
+      await waitFor(
+        browser,
+        'document.querySelector(' + JSON.stringify(mainDockSelector) + ')?.querySelectorAll(".prototype-dock-state-card").length === 3',
+        'Expanded Dock after Resting Pill',
+      );
       await browser.click('[data-testid="prototype-dock-add"]', { preserveViewportPosition: true });
       await waitFor(browser, '!!document.querySelector(".prototype-dock-add-menu")', 'Prototype Dock plus menu');
       await browser.click('[data-testid="prototype-flow-toggle"]', { preserveViewportPosition: true });

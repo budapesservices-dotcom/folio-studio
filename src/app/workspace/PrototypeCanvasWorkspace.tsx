@@ -1360,6 +1360,7 @@ export function PrototypeCanvasWorkspace({
       {scope && sourceBoard && dockPortalTarget && (
         <Suspense fallback={<div class="prototype-canvas-loading" role="status">Loading State Dock…</div>}>
           <LazyPrototypeFloatingStateDock
+            scopeId={scopeId}
             scope={scope}
             states={stateEntries}
             selectedStateId={activeStateId}

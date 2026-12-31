@@ -19,6 +19,7 @@ export interface PrototypeDockSnapshot {
 }
 
 interface PrototypeFloatingStateDockProps {
+  scopeId: string;
   scope: PrototypeScopeAST;
   states: readonly PrototypeStateDef[];
   selectedStateId: string | null;
@@ -56,6 +57,7 @@ const triggerName = (type: string | undefined): string => {
 };
 
 export function PrototypeFloatingStateDock({
+  scopeId,
   scope,
   states,
   selectedStateId,
@@ -111,14 +113,6 @@ export function PrototypeFloatingStateDock({
   const contextStateIdRef = useRef(contextStateId);
   const pathStateIdsRef = useRef<string[]>([]);
   const onPathChangeRef = useRef(onPathChange);
-  const onExpandedChangeRef = useRef(onExpandedChange);
-  onExpandedChangeRef.current = onExpandedChange;
-
-  // Expansion is idempotent. Do not latch a click: a discarded or interrupted
-  // render must not leave the resting control permanently unable to retry.
-  const requestDockExpansion = () => {
-    onExpandedChangeRef.current(true);
-  };
   quickAddOpenRef.current = quickAddOpen;
   contextStateIdRef.current = contextStateId;
   pathStateIdsRef.current = safePath;
@@ -175,22 +169,6 @@ export function PrototypeFloatingStateDock({
     }
     if (currentPath.length > 0) onPathChangeRef.current(currentPath.length > 1 ? currentPath[currentPath.length - 2] : null);
   };
-
-  useLayoutEffect(() => {
-    // The Dock swaps its resting/expanded portal content. Delegate from the
-    // stable document window and resolve the control from the live event
-    // target; this remains valid when the portal subtree is replaced.
-    const onRestingPillClick = (event: MouseEvent) => {
-      const target = event.target;
-      const restingPill = target instanceof Element
-        ? target.closest('[data-testid="prototype-dock-expand"]')
-        : null;
-      if (!restingPill) return;
-      requestDockExpansion();
-    };
-    window.addEventListener('click', onRestingPillClick, true);
-    return () => window.removeEventListener('click', onRestingPillClick, true);
-  }, []);
 
   useLayoutEffect(() => {
     if (!expanded) return;
@@ -355,13 +333,14 @@ export function PrototypeFloatingStateDock({
 
   if (!expanded) {
     const restingDock = (
-      <div class={dockClassName + ' is-resting-pill'} style={dockPositionStyle} data-testid="prototype-floating-dock" data-dock-state="resting">
+      <div class={dockClassName + ' is-resting-pill'} style={dockPositionStyle} data-testid="prototype-floating-dock" data-scope-id={scopeId} data-dock-state="resting">
         <button
           type="button"
           class="prototype-dock-resting-pill"
           data-testid="prototype-dock-expand"
           aria-expanded={false}
           aria-label={'Expand Prototype State Dock. Active state ' + (activeState?.name ?? 'None') + ', ' + states.length + ' states'}
+          onClick={() => onExpandedChange(true)}
         >
           <span
             class={'prototype-dock-active-dot is-' + (
@@ -390,7 +369,7 @@ export function PrototypeFloatingStateDock({
 
   const expandedDock = (
     <>
-      <section class={dockClassName + ' is-expanded' + (flowGraphOpen ? ' is-graph-open' : '')} style={dockPositionStyle} data-testid="prototype-floating-dock" data-dock-state="expanded" aria-label="Prototype State Dock"
+      <section class={dockClassName + ' is-expanded' + (flowGraphOpen ? ' is-graph-open' : '')} style={dockPositionStyle} data-testid="prototype-floating-dock" data-scope-id={scopeId} data-dock-state="expanded" aria-label="Prototype State Dock"
         onKeyDownCapture={(event) => handleDockKeyDown(event as unknown as KeyboardEvent)}>
       {safePath.length > 0 && (
         <nav class="prototype-dock-breadcrumb" aria-label="Prototype state path">

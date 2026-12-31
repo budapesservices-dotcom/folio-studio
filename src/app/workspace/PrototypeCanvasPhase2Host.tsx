@@ -82,9 +82,16 @@ export function PrototypeCanvasPhase2Host({
     ? (sourceDocument ?? owner?.document ?? null)
     : (owner?.document ?? null);
   const [graphMemoryByScope, setGraphMemoryByScope] = useState(readPrototypeScopeUiMemory);
+  const graphMemoryByScopeRef = useRef(graphMemoryByScope);
+  graphMemoryByScopeRef.current = graphMemoryByScope;
   const graphUiMemory = graphMemoryByScope[scopeId] ?? DEFAULT_PROTOTYPE_SCOPE_UI_MEMORY;
-  const updateGraphUiMemory = useCallback((patch: Partial<PrototypeScopeUiMemory>) =>
-    setGraphMemoryByScope((current) => updatePrototypeScopeUiMemory(current, scopeId, patch)), [scopeId]);
+  const updateGraphUiMemory = useCallback((patch: Partial<PrototypeScopeUiMemory>) => {
+    const previous = graphMemoryByScopeRef.current;
+    const next = updatePrototypeScopeUiMemory(previous, scopeId, patch);
+    if (next === previous) return;
+    graphMemoryByScopeRef.current = next;
+    setGraphMemoryByScope(next);
+  }, [scopeId]);
   const sharedViewport = { x: pan.x, y: pan.y, zoom };
   const onSharedViewportChange = useCallback((next: { x: number; y: number; zoom: number }) => {
     onPanChange({ x: next.x, y: next.y });
