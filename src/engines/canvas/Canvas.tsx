@@ -469,6 +469,7 @@ export function Canvas({
         reason,
         releaseCapturedPointer,
         () => {
+          cancelPendingPointerFrames();
           toolSessionRef.current = null;
           lastActivePointerInputRef.current = null;
           setToolSession(null);
@@ -1068,6 +1069,13 @@ export function Canvas({
   ) => {
     const gestureCommitAllowed = gestureControllerRef.current?.canCommitActiveGesture() ?? true;
     if ('session' in transition) updateToolSession(transition.session ?? null);
+    if (!gestureCommitAllowed) {
+      updatePreview(null);
+      setPreviewCreateNodes(null);
+      setGuides([]);
+      if (transition.preventDefault) sourceEvent?.preventDefault();
+      return;
+    }
     if ('previewNodes' in transition) updatePreview(transition.previewNodes ?? null);
     if ('previewCreateNodes' in transition) setPreviewCreateNodes(transition.previewCreateNodes ?? null);
     if ('customPivot' in transition) setCustomPivot(transition.customPivot ?? null);
@@ -1078,11 +1086,6 @@ export function Canvas({
     }
     if (transition.capturePointer && svg && pointerId !== undefined) capturePointer(svg, pointerId);
     if (transition.preventDefault) sourceEvent?.preventDefault();
-
-    if (!gestureCommitAllowed && transition.commitNodes && transition.commitNodes.length > 0) {
-      updatePreview(null);
-      return;
-    }
 
     const operations = extractToolOperationsFromTransition(toolId, workspace, transition);
     if (operations.length > 0) {
