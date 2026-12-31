@@ -137,6 +137,11 @@ jobs:
           node scripts/measure-production-chunks.mjs "$BASELINE_DIR/dist" "$RUNNER_TEMP/folio-chunks-before.json"
           node scripts/measure-production-chunks.mjs dist "$RUNNER_TEMP/folio-chunks-after.json"
           node scripts/compare-production-chunks.mjs "$RUNNER_TEMP/folio-chunks-before.json" "$RUNNER_TEMP/folio-chunks-after.json"
+      - name: Upload verified Pages artifact
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        uses: actions/upload-pages-artifact@184611a949513b20f61dfa428290541c8711cfdf # v5.0.1
+        with:
+          path: ./dist
 
   verify:
     name: verify
@@ -167,3 +172,22 @@ jobs:
             fi
           done
           exit "$failed"
+
+  deploy:
+    name: deploy
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    needs: [verify, build]
+    permissions:
+      actions: read
+      contents: read
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Deploy verified Pages artifact
+        id: deployment
+        uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5.0.1
