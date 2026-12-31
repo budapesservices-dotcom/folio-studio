@@ -19,7 +19,7 @@ import { hasPersistentTransformInChain, hasPersistentVisualTransform } from '../
 import { getAncestorGroupSvgTransformEntries, type AncestorGroupSvgTransformEntry } from './transformUtils';
 import type { PrototypeNodeOverride } from '../prototype/runtime';
 import { getAuthoritativePaintOrder } from './hitTest';
-import { findOverlayRootId, getOverlaySafeFrameClipIds, orderOverlayRenderNodes } from './overlayLayer';
+import { findOverlayRootId, getOverlaySafeFrameClipIds } from './overlayLayer';
 
 const EMPTY_STRING_ARRAY: readonly string[] = Object.freeze([]);
 const EMPTY_NODES: DesignNode[] = [];
@@ -256,8 +256,8 @@ export const CanvasSceneLayer = memo(function CanvasSceneLayer({
   instanceRigPosesByPath,
 }: CanvasSceneLayerProps) {
   const orderedRenderNodes = useMemo(
-    () => orderOverlayRenderNodes(getAuthoritativePaintOrder(renderNodes), nodeById),
-    [renderNodes, nodeById],
+    () => getAuthoritativePaintOrder(renderNodes),
+    [renderNodes],
   );
   const pathGeometryLayerRef = useRef<SVGGElement | null>(null);
   const pathGeometryWrappersByNodeId = useRef(new Map<string, SVGGElement>());
