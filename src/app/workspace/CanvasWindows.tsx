@@ -1014,7 +1014,7 @@ export function MainCanvasWindow({
               onSelectTool={onSelectTool}
               studioActions={studioActions}
             />
-                        <div class={'canvas-primary-stage' + (prototypeCanvasToggleEnabled && prototypeCanvasVisible ? ' has-prototype-dock' : '')}>
+            <div class="canvas-primary-stage">
             {pageRigModeActive && pageRigTimeline ? (
               <div
                 ref={pageRigSplitRef}
@@ -1691,7 +1691,7 @@ export function ComponentCanvasWindow({
                 ) : undefined
               }
             />
-                        <div class={'canvas-primary-stage' + (prototypeCanvasToggleEnabled && prototypeCanvasVisible ? ' has-prototype-dock' : '')}>
+            <div class="canvas-primary-stage">
             {safeDocument ? (
               <Canvas
                     prototypeMode={prototypeMode}
