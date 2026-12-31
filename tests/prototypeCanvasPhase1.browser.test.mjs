@@ -2752,14 +2752,39 @@ describe('Prototype Canvas Phase 1 render gate and state freeze (Chromium)', () 
         waitForComplete: true,
         commandTimeoutMs: 30000,
       });
-      await browser.navigateToSeedPage();
-      await browser.navigate(vite.url);
-      await waitFor(
-        browser,
-        'document.querySelector(".app-shell") && document.querySelector(".app-shell").getAttribute("aria-busy") === "false"',
-        'FOLIO app hydration',
-        45000,
-      );
+      // launchChromiumSession creates a fresh, isolated user-data directory for
+      // this test. No IndexedDB fixture is written here, so navigating away to
+      // a Blob seed page and booting FOLIO a second time only adds another
+      // expensive hydration cycle and creates an avoidable CI startup race.
+      try {
+        await waitFor(
+          browser,
+          'document.querySelector(".app-shell") && document.querySelector(".app-shell").getAttribute("aria-busy") === "false",
+          'FOLIO app hydration',
+          45000,
+        );
+      } catch (error) {
+        const hydrationSnapshot = await browser.evaluate(`(() => {
+          const shell = document.querySelector('.app-shell');
+          return {
+            url: location.href,
+            readyState: document.readyState,
+            shell: shell ? { className: shell.className, ariaBusy: shell.getAttribute('aria-busy'), text: shell.textContent?.slice(0, 320) ?? '' } : null,
+            bodyText: document.body?.innerText?.slice(0, 500) ?? '',
+            loadedModules: performance.getEntriesByType('resource')
+              .filter((entry) => entry.name.includes('/src/') && /\\.(js|ts|tsx)(\\?|$)/.test(entry.name))
+              .slice(-20)
+              .map((entry) => ({ url: entry.name, duration: Math.round(entry.duration), transferSize: entry.transferSize })),
+          };
+        })()`).catch((diagnosticError) => ({ diagnosticError: String(diagnosticError) }));
+        throw new Error(
+          `${error instanceof Error ? error.message : String(error)}; hydration diagnostics=${JSON.stringify({
+            page: hydrationSnapshot,
+            consoleErrors: browser.consoleErrors.slice(-20),
+            pageErrors: browser.pageErrors.slice(-20),
+          })}`
+        );
+      }
       await clickPrototypeCanvasToggle(browser);
       await waitFor(browser, 'document.querySelectorAll(".prototype-canvas-artboard[data-state-id]").length === 1', 'first source-mirroring artboard');
       const first = await browser.evaluate(`(() => {
