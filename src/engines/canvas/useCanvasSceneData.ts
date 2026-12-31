@@ -16,8 +16,8 @@ import {
   doesNodeClipChildren,
   expandSelectedLayerIds,
   getEffectiveLayerStates,
-  getLayerRenderOrder,
 } from '../../core/document/layers';
+import { getAuthoritativePaintOrder } from './hitTest';
 import { getAssetCacheRevision, subscribeAssetCacheUpdates } from '../../core/persistence/assetStore';
 import { computeAutoLayoutNodes } from '../layout/autoLayout';
 import { isMotionEvaluatedNodes } from '../animation/evaluator/poseApplication';
@@ -307,7 +307,7 @@ export function useCanvasSceneData({
     for (const baseIds of masks.values()) {
       for (const baseId of baseIds) clipMaskBaseIds.add(baseId);
     }
-    const renderNodes = getLayerRenderOrder(staticCanvasNodes).filter((node) => {
+    const renderNodes = getAuthoritativePaintOrder(staticCanvasNodes).filter((node) => {
       const state = states.get(node.id);
       if (!state?.visible) return false;
       const baseIds = masks.get(node.id) ?? [];
@@ -423,7 +423,7 @@ export function useCanvasSceneData({
     const states = getEffectiveLayerStates(canvasNodes);
     const masks = buildLayerClipMaskMap(canvasNodes, byId);
     const frameClips = buildFrameClipAncestorMap(canvasNodes, byId);
-    const renderNodes = getLayerRenderOrder(canvasNodes).filter((node) => {
+    const renderNodes = getAuthoritativePaintOrder(canvasNodes).filter((node) => {
       const state = states.get(node.id);
       if (!state?.visible) return false;
       const baseIds = masks.get(node.id) ?? [];

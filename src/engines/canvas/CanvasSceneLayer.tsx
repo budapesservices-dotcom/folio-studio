@@ -18,6 +18,7 @@ import { buildSmoothSvgTrailPath } from './canvasHelpers';
 import { hasPersistentTransformInChain, hasPersistentVisualTransform } from '../../core/transform';
 import { getAncestorGroupSvgTransformEntries, type AncestorGroupSvgTransformEntry } from './transformUtils';
 import type { PrototypeNodeOverride } from '../prototype/runtime';
+import { getAuthoritativePaintOrder } from './hitTest';
 import { findOverlayRootId, getOverlaySafeFrameClipIds, orderOverlayRenderNodes } from './overlayLayer';
 
 const EMPTY_STRING_ARRAY: readonly string[] = Object.freeze([]);
@@ -255,7 +256,7 @@ export const CanvasSceneLayer = memo(function CanvasSceneLayer({
   instanceRigPosesByPath,
 }: CanvasSceneLayerProps) {
   const orderedRenderNodes = useMemo(
-    () => orderOverlayRenderNodes(renderNodes, nodeById),
+    () => orderOverlayRenderNodes(getAuthoritativePaintOrder(renderNodes), nodeById),
     [renderNodes, nodeById],
   );
   const pathGeometryLayerRef = useRef<SVGGElement | null>(null);
