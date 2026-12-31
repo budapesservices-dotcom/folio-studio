@@ -1570,6 +1570,17 @@ describe('Prototype Canvas Phase 1 render gate and state freeze (Chromium)', () 
       );
       expect(initialAfterReset).toMatch(/^(page|component):/);
 
+      // Flow Graph uses a higher canvas layer than the Dock. Return to the
+      // Dock through its real UI control before attempting to select a state;
+      // otherwise the card is intentionally non-interactive beneath the graph.
+      if (await browser.evaluate('!!document.querySelector("[data-testid=prototype-state-graph]")')) {
+        await browser.click('[data-testid="prototype-graph-return-to-dock"]', { preserveViewportPosition: true });
+      }
+      await waitFor(
+        browser,
+        '!document.querySelector("[data-testid=prototype-state-graph]") && !!document.querySelector("[data-testid=prototype-floating-dock]")',
+        'return from Flow Graph to the visible Prototype State Dock',
+      );
       // Keep this memory test on a non-root branch. The Dock intentionally
       // renders only the active tree level, so a root reset has one visible
       // parent card even when the scope contains several descendants.

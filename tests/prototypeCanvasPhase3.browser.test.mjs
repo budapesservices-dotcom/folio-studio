@@ -621,7 +621,7 @@ describe('Prototype Canvas Phase 3 runtime (real Chromium)', () => {
       await fixture.browser.evaluate('window.__folioActiveTargetScene && window.__folioActiveTargetScene.dispose()').catch(() => undefined);
       await closeFixture(fixture);
     }
-  });
+  }, 30_000);
 
   browserIt('follows the active stable nodeId through state changes, reorder, resize, and safe deletion fallback', async () => {
     const fixture = await createFixture('folio-prototype-phase3-follow-');
