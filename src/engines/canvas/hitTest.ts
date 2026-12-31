@@ -544,7 +544,7 @@ function toOwnTransformSpace(
   return inv ? applyMatrixToPoint(inv, worldPoint) : worldPoint;
 }
 
-function isClippedOutByAncestor(
+export function isClippedOutByAncestor(
   node: DesignNode,
   worldPoint: CanvasPoint2D,
   nodeById: ReadonlyMap<string, DesignNode>,

@@ -32,6 +32,7 @@ import {
   toggleAnchorPointTypeByRef,
   updateParametricPathNode,
 } from '../../../core/document/vector';
+import { doesMarqueeIntersectClippedNode } from '../clipIntersection';
 import {
   buildAutoLayoutReorderPreviewNodes,
   buildAutoLayoutScrubPreviewNodes,
@@ -998,7 +999,7 @@ function createSelectTool(id: CanvasToolId, exactLayer: boolean, uniformScale = 
               pointId: anchorRef.pointId,
               pointIndex: resolved.pointIndex,
             };
-            if (event.anchorHit.part === 'anchor' && (event.altKey || (event.detail ?? 0) >= 2)) {
+            if (event.anchorHit.part === 'anchor' && (event.detail ?? 0) >= 2) {
               const toggled =
                 toggleAnchorPointTypeByRef(pathNode, anchorRef) ??
                 (anchorRef.contourId === MAIN_CONTOUR_ID
@@ -1013,6 +1014,7 @@ function createSelectTool(id: CanvasToolId, exactLayer: boolean, uniformScale = 
                 preventDefault: true,
               };
             }
+            const altPendingToggle = event.anchorHit.part === 'anchor' && Boolean(event.altKey);
             return {
               selection: [pathNode.id],
               selectedAnchors: [anchorRef],
@@ -1025,6 +1027,9 @@ function createSelectTool(id: CanvasToolId, exactLayer: boolean, uniformScale = 
                 anchorRef,
                 part: event.anchorHit.part,
                 start: event.point,
+                ...(altPendingToggle
+                  ? { altPendingToggle: true, passedDeadzone: false, zoomAtStart: context.zoom }
+                  : {}),
               },
               capturePointer: true,
               preventDefault: true,
@@ -1459,6 +1464,15 @@ function createSelectTool(id: CanvasToolId, exactLayer: boolean, uniformScale = 
       if (session.kind === 'anchor-edit') {
         const inverseWorldMatrix = getNodeWorldToGeometryLocalMatrix(session.node, context);
         if (!inverseWorldMatrix) return { preventDefault: true };
+        let passedDeadzone = session.passedDeadzone ?? true;
+        if (session.altPendingToggle && !passedDeadzone) {
+          const zoom = Math.max(0.01, session.zoomAtStart ?? context.zoom ?? 1);
+          const screenDist = Math.hypot(event.point.x - session.start.x, event.point.y - session.start.y) * zoom;
+          if (screenDist < 4) {
+            return { preventDefault: true };
+          }
+          passedDeadzone = true;
+        }
         const localDelta = applyMatrixToVector(inverseWorldMatrix, {
           x: event.point.x - session.start.x,
           y: event.point.y - session.start.y,
@@ -1466,10 +1480,20 @@ function createSelectTool(id: CanvasToolId, exactLayer: boolean, uniformScale = 
         const localPointer = worldPointToNodeGeometryLocal(inverseWorldMatrix, session.node, event.point);
         const targetContourId = session.anchorRef?.contourId ?? MAIN_CONTOUR_ID;
         const targetPointId = session.anchorRef?.pointId;
+        const isAltHandleBreak = Boolean(session.altPendingToggle && passedDeadzone);
         const updatedNode = mapPathContour(session.node, targetContourId, (contour) =>
           contour.points.map((pt, index) => {
             const isTarget = targetPointId ? pt.id === targetPointId : index === session.pointIndex;
             if (!isTarget) return pt;
+            const localX = Math.round(localPointer.x * 100) / 100;
+            const localY = Math.round(localPointer.y * 100) / 100;
+            if (isAltHandleBreak) {
+              return {
+                ...pt,
+                pointType: 'corner' as const,
+                handleOut: { x: localX, y: localY },
+              };
+            }
             if (session.part === 'anchor') {
               return {
                 ...pt,
@@ -1479,8 +1503,6 @@ function createSelectTool(id: CanvasToolId, exactLayer: boolean, uniformScale = 
                 ...(pt.handleOut ? { handleOut: { x: Math.round((pt.handleOut.x + localDelta.x) * 100) / 100, y: Math.round((pt.handleOut.y + localDelta.y) * 100) / 100 } } : {}),
               };
             }
-            const localX = Math.round(localPointer.x * 100) / 100;
-            const localY = Math.round(localPointer.y * 100) / 100;
             if (session.part === 'handle-out') {
               const mirror = !event.altKey && pt.pointType !== 'corner';
               return {
@@ -1502,7 +1524,7 @@ function createSelectTool(id: CanvasToolId, exactLayer: boolean, uniformScale = 
         if (!updatedNode) return { preventDefault: true };
         const previewNode = normalizePathNode({ ...updatedNode, shapeMeta: undefined });
         return {
-          session: { ...session, previewNode },
+          session: { ...session, passedDeadzone, previewNode },
           previewNodes: [previewNode],
           preventDefault: true,
         };
@@ -2062,6 +2084,21 @@ function createSelectTool(id: CanvasToolId, exactLayer: boolean, uniformScale = 
         };
       }
       if (session.kind === 'anchor-edit') {
+        if (session.altPendingToggle && !session.passedDeadzone) {
+          const ref = session.anchorRef;
+          const toggled =
+            (ref ? toggleAnchorPointTypeByRef(session.node, ref) : null) ??
+            (!ref || ref.contourId === MAIN_CONTOUR_ID
+              ? toggleAnchorPointType(session.node, session.pointIndex)
+              : null);
+          return {
+            ...(toggled ? { commitNodes: [{ ...toggled, shapeMeta: undefined }] } : {}),
+            session: null,
+            previewNodes: null,
+            guides: [],
+            preventDefault: true,
+          };
+        }
         const changed = session.previewNode && nodesGeometryChanged([session.node], [session.previewNode]);
         return {
           ...(changed && session.previewNode ? { commitNodes: [session.previewNode] } : {}),
@@ -2081,16 +2118,20 @@ function createSelectTool(id: CanvasToolId, exactLayer: boolean, uniformScale = 
           return { selection, session: null, previewNodes: null, previewCreateNodes: null, guides: [], preventDefault: true };
         }
         const nodeById = context.staticNodeById ?? new Map(context.canvasNodes.map((node) => [node.id, node]));
+        const spatialIds = context.spatialIndex
+          ? new Set(
+              context.spatialIndex.queryRect({
+                minX: box.x,
+                minY: box.y,
+                maxX: box.x + box.width,
+                maxY: box.y + box.height,
+              }),
+            )
+          : null;
         const ids = context.selectableNodes
           .filter((node) => {
-            const bounds = getWorldBounds([node], nodeById);
-            return Boolean(
-              bounds &&
-              bounds.x <= box.x + box.width &&
-              bounds.x + bounds.width >= box.x &&
-              bounds.y <= box.y + box.height &&
-              bounds.y + bounds.height >= box.y,
-            );
+            if (spatialIds && !spatialIds.has(node.id)) return false;
+            return doesMarqueeIntersectClippedNode(box, node, nodeById);
           })
           .map((node) => node.id);
         let resolved: string[];

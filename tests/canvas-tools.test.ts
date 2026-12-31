@@ -155,6 +155,7 @@ describe('FOLIO Canvas Tool Engine · Wave 1', () => {
     const parent = {
       ...createFrameNode(200, 150, 400, 300),
       id: 'scaled-selection-parent',
+      clipContent: false,
       scaleX: 2,
       scaleY: 2,
       transformOrigin: 'top-left',

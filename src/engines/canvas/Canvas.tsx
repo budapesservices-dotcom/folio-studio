@@ -12,6 +12,7 @@ import {
 } from '../../core/tools/operationContract';
 import { buildCanvasPointerInput, computeEditorPasteboardInsets, toCanvasPoint } from './canvasHelpers';
 import { hitTestStack } from './hitTest';
+import { hitTestVectorHandles } from './vectorHandleHitTest';
 import { CanvasInteractiveOverlays, type HoveredAutoLayoutHandle } from './CanvasOverlays';
 import { CanvasSceneLayer } from './CanvasSceneLayer';
 import { getCanvasAnimationFrameScopeKey, subscribeCanvasAnimationFrame } from './animationFrameBridge';
@@ -772,6 +773,7 @@ export function Canvas({
     toolId === 'eraser' ||
     toolId === 'paint-bucket' ||
     (toolId === 'shape-builder' && Boolean(shapeBuilderHoverArrangement)) ||
+    (toolId === 'direct-selection' && selectedPathNodes.length > 0) ||
     (altHeld && Boolean(selectionBounds) && (toolId === 'select' || toolId === 'direct-selection'));
 
   useEffect(() => {
@@ -799,6 +801,13 @@ export function Canvas({
     [selectedAnchors, canvasNodes, legacyActiveAnchor],
   );
 
+  const hoveredAnchor = useMemo(() => {
+    if (toolId !== 'direct-selection' || !hoverPoint || toolSession || selectedPathNodes.length === 0) {
+      return null;
+    }
+    return hitTestVectorHandles(hoverPoint, selectedPathNodes, { zoom, nodeById });
+  }, [toolId, hoverPoint, toolSession, selectedPathNodes, zoom, nodeById]);
+
   const createToolContext = (): CanvasToolContext => ({
     document,
     canvasNodes,
@@ -824,6 +833,7 @@ export function Canvas({
     customPivot,
     selectedAnchors,
     activeAnchor,
+    hoveredAnchor,
   });
 
   const canEditInlineText = Boolean(onToolOperationBatch || onToolOperation || onInlineTextCommit);
@@ -1022,20 +1032,28 @@ export function Canvas({
     if (toolSessionRef.current?.kind === 'freehand') {
       return raw;
     }
+    const directSelectAnchorHit =
+      toolId === 'direct-selection' && selectedPathNodes.length > 0 && raw.resizeHandle === null && !raw.rotateHandle && !raw.smartHandleHit
+        ? hitTestVectorHandles(raw.point, selectedPathNodes, { zoom, nodeById })
+        : null;
+    const effectiveRaw =
+      toolId === 'direct-selection' && selectedPathNodes.length > 0
+        ? { ...raw, anchorHit: directSelectAnchorHit }
+        : raw;
     if (
-      raw.resizeHandle === null &&
-      !raw.rotateHandle &&
-      !raw.smartHandleHit &&
-      !raw.anchorHit
+      effectiveRaw.resizeHandle === null &&
+      !effectiveRaw.rotateHandle &&
+      !effectiveRaw.smartHandleHit &&
+      !effectiveRaw.anchorHit
     ) {
       const svgRect = event.currentTarget.getBoundingClientRect();
       const hasMeasuredViewport = svgRect.width > 1 && svgRect.height > 1;
       if (hasMeasuredViewport || gpuHybridActive) {
-        const shapeHitId = resolveShapeAwareHitNodeId(raw.point);
-        return { ...raw, targetNodeId: shapeHitId };
+        const shapeHitId = resolveShapeAwareHitNodeId(effectiveRaw.point);
+        return { ...effectiveRaw, targetNodeId: shapeHitId };
       }
     }
-    return raw;
+    return effectiveRaw;
   };
 
   const handleCanvasContextMenu = (event: JSX.TargetedMouseEvent<SVGSVGElement>) => {
@@ -1976,6 +1994,7 @@ export function Canvas({
             showVectorAnchors={showVectorAnchors}
             vectorAnchorsInteractive={vectorAnchorsInteractive}
             activeAnchor={activeAnchor}
+            hoveredAnchor={hoveredAnchor}
             previewCreateNodes={previewCreateNodes}
             isolatedPreviewNodes={isolatedPreviewNodes}
             canvasNodes={canvasNodes}
