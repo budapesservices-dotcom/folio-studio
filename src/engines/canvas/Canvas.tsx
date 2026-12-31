@@ -1,5 +1,6 @@
 import { resolveNodeEffectiveSvgTransform } from './transformUtils';
 import { computeTextVerticalOffset, wrapTextLines } from '../../core/document/typography';
+import { getInlineTextEditHeight, shouldCommitInlineTextOnEnter } from './inlineTextEditing';
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'preact/hooks';
 import { lazy, Suspense } from 'preact/compat';
 import type { JSX } from 'preact';
@@ -2047,8 +2048,9 @@ export function Canvas({
               textWrap: inlineEditNode.style.textWrap,
               textTransform: inlineEditNode.style.textTransform,
             });
+            const editHeight = getInlineTextEditHeight(inlineEditNode, inlineTextEdit.draft);
             const editVertOffset = computeTextVerticalOffset(
-              inlineEditNode.height,
+              editHeight,
               draftLines.length,
               inlineEditNode.style.fontSize,
               inlineEditNode.style.lineHeight,
@@ -2066,7 +2068,7 @@ export function Canvas({
               x={inlineEditNode.x}
               y={inlineEditNode.y}
               width={Math.max(24, inlineEditNode.width)}
-              height={Math.max(24, inlineEditNode.height)}
+              height={editHeight}
               style={{ overflow: 'visible' }}
             >
               <textarea
@@ -2103,7 +2105,7 @@ export function Canvas({
                   if (event.key === 'Escape') {
                     event.preventDefault();
                     setInlineTextEdit(null);
-                  } else if (event.key === 'Enter' && (event.metaKey || event.ctrlKey)) {
+                  } else if (shouldCommitInlineTextOnEnter(event)) {
                     event.preventDefault();
                     commitInlineText();
                   }
