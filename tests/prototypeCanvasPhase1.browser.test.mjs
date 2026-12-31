@@ -843,12 +843,30 @@ describe('Prototype Canvas Phase 1 render gate and state freeze (Chromium)', () 
         commandTimeoutMs: 30000,
       });
 
-      await waitFor(
-        browser,
-        'document.querySelector(".app-shell") && document.querySelector(".app-shell").getAttribute("aria-busy") === "false"',
-        'FOLIO App hydration',
-        45000,
-      );
+      // Attach the CDP event listeners before the real app navigation. Chromium's
+      // initial URL is loaded before the harness can subscribe to console/runtime
+      // errors; an isolated same-origin seed page makes the hydration path observable
+      // and prevents that first, unobserved boot from racing IndexedDB restoration.
+      await browser.navigateToSeedPage();
+      await browser.navigate(vite.url);
+
+      try {
+        await waitFor(
+          browser,
+          'document.querySelector(".app-shell") && document.querySelector(".app-shell").getAttribute("aria-busy") === "false"',
+          'FOLIO App hydration',
+          45000,
+        );
+      } catch (error) {
+        const diagnostics = await browser.diagnostics().catch((diagnosticError) => ({
+          diagnosticsError: String(diagnosticError),
+          consoleErrors: browser.consoleErrors?.slice(-30) ?? [],
+          pageErrors: browser.pageErrors?.slice(-30) ?? [],
+        }));
+        throw new Error(
+          String(error) + '\\nFOLIO App hydration diagnostics: ' + JSON.stringify(diagnostics),
+        );
+      }
 
       const initial = await browser.evaluate(
         '({toggle:!!document.querySelector("[data-testid=prototype-canvas-toggle]"),' +
