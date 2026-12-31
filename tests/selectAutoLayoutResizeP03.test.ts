@@ -372,11 +372,10 @@ describe('P0.3 Auto Layout Resize Solver', () => {
 
     expect(css).toContain('width: 280px;');
     expect(css).toContain('height: 140px;');
-    // Explicit alignment metadata remains authored; fixed dimensions make stretch inert.
-    expect(css.some((d) => d.includes('align-self: stretch'))).toBe(true);
+    expect(css.some((d) => d.includes('align-self: stretch'))).toBe(false);
     expect(css.some((d) => d.includes('align-self: flex-start'))).toBe(false);
     expect(css.some((d) => d.startsWith('flex: '))).toBe(false);
-    expect(finalChild.layoutChild?.alignSelf).toBe('stretch');
+    expect(finalChild.layoutChild?.alignSelf).toBeUndefined();
   });
 
   it('(g) native solver: explicit fixed wins over stretch in both Flex and Grid containers', () => {
@@ -404,7 +403,7 @@ describe('P0.3 Auto Layout Resize Solver', () => {
       y: 0,
       width: 100,
       height: 70,
-      layoutChild: { widthMode: 'fixed', heightMode: 'fixed' },
+      layoutChild: { widthMode: 'fixed', heightMode: 'fixed', alignSelf: 'stretch' },
     };
 
     const solvedFlex = computeAutoLayoutNodes([flexParent, flexFixedChild]);
@@ -445,7 +444,7 @@ describe('P0.3 Auto Layout Resize Solver', () => {
       y: 0,
       width: 150,
       height: 60,
-      layoutChild: { widthMode: 'fixed', heightMode: 'fixed' },
+      layoutChild: { widthMode: 'fixed', heightMode: 'fixed', alignSelf: 'stretch' },
     };
 
     const solvedGrid = computeAutoLayoutNodes([gridParent, gridTallSibling, gridFixedChild]);
@@ -459,7 +458,7 @@ describe('P0.3 Auto Layout Resize Solver', () => {
       y: 0,
       width: 100,
       height: 60,
-      layoutChild: { widthMode: 'fixed', heightMode: 'fixed', gridRowSpan: 2 },
+      layoutChild: { widthMode: 'fixed', heightMode: 'fixed', gridRowSpan: 2, alignSelf: 'stretch' },
     };
     const gridSpanTallSibling: RectNode = {
       ...createRectNode(),
