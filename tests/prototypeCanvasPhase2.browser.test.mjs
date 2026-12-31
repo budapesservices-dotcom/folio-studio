@@ -31,9 +31,9 @@ async function startViteApp() {
       for (const path of paths) {
         await server.warmupRequest(path);
       }
-        await server.waitForRequestsIdle();
-      },
-      close: () => server.close(),
+      await server.waitForRequestsIdle();
+    },
+    close: () => server.close(),
     };
 }
 
