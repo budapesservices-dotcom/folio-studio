@@ -732,6 +732,8 @@ export interface HitTestStackOptions {
   readonly includeGroups?: boolean;
   readonly includeLocked?: boolean;
   readonly layerStates?: ReadonlyMap<string, EffectiveLayerState>;
+  readonly candidateIds?: ReadonlySet<string> | null;
+  readonly nodeById?: ReadonlyMap<string, DesignNode> | null;
 }
 
 /**
@@ -748,12 +750,16 @@ export function hitTestStack(
   const includeGroups = options.includeGroups ?? false;
   const includeLocked = options.includeLocked ?? false;
   const layerStates = options.layerStates;
+  const candidateIds = options.candidateIds ?? null;
 
-  const { topToBottom, nodeById } = getPaintOrderEntry(nodes);
+  const entry = getPaintOrderEntry(nodes);
+  const topToBottom = entry.topToBottom;
+  const nodeById = options.nodeById ?? entry.nodeById;
   const hits: DesignNode[] = [];
 
   for (let i = 0; i < topToBottom.length; i += 1) {
     const node = topToBottom[i];
+    if (candidateIds && !candidateIds.has(node.id)) continue;
     if (!includeGroups && node.type === 'group') continue;
     if (layerStates) {
       const state = layerStates.get(node.id);

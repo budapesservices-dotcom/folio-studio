@@ -11,7 +11,7 @@ import {
   type ToolOperation,
 } from '../../core/tools/operationContract';
 import { buildCanvasPointerInput, computeEditorPasteboardInsets, toCanvasPoint } from './canvasHelpers';
-import { hitTestNodesAtPoint } from './hitTest';
+import { hitTestStack } from './hitTest';
 import { CanvasInteractiveOverlays, type HoveredAutoLayoutHandle } from './CanvasOverlays';
 import { CanvasSceneLayer } from './CanvasSceneLayer';
 import { getCanvasAnimationFrameScopeKey, subscribeCanvasAnimationFrame } from './animationFrameBridge';
@@ -596,7 +596,6 @@ export function Canvas({
     visibleRenderNodes,
     selectableNodes,
     spatialIndex,
-    renderOrderById,
     sceneCanvasNodes,
     sceneNodeById,
     sceneClipMaskMap,
@@ -881,12 +880,13 @@ export function Canvas({
     const spatialHits = spatialIndex.queryPoint(point.x, point.y, Math.max(8, tol * 2));
     if (spatialHits.length === 0) return null;
     const candidateIds = new Set(spatialHits);
-    return hitTestNodesAtPoint(visibleRenderNodes, point, layerStates, {
+    const hits = hitTestStack(point, visibleRenderNodes, {
       strokeTolerance: tol,
+      layerStates,
       candidateIds,
       nodeById,
-      renderOrderById,
     });
+    return hits[0]?.id ?? null;
   };
 
   const createPointerInput = (event: JSX.TargetedPointerEvent<SVGSVGElement>): CanvasToolPointerInput => {
