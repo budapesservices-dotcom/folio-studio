@@ -339,11 +339,17 @@ export function PrototypeFloatingStateDock({
           aria-expanded={false}
           aria-label={'Expand Prototype State Dock. Active state ' + (activeState?.name ?? 'None') + ', ' + states.length + ' states'}
           onPointerDown={(event) => {
-            // Keep the source Canvas from interpreting the Dock gesture, but
-            // leave the button mounted until the browser dispatches its click.
+            // Keep the source Canvas from interpreting the Dock gesture. The
+            // Dock must remain mounted until the complete pointer gesture ends.
             event.stopPropagation();
           }}
+          onPointerUp={(event) => {
+            event.stopPropagation();
+            onExpandedChange(true);
+          }}
           onClick={(event) => {
+            // Click also supports keyboard activation; pointer users have
+            // already expanded on pointerup, before the synthesized click.
             event.stopPropagation();
             onExpandedChange(true);
           }}

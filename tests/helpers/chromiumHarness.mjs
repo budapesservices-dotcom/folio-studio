@@ -456,7 +456,7 @@ async function launchChromiumAttempt(targetUrl, options, attemptNumber) {
             'if (!hit || !(hit === element || element.contains(hit))) { const describe = (node) => { if (!(node instanceof Element)) return null; const s = getComputedStyle(node); const r = node.getBoundingClientRect(); return { tag: node.tagName, id: node.id, className: typeof node.className === "string" ? node.className : node.className?.baseVal ?? "", testId: node.getAttribute("data-testid"), windowId: node.getAttribute("data-window-id"), rect: r.toJSON(), position: s.position, zIndex: s.zIndex, pointerEvents: s.pointerEvents, overflow: s.overflow, transform: s.transform, opacity: s.opacity, isolation: s.isolation }; }; const stack = document.elementsFromPoint(p.x, p.y).slice(0, 10).map(describe); const ancestors = []; for (let node = element; node && ancestors.length < 12; node = node.parentElement) ancestors.push(describe(node)); throw new Error("Position-preserving click target is occluded: " + JSON.stringify({ point: p, target: describe(element), hitStack: stack, targetAncestors: ancestors })); } ' +
             'return p; })()',
         );
-      } else if (clickOptions.waitForStableClick) {
+      } else if (clickOptions.waitForStableClick || options.waitForStableClick) {
         const waitForClickPoint = (targetSelector) =>
           new Promise((resolve, reject) => {
             const element = document.querySelector(targetSelector);
