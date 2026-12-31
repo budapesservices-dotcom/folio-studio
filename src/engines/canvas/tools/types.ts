@@ -145,6 +145,9 @@ export interface AnchorEditSession {
   start: { x: number; y: number };
   previewNode?: PathNode;
   symmetricConvert?: boolean;
+  altPendingToggle?: boolean;
+  passedDeadzone?: boolean;
+  zoomAtStart?: number;
 }
 
 export interface MarqueeSelectionSession {
@@ -290,6 +293,7 @@ export interface CanvasToolContext {
   customPivot?: { x: number; y: number } | null;
   selectedAnchors?: readonly import('../../../core/document/types').AnchorRef[];
   activeAnchor?: { nodeId: string; pointIndex: number; contourId?: string; pointId?: string } | null;
+  hoveredAnchor?: VectorAnchorHit | null;
 }
 
 export type CanvasToolOverlay =

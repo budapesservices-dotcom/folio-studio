@@ -15,6 +15,8 @@ import {
   type PlanarFace,
 } from '../../core/document/vector';
 import { MaskedNodeArtwork, NodeShape, type PrimitiveNode } from './artwork';
+import { applyMatrixToPoint, computeNodeWorldMatrix } from '../../core/transform';
+import { isPointClippedOutByAncestors } from './clipIntersection';
 import { resolveNodeEffectiveSvgTransform } from './transformUtils';
 import {
   computeAutoLayoutHandles,
@@ -258,6 +260,7 @@ export function VectorAnchorOverlay({
   interactive,
   activeSession,
   activeAnchor,
+  hoveredAnchor,
   invZoom,
 }: {
   nodes: PathNode[];
@@ -266,6 +269,7 @@ export function VectorAnchorOverlay({
   interactive: boolean;
   activeSession: CanvasToolSession | null;
   activeAnchor: { nodeId: string; pointIndex: number; contourId?: string; pointId?: string } | null;
+  hoveredAnchor?: { nodeId: string; pointIndex: number; contourId?: string; pointId?: string; part: 'anchor' | 'handle-in' | 'handle-out' } | null;
   invZoom: number;
 }) {
   if (nodes.length === 0) return null;
@@ -292,6 +296,19 @@ export function VectorAnchorOverlay({
         );
         const d = serializePathPointsToSvgD(node.points, node.closed, node.subpaths);
         const contours = getPathContours(node);
+        const worldM = nodeById ? computeNodeWorldMatrix(node, nodeById) : null;
+        const checkClipped = (lx: number, ly: number): boolean => {
+          if (!nodeById || !worldM || !node.parentId) return false;
+          const wp = applyMatrixToPoint(worldM, { x: node.x + lx, y: node.y + ly });
+          return isPointClippedOutByAncestors(wp, node, nodeById);
+        };
+        const isPartHovered = (contourId: string, pointId: string, index: number, part: 'anchor' | 'handle-in' | 'handle-out'): boolean => {
+          if (!hoveredAnchor || hoveredAnchor.nodeId !== node.id || hoveredAnchor.part !== part) return false;
+          if (hoveredAnchor.contourId && hoveredAnchor.pointId) {
+            return hoveredAnchor.contourId === contourId && hoveredAnchor.pointId === pointId;
+          }
+          return hoveredAnchor.pointIndex === index;
+        };
         return (
           <g key={`vec-${node.id}`} transform={transform}>
             <g transform={`translate(${node.x} ${node.y})`}>
@@ -304,22 +321,34 @@ export function VectorAnchorOverlay({
                       ? focusedAnchor.contourId === contour.contourId && focusedAnchor.pointId === pt.id
                       : contour.contourIndex === 0 && focusedAnchor.pointIndex === index);
                   const isSmooth = pt.pointType === 'smooth' || pt.pointType === 'symmetric';
+                  const anchorClipped = checkClipped(pt.x, pt.y);
+                  const anchorHovered = isPartHovered(contour.contourId, pt.id, index, 'anchor');
+                  const handleInClipped = pt.handleIn ? checkClipped(pt.handleIn.x, pt.handleIn.y) : false;
+                  const handleInHovered = pt.handleIn ? isPartHovered(contour.contourId, pt.id, index, 'handle-in') : false;
+                  const handleOutClipped = pt.handleOut ? checkClipped(pt.handleOut.x, pt.handleOut.y) : false;
+                  const handleOutHovered = pt.handleOut ? isPartHovered(contour.contourId, pt.id, index, 'handle-out') : false;
                   return (
                     <g key={`${contour.contourId}:${pt.id}`}>
                       {pt.handleIn && (
                         <>
                           <line
-                            class="canvas-bezier-tangent"
+                            class={'canvas-bezier-tangent' + (handleInClipped ? ' is-clipped' : '')}
                             x1={pt.x}
                             y1={pt.y}
                             x2={pt.handleIn.x}
                             y2={pt.handleIn.y}
+                            opacity={handleInClipped ? 0.45 : undefined}
                           />
                           <circle
-                            class="canvas-bezier-handle"
+                            class={
+                              'canvas-bezier-handle' +
+                              (handleInClipped ? ' is-clipped' : '') +
+                              (handleInHovered ? ' is-hovered' : '')
+                            }
                             cx={pt.handleIn.x}
                             cy={pt.handleIn.y}
                             r={handleR}
+                            opacity={handleInClipped ? 0.45 : undefined}
                             data-anchor-node-id={interactive ? node.id : undefined}
                             data-anchor-contour-id={interactive ? contour.contourId : undefined}
                             data-anchor-point-id={interactive ? pt.id : undefined}
@@ -332,17 +361,23 @@ export function VectorAnchorOverlay({
                       {pt.handleOut && (
                         <>
                           <line
-                            class="canvas-bezier-tangent"
+                            class={'canvas-bezier-tangent' + (handleOutClipped ? ' is-clipped' : '')}
                             x1={pt.x}
                             y1={pt.y}
                             x2={pt.handleOut.x}
                             y2={pt.handleOut.y}
+                            opacity={handleOutClipped ? 0.45 : undefined}
                           />
                           <circle
-                            class="canvas-bezier-handle"
+                            class={
+                              'canvas-bezier-handle' +
+                              (handleOutClipped ? ' is-clipped' : '') +
+                              (handleOutHovered ? ' is-hovered' : '')
+                            }
                             cx={pt.handleOut.x}
                             cy={pt.handleOut.y}
                             r={handleR}
+                            opacity={handleOutClipped ? 0.45 : undefined}
                             data-anchor-node-id={interactive ? node.id : undefined}
                             data-anchor-contour-id={interactive ? contour.contourId : undefined}
                             data-anchor-point-id={interactive ? pt.id : undefined}
@@ -354,10 +389,16 @@ export function VectorAnchorOverlay({
                       )}
                       {isSmooth ? (
                         <circle
-                          class={'canvas-vector-anchor is-smooth' + (isActive ? ' is-active' : '')}
+                          class={
+                            'canvas-vector-anchor is-smooth' +
+                            (isActive ? ' is-active' : '') +
+                            (anchorClipped ? ' is-clipped' : '') +
+                            (anchorHovered ? ' is-hovered' : '')
+                          }
                           cx={pt.x}
                           cy={pt.y}
                           r={smoothR}
+                          opacity={anchorClipped ? 0.45 : undefined}
                           data-anchor-node-id={interactive ? node.id : undefined}
                           data-anchor-contour-id={interactive ? contour.contourId : undefined}
                           data-anchor-point-id={interactive ? pt.id : undefined}
@@ -367,12 +408,18 @@ export function VectorAnchorOverlay({
                         />
                       ) : (
                         <rect
-                          class={'canvas-vector-anchor' + (isActive ? ' is-active' : '')}
+                          class={
+                            'canvas-vector-anchor' +
+                            (isActive ? ' is-active' : '') +
+                            (anchorClipped ? ' is-clipped' : '') +
+                            (anchorHovered ? ' is-hovered' : '')
+                          }
                           x={pt.x - cornerSize / 2}
                           y={pt.y - cornerSize / 2}
                           width={cornerSize}
                           height={cornerSize}
                           rx={1.5 * invZoom}
+                          opacity={anchorClipped ? 0.45 : undefined}
                           data-anchor-node-id={interactive ? node.id : undefined}
                           data-anchor-contour-id={interactive ? contour.contourId : undefined}
                           data-anchor-point-id={interactive ? pt.id : undefined}
@@ -452,6 +499,7 @@ export interface CanvasInteractiveOverlaysProps {
   readonly showVectorAnchors: boolean;
   readonly vectorAnchorsInteractive: boolean;
   readonly activeAnchor: { nodeId: string; pointIndex: number; contourId?: string; pointId?: string } | null;
+  readonly hoveredAnchor?: { nodeId: string; pointIndex: number; contourId?: string; pointId?: string; part: 'anchor' | 'handle-in' | 'handle-out' } | null;
   readonly previewCreateNodes: DesignNode[] | null;
   readonly isolatedPreviewNodes?: readonly DesignNode[] | null;
   readonly canvasNodes: DesignNode[];
@@ -505,6 +553,7 @@ export function CanvasInteractiveOverlays({
   showVectorAnchors,
   vectorAnchorsInteractive,
   activeAnchor,
+  hoveredAnchor,
   previewCreateNodes,
   isolatedPreviewNodes,
   canvasNodes,
@@ -1343,6 +1392,7 @@ export function CanvasInteractiveOverlays({
           interactive={vectorAnchorsInteractive}
           activeSession={toolSession}
           activeAnchor={activeAnchor}
+          hoveredAnchor={hoveredAnchor}
           invZoom={invZoom}
         />
       )}
