@@ -3,7 +3,6 @@ import { createFrameNode, createRectNode } from '../src/core/document/factory';
 import { getEffectiveLayerStates } from '../src/core/document/layers';
 import type { DesignNode, FrameNode, RectNode } from '../src/core/document/types';
 import { getAuthoritativePaintOrder, hitTestStack } from '../src/engines/canvas/hitTest';
-import { orderOverlayRenderNodes } from '../src/engines/canvas/overlayLayer';
 
 function makeRect(overrides: Partial<RectNode> & { id: string }): RectNode {
   const base = createRectNode();
@@ -69,14 +68,10 @@ describe('P0.4 Unified Authoritative Paint-Order & Hit-Test', () => {
     });
 
     const nodes: DesignNode[] = [parent, highZChild, normalChild, hiddenParent, hiddenChild];
-    const nodeById = new Map(nodes.map((n) => [n.id, n]));
-
     const authoritative = getAuthoritativePaintOrder(nodes);
-    const overlayOrdered = orderOverlayRenderNodes(authoritative, nodeById);
 
     // normalChild (zIndex 0) renders before highZChild (zIndex 10); hidden subtree is pruned
     expect(authoritative.map((n) => n.id)).toEqual(['parent', 'child-normal', 'child-high-z']);
-    expect(overlayOrdered.map((n) => n.id)).toEqual(authoritative.map((n) => n.id));
   });
 
   it('returns topmost-first hitTestStack consistent with render order under overlap, zIndex, visible: false, clipContent, and candidateIds', () => {
@@ -143,5 +138,45 @@ describe('P0.4 Unified Authoritative Paint-Order & Hit-Test', () => {
       candidateIds: new Set(['clipped-high-z', 'behind-outside']),
     });
     expect(outsideHits.map((n) => n.id)).toEqual(['behind-outside']);
+  });
+
+  it('uses the same overlay-last order for rendering and topmost hit resolution', () => {
+    const regularTopZ = makeRect({
+      id: 'regular-top-z',
+      x: 20,
+      y: 20,
+      width: 120,
+      height: 120,
+      layoutChild: { zIndex: 999 },
+    });
+    const overlayRoot = makeFrame({
+      id: 'overlay-root',
+      x: 20,
+      y: 20,
+      width: 120,
+      height: 120,
+      overlay: true,
+    });
+    const overlayChild = makeRect({
+      id: 'overlay-child',
+      parentId: overlayRoot.id,
+      x: 20,
+      y: 20,
+      width: 120,
+      height: 120,
+    });
+    const nodes: DesignNode[] = [regularTopZ, overlayRoot, overlayChild];
+    const renderOrder = getAuthoritativePaintOrder(nodes);
+    const hitStack = hitTestStack({ x: 60, y: 60 }, nodes, {
+      layerStates: getEffectiveLayerStates(nodes),
+      nodeById: new Map(nodes.map((node) => [node.id, node])),
+    });
+
+    expect(renderOrder.map((node) => node.id)).toEqual([
+      'regular-top-z',
+      'overlay-root',
+      'overlay-child',
+    ]);
+    expect(hitStack[0]?.id).toBe('overlay-child');
   });
 });
