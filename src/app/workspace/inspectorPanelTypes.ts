@@ -28,6 +28,7 @@ import type {
 } from './quickInteractions';
 import type { StudioContextMenuEntry } from './StudioContextMenu';
 import type { PrototypeNodeOverride } from '../../engines/prototype/overrideResolution';
+import type { StockMediaSearchItem } from '../../core/document/stockMedia';
 import type {
   BoneInspectorSectionProps,
   InstanceRigPreviewSectionProps,
@@ -111,6 +112,7 @@ export interface InspectorPanelProps {
     file: File,
     kind: 'image' | 'video',
   ) => Promise<{ asset: AssetReference | null; error?: string }>;
+  onImportStockMedia?: (item: StockMediaSearchItem, workerUrl: string) => Promise<{ asset: AssetReference | null; error?: string }>;
   onSelectNode?: (nodeId: string) => void;
   onImportFontFiles?: (files: readonly File[]) => void;
   onDuplicateSelection: () => void;

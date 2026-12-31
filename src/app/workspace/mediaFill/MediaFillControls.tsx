@@ -16,6 +16,7 @@ import {
   ProjectAssetPicker,
   type UploadMediaAssetResult,
 } from './ProjectAssetPicker';
+import type { StockMediaSearchItem } from '../../../core/document/stockMedia';
 
 export interface MediaFillControlsProps {
   paint: MediaFillPaint;
@@ -23,6 +24,7 @@ export interface MediaFillControlsProps {
   onChange: (nextPaint: MediaFillPaint, commit?: boolean) => void;
   onCommitEdit: () => void;
   onUploadMediaAsset?: (file: File, kind: 'image' | 'video') => Promise<UploadMediaAssetResult>;
+  onImportStockMedia?: (item: StockMediaSearchItem, workerUrl: string) => Promise<UploadMediaAssetResult>;
 }
 
 const FOCAL_GRID: readonly { x: number; y: number; label: string }[] = [
@@ -43,6 +45,7 @@ export function MediaFillControls({
   onChange,
   onCommitEdit,
   onUploadMediaAsset,
+  onImportStockMedia,
 }: MediaFillControlsProps) {
   const [pickerOpen, setPickerOpen] = useState(false);
   const [urlDraft, setUrlDraft] = useState<string | null>(null);
@@ -223,6 +226,7 @@ export function MediaFillControls({
           selectedAssetId={paint.assetId}
           onSelectAsset={handleSelectAsset}
           onUploadMediaAsset={onUploadMediaAsset}
+          onImportStockMedia={onImportStockMedia}
           onClose={() => setPickerOpen(false)}
         />
       )}

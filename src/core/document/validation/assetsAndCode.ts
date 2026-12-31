@@ -1,4 +1,4 @@
-import type { CodeModuleRecord } from '../types';
+import type { AssetProvenance, CodeModuleRecord } from '../types';
 import { isFiniteNumber, isRecord, isString } from './primitives';
 
 const SHA256_HEX_PATTERN = /^[a-f0-9]{64}$/i;
@@ -193,6 +193,43 @@ function isSafeAssetSource(source: string, kind: string, declaredMimeType: strin
   return true;
 }
 
+
+const ASSET_PROVENANCE_PROVIDERS = new Set([
+  'pexels',
+  'unsplash',
+  'pixabay',
+  'wikimedia-commons',
+]);
+
+function isHttpsUrl(value: unknown): value is string {
+  if (!isString(value) || value.length > 2048 || !/^https:\/\//i.test(value)) return false;
+  try {
+    const parsed = new URL(value);
+    return parsed.protocol === 'https:' && Boolean(parsed.hostname) && !parsed.username && !parsed.password;
+  } catch {
+    return false;
+  }
+}
+
+export function isAssetProvenance(value: unknown): value is AssetProvenance {
+  if (!isRecord(value)) return false;
+  return (
+    isString(value.provider) && ASSET_PROVENANCE_PROVIDERS.has(value.provider) &&
+    isString(value.providerAssetId) && value.providerAssetId.length > 0 && value.providerAssetId.length <= 256 &&
+    isHttpsUrl(value.sourceUrl) &&
+    isHttpsUrl(value.assetPageUrl) &&
+    (value.creatorName === undefined || (isString(value.creatorName) && value.creatorName.length <= 512)) &&
+    (value.creatorUrl === undefined || isHttpsUrl(value.creatorUrl)) &&
+    isString(value.licenseName) && value.licenseName.trim().length > 0 && value.licenseName.length <= 256 &&
+    isHttpsUrl(value.licenseUrl) &&
+    (value.licenseVersion === undefined || (isString(value.licenseVersion) && value.licenseVersion.length <= 80)) &&
+    isString(value.attributionText) && value.attributionText.trim().length > 0 && value.attributionText.length <= 1024 &&
+    typeof value.attributionRequired === 'boolean' &&
+    (value.apiGuidelinesUrl === undefined || isHttpsUrl(value.apiGuidelinesUrl)) &&
+    isString(value.retrievedAt) && value.retrievedAt.length <= 64 && !Number.isNaN(Date.parse(value.retrievedAt))
+  );
+}
+
 export function isAssetReference(value: unknown): boolean {
   if (!isRecord(value)) return false;
   const kind = String(value.kind);
@@ -207,7 +244,8 @@ export function isAssetReference(value: unknown): boolean {
     (value.byteLength === undefined || (isFiniteNumber(value.byteLength) && value.byteLength >= 0)) &&
     (value.width === undefined || (isFiniteNumber(value.width) && value.width > 0)) &&
     (value.height === undefined || (isFiniteNumber(value.height) && value.height > 0)) &&
-    (value.durationSec === undefined || (isFiniteNumber(value.durationSec) && value.durationSec >= 0))
+    (value.durationSec === undefined || (isFiniteNumber(value.durationSec) && value.durationSec >= 0)) &&
+    (value.provenance === undefined || isAssetProvenance(value.provenance))
   );
 }
 

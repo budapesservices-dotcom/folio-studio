@@ -486,6 +486,35 @@ describe('Free Static Deploy-Ready Export Bundles (Cloudflare Pages, Netlify, Gi
     expect(readme).toContain('GitHub Pages');
   });
 
+
+  it('includes media provenance, human-readable credits, and in-page license links in the deploy ZIP', async () => {
+    const project = buildMultiAppProjectWithAssets();
+    project.assets[1] = {
+      ...project.assets[1],
+      provenance: {
+        provider: 'pexels',
+        providerAssetId: 'pexels-stock-99',
+        sourceUrl: 'https://images.pexels.com/photos/99/hero.jpeg',
+        assetPageUrl: 'https://www.pexels.com/photo/99/',
+        creatorName: 'FOLIO Test Creator',
+        licenseName: 'Pexels License',
+        licenseUrl: 'https://www.pexels.com/license/',
+        attributionText: 'Photo by FOLIO Test Creator on Pexels',
+        attributionRequired: false,
+        apiGuidelinesUrl: 'https://www.pexels.com/api/documentation/',
+        retrievedAt: '2026-12-30T00:00:00.000Z',
+      },
+    };
+    const bundle = await buildCompiledProjectBundle(project, { target: 'html-css' });
+    const parsed = parseZipArchive(bundle.zipBytes);
+    const byPath = new Map(parsed.map((entry) => [entry.path, new TextDecoder().decode(entry.data)]));
+
+    expect(JSON.parse(byPath.get('licenses/asset-licenses.json') ?? '{}').records[0].provenance.licenseName).toBe('Pexels License');
+    expect(byPath.get('CREDITS.md')).toContain('FOLIO Test Creator');
+    expect(byPath.get('licenses/credits.html')).toContain('Pexels License');
+    expect(byPath.get('pages/pricing.html')).toContain('../licenses/credits.html');
+  });
+
   it('builds a complete zero-cost deploy-ready HTML5 ZIP with multi-app route rewrites and asset optimization', async () => {
     const project = buildMultiAppProjectWithAssets();
     const bundle = await buildCompiledProjectBundle(project, { target: 'html-css' });

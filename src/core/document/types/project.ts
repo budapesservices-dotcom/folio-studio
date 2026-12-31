@@ -34,6 +34,28 @@ export interface FolioPage {
   document: FolioDocument;
 }
 
+export type AssetProvenanceProvider = 'pexels' | 'unsplash' | 'pixabay' | 'wikimedia-commons';
+
+/**
+ * Immutable-at-import snapshot of the origin and reuse terms for third-party media.
+ * This is provenance evidence, not a warranty that the asset has no other rights restrictions.
+ */
+export interface AssetProvenance {
+  provider: AssetProvenanceProvider;
+  providerAssetId: string;
+  sourceUrl: string;
+  assetPageUrl: string;
+  creatorName?: string;
+  creatorUrl?: string;
+  licenseName: string;
+  licenseUrl: string;
+  licenseVersion?: string;
+  attributionText: string;
+  attributionRequired: boolean;
+  apiGuidelinesUrl?: string;
+  retrievedAt: string;
+}
+
 export interface AssetReference {
   id: string;
   name: string;
@@ -50,6 +72,8 @@ export interface AssetReference {
   height?: number;
   /** Optional playback duration in seconds for video assets. */
   durationSec?: number;
+  /** Import-time creator, source, and license snapshot for third-party media. */
+  provenance?: AssetProvenance;
 }
 
 /** Legacy single-document project accepted only at migration boundaries. */
