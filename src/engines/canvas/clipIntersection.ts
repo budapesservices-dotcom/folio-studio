@@ -1,6 +1,6 @@
 import { doesNodeClipChildren } from '../../core/document/layers';
 import type { DesignNode, PathNode } from '../../core/document/types';
-import { sampleSubpathToPolygon } from '../../core/document/vector';
+import { getPathContours, isPointInCompoundPathFill, sampleSubpathToPolygon } from '../../core/document/vector';
 import {
   applyMatrixToPoint,
   computeNodeWorldMatrix,
@@ -99,70 +99,106 @@ function pointInPolygonRay(pt: CanvasPoint2D, poly: readonly CanvasPoint2D[]): b
   return inside;
 }
 
-function segmentsIntersect(
+function isPointInConvexPolygon(point: CanvasPoint2D, polygon: readonly CanvasPoint2D[]): boolean {
+  if (polygon.length < 3) return false;
+  let orientation = 0;
+  for (let i = 0; i < polygon.length; i += 1) {
+    const a = polygon[i];
+    const b = polygon[(i + 1) % polygon.length];
+    const cross = (b.x - a.x) * (point.y - a.y) - (b.y - a.y) * (point.x - a.x);
+    if (Math.abs(cross) <= 1e-8) continue;
+    const sign = Math.sign(cross);
+    if (orientation !== 0 && sign !== orientation) return false;
+    orientation = sign;
+  }
+  return true;
+}
+
+function segmentIntersectionPoint(
   a: CanvasPoint2D,
   b: CanvasPoint2D,
   c: CanvasPoint2D,
   d: CanvasPoint2D,
-): boolean {
-  const cross = (o: CanvasPoint2D, p: CanvasPoint2D, q: CanvasPoint2D) =>
-    (p.x - o.x) * (q.y - o.y) - (p.y - o.y) * (q.x - o.x);
-  const d1 = cross(a, b, c);
-  const d2 = cross(a, b, d);
-  const d3 = cross(c, d, a);
-  const d4 = cross(c, d, b);
-  if (((d1 > 0 && d2 < 0) || (d1 < 0 && d2 > 0)) && ((d3 > 0 && d4 < 0) || (d3 < 0 && d4 > 0))) {
-    return true;
-  }
-  return false;
-}
-
-/** Exact convex-polygon vs unit-disk intersection in normalized ellipse space. */
-function doesPolygonIntersectEllipse(
-  localPoly: readonly CanvasPoint2D[],
-  width: number,
-  height: number,
-): boolean {
-  const rx = width * 0.5;
-  const ry = height * 0.5;
-  if (rx <= 0 || ry <= 0 || localPoly.length === 0) return false;
-  const norm = localPoly.map((p) => ({ x: (p.x - rx) / rx, y: (p.y - ry) / ry }));
-  if (pointInPolygonRay({ x: 0, y: 0 }, norm)) return true;
-  for (let i = 0; i < norm.length; i += 1) {
-    const a = norm[i];
-    const b = norm[(i + 1) % norm.length];
-    const vx = b.x - a.x;
-    const vy = b.y - a.y;
-    const lenSq = vx * vx + vy * vy;
-    const t = lenSq <= 1e-12 ? 0 : Math.max(0, Math.min(1, -(a.x * vx + a.y * vy) / lenSq));
-    const cx = a.x + t * vx;
-    const cy = a.y + t * vy;
-    if (cx * cx + cy * cy <= 1 + 1e-9) return true;
-  }
-  return false;
+): CanvasPoint2D | null {
+  const rx = b.x - a.x;
+  const ry = b.y - a.y;
+  const sx = d.x - c.x;
+  const sy = d.y - c.y;
+  const denominator = rx * sy - ry * sx;
+  if (Math.abs(denominator) < 1e-12) return null;
+  const qpx = c.x - a.x;
+  const qpy = c.y - a.y;
+  const t = (qpx * sy - qpy * sx) / denominator;
+  const u = (qpx * ry - qpy * rx) / denominator;
+  if (t < -1e-9 || t > 1 + 1e-9 || u < -1e-9 || u > 1 + 1e-9) return null;
+  return { x: a.x + t * rx, y: a.y + t * ry };
 }
 
 function doesPolygonIntersectPathClip(
   localPoly: readonly CanvasPoint2D[],
   clipPath: PathNode,
 ): boolean {
-  const clipPoly = sampleSubpathToPolygon(clipPath.points, clipPath.closed, 12);
-  if (clipPoly.length < 3 || localPoly.length === 0) return false;
-  for (const p of localPoly) {
-    if (pointInPolygonRay(p, clipPoly)) return true;
-  }
-  for (const p of clipPoly) {
-    if (pointInPolygonRay(p, localPoly)) return true;
-  }
-  for (let i = 0; i < localPoly.length; i += 1) {
-    const a = localPoly[i];
-    const b = localPoly[(i + 1) % localPoly.length];
-    for (let j = 0; j < clipPoly.length; j += 1) {
-      const c = clipPoly[j];
-      const d = clipPoly[(j + 1) % clipPoly.length];
-      if (segmentsIntersect(a, b, c, d)) return true;
+  if (localPoly.length < 3) return false;
+
+  // Flatten every contour once so holes and nested islands follow the clip's SVG fill rule.
+  const contours = getPathContours(clipPath)
+    .filter((contour) => contour.closed && contour.points.length >= 3)
+    .map((contour) => ({
+      closed: true,
+      points: sampleSubpathToPolygon(contour.points, true, 16),
+    }))
+    .filter((contour) => contour.points.length >= 3);
+  if (contours.length === 0) return false;
+
+  const fillRule = clipPath.style.fillRule ?? 'nonzero';
+  const isFilled = (point: CanvasPoint2D) =>
+    isPointInCompoundPathFill(contours, point.x, point.y, fillRule);
+
+  // A marquee wholly contained in a filled region is the common fast path.
+  if (localPoly.some(isFilled)) return true;
+
+  // Test small witnesses on both sides of a contour edge. This rejects a marquee inside
+  // a hole while still detecting a filled island entirely enclosed by the marquee.
+  const probeAcrossBoundary = (
+    a: CanvasPoint2D,
+    b: CanvasPoint2D,
+    point: CanvasPoint2D,
+  ): boolean => {
+    const dx = b.x - a.x;
+    const dy = b.y - a.y;
+    const length = Math.hypot(dx, dy);
+    if (length < 1e-10) return false;
+    const epsilon = Math.max(1e-6, Math.min(0.01, length * 1e-4));
+    const nx = -dy / length;
+    const ny = dx / length;
+    for (const direction of [-1, 1]) {
+      const sample = {
+        x: point.x + nx * epsilon * direction,
+        y: point.y + ny * epsilon * direction,
+      };
+      if (isPointInConvexPolygon(sample, localPoly) && isFilled(sample)) return true;
+    }
+    return false;
+  };
+
+  for (const contour of contours) {
+    const points = contour.points;
+    for (let i = 0; i < points.length; i += 1) {
+      const a = points[i];
+      const b = points[(i + 1) % points.length];
+      const midpoint = { x: (a.x + b.x) * 0.5, y: (a.y + b.y) * 0.5 };
+      if (isPointInConvexPolygon(midpoint, localPoly) && probeAcrossBoundary(a, b, midpoint)) return true;
+
+      // Probe exact intersections too, catching narrow overlap near a polygon corner.
+      for (let j = 0; j < localPoly.length; j += 1) {
+        const intersection = segmentIntersectionPoint(
+          a, b, localPoly[j], localPoly[(j + 1) % localPoly.length],
+        );
+        if (intersection && probeAcrossBoundary(a, b, intersection)) return true;
+      }
     }
   }
+
   return false;
 }
 

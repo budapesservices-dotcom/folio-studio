@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { createFrameNode, createInitialProject, createRectNode } from '../src/core/document/factory';
 import { getActiveDocument } from '../src/core/document/project';
 import type { DesignNode, EllipseNode, FrameNode, PathNode, RectNode, VectorAnchorPoint } from '../src/core/document/types';
-import { doesMarqueeIntersectClippedNode } from '../src/engines/canvas/clipIntersection';
+import { doesMarqueeIntersectClippedNode, isPointClippedOutByAncestors } from '../src/engines/canvas/clipIntersection';
 import { hitTestVectorHandles } from '../src/engines/canvas/vectorHandleHitTest';
 import { VectorAnchorOverlay } from '../src/engines/canvas/CanvasOverlays';
 import { directSelectionTool } from '../src/engines/canvas/tools/select';
@@ -483,4 +483,61 @@ describe('P0.3 Clip-Aware Marquee + Ghost/Dimmed Overlay + Pure-TS Hit-Test Hand
     // but M ∩ N ∩ C = ∅ because cornerChild is outside the oval!
     expect(doesMarqueeIntersectClippedNode({ x: 20, y: 20, width: 80, height: 80 }, cornerChild, nodeById)).toBe(false);
   });
+
+  it('10. compound Path clips honour every contour and SVG evenodd/nonzero fill rules for marquee and point hits', () => {
+    const evenOddClip = makePath({
+      id: 'evenodd-donut-clip',
+      isContainer: true,
+      clipContent: true,
+      points: [pt('o0', 0, 0), pt('o1', 100, 0), pt('o2', 100, 100), pt('o3', 0, 100)],
+      subpaths: [
+        {
+          id: 'hole',
+          closed: true,
+          points: [pt('h0', 20, 20), pt('h1', 20, 80), pt('h2', 80, 80), pt('h3', 80, 20)],
+        },
+        {
+          id: 'island',
+          closed: true,
+          points: [pt('i0', 40, 40), pt('i1', 60, 40), pt('i2', 60, 60), pt('i3', 40, 60)],
+        },
+      ],
+      style: { fill: '#3366ff', stroke: '#111111', strokeWidth: 1, fillRule: 'evenodd' },
+    });
+    const evenOddChild: RectNode = {
+      ...createRectNode(), id: 'evenodd-child', parentId: evenOddClip.id,
+      x: 0, y: 0, width: 100, height: 100,
+    };
+    const evenOddMap = new Map<string, DesignNode>([
+      [evenOddClip.id, evenOddClip], [evenOddChild.id, evenOddChild],
+    ]);
+
+    // The point and marquee in the hole are clipped out; the ring and nested island stay filled.
+    expect(isPointClippedOutByAncestors({ x: 30, y: 30 }, evenOddChild, evenOddMap)).toBe(true);
+    expect(isPointClippedOutByAncestors({ x: 10, y: 50 }, evenOddChild, evenOddMap)).toBe(false);
+    expect(isPointClippedOutByAncestors({ x: 50, y: 50 }, evenOddChild, evenOddMap)).toBe(false);
+    expect(doesMarqueeIntersectClippedNode({ x: 25, y: 25, width: 10, height: 10 }, evenOddChild, evenOddMap)).toBe(false);
+    expect(doesMarqueeIntersectClippedNode({ x: 5, y: 45, width: 10, height: 10 }, evenOddChild, evenOddMap)).toBe(true);
+    expect(doesMarqueeIntersectClippedNode({ x: 45, y: 45, width: 10, height: 10 }, evenOddChild, evenOddMap)).toBe(true);
+
+    const nonzeroClip = makePath({
+      ...evenOddClip,
+      id: 'nonzero-donut-clip',
+      subpaths: [{
+        id: 'opposite-winding-hole',
+        closed: true,
+        points: [pt('n0', 20, 20), pt('n1', 20, 80), pt('n2', 80, 80), pt('n3', 80, 20)],
+      }],
+      style: { fill: '#3366ff', stroke: '#111111', strokeWidth: 1, fillRule: 'nonzero' },
+    });
+    const nonzeroChild: RectNode = { ...evenOddChild, id: 'nonzero-child', parentId: nonzeroClip.id };
+    const nonzeroMap = new Map<string, DesignNode>([
+      [nonzeroClip.id, nonzeroClip], [nonzeroChild.id, nonzeroChild],
+    ]);
+    expect(isPointClippedOutByAncestors({ x: 30, y: 30 }, nonzeroChild, nonzeroMap)).toBe(true);
+    expect(isPointClippedOutByAncestors({ x: 10, y: 50 }, nonzeroChild, nonzeroMap)).toBe(false);
+    expect(doesMarqueeIntersectClippedNode({ x: 25, y: 25, width: 10, height: 10 }, nonzeroChild, nonzeroMap)).toBe(false);
+    expect(doesMarqueeIntersectClippedNode({ x: 5, y: 45, width: 10, height: 10 }, nonzeroChild, nonzeroMap)).toBe(true);
+  });
+
 });

@@ -561,4 +561,65 @@ describe('P0.4 Canonical OpSignature Coalescer at deltaHistory Boundary', () => 
     expect(keyWithModifiedNode).not.toBe(keyForward);
     expect(keyWithAddedNode).not.toBe(keyForward);
   });
+
+  it('12. keeps direction and Shift precision separate for anchor and node nudge history groups', () => {
+    const path = makeCompoundPath('axis-anchor-path');
+    let anchorTimeline = createDeltaHistoryTimeline(
+      projectWithNodes(createInitialProject(), [path], 'doc-axis-anchor'),
+    );
+    const anchorRef: AnchorRef = { nodeId: path.id, contourId: 'main', pointId: 'p0' };
+
+    for (const [key, shiftKey] of [
+      ['ArrowLeft', false],
+      ['ArrowLeft', false],
+      ['ArrowRight', false],
+      ['ArrowRight', true],
+    ] as const) {
+      const transition = directSelectionTool.onKeyDown!(
+        makeKey(key, shiftKey),
+        makeContext(anchorTimeline.current, [path.id], [anchorRef]),
+      );
+      expect(transition.coalesceKey).toBeTruthy();
+      anchorTimeline = pushProjectDelta(
+        anchorTimeline,
+        projectWithNodes(anchorTimeline.current, transition.commitNodes!),
+        { label: 'Anchor nudge', coalesceKey: transition.coalesceKey },
+      );
+    }
+    expect(anchorTimeline.past).toHaveLength(3);
+
+    const rect: RectNode = {
+      ...createRectNode(), id: 'axis-node', x: 10, y: 20, width: 40, height: 30,
+    };
+    let nodeTimeline = createDeltaHistoryTimeline(
+      projectWithNodes(createInitialProject(), [rect], 'doc-axis-node'),
+    );
+    for (const [key, shiftKey] of [
+      ['ArrowLeft', false],
+      ['ArrowLeft', false],
+      ['ArrowRight', false],
+      ['ArrowRight', true],
+    ] as const) {
+      const transition = selectTool.onKeyDown!(
+        makeKey(key, shiftKey),
+        makeContext(nodeTimeline.current, [rect.id]),
+      );
+      expect(transition.coalesceKey).toBeTruthy();
+      nodeTimeline = pushProjectDelta(
+        nodeTimeline,
+        projectWithNodes(nodeTimeline.current, transition.commitNodes!),
+        { label: 'Node nudge', coalesceKey: transition.coalesceKey },
+      );
+    }
+
+    expect(nodeTimeline.past).toHaveLength(3);
+    expect(nodeTimeline.current.pages[0].document.nodes[0].x).toBe(19);
+    nodeTimeline = undoProjectDelta(nodeTimeline);
+    expect(nodeTimeline.current.pages[0].document.nodes[0].x).toBe(9);
+    nodeTimeline = undoProjectDelta(nodeTimeline);
+    expect(nodeTimeline.current.pages[0].document.nodes[0].x).toBe(8);
+    nodeTimeline = undoProjectDelta(nodeTimeline);
+    expect(nodeTimeline.current.pages[0].document.nodes[0].x).toBe(10);
+  });
+
 });
