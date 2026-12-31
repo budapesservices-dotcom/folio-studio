@@ -538,6 +538,27 @@ describe('P0.3 Clip-Aware Marquee + Ghost/Dimmed Overlay + Pure-TS Hit-Test Hand
     expect(isPointClippedOutByAncestors({ x: 10, y: 50 }, nonzeroChild, nonzeroMap)).toBe(false);
     expect(doesMarqueeIntersectClippedNode({ x: 25, y: 25, width: 10, height: 10 }, nonzeroChild, nonzeroMap)).toBe(false);
     expect(doesMarqueeIntersectClippedNode({ x: 5, y: 45, width: 10, height: 10 }, nonzeroChild, nonzeroMap)).toBe(true);
+
+    // SVG fills an open subpath by implicitly closing it with a straight final edge.
+    const openTriangleClip = makePath({
+      id: 'open-triangle-clip',
+      isContainer: true,
+      clipContent: true,
+      closed: false,
+      points: [pt('ot0', 0, 0), pt('ot1', 100, 0), pt('ot2', 0, 100)],
+      style: { fill: '#3366ff', stroke: '#111111', strokeWidth: 1, fillRule: 'nonzero' },
+    });
+    const openTriangleChild: RectNode = {
+      ...createRectNode(), id: 'open-triangle-child', parentId: openTriangleClip.id,
+      x: 0, y: 0, width: 100, height: 100,
+    };
+    const openTriangleMap = new Map<string, DesignNode>([
+      [openTriangleClip.id, openTriangleClip], [openTriangleChild.id, openTriangleChild],
+    ]);
+    expect(isPointClippedOutByAncestors({ x: 10, y: 10 }, openTriangleChild, openTriangleMap)).toBe(false);
+    expect(isPointClippedOutByAncestors({ x: 80, y: 80 }, openTriangleChild, openTriangleMap)).toBe(true);
+    expect(doesMarqueeIntersectClippedNode({ x: 10, y: 10, width: 10, height: 10 }, openTriangleChild, openTriangleMap)).toBe(true);
+    expect(doesMarqueeIntersectClippedNode({ x: 80, y: 80, width: 10, height: 10 }, openTriangleChild, openTriangleMap)).toBe(false);
   });
 
 });

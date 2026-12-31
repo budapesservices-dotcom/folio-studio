@@ -369,7 +369,7 @@ export function sampleSubpathToPolygon(
 
 /**
  * Tests a point against already-flattened Path contours using SVG fill rules.
- * Open contours are excluded from fill geometry; callers may still use them for stroke hits.
+ * Open contours are implicitly closed for fill geometry, as required by SVG fill semantics.
  */
 export function isPointInCompoundPathFill(
   contours: readonly { readonly points: readonly Point2D[]; readonly closed: boolean }[],
@@ -381,7 +381,8 @@ export function isPointInCompoundPathFill(
   let evenOddInside = false;
 
   for (const contour of contours) {
-    if (!contour.closed || contour.points.length < 3) continue;
+    // SVG fill implicitly closes open subpaths; only degenerate 1–2 point contours have no area.
+    if (contour.points.length < 3) continue;
     const points = contour.points;
 
     for (let i = 0, j = points.length - 1; i < points.length; j = i, i += 1) {

@@ -142,10 +142,11 @@ function doesPolygonIntersectPathClip(
 
   // Flatten every contour once so holes and nested islands follow the clip's SVG fill rule.
   const contours = getPathContours(clipPath)
-    .filter((contour) => contour.closed && contour.points.length >= 3)
+    .filter((contour) => contour.points.length >= 3)
     .map((contour) => ({
+      // Fill closes open subpaths implicitly, but their authored final segment remains open.
       closed: true,
-      points: sampleSubpathToPolygon(contour.points, true, 16),
+      points: sampleSubpathToPolygon(contour.points, contour.closed, 16),
     }))
     .filter((contour) => contour.points.length >= 3);
   if (contours.length === 0) return false;
