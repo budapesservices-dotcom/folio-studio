@@ -2162,7 +2162,7 @@ describe('Prototype Canvas Phase 1 render gate and state freeze (Chromium)', () 
     }
   }, 180000);
 
-  browserIt('runs scoped Open/Freeze/Reset interaction in Component Canvas without changing the saved Initial State', async () => {
+  browserIt('keeps a Component Canvas hamburger drawer outside its clipped Navbar through Prototype Open/Freeze/Reset', async () => {
     const vite = await startViteApp();
     let browser;
     try {
@@ -2200,24 +2200,29 @@ describe('Prototype Canvas Phase 1 render gate and state freeze (Chromium)', () 
         const persistence = await import(new URL('/src/core/persistence/indexedDb.ts', location.origin).href);
         const project = factory.createInitialProject('Component Prototype Browser Fixture');
         const page = project.pages.find((item) => item.id === project.activePageId) ?? project.pages[0];
+        const navbar = factory.createFrameNode(600, 70, 180, 82, { name: 'Component Navbar' });
+        navbar.id = 'component-navbar';
+        navbar.clipContent = true;
         const trigger = factory.createRectNode();
         trigger.id = 'component-trigger';
         trigger.name = 'Component Trigger';
         // Keep the sample node clear of the State Dock's centered card row
         // while testing click-through on the overlapped source artboard.
         trigger.x = 640;
-        trigger.y = 110;
+        trigger.y = 88;
         trigger.width = 64;
         trigger.height = 48;
-        const drawer = factory.createFrameNode(80, 150, 260, 210, { name: 'Component Drawer' });
+        trigger.parentId = navbar.id;
+        const drawer = factory.createFrameNode(620, 150, 260, 210, { name: 'Component Drawer' });
         drawer.id = 'component-drawer';
+        drawer.parentId = navbar.id;
         drawer.visible = false;
         drawer.overlay = true;
         const label = factory.createTextNode();
         label.id = 'component-label';
         label.name = 'Component Label';
         label.text = 'Closed component';
-        label.x = 110;
+        label.x = 650;
         label.y = 185;
         label.parentId = drawer.id;
         const component = {
@@ -2229,7 +2234,7 @@ describe('Prototype Canvas Phase 1 render gate and state freeze (Chromium)', () 
             ...page.document,
             id: 'component-prototype-menu-document',
             name: 'Prototype Menu',
-            nodes: [trigger, drawer, label],
+            nodes: [navbar, trigger, drawer, label],
           },
           prototypeScope: {
             schemaVersion: 1,
@@ -2242,7 +2247,7 @@ describe('Prototype Canvas Phase 1 render gate and state freeze (Chromium)', () 
                 name: 'Closed',
                 layer: 'base',
                 propertyOverrides: {
-                  [drawer.id]: { visible: false, x: 80, opacity: 0 },
+                  [drawer.id]: { visible: false, x: 620, opacity: 0 },
                 },
                 addedNodeIds: [],
                 graphPosition: { x: 0, y: 0 },
@@ -2252,7 +2257,7 @@ describe('Prototype Canvas Phase 1 render gate and state freeze (Chromium)', () 
                 name: 'Open',
                 layer: 'modifier',
                 propertyOverrides: {
-                  [drawer.id]: { visible: true, x: 105, opacity: 1 },
+                  [drawer.id]: { visible: true, x: 645, opacity: 1 },
                   [label.id]: { text: 'Component opened' },
                 },
                 addedNodeIds: [],
@@ -2274,10 +2279,11 @@ describe('Prototype Canvas Phase 1 render gate and state freeze (Chromium)', () 
         };
         project.components = [component];
         await persistence.saveProjectAndActivate(project);
-        return { componentId: component.id, triggerId: trigger.id, drawerId: drawer.id };
+        return { componentId: component.id, navbarId: navbar.id, triggerId: trigger.id, drawerId: drawer.id };
       })()`);
       expect(seed).toEqual({
         componentId: 'component-prototype-menu',
+        navbarId: 'component-navbar',
         triggerId: 'component-trigger',
         drawerId: 'component-drawer',
       });
@@ -2342,12 +2348,14 @@ describe('Prototype Canvas Phase 1 render gate and state freeze (Chromium)', () 
         return {
           scope: panel?.querySelector('.prototype-canvas-scope-identity')?.textContent ?? null,
           distinctFromComponentSource: Boolean(source && prototype && source !== prototype),
+          navbarRendered: Boolean(source?.querySelector('[data-node-id="component-navbar"]')),
           prototypeBounds: bounds ? { width: bounds.width, height: bounds.height } : null,
           sourceBounds: source ? { width: source.getBoundingClientRect().width, height: source.getBoundingClientRect().height } : null,
         };
       })()`);
       expect(componentPrototypeSurface.scope).toBe('component:component-prototype-menu');
       expect(componentPrototypeSurface.distinctFromComponentSource).toBe(true);
+      expect(componentPrototypeSurface.navbarRendered).toBe(true);
       expect(componentPrototypeSurface.prototypeBounds?.width).toBeGreaterThan(0);
       expect(componentPrototypeSurface.prototypeBounds?.height).toBeGreaterThan(0);
       await hidePropertiesInspector(browser);
@@ -2433,7 +2441,7 @@ describe('Prototype Canvas Phase 1 render gate and state freeze (Chromium)', () 
         };
       })()`);
       expect(componentMidTweenEvidence.runtimeTransform).not.toBeNull();
-      expect(componentMidTweenEvidence.shapeX).toBe('80');
+      expect(componentMidTweenEvidence.shapeX).toBe('620');
 
       await browser.click('[data-testid="component-prototype-edit-mode"]');
       await waitFor(
@@ -2450,7 +2458,44 @@ describe('Prototype Canvas Phase 1 render gate and state freeze (Chromium)', () 
           shapeX: shape?.getAttribute('x') ?? null,
         };
       })()`);
-      expect(componentSettledTweenEvidence).toEqual({ runtimeTransform: null, shapeX: '105' });
+      expect(componentSettledTweenEvidence).toEqual({ runtimeTransform: null, shapeX: '645' });
+
+      const clippedNavbarOverlayEvidence = await browser.evaluate(`(() => {
+        const drawer = document.querySelector('[data-node-id="component-drawer"]');
+        const navbar = document.querySelector('[data-node-id="component-navbar"]');
+        if (!drawer || !navbar) {
+          return { drawer: Boolean(drawer), navbar: Boolean(navbar), clipAncestors: ['missing'] };
+        }
+        const clipAncestors = [];
+        for (let current = drawer; current && current.tagName?.toLowerCase() !== 'svg'; current = current.parentElement) {
+          if (current.hasAttribute?.('clip-path')) clipAncestors.push(current.getAttribute('clip-path'));
+        }
+        const drawerRect = drawer.getBoundingClientRect();
+        const navbarRect = navbar.getBoundingClientRect();
+        return {
+          drawer: true,
+          navbar: true,
+          clipAncestors,
+          drawerBox: { right: drawerRect.right, bottom: drawerRect.bottom, width: drawerRect.width, height: drawerRect.height },
+          navbarBox: { right: navbarRect.right, bottom: navbarRect.bottom, width: navbarRect.width, height: navbarRect.height },
+        };
+      })()`);
+      expect(clippedNavbarOverlayEvidence.drawer).toBe(true);
+      expect(clippedNavbarOverlayEvidence.navbar).toBe(true);
+      expect(clippedNavbarOverlayEvidence.clipAncestors).toEqual([]);
+      expect(clippedNavbarOverlayEvidence.drawerBox.width).toBeGreaterThan(0);
+      expect(clippedNavbarOverlayEvidence.drawerBox.height).toBeGreaterThan(0);
+      expect(clippedNavbarOverlayEvidence.drawerBox.right).toBeGreaterThan(clippedNavbarOverlayEvidence.navbarBox.right);
+      expect(clippedNavbarOverlayEvidence.drawerBox.bottom).toBeGreaterThan(clippedNavbarOverlayEvidence.navbarBox.bottom);
+
+      const persistedNavbarClipContent = await browser.evaluate(`(async () => {
+        const persistence = await import(new URL('/src/core/persistence/indexedDb.ts', location.origin).href);
+        const project = await persistence.loadMostRecentProject();
+        const component = project?.components.find((item) => item.id === 'component-prototype-menu');
+        return component?.document.nodes.find((node) => node.id === 'component-navbar')?.clipContent ?? null;
+      })()`);
+      expect(persistedNavbarClipContent).toBe(true);
+
       await browser.click('[data-testid="component-reset-prototype-state"]');
       await waitFor(
         browser,
