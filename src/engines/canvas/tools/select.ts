@@ -467,16 +467,6 @@ function buildFrameResizeReflowPreview(
         mutated = true;
       }
     }
-    if (isFlowChild && parent?.layout) {
-      const isFlex = parent.layout.mode === 'flex';
-      const dir = parent.layout.direction ?? 'row';
-      const isRow = dir === 'row' || dir === 'row-reverse';
-      const crossChanged = isFlex ? (isRow ? heightChanged : widthChanged) : heightChanged;
-      if (crossChanged && nextChild.alignSelf === 'stretch') {
-        delete nextChild.alignSelf;
-        mutated = true;
-      }
-    }
     if (mutated) node = { ...node, layoutChild: nextChild };
     return node;
   });
@@ -500,11 +490,7 @@ function buildFrameResizeReflowPreview(
   if (!reflowContainerIds.length) return adjusted;
   const adjustedById = new Map(adjusted.map((node) => [node.id, node]));
   let workingNodes = context.canvasNodes.map((node) => adjustedById.get(node.id) ?? node);
-  const ctxWithBreakpoint = context as {
-    activeBreakpoint?: 'desktop' | 'tablet' | 'mobile';
-    breakpoint?: 'desktop' | 'tablet' | 'mobile';
-  };
-  const activeBreakpoint = ctxWithBreakpoint.activeBreakpoint ?? ctxWithBreakpoint.breakpoint ?? 'desktop';
+  const activeBreakpoint = context.activeBreakpoint ?? 'desktop';
   for (const containerId of reflowContainerIds) {
     workingNodes = computeAutoLayoutNodes(workingNodes, {
       breakpoint: activeBreakpoint,
