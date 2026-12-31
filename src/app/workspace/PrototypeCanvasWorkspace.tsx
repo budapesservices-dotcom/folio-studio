@@ -285,7 +285,10 @@ export function PrototypeCanvasWorkspace({
       attributeFilter: ['data-prototype-mode'],
     });
     const dockCards = appShell.querySelector<HTMLElement>('.prototype-dock-cards');
-    if (dockCards) mutationObserver?.observe(dockCards, { childList: true, subtree: true });
+    if (dockCards) {
+      resizeObserver?.observe(dockCards);
+      mutationObserver?.observe(dockCards, { childList: true, subtree: true });
+    }
     const windowLayoutObserver = workspaceWindow && typeof MutationObserver !== 'undefined'
       ? new MutationObserver(updateSourceBoard)
       : null;
@@ -299,7 +302,7 @@ export function PrototypeCanvasWorkspace({
       window.removeEventListener('resize', updateSourceBoard);
       window.removeEventListener('scroll', updateSourceBoard, true);
     };
-  }, [workspace, sharedViewport.x, sharedViewport.y, sharedViewport.zoom, document.width, document.height, scopeId]);
+  }, [workspace, sharedViewport.x, sharedViewport.y, sharedViewport.zoom, document.width, document.height, scopeId, dockPortalTarget, uiMemory.dockExpanded]);
 
   useEffect(() => {
     const previous = previewSyncIdentityRef.current;
