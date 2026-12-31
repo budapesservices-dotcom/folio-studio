@@ -647,3 +647,129 @@ export function hitTestNodesAtPoint(
   return hits[0].id;
 }
 
+interface PaintOrderCacheEntry {
+  readonly paintOrder: readonly DesignNode[];
+  readonly topToBottom: readonly DesignNode[];
+  readonly nodeById: ReadonlyMap<string, DesignNode>;
+}
+
+const paintOrderCache = new WeakMap<readonly DesignNode[], PaintOrderCacheEntry>();
+
+function sortSiblingsByZIndex(siblings: readonly DesignNode[]): readonly DesignNode[] {
+  let hasNonZeroZ = false;
+  for (let i = 0; i < siblings.length; i += 1) {
+    if ((siblings[i].layoutChild?.zIndex ?? 0) !== 0) {
+      hasNonZeroZ = true;
+      break;
+    }
+  }
+  if (!hasNonZeroZ) return siblings;
+  return siblings
+    .map((node, index) => ({ node, index, z: node.layoutChild?.zIndex ?? 0 }))
+    .sort((a, b) => (a.z !== b.z ? a.z - b.z : a.index - b.index))
+    .map((entry) => entry.node);
+}
+
+function getPaintOrderEntry(nodes: readonly DesignNode[]): PaintOrderCacheEntry {
+  const cached = paintOrderCache.get(nodes);
+  if (cached) return cached;
+
+  const nodeById = new Map<string, DesignNode>();
+  for (let i = 0; i < nodes.length; i += 1) {
+    nodeById.set(nodes[i].id, nodes[i]);
+  }
+
+  const childrenByParent = new Map<string | null, DesignNode[]>();
+  for (let i = 0; i < nodes.length; i += 1) {
+    const node = nodes[i];
+    const parentKey = node.parentId && nodeById.has(node.parentId) ? node.parentId : null;
+    let bucket = childrenByParent.get(parentKey);
+    if (!bucket) {
+      bucket = [];
+      childrenByParent.set(parentKey, bucket);
+    }
+    bucket.push(node);
+  }
+
+  const paintOrder: DesignNode[] = [];
+  const visited = new Set<string>();
+
+  const visit = (parentKey: string | null): void => {
+    const rawChildren = childrenByParent.get(parentKey);
+    if (!rawChildren || rawChildren.length === 0) return;
+    const ordered = sortSiblingsByZIndex(rawChildren);
+    for (let i = 0; i < ordered.length; i += 1) {
+      const node = ordered[i];
+      if (visited.has(node.id)) continue;
+      visited.add(node.id);
+      if (node.visible === false) continue;
+      paintOrder.push(node);
+      visit(node.id);
+    }
+  };
+
+  visit(null);
+
+  const topToBottom = [...paintOrder].reverse();
+  const entry: PaintOrderCacheEntry = { paintOrder, topToBottom, nodeById };
+  paintOrderCache.set(nodes, entry);
+  return entry;
+}
+
+/**
+ * Returns the deterministic bottom-to-top paint order for `nodes`, pruning any
+ * `visible === false` node together with its entire subtree. Memoized by `nodes`
+ * array reference via WeakMap.
+ */
+export function getAuthoritativePaintOrder(
+  nodes: readonly DesignNode[],
+): readonly DesignNode[] {
+  return getPaintOrderEntry(nodes).paintOrder;
+}
+
+export interface HitTestStackOptions {
+  readonly strokeTolerance?: number;
+  readonly includeGroups?: boolean;
+  readonly includeLocked?: boolean;
+  readonly layerStates?: ReadonlyMap<string, EffectiveLayerState>;
+}
+
+/**
+ * Resolves all visible nodes hit by `worldPoint`, ordered topmost-first according
+ * to the memoized authoritative paint order. Respects ancestor clipping
+ * (`clipContent` / `overflow: 'hidden'`) and full inverse world transforms.
+ */
+export function hitTestStack(
+  worldPoint: CanvasPoint2D,
+  nodes: readonly DesignNode[],
+  options: HitTestStackOptions = {},
+): DesignNode[] {
+  const strokeTolerance = options.strokeTolerance ?? 4;
+  const includeGroups = options.includeGroups ?? false;
+  const includeLocked = options.includeLocked ?? false;
+  const layerStates = options.layerStates;
+
+  const { topToBottom, nodeById } = getPaintOrderEntry(nodes);
+  const hits: DesignNode[] = [];
+
+  for (let i = 0; i < topToBottom.length; i += 1) {
+    const node = topToBottom[i];
+    if (!includeGroups && node.type === 'group') continue;
+    if (layerStates) {
+      const state = layerStates.get(node.id);
+      if (!state?.visible) continue;
+      if (!includeLocked && state.locked) continue;
+    } else if (!includeLocked && node.locked) {
+      continue;
+    }
+    if (node.parentId && isClippedOutByAncestor(node, worldPoint, nodeById)) continue;
+    const ownPoint = node.parentId ? toOwnTransformSpace(node, worldPoint, nodeById) : worldPoint;
+    if (evaluateDetailedNodeHit(node, ownPoint, strokeTolerance) !== null) {
+      hits.push(node);
+    }
+  }
+
+  return hits;
+}
+
+
