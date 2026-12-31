@@ -206,7 +206,7 @@ function isSafeJsonValue(value: unknown, depth = 0): boolean {
 }
 
 export function isPrototypeStateDef(value: unknown): value is PrototypeStateDef {
-  if (!isRecord(value) || !hasOnlyKeys(value, ['id', 'name', 'layer', 'propertyOverrides', 'addedNodeIds', 'linkedClipId', 'activeTargetNodeId', 'graphPosition']) ||
+  if (!isRecord(value) || !hasOnlyKeys(value, ['id', 'name', 'layer', 'propertyOverrides', 'addedNodeIds', 'linkedClipId', 'activeTargetNodeId', 'parentStateId', 'graphPosition']) ||
       !isString(value.id) || !value.id.trim() || value.id.length > 128 ||
       !isString(value.name) || !value.name.trim() || value.name.length > 160 ||
       (value.layer !== 'base' && value.layer !== 'modifier') ||
@@ -216,7 +216,8 @@ export function isPrototypeStateDef(value: unknown): value is PrototypeStateDef 
       !isFiniteNumber(value.graphPosition.x) || Math.abs(value.graphPosition.x) > 100000 ||
       !isFiniteNumber(value.graphPosition.y) || Math.abs(value.graphPosition.y) > 100000 ||
       (value.linkedClipId !== undefined && (!isString(value.linkedClipId) || !value.linkedClipId.trim())) ||
-      (value.activeTargetNodeId !== undefined && !isBoundedString(value.activeTargetNodeId))) return false;
+      (value.activeTargetNodeId !== undefined && !isBoundedString(value.activeTargetNodeId)) ||
+      (value.parentStateId !== undefined && value.parentStateId !== null && !isBoundedString(value.parentStateId))) return false;
   const added = new Set<string>();
   for (const id of value.addedNodeIds) {
     if (!isString(id) || !id.trim() || id.length > 128 || added.has(id)) return false;
@@ -337,7 +338,7 @@ export function isPrototypeScopeAST(
   pageIds?: ReadonlySet<string>,
 ): value is PrototypeScopeAST {
   if (!isRecord(value) || !hasOnlyKeys(value, ['schemaVersion', 'scopeId', 'scopeKind', 'initialStateId', 'states', 'transitions', 'followActiveTarget', 'activeTargetBindings', 'mouseTracking', 'parentInheritance', 'animationBindings']) ||
-      value.schemaVersion !== 1 ||
+      (value.schemaVersion !== 1 && value.schemaVersion !== 2) ||
       value.scopeId !== expectedScopeId || value.scopeId !== `${expectedScopeKind}:${expectedScopeId.slice(expectedScopeKind.length + 1)}` || value.scopeKind !== expectedScopeKind ||
       !isString(value.initialStateId) || !isRecord(value.states) ||
       !isRecord(value.transitions)) return false;
@@ -348,11 +349,29 @@ export function isPrototypeScopeAST(
   const statesById = value.states as Record<string, PrototypeStateDef>;
   for (const [id, state] of stateEntries) {
     if (!id || !isPrototypeStateDef(state) || state.id !== id ||
+        (value.schemaVersion === 1 && state.parentStateId !== undefined) ||
+        (value.schemaVersion === 2 && (!Object.hasOwn(state, 'parentStateId') ||
+          (state.parentStateId !== null && (!isString(state.parentStateId) || !Object.hasOwn(value.states, state.parentStateId))))) ||
         (state.layer === 'base' && id !== value.initialStateId) ||
         state.addedNodeIds.some((nodeId) => !nodeIds.has(nodeId)) ||
         (state.activeTargetNodeId !== undefined && !nodeIds.has(state.activeTargetNodeId))) return false;
   }
   if (statesById[value.initialStateId].layer !== 'base') return false;
+  if (value.schemaVersion === 2) {
+    if (statesById[value.initialStateId].parentStateId !== null) return false;
+    const completed = new Set<string>();
+    for (const stateId of Object.keys(statesById)) {
+      const active = new Set<string>();
+      let cursor: string | null = stateId;
+      while (cursor !== null && !completed.has(cursor)) {
+        if (active.has(cursor)) return false;
+        active.add(cursor);
+        const parentStateId: string | null | undefined = statesById[cursor]?.parentStateId;
+        cursor = typeof parentStateId === 'string' ? parentStateId : null;
+      }
+      for (const visitedId of active) completed.add(visitedId);
+    }
+  }
   if (value.followActiveTarget !== undefined && !isPrototypeFollowActiveTargetConfig(value.followActiveTarget)) return false;
   if (value.activeTargetBindings !== undefined) {
     if (!Array.isArray(value.activeTargetBindings) || value.activeTargetBindings.length > 128) return false;

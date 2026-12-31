@@ -3,31 +3,21 @@
  * ============================================================================ */
 
 .inspector-panel {
-  /* Sidebars float over workspace content; their decorative surface must let
-     pointer input reach the Canvas underneath. Re-enable only real controls. */
+  /* The panel is an overlay; only its real controls should intercept Canvas input. */
   pointer-events: none;
   border-left: 1px solid var(--line);
   background: var(--panel);
 }
 
-/* The empty-state shell is transparent to Canvas hit testing, while its
-   actual quick-add controls remain usable. */
-.inspector-panel .inspector-content:has(.inspector-empty) {
-  pointer-events: none;
-}
-.inspector-panel .inspector-content:has(.inspector-empty) button,
-.inspector-panel .inspector-content:has(.inspector-empty) [role="button"] {
-  pointer-events: auto;
-}
+/* Re-enable the interactive parts without making the decorative panel rectangle a hit target. */
 .inspector-panel .panel-resize-handle,
 .inspector-panel .node-logic-right-sidebar-portal-host:not(.is-inactive),
-.inspector-panel .inspector-content:not(:has(.inspector-empty)) {
+.inspector-panel .inspector-content:not(.inspector-empty-state) {
   pointer-events: auto;
 }
 
-/* Keep the left resize grip below the multi-line Canvas toolbar. The Inspector
-   overlays the compact Canvas at this edge; a full-height handle steals clicks
-   from Prototype mode controls even when its horizontal hit strip is narrow. */
+/* Keep the left resize grip below the Canvas toolbar; its hit area must not
+   intercept Prototype mode controls at the top edge of a narrow workspace. */
 .inspector-panel > .panel-resize-handle-left {
   top: 82px;
   bottom: 0;
@@ -35,7 +25,7 @@
 }
 
 .inspector-heading {
-  /* Decorative header chrome must not occlude toolbar controls underneath. */
+  /* Transparent header chrome must not swallow pointer input from the canvas beneath it. */
   pointer-events: none;
   min-height: 38px;
   height: 38px;
@@ -47,13 +37,6 @@
 .inspector-heading .panel-kicker {
   display: none;
 }
-.inspector-heading button,
-.inspector-heading [role="button"] {
-  pointer-events: auto;
-}
-.inspector-heading .panel-context-indicator {
-  pointer-events: none;
-}
 
 .inspector-heading h2 {
   margin: 0;
@@ -61,6 +44,33 @@
   font-size: 12.5px;
   font-weight: 650;
   letter-spacing: -0.01em;
+}
+
+.inspector-heading button,
+.inspector-heading [role="button"] {
+  pointer-events: auto;
+}
+
+/* Context label is decorative. Keep the header pass-through over canvas controls. */
+.inspector-heading .panel-context-indicator {
+  pointer-events: none;
+}
+
+/* An empty Inspector should not cover canvas controls behind its placeholder.
+   Restore hit-testing only for real quick-add, toggle, and page-setting controls. */
+.inspector-content.inspector-empty-state {
+  pointer-events: none;
+}
+.inspector-content.inspector-empty-state button,
+.inspector-content.inspector-empty-state input,
+.inspector-content.inspector-empty-state textarea,
+.inspector-content.inspector-empty-state select,
+.inspector-content.inspector-empty-state option,
+.inspector-content.inspector-empty-state a,
+.inspector-content.inspector-empty-state label,
+.inspector-content.inspector-empty-state [role],
+.inspector-content.inspector-empty-state [tabindex]:not([tabindex="-1"]) {
+  pointer-events: auto;
 }
 
 .inspector-panel .icon-button {

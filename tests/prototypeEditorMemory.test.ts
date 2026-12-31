@@ -35,7 +35,7 @@ describe('Prototype Canvas graph UI memory', () => {
       selectedEdgeId: 'edge-open',
       inspectorOpen: false,
       dockExpanded: true,
-      dockPathStateIds: [],
+      activeBranchParentId: null,
     });
     expect(memory['component:menu-b']).toEqual({
       ...DEFAULT_PROTOTYPE_SCOPE_UI_MEMORY,
@@ -54,22 +54,22 @@ describe('Prototype Canvas graph UI memory', () => {
     expect(changed['component:menu-b']).toEqual(memory['component:menu-b']);
   });
 
-  it('preserves map identity for equivalent dock memory, including empty and copied path arrays', () => {
+  it('preserves map identity for equivalent dock navigation memory', () => {
     const empty: Record<string, PrototypeScopeUiMemory> = {};
     const unchangedEmpty = updatePrototypeScopeUiMemory(empty, 'page:home', {
       inspectorOpen: false,
       selectedEdgeId: null,
-      dockPathStateIds: [],
+      activeBranchParentId: null,
     });
     expect(unchangedEmpty).toBe(empty);
 
     const populated = updatePrototypeScopeUiMemory(empty, 'page:home', {
       dockExpanded: false,
-      dockPathStateIds: ['default', 'active'],
+      activeBranchParentId: 'active',
     });
     const unchangedPopulated = updatePrototypeScopeUiMemory(populated, 'page:home', {
       dockExpanded: false,
-      dockPathStateIds: ['default', 'active'],
+      activeBranchParentId: 'active',
     });
     expect(unchangedPopulated).toBe(populated);
   });
@@ -99,7 +99,7 @@ describe('Prototype Canvas graph UI memory', () => {
       selectedEdgeId: 'edge-a',
       inspectorOpen: false,
       dockExpanded: true,
-      dockPathStateIds: [],
+      activeBranchParentId: null,
     });
     expect(parsed['component:menu']).toEqual({
       ...DEFAULT_PROTOTYPE_SCOPE_UI_MEMORY,
@@ -111,25 +111,25 @@ describe('Prototype Canvas graph UI memory', () => {
 
 
 describe('Prototype State Dock local memory', () => {
-  it('persists expansion and drill-down breadcrumbs without adding fields to the AST', () => {
+  it('persists the active branch parent without adding fields to the AST', () => {
     const memory = updatePrototypeScopeUiMemory({}, 'page:home', {
       dockExpanded: false,
-      dockPathStateIds: ['default', 'active'],
+      activeBranchParentId: 'active',
     });
     expect(memory['page:home'].dockExpanded).toBe(false);
-    expect(memory['page:home'].dockPathStateIds).toEqual(['default', 'active']);
+    expect(memory['page:home'].activeBranchParentId).toBe('active');
     const parsed = parsePrototypeScopeUiMemory(JSON.stringify(memory));
     expect(parsed['page:home'].dockExpanded).toBe(false);
-    expect(parsed['page:home'].dockPathStateIds).toEqual(['default', 'active']);
+    expect(parsed['page:home'].activeBranchParentId).toBe('active');
   });
 
-  it('bounds invalid drill-down entries and defaults old sessions to Expanded Dock', () => {
+  it('migrates legacy breadcrumb memory to one safe branch anchor', () => {
     const parsed = parsePrototypeScopeUiMemory(JSON.stringify({
       'page:home': { dockExpanded: 'false', dockPathStateIds: ['ok', 1, '', 'also-ok', 'ok'] },
       'page:old': {},
     }));
     expect(parsed['page:home'].dockExpanded).toBe(true);
-    expect(parsed['page:home'].dockPathStateIds).toEqual(['ok', 'also-ok']);
-    expect(parsed['page:old'].dockPathStateIds).toEqual([]);
+    expect(parsed['page:home'].activeBranchParentId).toBe('ok');
+    expect(parsed['page:old'].activeBranchParentId).toBeNull();
   });
 });

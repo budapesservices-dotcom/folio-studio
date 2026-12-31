@@ -34,7 +34,7 @@ async function startViteApp() {
       await server.waitForRequestsIdle();
     },
     close: () => server.close(),
-    };
+  };
 }
 
 async function waitFor(browser, expression, description, timeout = 30000) {
@@ -515,6 +515,22 @@ describe('Prototype Canvas Phase 2 — real Chromium end-to-end', () => {
       await openSeededApp(browser, vite);
       await browser.click('[data-testid="prototype-canvas-workspace-checkbox"]');
       await waitFor(browser, '!!document.querySelector("[data-testid=prototype-dock-add]")', 'Prototype Dock plus actions');
+      await waitFor(browser, '!!document.querySelector("[data-testid=prototype-dock-map]")', 'direct Dock Map handle');
+      const mapHandleEvidence = await browser.evaluate(`(() => {
+        const button = document.querySelector('[data-testid="prototype-dock-map"]');
+        return { exists: Boolean(button), disabled: button?.disabled ?? true, label: button?.getAttribute('aria-label') ?? null };
+      })()`);
+      expect(mapHandleEvidence).toEqual({
+        exists: true,
+        disabled: false,
+        label: 'Open full-screen Prototype Map',
+      });
+      await browser.click('[data-testid="prototype-dock-map"]', { preserveViewportPosition: true });
+      await waitFor(browser, '!!document.querySelector("[data-testid=prototype-state-graph]")', 'open full-screen Map from Dock handle');
+      await waitFor(browser, 'document.querySelector("[data-testid=prototype-dock-map]")?.getAttribute("aria-expanded") === "true"', 'Dock Map handle reflects the open Map');
+      await browser.click('[data-testid="prototype-graph-return-to-dock"]', { preserveViewportPosition: true });
+      await waitFor(browser, '!document.querySelector("[data-testid=prototype-state-graph]")', 'return from Map to Prototype Dock');
+      await waitFor(browser, 'document.querySelector("[data-testid=prototype-dock-map]")?.getAttribute("aria-expanded") === "false"', 'Dock Map handle reflects the closed Map');
       await browser.click('[data-testid="prototype-dock-add"]', { preserveViewportPosition: true });
       await waitFor(browser, '!!document.querySelector("[data-testid=prototype-flow-toggle]")', 'Prototype Dock Flow / Graph menu item');
       await waitFor(browser, 'getComputedStyle(document.querySelector("[data-testid=prototype-floating-dock]")).position === "absolute" && document.querySelector("[data-testid=prototype-floating-dock]")?.parentElement?.classList.contains("app-shell")', 'Prototype State Dock mounted inside app shell');
@@ -1233,13 +1249,19 @@ describe('Prototype Canvas Phase 2 — real Chromium end-to-end', () => {
       );
       await browser.click('[data-testid="prototype-graph-return-to-dock"]', { preserveViewportPosition: true });
       await waitFor(browser, '!document.querySelector("[data-testid=prototype-state-graph]")', 'return to the Artboards workspace');
-      // Flow view can leave the Dock inside a nested branch. Reopen its root
-      // before selecting Open so this regression does not depend on stale path UI.
-      await browser.evaluate('document.querySelector(".prototype-dock-breadcrumb button")?.click()');
+      // The v1 migration promotes the unique Closed → Open transition
+      // into the Dock's organization tree. Return to the root and explicitly
+      // enter Closed's branch before selecting its Open child.
+      await waitFor(
+        browser,
+        '!!document.querySelector("[data-testid=prototype-dock-state-card-closed]")',
+        'Closed initial state visible from the root State Dock',
+      );
+      await browser.click('[data-testid="prototype-dock-branch-closed"]', { preserveViewportPosition: true });
       await waitFor(
         browser,
         '!!document.querySelector("[data-testid=prototype-dock-state-card-open]")',
-        'Open state visible from the root State Dock',
+        'Open child state visible inside the Closed branch',
       );
       await browser.click('[data-testid="prototype-dock-state-card-open"]', { preserveViewportPosition: true });
       await waitFor(
@@ -1353,9 +1375,6 @@ describe('Prototype Canvas Phase 2 — real Chromium end-to-end', () => {
         'document.querySelector("[data-testid=main-prototype-interact-mode]")?.getAttribute("aria-pressed") === "true"',
         'Main Canvas Interact Mode',
       );
-      // Component instance wrappers include a decorative name caption next
-      // to their artwork. Measure only the transformed artwork group so the
-      // caption cannot masquerade as an extra component text node.
       const before = await browser.evaluate('(() => { const count = (id) => { const instance = document.querySelector("[data-node-id=" + JSON.stringify(id) + "].component-instance-artwork"); const artwork = Array.from(instance?.children ?? []).find((child) => child.tagName.toLowerCase() === "g" && child.hasAttribute("transform")); return artwork?.querySelectorAll("text").length ?? -1; }; return { a: count("scroll-instance-a"), b: count("scroll-instance-b") }; })()');
       expect(before).toEqual({ a: 1, b: 1 });
 
@@ -1434,13 +1453,27 @@ describe('Prototype Canvas Phase 2 — real Chromium end-to-end', () => {
       expect(scrollSources.some((source) => source.ownedFrame && source.opaqueSandboxOrigin)).toBe(true);
       await waitFor(
         browser,
-        '(() => { const count = (id) => { const instance = document.querySelector("[data-node-id=" + JSON.stringify(id) + "].component-instance-artwork"); const artwork = Array.from(instance?.children ?? []).find((child) => child.tagName.toLowerCase() === "g" && child.hasAttribute("transform")); return artwork?.querySelectorAll("text").length ?? -1; }; return count("scroll-instance-a") === 0 && count("scroll-instance-b") === 1; })()',
-        'forwarded scrollTrigger to affect only scroll-instance-a while preserving scroll-instance-b',
-        30000,
+        'window.__folioPrototypeBridgeDebug?.some((entry) => entry.stage === "transient-node-overrides-committed" && entry.overrideIds?.includes("scroll-instance-a__component-scroll-section"))',
+        'targeted Component Instance override to commit into workspace state',
+        5_000,
       );
+      try {
+        await waitFor(
+          browser,
+          'document.querySelector("[data-node-id=scroll-instance-a]")?.textContent?.includes("INSTANCESCROLLMARKER") === false && document.querySelector("[data-node-id=scroll-instance-b]")?.textContent?.includes("INSTANCESCROLLMARKER") === true',
+          'forwarded scrollTrigger to affect only scroll-instance-a while preserving scroll-instance-b',
+          30000,
+        );
+      } catch (error) {
+        const bridgeDiagnostics = await browser.evaluate(
+          'window.__folioPrototypeBridgeDebug?.filter((entry) => String(entry.stage ?? "").startsWith("scroll-") || entry.stage === "transient-node-overrides-committed") ?? []',
+        );
+        const currentArtwork = await browser.evaluate('(() => ({ aHasMarker: document.querySelector("[data-node-id=scroll-instance-a]")?.textContent?.includes("INSTANCESCROLLMARKER") ?? null, bHasMarker: document.querySelector("[data-node-id=scroll-instance-b]")?.textContent?.includes("INSTANCESCROLLMARKER") ?? null, aText: document.querySelector("[data-node-id=scroll-instance-a]")?.textContent ?? null, bText: document.querySelector("[data-node-id=scroll-instance-b]")?.textContent ?? null }))()');
+        throw new Error(String(error) + '; bridgeDiagnostics=' + JSON.stringify(bridgeDiagnostics) + '; currentArtwork=' + JSON.stringify(currentArtwork));
+      }
       await browser.evaluate('if (window.__folioPhase2ScrollPump) clearInterval(window.__folioPhase2ScrollPump)');
       expect(await browser.evaluate('window.__folioPhase2ScrollSources.some((source) => source.ownedFrame && source.opaqueSandboxOrigin)')).toBe(true);
-      const after = await browser.evaluate('(() => { const text = (id) => { const instance = document.querySelector("[data-node-id=" + JSON.stringify(id) + "].component-instance-artwork"); const artwork = Array.from(instance?.children ?? []).find((child) => child.tagName.toLowerCase() === "g" && child.hasAttribute("transform")); return artwork?.textContent ?? ""; }; return { a: text("scroll-instance-a"), b: text("scroll-instance-b") }; })()');
+      const after = await browser.evaluate('(() => ({ a: document.querySelector("[data-node-id=scroll-instance-a]")?.textContent ?? "", b: document.querySelector("[data-node-id=scroll-instance-b]")?.textContent ?? "" }))()');
       const normalizedAfter = {
         a: after.a.replace(/\s+/g, ''),
         b: after.b.replace(/\s+/g, ''),

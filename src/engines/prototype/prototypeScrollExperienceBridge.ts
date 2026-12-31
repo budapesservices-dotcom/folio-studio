@@ -66,6 +66,8 @@ export interface PrototypeScrollExperienceBridgeOptions {
   ) => void;
   /** Progress events captured while this lazy bridge was loading. */
   initialProgressEvents?: readonly unknown[];
+  /** Test-only trace hook for diagnosing scoped runtime dispatch. */
+  onDebug?: (entry: Readonly<Record<string, unknown>>) => void;
 }
 
 function resolveInstanceOverrides(
@@ -106,9 +108,14 @@ export function attachPrototypeScrollExperienceBridge(
 ): () => void {
   const activeEdgesByScopeInstance = new Map<string, Map<string, boolean>>();
   let disposed = false;
+  const recordDebug = (entry: Readonly<Record<string, unknown>>) => {
+    try { options.onDebug?.(entry); } catch { /* Diagnostics must never affect runtime dispatch. */ }
+  };
+  recordDebug({ stage: 'scroll-bridge-attached', initialProgressEventCount: options.initialProgressEvents?.length ?? 0 });
 
   const handleProgressDetail = (detail: PrototypeScrollProgressDetail | null) => {
     if (!detail || disposed) return;
+    recordDebug({ stage: 'scroll-progress-received', ...detail });
 
     const candidates: PrototypeScrollScopeCandidate[] = [];
     if (detail.componentId && detail.instanceId) {
@@ -143,7 +150,10 @@ export function attachPrototypeScrollExperienceBridge(
           (candidate.instanceId !== null &&
             detail.sectionId === `${candidate.instanceId}__${edge.trigger.sectionId}`)),
       );
-      if (matchingEdges.length === 0) continue;
+      if (matchingEdges.length === 0) {
+        recordDebug({ stage: 'scroll-no-matching-edge', scopeId: candidate.scopeId, instanceId: candidate.instanceId, sectionId: detail.sectionId });
+        continue;
+      }
 
       const activationKey = `${candidate.scopeId}:${candidate.instanceId ?? '__page__'}`;
       let activeEdges = activeEdgesByScopeInstance.get(activationKey);
@@ -160,8 +170,19 @@ export function attachPrototypeScrollExperienceBridge(
         if (edge.trigger.type !== 'scrollTrigger') continue;
         const wasActive = activeEdges.get(edge.id) === true;
         const isActive = detail.progress! >= edge.trigger.start && detail.progress! <= edge.trigger.end;
-        activeEdges.set(edge.id, isActive);
-        if (!isActive || wasActive || edge.sourceStateId !== currentStateId) continue;
+        if (!isActive) {
+          activeEdges.set(edge.id, false);
+          continue;
+        }
+        // Do not consume an active range while its state source is not yet active.
+        // A fresh event inside the same range must still be able to dispatch once
+        // the scoped instance state catches up with its runtime snapshot.
+        if (edge.sourceStateId !== currentStateId) {
+          activeEdges.set(edge.id, false);
+          recordDebug({ stage: 'scroll-source-state-mismatch', scopeId: candidate.scopeId, instanceId: candidate.instanceId, edgeId: edge.id, expectedStateId: edge.sourceStateId, currentStateId, sectionId: detail.sectionId, progress: detail.progress });
+          continue;
+        }
+        if (wasActive) continue;
 
         const match = resolvePrototypeScrollTransition(
           candidate.scope,
@@ -170,7 +191,11 @@ export function attachPrototypeScrollExperienceBridge(
           detail.progress!,
           candidate.instanceId,
         );
-        if (!match || match.transition.id !== edge.id) continue;
+        if (!match || match.transition.id !== edge.id) {
+          activeEdges.set(edge.id, false);
+          recordDebug({ stage: 'scroll-transition-unresolved', scopeId: candidate.scopeId, instanceId: candidate.instanceId, edgeId: edge.id, sectionId: detail.sectionId, progress: detail.progress, currentStateId });
+          continue;
+        }
 
         const action = match.transition.action;
         if (action.type === 'setState' || action.type === 'toggleState') {
@@ -178,12 +203,18 @@ export function attachPrototypeScrollExperienceBridge(
             ? action.targetStateId
             : currentStateId === action.stateAId ? action.stateBId
               : currentStateId === action.stateBId ? action.stateAId : '';
-          if (!targetStateId || !candidate.scope.states[targetStateId]) continue;
+          if (!targetStateId || !candidate.scope.states[targetStateId]) {
+            activeEdges.set(edge.id, false);
+            recordDebug({ stage: 'scroll-invalid-target-state', scopeId: candidate.scopeId, edgeId: edge.id, targetStateId });
+            continue;
+          }
           const targetInstanceId = action.type === 'setState'
             ? (action.targetInstanceId ?? (candidate.instanceScoped ? candidate.instanceId : null))
             : (candidate.instanceScoped ? candidate.instanceId : null);
           if (options.onStateAction) {
             options.onStateAction(candidate, match, targetStateId, targetInstanceId);
+            activeEdges.set(edge.id, true);
+            recordDebug({ stage: 'scroll-state-action', scopeId: candidate.scopeId, instanceId: candidate.instanceId, edgeId: edge.id, sourceStateId: currentStateId, targetStateId, targetInstanceId, sectionId: detail.sectionId, progress: detail.progress, dispatch: 'callback' });
           } else if (targetInstanceId && options.setComponentInstanceOverridesByPageScope &&
               options.componentInstanceStateByPageScopeRef) {
             const nextOverrides = resolveInstanceOverrides(candidate.scope, targetStateId, targetInstanceId);
@@ -197,7 +228,11 @@ export function attachPrototypeScrollExperienceBridge(
             const states = options.componentInstanceStateByPageScopeRef.current.get(options.pageScopeId) ?? new Map<string, string>();
             states.set(targetInstanceId, targetStateId);
             options.componentInstanceStateByPageScopeRef.current.set(options.pageScopeId, states);
+            activeEdges.set(edge.id, true);
+            recordDebug({ stage: 'scroll-state-action', scopeId: candidate.scopeId, instanceId: candidate.instanceId, edgeId: edge.id, sourceStateId: currentStateId, targetStateId, targetInstanceId, sectionId: detail.sectionId, progress: detail.progress, dispatch: 'instance-overrides', overrideIds: Object.keys(nextOverrides) });
           } else if (!targetInstanceId && options.loadRuntime && options.runScopeTransition) {
+            activeEdges.set(edge.id, true);
+            recordDebug({ stage: 'scroll-state-action', scopeId: candidate.scopeId, instanceId: candidate.instanceId, edgeId: edge.id, sourceStateId: currentStateId, targetStateId, targetInstanceId, sectionId: detail.sectionId, progress: detail.progress, dispatch: 'scope-transition' });
             void options.loadRuntime().then((runtime) => {
               if (disposed) return;
               options.runScopeTransition!(
@@ -212,6 +247,8 @@ export function attachPrototypeScrollExperienceBridge(
         }
         if (options.onSideEffect) {
           options.onSideEffect(candidate, match, action);
+          activeEdges.set(edge.id, true);
+          recordDebug({ stage: 'scroll-side-effect-action', scopeId: candidate.scopeId, instanceId: candidate.instanceId, edgeId: edge.id, actionType: action.type });
           continue;
         }
         if (action.type === 'openOverlay') {
@@ -238,6 +275,8 @@ export function attachPrototypeScrollExperienceBridge(
           ? { ...action, sectionId: `${candidate.instanceId}__${action.sectionId}` }
           : action;
         options.onPrototypeAction?.(resolvedAction, candidate.scopeId);
+        activeEdges.set(edge.id, true);
+        recordDebug({ stage: 'scroll-prototype-action', scopeId: candidate.scopeId, instanceId: candidate.instanceId, edgeId: edge.id, actionType: resolvedAction.type });
       }
     }
   };
@@ -252,7 +291,11 @@ export function attachPrototypeScrollExperienceBridge(
     if (event.origin !== 'null' && event.origin !== window.location.origin) return;
     const sourceIsOwnedFrame = typeof document.querySelectorAll === 'function' &&
       Array.from(document.querySelectorAll('iframe')).some((frame) => frame.contentWindow === event.source);
-    if (!sourceIsOwnedFrame) return;
+    if (!sourceIsOwnedFrame) {
+      recordDebug({ stage: 'scroll-message-rejected', reason: 'unowned-frame', origin: event.origin });
+      return;
+    }
+    recordDebug({ stage: 'scroll-message-owned-frame', origin: event.origin });
     handleProgressDetail(readProgressDetail(message.detail));
   };
 

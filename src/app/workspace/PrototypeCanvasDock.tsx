@@ -32,7 +32,7 @@ export interface PrototypeCanvasOverlayCameraProps {
 
 /** Lazy Prototype controls mounted inside the active Canvas stage, sharing its camera and input. */
 export function PrototypeCanvasOverlay(
-  props: PrototypeCanvasOverlayProps & PrototypeCanvasOverlayCameraProps,
+  props: PrototypeCanvasOverlayProps & PrototypeCanvasOverlayCameraProps & { prototypeMode: 'edit' | 'interact' },
 ) {
   const [portalTarget, setPortalTarget] = useState<HTMLElement | null>(null);
 
@@ -50,6 +50,7 @@ export function PrototypeCanvasOverlay(
           project={props.project}
           activePageId={props.activePageId}
           activeEditorId={props.activeEditorId}
+          prototypeMode={props.prototypeMode}
           editingComponentId={props.editingComponentId}
           sourceDocument={props.sourceDocument}
           previewStateId={props.previewStateId}

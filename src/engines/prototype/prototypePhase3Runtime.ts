@@ -502,10 +502,22 @@ export function attachPrototypePhase3Runtime(
     }
     if (typeof MutationObserver !== 'undefined') {
       mutationObserver = new MutationObserver((records) => {
-        const structuralChange = records.some((record) =>
-          record.type === 'childList' ||
-          (record.type === 'attributes' && record.target !== findNodeElement(root, observedIndicatorNodeId, componentInstancePath)),
-        );
+        const indicatorElement = findNodeElement(root, observedIndicatorNodeId, componentInstancePath);
+        const isFollowerOutputMutation = (target: Node): boolean => {
+          let current: Node | null = target;
+          while (current && current !== root) {
+            if (current === indicatorElement) return true;
+            if (current instanceof Element &&
+                current.getAttribute('data-folio-mask-base-shape') === 'true' &&
+                current.getAttribute('data-mask-base-id') === observedIndicatorNodeId) return true;
+            current = current.parentNode;
+          }
+          return false;
+        };
+        const structuralChange = records.some((record) => {
+          if (isFollowerOutputMutation(record.target)) return false;
+          return record.type === 'childList' || record.type === 'attributes';
+        });
         if (structuralChange) {
           updateObservedTarget();
           retargetFollower();

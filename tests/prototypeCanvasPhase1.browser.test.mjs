@@ -22,6 +22,9 @@ async function startViteApp() {
     await server.close();
     throw new Error('Vite did not expose an HTTP server address.');
   }
+  await server.warmupRequest('/src/core/document/factory.ts');
+  await server.warmupRequest('/src/core/persistence/indexedDb.ts');
+  await server.waitForRequestsIdle();
   return { url: 'http://127.0.0.1:' + address.port + '/', close: () => server.close() };
 }
 
@@ -66,18 +69,108 @@ async function clickPrototypeCanvasToggle(browser) {
 }
 
 async function ensurePrototypeDockExpanded(browser, description = 'Prototype State Dock expanded') {
-  await waitFor(browser, '!!document.querySelector("[data-testid=prototype-floating-dock]")', description + ' mounted');
+  // The Dock is lazy-loaded independently for each active panel scope. Wait for
+  // the matching scope, not merely any Dock instance; another scope may mount
+  // first while the active panel is still resolving its own Suspense boundary.
+  const scopedDockReadyExpression = `(() => {
+    const panel = document.querySelector('[data-testid="prototype-canvas-panel"]');
+    const scopeId = panel?.getAttribute('data-scope-id');
+    return Boolean(scopeId && Array.from(document.querySelectorAll('[data-testid="prototype-floating-dock"]'))
+      .some((candidate) => candidate.getAttribute('data-scope-id') === scopeId));
+  })()`;
+  await waitFor(browser, scopedDockReadyExpression, description + ' mounted for active panel scope');
+  const dockSelector = await browser.evaluate(`(() => {
+    const panel = document.querySelector('[data-testid="prototype-canvas-panel"]');
+    const scopeId = panel?.getAttribute('data-scope-id');
+    if (!scopeId) throw new Error('Prototype Canvas scope identity is missing.');
+    const dock = Array.from(document.querySelectorAll('[data-testid="prototype-floating-dock"]'))
+      .find((candidate) => candidate.getAttribute('data-scope-id') === scopeId);
+    if (!dock) return null;
+    return '[data-testid="prototype-floating-dock"][data-scope-id="' + scopeId + '"]';
+  })()`);
+  if (!dockSelector) {
+    throw new Error('Prototype State Dock disappeared after its active panel scope mounted.');
+  }
   const dockState = await browser.evaluate(
-    'document.querySelector("[data-testid=prototype-floating-dock]")?.getAttribute("data-dock-state") ?? null',
+    'document.querySelector(' + JSON.stringify(dockSelector) + ')?.getAttribute("data-dock-state") ?? null',
   );
   if (dockState === 'resting') {
-    await browser.click('[data-testid="prototype-dock-expand"]', { preserveViewportPosition: true });
+    // The collapsed -> expanded transition must update both the rendered Dock
+    // and its scope-local UI memory. A Dock that starts in its default expanded
+    // state does not need an explicit persisted override.
+    await browser.click(dockSelector + ' [data-testid="prototype-dock-expand"]', { waitForStableClick: true });
+    await waitFor(
+      browser,
+      '(() => { const dock = document.querySelector(' + JSON.stringify(dockSelector) + '); if (!dock || dock.getAttribute("data-dock-state") !== "expanded") return false; const scopeId = dock.getAttribute("data-scope-id"); const memory = JSON.parse(localStorage.getItem("folio.prototype-canvas.graph-ui-memory.v2") || "{}"); return memory[scopeId]?.dockExpanded === true; })()',
+      description,
+    );
+  } else {
+    await waitFor(
+      browser,
+      'document.querySelector(' + JSON.stringify(dockSelector) + ')?.getAttribute("data-dock-state") === "expanded"',
+      description,
+    );
   }
-  await waitFor(
-    browser,
-    'document.querySelector("[data-testid=prototype-floating-dock]")?.getAttribute("data-dock-state") === "expanded"',
-    description,
-  );
+  return dockSelector;
+}
+
+async function clickDockStateCard(browser, stateId) {
+  const selector = '[data-dock-testid="prototype-dock-state-' + stateId + '"]';
+  const selectorLiteral = JSON.stringify(selector);
+
+  // Entering a Dock card can reveal its settings control by scrolling the
+  // horizontal card rail. Hover first, let that scroll and the card's hover
+  // transform settle, then re-measure and move onto the card's new position.
+  // This keeps the actual CDP click on the intended card rather than the
+  // stale coordinates captured before pointerenter changed the rail.
+  for (let pass = 0; pass < 2; pass += 1) {
+    const point = await browser.evaluate(`(() => {
+      const card = document.querySelector(${selectorLiteral});
+      if (!(card instanceof HTMLButtonElement)) {
+        throw new Error('Prototype Dock state card is missing: ' + ${selectorLiteral});
+      }
+      card.scrollIntoView({ block: 'nearest', inline: 'center', behavior: 'instant' });
+      const rect = card.getBoundingClientRect();
+      return { x: rect.left + rect.width / 2, y: rect.top + rect.height / 2 };
+    })()`);
+    await browser.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: point.x, y: point.y });
+    await browser.evaluate(`(async () => {
+      const card = document.querySelector(${selectorLiteral});
+      if (!(card instanceof HTMLButtonElement)) {
+        throw new Error('Prototype Dock state card was unmounted: ' + ${selectorLiteral});
+      }
+      const nextFrame = () => new Promise((resolve) => requestAnimationFrame(resolve));
+      const readRect = () => {
+        const rect = card.getBoundingClientRect();
+        return { left: rect.left, top: rect.top, right: rect.right, bottom: rect.bottom };
+      };
+      const sameRect = (left, right) => Boolean(left && right
+        && Math.abs(left.left - right.left) < 0.25
+        && Math.abs(left.top - right.top) < 0.25
+        && Math.abs(left.right - right.right) < 0.25
+        && Math.abs(left.bottom - right.bottom) < 0.25);
+      let previous = null;
+      let stableFrames = 0;
+      const deadline = performance.now() + 2500;
+      while (performance.now() < deadline) {
+        let hasRunningAnimation = false;
+        for (let element = card; element; element = element.parentElement) {
+          if (element.getAnimations().some((animation) => animation.playState === 'running')) {
+            hasRunningAnimation = true;
+            break;
+          }
+        }
+        const current = readRect();
+        stableFrames = !hasRunningAnimation && sameRect(previous, current) ? stableFrames + 1 : 0;
+        previous = current;
+        if (stableFrames >= 2) return;
+        await nextFrame();
+      }
+      throw new Error('Prototype Dock state card did not settle after pointer entry: ' + ${selectorLiteral});
+    })()`);
+  }
+
+  await browser.click(selector, { preserveViewportPosition: true });
 }
 
 async function openPrototypeDockSettings(browser, stateId) {
@@ -890,7 +983,7 @@ describe('Prototype Canvas Phase 1 render gate and state freeze (Chromium)', () 
       );
       expect(dockEvidence.dockWidth).toBeLessThanOrEqual(expectedDockWidth + 1);
       expect(dockEvidence.dockWidth).toBeLessThanOrEqual(dockEvidence.viewportWidth);
-      expect(dockEvidence.dockActionIds).toEqual(['prototype-dock-add']);
+      expect(dockEvidence.dockActionIds).toEqual(['prototype-dock-map', 'prototype-dock-add']);
       expect(dockEvidence.frame).toEqual({ width: 88, height: 56 });
       expect(dockEvidence.spatialPlusDirections).toEqual(['down', 'left', 'right', 'up']);
 
@@ -1002,7 +1095,7 @@ describe('Prototype Canvas Phase 1 render gate and state freeze (Chromium)', () 
         const panel = document.querySelector('[data-testid="prototype-canvas-panel"]');
         const cards = Array.from(document.querySelectorAll('.prototype-dock-state-card'));
         const active = panel?.querySelector('.prototype-dock-active-artboard');
-        const saved = JSON.parse(localStorage.getItem('folio.prototype-canvas.graph-ui-memory.v1') || '{}');
+        const saved = JSON.parse(localStorage.getItem('folio.prototype-canvas.graph-ui-memory.v2') || '{}');
         const scopeId = panel?.getAttribute('data-scope-id');
         const transitions = Array.from(document.querySelectorAll('.prototype-dock-state-card'));
         return {
@@ -1026,13 +1119,13 @@ describe('Prototype Canvas Phase 1 render gate and state freeze (Chromium)', () 
       const firstPathEvidence = await browser.evaluate(`(() => {
         const panel = document.querySelector('[data-testid="prototype-canvas-panel"]');
         const scopeId = panel?.getAttribute('data-scope-id');
-        const memory = JSON.parse(localStorage.getItem('folio.prototype-canvas.graph-ui-memory.v1') || '{}')[scopeId];
+        const memory = JSON.parse(localStorage.getItem('folio.prototype-canvas.graph-ui-memory.v2') || '{}')[scopeId];
         return {
-          path: memory?.dockPathStateIds ?? [],
+          activeBranchParentId: memory?.activeBranchParentId ?? null,
           parentAnchor: document.querySelector('.prototype-dock-card-wrap.is-parent-anchor [data-state-id]')?.getAttribute('data-state-id') ?? null,
         };
       })()`);
-      expect(firstPathEvidence.path).toEqual([sourceStateId]);
+      expect(firstPathEvidence.activeBranchParentId).toBe(sourceStateId);
       expect(firstPathEvidence.parentAnchor).toBe(sourceStateId);
 
       // The quick-add action must branch from the visible selected child,
@@ -1044,15 +1137,15 @@ describe('Prototype Canvas Phase 1 render gate and state freeze (Chromium)', () 
       const nestedPathEvidence = await browser.evaluate(`(() => {
         const panel = document.querySelector('[data-testid="prototype-canvas-panel"]');
         const scopeId = panel?.getAttribute('data-scope-id');
-        const memory = JSON.parse(localStorage.getItem('folio.prototype-canvas.graph-ui-memory.v1') || '{}')[scopeId];
+        const memory = JSON.parse(localStorage.getItem('folio.prototype-canvas.graph-ui-memory.v2') || '{}')[scopeId];
         return {
-          path: memory?.dockPathStateIds ?? [],
+          activeBranchParentId: memory?.activeBranchParentId ?? null,
           parentAnchor: document.querySelector('.prototype-dock-card-wrap.is-parent-anchor [data-state-id]')?.getAttribute('data-state-id') ?? null,
           cards: Array.from(document.querySelectorAll('.prototype-dock-state-card')).map((card) => card.getAttribute('data-state-id')),
           breadcrumbCount: document.querySelectorAll('.prototype-dock-breadcrumb button').length,
         };
       })()`);
-      expect(nestedPathEvidence.path).toEqual([sourceStateId, firstBranchId]);
+      expect(nestedPathEvidence.activeBranchParentId).toBe(firstBranchId);
       expect(nestedPathEvidence.parentAnchor).toBe(firstBranchId);
       expect(nestedPathEvidence.cards).toHaveLength(2);
       expect(nestedPathEvidence.breadcrumbCount).toBe(3);
@@ -1074,14 +1167,14 @@ describe('Prototype Canvas Phase 1 render gate and state freeze (Chromium)', () 
       const pathAfterMenuDismiss = await browser.evaluate(`(() => {
         const panel = document.querySelector('[data-testid="prototype-canvas-panel"]');
         const scopeId = panel?.getAttribute('data-scope-id');
-        return JSON.parse(localStorage.getItem('folio.prototype-canvas.graph-ui-memory.v1') || '{}')[scopeId]?.dockPathStateIds ?? [];
+        return JSON.parse(localStorage.getItem('folio.prototype-canvas.graph-ui-memory.v2') || '{}')[scopeId]?.activeBranchParentId ?? null;
       })()`);
-      expect(pathAfterMenuDismiss).toEqual([sourceStateId, firstBranchId]);
+      expect(pathAfterMenuDismiss).toBe(firstBranchId);
 
       await browser.evaluate(`window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }))`);
-      await waitFor(browser, 'JSON.parse(localStorage.getItem("folio.prototype-canvas.graph-ui-memory.v1") || "{}")[document.querySelector("[data-testid=prototype-canvas-panel]").getAttribute("data-scope-id")]?.dockPathStateIds?.length === 1', 'Escape moves up one dock level');
-      await browser.click('.prototype-dock-card-wrap.is-parent-anchor .prototype-dock-state-card', { preserveViewportPosition: true });
-      await waitFor(browser, 'JSON.parse(localStorage.getItem("folio.prototype-canvas.graph-ui-memory.v1") || "{}")[document.querySelector("[data-testid=prototype-canvas-panel]").getAttribute("data-scope-id")]?.dockPathStateIds?.length === 0', 'clicking the parent anchor returns to the root state row');
+      await waitFor(browser, `JSON.parse(localStorage.getItem("folio.prototype-canvas.graph-ui-memory.v2") || "{}")[document.querySelector("[data-testid=prototype-canvas-panel]").getAttribute("data-scope-id")]?.activeBranchParentId === ${JSON.stringify(sourceStateId)}`, 'Escape moves up one dock level');
+      await browser.click('.prototype-dock-card-wrap.is-parent-anchor .prototype-dock-state-name', { preserveViewportPosition: true });
+      await waitFor(browser, 'JSON.parse(localStorage.getItem("folio.prototype-canvas.graph-ui-memory.v2") || "{}")[document.querySelector("[data-testid=prototype-canvas-panel]").getAttribute("data-scope-id")]?.activeBranchParentId === null', 'clicking the parent anchor returns to the root state row');
 
       await browser.click('[data-testid="prototype-dock-add"]', { preserveViewportPosition: true });
       await waitFor(browser, '!!document.querySelector(".prototype-dock-add-menu")', 'Prototype Dock plus menu');
@@ -1093,20 +1186,34 @@ describe('Prototype Canvas Phase 1 render gate and state freeze (Chromium)', () 
         addMenuUnmounted: !document.querySelector('.prototype-dock-add-menu'),
       }))()`);
       expect(foldedEvidence).toEqual({ pillHeight: 32, stateCardsUnmounted: true, addMenuUnmounted: true });
-      await ensurePrototypeDockExpanded(browser);
-      await waitFor(browser, 'document.querySelectorAll(".prototype-dock-state-card").length === 3', 'Expanded Dock after Resting Pill');
+      const mainDockSelector = await ensurePrototypeDockExpanded(browser, 'Main Canvas Dock expanded after Resting Pill');
+      await waitFor(
+        browser,
+        '(() => { const dock = document.querySelector(' + JSON.stringify(mainDockSelector) + '); const card = dock?.querySelector(".prototype-dock-state-card"); return dock?.getAttribute("data-dock-state") === "expanded" && dock.querySelectorAll(".prototype-dock-state-card").length === 1 && card?.getAttribute("data-state-id") === ' + JSON.stringify(sourceStateId) + '; })()',
+        'Expanded Dock returns to the single root state after Resting Pill',
+      );
+      const expandedRootEvidence = await browser.evaluate('(() => { const dock = document.querySelector(' + JSON.stringify(mainDockSelector) + '); const scopeId = dock?.getAttribute("data-scope-id"); const memory = JSON.parse(localStorage.getItem("folio.prototype-canvas.graph-ui-memory.v2") || "{}")[scopeId]; return { cardIds: Array.from(dock?.querySelectorAll(".prototype-dock-state-card") ?? []).map((card) => card.getAttribute("data-state-id")), activeBranchParentId: memory?.activeBranchParentId ?? null, dockExpanded: memory?.dockExpanded ?? null }; })()');
+      expect(expandedRootEvidence).toEqual({
+        cardIds: [sourceStateId],
+        activeBranchParentId: null,
+        dockExpanded: true,
+      });
       await browser.click('[data-testid="prototype-dock-add"]', { preserveViewportPosition: true });
       await waitFor(browser, '!!document.querySelector(".prototype-dock-add-menu")', 'Prototype Dock plus menu');
       await browser.click('[data-testid="prototype-flow-toggle"]', { preserveViewportPosition: true });
       await waitFor(browser, '!!document.querySelector("[data-testid=prototype-state-graph]")', 'switch to transition flow graph');
-      await waitFor(browser, 'JSON.parse(localStorage.getItem("folio.prototype-canvas.graph-ui-memory.v1") || "{}")[document.querySelector("[data-testid=prototype-canvas-panel]").getAttribute("data-scope-id")]?.selectedStateId', 'scoped local artboard selection memory');
+      await waitFor(browser, 'JSON.parse(localStorage.getItem("folio.prototype-canvas.graph-ui-memory.v2") || "{}")[document.querySelector("[data-testid=prototype-canvas-panel]").getAttribute("data-scope-id")]?.selectedStateId', 'scoped local artboard selection memory');
       await browser.click('[data-testid="prototype-dock-add"]', { preserveViewportPosition: true });
       await waitFor(browser, '!!document.querySelector(".prototype-dock-add-menu")', 'Prototype Dock plus menu');
       await browser.click('[data-testid="prototype-dock-collapse"]', { preserveViewportPosition: true });
       await waitFor(browser, 'document.querySelector("[data-testid=prototype-floating-dock]")?.getAttribute("data-dock-state") === "resting"', 'fold the dock while Flow Graph is open');
       await waitFor(browser, '!document.querySelector("[data-testid=prototype-state-graph]")', 'unmount Flow Graph when the dock is folded');
       await ensurePrototypeDockExpanded(browser);
-      await waitFor(browser, 'document.querySelectorAll(".prototype-dock-state-card").length === 3', 'restore the expanded state dock');
+      await waitFor(
+        browser,
+        '(() => { const dock = document.querySelector(' + JSON.stringify(mainDockSelector) + '); const card = dock?.querySelector(".prototype-dock-state-card"); return dock?.getAttribute("data-dock-state") === "expanded" && dock.querySelectorAll(".prototype-dock-state-card").length === 1 && card?.getAttribute("data-state-id") === ' + JSON.stringify(sourceStateId) + '; })()',
+        'restore the expanded root state dock without flattening nested children',
+      );
       await browser.click('[data-testid="prototype-dock-add"]', { preserveViewportPosition: true });
       await waitFor(browser, '!!document.querySelector(".prototype-dock-add-menu")', 'Prototype Dock plus menu');
       await browser.click('[data-testid="prototype-flow-toggle"]', { preserveViewportPosition: true });
@@ -1235,7 +1342,7 @@ describe('Prototype Canvas Phase 1 render gate and state freeze (Chromium)', () 
       ).toEqual({ sourceInside: true, targetInside: true, distinctStates: true });
       const wireGesture = await browser.evaluate(`(() => {
         const scopeId = document.querySelector('.prototype-canvas-panel small')?.textContent ?? '';
-        const graphMemory = JSON.parse(localStorage.getItem('folio.prototype-canvas.graph-ui-memory.v1') || '{}')[scopeId];
+        const graphMemory = JSON.parse(localStorage.getItem('folio.prototype-canvas.graph-ui-memory.v2') || '{}')[scopeId];
         // Interact Mode starts from the scope's initial state. Author this
         // scroll transition from that same state; using the currently selected
         // graph card can create an edge that the runtime can never enter.
@@ -1325,7 +1432,7 @@ describe('Prototype Canvas Phase 1 render gate and state freeze (Chromium)', () 
       await waitFor(browser, '!!document.querySelector("[data-testid=prototype-edge-inspector]")', 'transition quick inspector');
       await browser.click('[data-testid="prototype-edge-inspector-close"]');
       await waitFor(browser, '!document.querySelector("[data-testid=prototype-edge-inspector]") && !document.querySelector("[data-testid=prototype-state-inspector]")', 'close the transition inspector');
-      await waitFor(browser, 'Object.values(JSON.parse(localStorage.getItem("folio.prototype-canvas.graph-ui-memory.v1") || "{}")).some((memory) => memory.inspectorOpen === false)', 'persist inspector closed state');
+      await waitFor(browser, 'Object.values(JSON.parse(localStorage.getItem("folio.prototype-canvas.graph-ui-memory.v2") || "{}")).some((memory) => memory.inspectorOpen === false)', 'persist inspector closed state');
       await browser.click('[data-edge-id]');
       await waitFor(browser, '!!document.querySelector("[data-testid=prototype-edge-inspector]")', 'reopen transition inspector from midpoint triangle');
       await browser.evaluate(`(() => {
@@ -1463,18 +1570,54 @@ describe('Prototype Canvas Phase 1 render gate and state freeze (Chromium)', () 
       );
       expect(initialAfterReset).toMatch(/^(page|component):/);
 
+      // Flow Graph uses a higher canvas layer than the Dock. Return to the
+      // Dock through its real UI control before attempting to select a state;
+      // otherwise the card is intentionally non-interactive beneath the graph.
+      if (await browser.evaluate('!!document.querySelector("[data-testid=prototype-state-graph]")')) {
+        await browser.click('[data-testid="prototype-graph-return-to-dock"]', { preserveViewportPosition: true });
+      }
+      await waitFor(
+        browser,
+        '!document.querySelector("[data-testid=prototype-state-graph]") && !!document.querySelector("[data-testid=prototype-floating-dock]")',
+        'return from Flow Graph to the visible Prototype State Dock',
+      );
+      // Keep this memory test on a non-root branch. The Dock intentionally
+      // renders only the active tree level, so a root reset has one visible
+      // parent card even when the scope contains several descendants.
+      const rootStateSelector = '[data-testid="prototype-dock-select-state-' + sourceStateId + '"]';
+      await browser.click(rootStateSelector, { preserveViewportPosition: true });
+      await waitFor(
+        browser,
+        'JSON.parse(localStorage.getItem("folio.prototype-canvas.graph-ui-memory.v2") || "{}")[document.querySelector("[data-testid=prototype-canvas-panel]").getAttribute("data-scope-id")]?.selectedStateId === ' + JSON.stringify(sourceStateId),
+        'select root state before scoped memory snapshot',
+      );
+      const rootBranchSelector = '[data-testid="prototype-dock-branch-' + sourceStateId + '"]';
+      await browser.click(rootBranchSelector, { preserveViewportPosition: true });
+      await waitFor(browser, `(() => {
+        const panel = document.querySelector('[data-testid="prototype-canvas-panel"]');
+        const memory = JSON.parse(localStorage.getItem('folio.prototype-canvas.graph-ui-memory.v2') || '{}')[panel?.getAttribute('data-scope-id')];
+        return memory?.activeBranchParentId === ${JSON.stringify(sourceStateId)}
+          && document.querySelectorAll('.prototype-dock-state-card[data-state-id]').length === 2
+          && Boolean(document.querySelector(${JSON.stringify('[data-dock-testid="prototype-dock-state-' + firstBranchId + '"]')}));
+      })()`, 'open the populated root branch before scoped memory snapshot');
+
       const memoryBeforeUnmount = await browser.evaluate(`(() => {
-        const scopeId = document.querySelector('.prototype-canvas-panel small')?.textContent ?? '';
-        const memoryByScope = JSON.parse(localStorage.getItem('folio.prototype-canvas.graph-ui-memory.v1') || '{}');
+        const panel = document.querySelector('[data-testid="prototype-canvas-panel"]');
+        const scopeId = panel?.getAttribute('data-scope-id') ?? '';
+        const memoryByScope = JSON.parse(localStorage.getItem('folio.prototype-canvas.graph-ui-memory.v2') || '{}');
         return {
           scopeId,
           selectedStateId: memoryByScope[scopeId]?.selectedStateId ?? null,
+          activeBranchParentId: memoryByScope[scopeId]?.activeBranchParentId ?? null,
           cardStateIds: Array.from(document.querySelectorAll('.prototype-dock-state-card[data-state-id]'))
             .map((card) => card.getAttribute('data-state-id')),
         };
       })()`);
       const expectedCardStateIds = [...memoryBeforeUnmount.cardStateIds].sort();
       expect(memoryBeforeUnmount.cardStateIds.length).toBeGreaterThan(1);
+      expect(memoryBeforeUnmount.cardStateIds).toContain(sourceStateId);
+      expect(memoryBeforeUnmount.cardStateIds).toContain(firstBranchId);
+      expect(memoryBeforeUnmount.activeBranchParentId).toBe(sourceStateId);
       expect(new Set(memoryBeforeUnmount.cardStateIds).size).toBe(memoryBeforeUnmount.cardStateIds.length);
       expect(memoryBeforeUnmount.selectedStateId).toBeTruthy();
       expect(expectedCardStateIds).toContain(memoryBeforeUnmount.selectedStateId);
@@ -1492,19 +1635,24 @@ describe('Prototype Canvas Phase 1 render gate and state freeze (Chromium)', () 
         const cards = Array.from(document.querySelectorAll('.prototype-dock-state-card[data-state-id]'));
         const actualCardStateIds = cards.map((card) => card.getAttribute('data-state-id')).sort();
         const expectedCardStateIds = ${JSON.stringify(expectedCardStateIds)};
+        const panel = document.querySelector('[data-testid="prototype-canvas-panel"]');
+        const scopeId = panel?.getAttribute('data-scope-id') ?? '';
+        const memory = JSON.parse(localStorage.getItem('folio.prototype-canvas.graph-ui-memory.v2') || '{}')[scopeId];
         const selectedCard = document.querySelector('.prototype-dock-state-card.is-selected[data-state-id]');
         return JSON.stringify(actualCardStateIds) === JSON.stringify(expectedCardStateIds)
+          && memory?.activeBranchParentId === ${JSON.stringify(memoryBeforeUnmount.activeBranchParentId)}
           && selectedCard?.getAttribute('data-state-id') === ${JSON.stringify(memoryBeforeUnmount.selectedStateId)}
           && selectedCard?.getAttribute('aria-pressed') === 'true';
       })()`;
       await waitFor(browser, restoreCardMemoryExpression, 'scoped card memory restore');
       const memoryAfterRemount = await browser.evaluate(`(() => {
         const scopeId = document.querySelector('.prototype-canvas-panel small')?.textContent ?? '';
-        const memoryByScope = JSON.parse(localStorage.getItem('folio.prototype-canvas.graph-ui-memory.v1') || '{}');
+        const memoryByScope = JSON.parse(localStorage.getItem('folio.prototype-canvas.graph-ui-memory.v2') || '{}');
         const selectedCard = document.querySelector('.prototype-dock-state-card.is-selected[data-state-id]');
         return {
           scopeId,
           selectedStateId: memoryByScope[scopeId]?.selectedStateId ?? null,
+          activeBranchParentId: memoryByScope[scopeId]?.activeBranchParentId ?? null,
           selectedCardStateId: selectedCard?.getAttribute('data-state-id') ?? null,
           cardStateIds: Array.from(document.querySelectorAll('.prototype-dock-state-card[data-state-id]'))
             .map((card) => card.getAttribute('data-state-id')).sort(),
@@ -1512,6 +1660,7 @@ describe('Prototype Canvas Phase 1 render gate and state freeze (Chromium)', () 
       })()`);
       expect(memoryAfterRemount.scopeId).toBe(memoryBeforeUnmount.scopeId);
       expect(memoryAfterRemount.cardStateIds).toEqual(expectedCardStateIds);
+      expect(memoryAfterRemount.activeBranchParentId).toBe(memoryBeforeUnmount.activeBranchParentId);
       expect(memoryAfterRemount.selectedStateId).toBe(memoryBeforeUnmount.selectedStateId);
       expect(memoryAfterRemount.selectedCardStateId).toBe(memoryBeforeUnmount.selectedStateId);
     } catch (error) {
@@ -1680,6 +1829,17 @@ describe('Prototype Canvas Phase 1 render gate and state freeze (Chromium)', () 
         browser,
         'document.querySelector("[data-testid=prototype-floating-dock]")?.getAttribute("data-dock-state") === "expanded"',
         'Prototype State Dock expanded before selecting the Open card',
+      );
+      await waitFor(
+        browser,
+        '!!document.querySelector("[data-dock-testid=prototype-dock-state-closed]")',
+        'Closed root state in the migrated Dock hierarchy',
+      );
+      await browser.click('[data-testid="prototype-dock-branch-closed"]', { preserveViewportPosition: true });
+      await waitFor(
+        browser,
+        '!!document.querySelector("[data-dock-testid=prototype-dock-state-open]")',
+        'Open child state inside the Closed branch',
       );
       const sourceBeforeBoardSelection = await browser.evaluate(`(() => {
         const source = document.querySelector('svg.artboard[data-workspace="main"]');
@@ -2217,6 +2377,10 @@ describe('Prototype Canvas Phase 1 render gate and state freeze (Chromium)', () 
             : null,
           hitInsidePrototypeBoard: Boolean(hit?.closest('.prototype-canvas-artboard')),
           hitInsideSourceCanvas: Boolean(source && hit && source.contains(hit)),
+          dockCardHitPassThrough: Boolean(document.querySelector('.prototype-dock-cards.is-source-overlap .prototype-dock-card-wrap.is-source-hit-overlap')),
+          dockCardPointerEvents: Array.from(document.querySelectorAll('.prototype-dock-cards.is-source-overlap .prototype-dock-card-wrap.is-source-hit-overlap .prototype-dock-state-card'))
+            .map((card) => getComputedStyle(card).pointerEvents),
+          hitInsideDockCard: Boolean(hit?.closest('.prototype-dock-state-card')),
           hitElement: hit?.outerHTML?.slice(0, 220) ?? null,
         };
       })()`);
@@ -2225,7 +2389,11 @@ describe('Prototype Canvas Phase 1 render gate and state freeze (Chromium)', () 
       expect(sourceHitEvidence.snapshotPointerEvents).toBe('none');
       expect(sourceHitEvidence.edgeAddPointerEvents).toBe('auto');
       expect(sourceHitEvidence.hitInsidePrototypeBoard, JSON.stringify(sourceHitEvidence)).toBe(false);
-      expect(sourceHitEvidence.hitInsideSourceCanvas, JSON.stringify(sourceHitEvidence)).toBe(true);
+      expect(sourceHitEvidence.dockCardHitPassThrough).toBe(true);
+      expect(sourceHitEvidence.dockCardPointerEvents.length).toBeGreaterThan(0);
+       expect(sourceHitEvidence.dockCardPointerEvents.every((value) => value === 'none')).toBe(true);
+       expect(sourceHitEvidence.hitInsideDockCard).toBe(false);
+       expect(sourceHitEvidence.hitInsideSourceCanvas, JSON.stringify(sourceHitEvidence)).toBe(true);
       await browser.click('.component-canvas-window .canvas-stage svg.artboard[data-workspace="component"] [data-node-id="component-trigger"]', { preserveViewportPosition: true });
       await waitFor(
         browser,
@@ -2624,7 +2792,7 @@ describe('Prototype Canvas Phase 1 render gate and state freeze (Chromium)', () 
       expect(after.source.height).toBeCloseTo(first.source.height, 0);
       expect(after.scroll).toEqual(first.scroll);
 
-      await browser.click('[data-testid="prototype-dock-state-card-' + first.stateId + '"]', { preserveViewportPosition: true });
+      await browser.click('[data-testid="prototype-dock-select-state-' + first.stateId + '"]', { preserveViewportPosition: true });
       await waitFor(browser, `(() => {
         const boards = Array.from(document.querySelectorAll('.prototype-canvas-artboard[data-state-id]'));
         const live = boards.filter((board) => board.getAttribute('data-render-mode') === 'live');
@@ -2687,11 +2855,7 @@ describe('Prototype Canvas Phase 1 render gate and state freeze (Chromium)', () 
       );
       expect(stateIds).toHaveLength(5);
       for (const stateId of stateIds) {
-        await browser.evaluate(`(() => {
-          const card = document.querySelector('[data-dock-testid="prototype-dock-state-' + ${JSON.stringify(stateId)} + '"]');
-          card?.scrollIntoView({ block: 'nearest', inline: 'center', behavior: 'instant' });
-        })()`);
-        await browser.click('[data-dock-testid="prototype-dock-state-' + stateId + '"]', { preserveViewportPosition: true });
+        await clickDockStateCard(browser, stateId);
         await waitFor(browser, `(() => {
           const boards = Array.from(document.querySelectorAll('.prototype-canvas-artboard[data-state-id]'));
           const live = boards.filter((board) => board.getAttribute('data-render-mode') === 'live');

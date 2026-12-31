@@ -188,3 +188,42 @@ export function serializePrototypeArtboardSvg(
   const markup = new XMLSerializer().serializeToString(clone);
   return 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(markup);
 }
+export const PROTOTYPE_DOCK_SNAPSHOT_MAX_ENTRIES = 32;
+export const PROTOTYPE_DOCK_SNAPSHOT_MAX_BYTES = 2_500_000;
+
+function measureSnapshotStringBytes(value: string | null | undefined): number {
+  if (!value) return 0;
+  return typeof TextEncoder !== 'undefined'
+    ? new TextEncoder().encode(value).byteLength
+    : value.length * 2;
+}
+
+/**
+ * Retains the most recently touched snapshots within both count and byte
+ * budgets. Object insertion order is the LRU order; updating a record moves
+ * it to the newest position before calling this function.
+ */
+export function limitPrototypeDockSnapshotRecords<T extends {
+  dataUrl: string | null;
+  artboardDataUrl?: string | null;
+}>(
+  records: Readonly<Record<string, T>>,
+  maxEntries = PROTOTYPE_DOCK_SNAPSHOT_MAX_ENTRIES,
+  maxBytes = PROTOTYPE_DOCK_SNAPSHOT_MAX_BYTES,
+): Record<string, T> {
+  const safeEntryLimit = Number.isFinite(maxEntries) ? Math.max(0, Math.floor(maxEntries)) : PROTOTYPE_DOCK_SNAPSHOT_MAX_ENTRIES;
+  const safeByteLimit = Number.isFinite(maxBytes) ? Math.max(0, Math.floor(maxBytes)) : PROTOTYPE_DOCK_SNAPSHOT_MAX_BYTES;
+  const retained: Array<[string, T]> = [];
+  let usedBytes = 0;
+
+  for (const [stateId, record] of Object.entries(records).reverse()) {
+    if (retained.length >= safeEntryLimit) break;
+    const recordBytes = measureSnapshotStringBytes(record.dataUrl)
+      + measureSnapshotStringBytes(record.artboardDataUrl);
+    if (recordBytes > safeByteLimit - usedBytes) continue;
+    retained.push([stateId, record]);
+    usedBytes += recordBytes;
+  }
+  return Object.fromEntries(retained.reverse());
+}
+

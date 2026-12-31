@@ -207,7 +207,7 @@ export function InspectorEmptyStateView({
 }: InspectorEmptyStateViewProps) {
   if (activeEditorId === 'component' && editingMasterComponent) {
     return (
-      <div class="inspector-content inspector-zero-typing">
+      <div class="inspector-content inspector-zero-typing inspector-empty-state">
         <div class="inspector-empty">
           <div class="empty-icon">{renderIcon('cursor')}</div>
           <strong>Master: {editingMasterComponent.name}</strong>
@@ -250,7 +250,7 @@ export function InspectorEmptyStateView({
   }
 
   return (
-    <div class="inspector-content inspector-zero-typing">
+    <div class="inspector-content inspector-zero-typing inspector-empty-state">
       <div class="inspector-empty">
         <div class="empty-icon">{renderIcon('cursor')}</div>
         <strong>Nothing selected</strong>

@@ -126,6 +126,8 @@ export interface PrototypeStateDef {
   linkedClipId?: string;
   /** Stable node currently considered active for Follow Active Target groups. */
   activeTargetNodeId?: string;
+  /** Parent in the Dock's single-parent organization tree (schemaVersion 2 only). */
+  parentStateId?: string | null;
   graphPosition: { x: number; y: number };
 }
 
@@ -176,7 +178,7 @@ export interface PrototypeCustomLogicPatch {
 }
 
 export interface PrototypeScopeAST {
-  schemaVersion: 1;
+  schemaVersion: 1 | 2;
   scopeId: string;
   scopeKind: PrototypeScopeKind;
   initialStateId: string;
@@ -198,6 +200,8 @@ export interface PrototypeScopeAST {
 export type PrototypeScopeMutation =
   | { type: 'state.create'; state: PrototypeStateDef }
   | { type: 'state.rename'; stateId: string; name: string }
+  | { type: 'state.reparent'; stateId: string; parentStateId: string | null }
+  | { type: 'state.delete-branch'; stateId: string }
   | { type: 'state.active-target.set'; stateId: string; nodeId: string | null }
   | { type: 'scope.follow-active-target.set'; config: PrototypeFollowActiveTargetConfig | null }
   | { type: 'scope.active-target-bindings.set'; bindings: PrototypeActiveTargetBinding[] | null }
