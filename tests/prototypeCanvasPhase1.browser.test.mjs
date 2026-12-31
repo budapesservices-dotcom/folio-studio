@@ -2759,7 +2759,7 @@ describe('Prototype Canvas Phase 1 render gate and state freeze (Chromium)', () 
       try {
         await waitFor(
           browser,
-          'document.querySelector(".app-shell") && document.querySelector(".app-shell").getAttribute("aria-busy") === "false",
+          'document.querySelector(".app-shell") && document.querySelector(".app-shell").getAttribute("aria-busy") === "false',
           'FOLIO app hydration',
           45000,
         );
