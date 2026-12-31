@@ -22,6 +22,7 @@ import {
   type ValidatedToolOperation,
 } from './geometryEngine';
 import { getLoadedStudioTool, loadStudioTool } from './tools/studioRegistry';
+import { buildNudgeCoalesceKey, createNudgeCoalescer, type NudgeCoalescer } from './tools/select';
 import { preloadVectorDrawingEngine } from './tools/vectorDrawingLoader';
 import {
   DEFAULT_CANVAS_TOOL_OPTIONS,
@@ -491,8 +492,30 @@ export function Canvas({
   }, [selectionKey, document.id]);
 
   const syncActiveSessionModifiersRef = useRef<(event: KeyboardEvent) => void>(() => {});
+  const nudgeFlushTimerRef = useRef<number | null>(null);
+  const nudgeCommitRef = useRef<(nodes: readonly DesignNode[]) => void>(() => {});
+  const nudgeCoalescerRef = useRef<NudgeCoalescer | null>(null);
+  if (!nudgeCoalescerRef.current) {
+    nudgeCoalescerRef.current = createNudgeCoalescer({
+      windowMs: 350,
+      onCommit: (batch) => {
+        nudgeCommitRef.current(batch.committedNodes);
+      },
+    });
+  }
+  const flushPendingNudge = () => {
+    if (nudgeFlushTimerRef.current !== null) {
+      window.clearTimeout(nudgeFlushTimerRef.current);
+      nudgeFlushTimerRef.current = null;
+    }
+    nudgeCoalescerRef.current?.flush();
+  };
+
+  useEffect(() => () => flushPendingNudge(), [toolId]);
+
   const blurCleanupRef = useRef<() => void>(() => {});
   blurCleanupRef.current = () => {
+    flushPendingNudge();
     setSpaceHeld(false);
     setAltHeld(false);
     setShiftHeld(false);
@@ -1502,6 +1525,20 @@ export function Canvas({
     ) {
       return;
     }
+    nudgeCommitRef.current = (committedNodes) => {
+      applyToolTransition({ commitNodes: [...committedNodes], previewNodes: null });
+    };
+    const isArrowNudgeKey =
+      !toolSessionRef.current &&
+      !event.altKey &&
+      !event.ctrlKey &&
+      !event.metaKey &&
+      (event.key === 'ArrowLeft' || event.key === 'ArrowRight' || event.key === 'ArrowUp' || event.key === 'ArrowDown');
+
+    if (!isArrowNudgeKey) {
+      flushPendingNudge();
+    }
+
     const transition = activeTool.onKeyDown({
       key: event.key,
       code: event.code,
@@ -1510,6 +1547,40 @@ export function Canvas({
       metaKey: event.metaKey,
       altKey: event.altKey,
     }, createToolContext());
+
+    if (
+      isArrowNudgeKey &&
+      transition.commitNodes &&
+      transition.commitNodes.length > 0 &&
+      !transition.moveLayer &&
+      !transition.activeAnchor
+    ) {
+      if (transition.preventDefault) event.preventDefault();
+      const step = event.shiftKey ? 10 : 1;
+      const dx = event.key === 'ArrowLeft' ? -step : event.key === 'ArrowRight' ? step : 0;
+      const dy = event.key === 'ArrowUp' ? -step : event.key === 'ArrowDown' ? step : 0;
+      const key = buildNudgeCoalesceKey(
+        transition.commitNodes.map((n) => n.id),
+        event.key,
+        event.shiftKey,
+      );
+      updatePreview(transition.commitNodes);
+      nudgeCoalescerRef.current?.push({
+        key,
+        dx,
+        dy,
+        nodes: transition.commitNodes,
+      });
+      if (nudgeFlushTimerRef.current !== null) {
+        window.clearTimeout(nudgeFlushTimerRef.current);
+      }
+      nudgeFlushTimerRef.current = window.setTimeout(() => {
+        nudgeFlushTimerRef.current = null;
+        nudgeCoalescerRef.current?.flush();
+      }, 350);
+      return;
+    }
+
     applyToolTransition(transition, undefined, undefined, event);
   };
 
