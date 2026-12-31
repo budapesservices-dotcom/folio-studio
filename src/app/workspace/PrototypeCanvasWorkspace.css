@@ -374,6 +374,18 @@
   scrollbar-width: none;
   scrollbar-color: transparent transparent;
 }
+.prototype-floating-dock:has(.prototype-dock-cards.is-source-overlap) { pointer-events: none; }
+.prototype-floating-dock:has(.prototype-dock-cards.is-source-overlap) .prototype-dock-breadcrumb,
+.prototype-floating-dock:has(.prototype-dock-cards.is-source-overlap) .prototype-dock-actions,
+.prototype-floating-dock:has(.prototype-dock-cards.is-source-overlap) .prototype-dock-add-menu,
+.prototype-floating-dock:has(.prototype-dock-cards.is-source-overlap) .prototype-dock-card-wrap:not(.is-source-hit-overlap),
+.prototype-floating-dock:has(.prototype-dock-cards.is-source-overlap) .prototype-dock-card-wrap.is-source-hit-overlap .prototype-dock-card-meta button { pointer-events: auto; }
+.prototype-dock-cards.is-source-overlap { pointer-events: none; }
+.prototype-dock-cards.is-source-overlap .prototype-dock-card-wrap { pointer-events: auto; }
+.prototype-dock-cards.is-source-overlap .prototype-dock-card-wrap.is-source-hit-overlap { pointer-events: none; }
+.prototype-dock-cards.is-source-overlap .prototype-dock-card-wrap.is-source-hit-overlap .prototype-dock-card-meta { pointer-events: none; }
+.prototype-dock-cards.is-source-overlap .prototype-dock-card-wrap.is-source-hit-overlap .prototype-dock-card-meta button { pointer-events: auto; }
+
 .prototype-dock-cards.is-overflowing {
   mask-image: linear-gradient(90deg, #000 0%, #000 calc(100% - 24px), transparent 100%);
   -webkit-mask-image: linear-gradient(90deg, #000 0%, #000 calc(100% - 24px), transparent 100%);
@@ -508,13 +520,26 @@
   min-width: 0;
   width: auto;
   height: 16px;
+  min-height: 0;
   overflow: hidden;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
   color: rgba(244,246,251,.91);
+  font: inherit;
   font-size: 9px;
   line-height: 15px;
   text-align: left;
   text-overflow: ellipsis;
   white-space: nowrap;
+  cursor: pointer;
+}
+.prototype-dock-state-name:hover { color: #fff; }
+.prototype-dock-state-name:focus-visible {
+  outline: 1px solid rgba(162,190,255,.9);
+  outline-offset: 1px;
+  border-radius: 2px;
 }
 .prototype-dock-card-actions {
   display: flex;
@@ -775,6 +800,21 @@
 .prototype-floating-dock .prototype-dock-card-settings,
 .prototype-floating-dock .prototype-dock-actions button,
 .prototype-floating-dock .prototype-dock-add-menu { pointer-events: auto; }
+/* When a thumbnail covers a live Canvas hit target, leave that region transparent.
+   The explicit state-name control remains a separate, discoverable selection target. */
+.prototype-dock-cards.is-source-overlap
+.prototype-dock-card-wrap.is-source-hit-overlap
+.prototype-dock-state-card,
+.prototype-dock-cards.is-source-overlap
+.prototype-dock-card-wrap.is-source-hit-overlap
+.prototype-dock-state-card * {
+  pointer-events: none !important;
+}
+.prototype-dock-cards.is-source-overlap
+.prototype-dock-card-wrap.is-source-hit-overlap
+.prototype-dock-card-meta button {
+  pointer-events: auto !important;
+}
 
 
 

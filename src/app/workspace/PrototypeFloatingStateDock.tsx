@@ -226,7 +226,6 @@ export function PrototypeFloatingStateDock({
           type="button"
           class={'prototype-dock-state-card' + (selected ? ' is-selected' : '') + (parentAnchor ? ' is-muted-anchor' : '')}
           data-testid={'prototype-dock-state-card-' + state.id}
-          data-dock-testid={'prototype-dock-state-' + state.id}
           data-state-id={state.id}
           onPointerEnter={(event) => {
             // If this is the partially visible final card, reveal its settings control
@@ -281,7 +280,15 @@ export function PrototypeFloatingStateDock({
           </span>
         </button>
         <div class="prototype-dock-card-meta">
-          <span class="prototype-dock-state-name">{state.name}</span>
+          <button
+            type="button"
+            class="prototype-dock-state-name"
+            data-testid={'prototype-dock-select-state-' + state.id}
+            data-dock-testid={'prototype-dock-state-' + state.id}
+            aria-label={'Select state ' + state.name}
+            title={'Select state ' + state.name}
+            onClick={() => onSelectState(state.id)}
+          >{state.name}</button>
           <div class="prototype-dock-card-actions">
             {!parentAnchor && count > 0 && (
               <button
@@ -327,6 +334,10 @@ export function PrototypeFloatingStateDock({
           data-testid="prototype-dock-expand"
           aria-expanded={false}
           aria-label={'Expand Prototype State Dock. Active state ' + (activeState?.name ?? 'None') + ', ' + states.length + ' states'}
+          onPointerDown={(event) => {
+            event.stopPropagation();
+            onExpandedChange(true);
+          }}
           onClick={() => onExpandedChange(true)}
         >
           <span

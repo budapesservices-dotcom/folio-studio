@@ -196,6 +196,7 @@ export function PrototypeCanvasWorkspace({
     const scrollArea = workspaceWindow?.querySelector<HTMLElement>('.canvas-scroll-area');
     if (!panel || !appShell || !workspaceWindow || !scrollArea) return;
     setDockPortalTarget((previous) => previous === appShell ? previous : appShell);
+    let observedDockCards: HTMLElement | null = null;
     const updateSourceBoard = () => {
       const shellRect = appShell.getBoundingClientRect();
       const workspaceRect = workspaceWindow.getBoundingClientRect();
@@ -215,6 +216,29 @@ export function PrototypeCanvasWorkspace({
         `.canvas-stage svg.artboard[data-workspace="${workspace}"]`,
       );
       if (!source) return;
+      const dockCards = appShell.querySelector<HTMLElement>('.prototype-dock-cards');
+      if (dockCards !== observedDockCards) {
+        observedDockCards?.removeEventListener('scroll', updateSourceBoard);
+        observedDockCards = dockCards;
+        observedDockCards?.addEventListener('scroll', updateSourceBoard, { passive: true });
+      }
+      if (dockCards) {
+        const sourceHitRects = Array.from(source.querySelectorAll<SVGGraphicsElement>('[data-node-id]'))
+          .filter((node) => getComputedStyle(node).pointerEvents !== 'none')
+          .map((node) => node.getBoundingClientRect())
+          .filter((rect) => rect.width > 1 && rect.height > 1);
+        let hasSourceOverlap = false;
+        for (const card of Array.from(dockCards.querySelectorAll<HTMLElement>('.prototype-dock-card-wrap'))) {
+          const cardRect = card.getBoundingClientRect();
+          const overlapsSourceHit = sourceHitRects.some((nodeRect) =>
+            cardRect.left < nodeRect.right && cardRect.right > nodeRect.left
+            && cardRect.top < nodeRect.bottom && cardRect.bottom > nodeRect.top,
+          );
+          card.classList.toggle('is-source-hit-overlap', overlapsSourceHit);
+          hasSourceOverlap ||= overlapsSourceHit;
+        }
+        dockCards.classList.toggle('is-source-overlap', hasSourceOverlap);
+      }
       const sourceRect = source.getBoundingClientRect();
       if (sourceRect.width <= 0 || sourceRect.height <= 0) return;
       const next = {
@@ -262,6 +286,22 @@ export function PrototypeCanvasWorkspace({
       childList: true,
       subtree: true,
     });
+    const dockMutationObserver = typeof MutationObserver !== 'undefined'
+      ? new MutationObserver((records) => {
+          const containsDockMutation = records.some((record) => {
+            const target = record.target instanceof Element ? record.target : record.target.parentElement;
+            if (target?.closest('.prototype-floating-dock')) return true;
+            return [...record.addedNodes, ...record.removedNodes].some((node) =>
+              node instanceof Element && (
+                node.matches('.prototype-floating-dock, .prototype-dock-cards')
+                || Boolean(node.querySelector('.prototype-floating-dock, .prototype-dock-cards'))
+              ),
+            );
+          });
+          if (containsDockMutation) updateSourceBoard();
+        })
+      : null;
+    dockMutationObserver?.observe(appShell, { childList: true, subtree: true });
     const windowLayoutObserver = workspaceWindow && typeof MutationObserver !== 'undefined'
       ? new MutationObserver(updateSourceBoard)
       : null;
@@ -270,7 +310,10 @@ export function PrototypeCanvasWorkspace({
     return () => {
       resizeObserver?.disconnect();
       mutationObserver?.disconnect();
+      dockMutationObserver?.disconnect();
       windowLayoutObserver?.disconnect();
+      observedDockCards?.removeEventListener('scroll', updateSourceBoard);
+      observedDockCards = null;
       scrollArea.removeEventListener('scroll', updateSourceBoard);
       window.removeEventListener('resize', updateSourceBoard);
       window.removeEventListener('scroll', updateSourceBoard, true);
