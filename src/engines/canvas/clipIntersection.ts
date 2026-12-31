@@ -114,6 +114,31 @@ function isPointInConvexPolygon(point: CanvasPoint2D, polygon: readonly CanvasPo
   return true;
 }
 
+/** Exact convex-polygon vs unit-disk intersection in normalized ellipse space. */
+function doesPolygonIntersectEllipse(
+  localPoly: readonly CanvasPoint2D[],
+  width: number,
+  height: number,
+): boolean {
+  const rx = width * 0.5;
+  const ry = height * 0.5;
+  if (rx <= 0 || ry <= 0 || localPoly.length === 0) return false;
+  const norm = localPoly.map((p) => ({ x: (p.x - rx) / rx, y: (p.y - ry) / ry }));
+  if (pointInPolygonRay({ x: 0, y: 0 }, norm)) return true;
+  for (let i = 0; i < norm.length; i += 1) {
+    const a = norm[i];
+    const b = norm[(i + 1) % norm.length];
+    const vx = b.x - a.x;
+    const vy = b.y - a.y;
+    const lenSq = vx * vx + vy * vy;
+    const t = lenSq <= 1e-12 ? 0 : Math.max(0, Math.min(1, -(a.x * vx + a.y * vy) / lenSq));
+    const cx = a.x + t * vx;
+    const cy = a.y + t * vy;
+    if (cx * cx + cy * cy <= 1 + 1e-9) return true;
+  }
+  return false;
+}
+
 function segmentIntersectionPoint(
   a: CanvasPoint2D,
   b: CanvasPoint2D,
