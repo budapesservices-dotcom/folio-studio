@@ -111,13 +111,12 @@ export function PrototypeFloatingStateDock({
   const contextStateIdRef = useRef(contextStateId);
   const pathStateIdsRef = useRef<string[]>([]);
   const onPathChangeRef = useRef(onPathChange);
-  const expandRequestedRef = useRef(false);
   const onExpandedChangeRef = useRef(onExpandedChange);
   onExpandedChangeRef.current = onExpandedChange;
 
+  // Expansion is idempotent. Do not latch a click: a discarded or interrupted
+  // render must not leave the resting control permanently unable to retry.
   const requestDockExpansion = () => {
-    if (expandRequestedRef.current) return;
-    expandRequestedRef.current = true;
     onExpandedChangeRef.current(true);
   };
   quickAddOpenRef.current = quickAddOpen;
@@ -178,20 +177,15 @@ export function PrototypeFloatingStateDock({
   };
 
   useLayoutEffect(() => {
-    if (expanded) expandRequestedRef.current = false;
-  }, [expanded]);
-
-  useLayoutEffect(() => {
-    // The Dock swaps its resting/expanded subtree. Delegate activation from
-    // window capture so the click is handled before Preact can replace the
-    // resting button, and match by the actual event path rather than a ref
-    // whose target may be refreshed during the portal's commit.
+    // The Dock swaps its resting/expanded portal content. Delegate from the
+    // stable document window and resolve the control from the live event
+    // target; this remains valid when the portal subtree is replaced.
     const onRestingPillClick = (event: MouseEvent) => {
-      const targetsRestingPill = event.composedPath().some((entry) =>
-        entry instanceof HTMLElement && entry.dataset.testid === 'prototype-dock-expand',
-      );
-      if (!targetsRestingPill) return;
-      event.stopPropagation();
+      const target = event.target;
+      const restingPill = target instanceof Element
+        ? target.closest('[data-testid="prototype-dock-expand"]')
+        : null;
+      if (!restingPill) return;
       requestDockExpansion();
     };
     window.addEventListener('click', onRestingPillClick, true);
