@@ -30,6 +30,7 @@ import type {
   PrototypePhase3RuntimeHandle,
 } from '../../engines/prototype/prototypePhase3Runtime';
 import type { PrototypeScopeRuntimeContext } from '../../engines/prototype/prototypeScopeInheritance';
+import type { PrototypeScrollProgressDetail } from '../../engines/prototype/prototypeScrollExperienceBridge';
 
 interface PrototypeCanvasWorkspaceBridgeOptions {
   activeEditorId: EditorTarget;
@@ -49,6 +50,19 @@ interface PrototypeCanvasWorkspaceBridgeOptions {
 const DEFAULT_PROTOTYPE_SCOPE_RUNTIME_MEMORY: PrototypeScopeRuntimeMemory = {
   mode: 'edit', editPreviewStateId: null, autoRevealNodeIds: [],
 };
+
+function readQueuedPrototypeScrollProgressDetail(value: unknown): PrototypeScrollProgressDetail | null {
+  if (!value || typeof value !== 'object') return null;
+  const detail = value as Record<string, unknown>;
+  if (typeof detail.sectionId !== 'string' ||
+      typeof detail.progress !== 'number' || !Number.isFinite(detail.progress) ||
+      detail.progress < 0 || detail.progress > 1 ||
+      (detail.componentId !== undefined && detail.componentId !== null && typeof detail.componentId !== 'string') ||
+      (detail.instanceId !== undefined && detail.instanceId !== null && typeof detail.instanceId !== 'string')) {
+    return null;
+  }
+  return detail as unknown as PrototypeScrollProgressDetail;
+}
 type PrototypeScopeRuntimeMemoryStore = ReturnType<typeof import('./prototypeScopeRuntimeMemory').createPrototypeScopeRuntimeMemoryStore>;
 
 let prototypeScopeEventRuntimePromise: Promise<PrototypeScopeEventRuntime> | null = null;
@@ -1032,15 +1046,52 @@ export function usePrototypeCanvasWorkspaceBridge({
     activeRuntimeAnimations, activeRuntimeStateMachines,
   ]);
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (pageMemory.mode !== 'interact' || typeof document === 'undefined') return;
     let disposed = false;
     let detach: (() => void) | undefined;
+    const pendingProgressEvents: PrototypeScrollProgressDetail[] = [];
+
+    // Arm a lightweight capture before starting the dynamic imports. Scroll
+    // progress can arrive as soon as Interact Mode is entered, before the lazy
+    // bridge's module evaluation and listener registration have completed.
+    const queueDocumentProgress = (event: Event) => {
+      if (disposed) return;
+      const detail = readQueuedPrototypeScrollProgressDetail(
+        (event as CustomEvent<unknown>).detail,
+      );
+      if (detail) pendingProgressEvents.push(detail);
+    };
+    const queuePreviewProgress = (event: MessageEvent<unknown>) => {
+      if (disposed || !event.data || typeof event.data !== 'object') return;
+      const message = event.data as { type?: unknown; detail?: unknown };
+      if (message.type !== 'folio-scroll-progress' ||
+          (event.origin !== 'null' && event.origin !== window.location.origin)) return;
+      const sourceIsOwnedFrame = Array.from(document.querySelectorAll('iframe'))
+        .some((frame) => frame.contentWindow === event.source);
+      if (!sourceIsOwnedFrame) return;
+      const detail = readQueuedPrototypeScrollProgressDetail(message.detail);
+      if (detail) pendingProgressEvents.push(detail);
+    };
+    const detachQueueListeners = () => {
+      document.removeEventListener('folio-scroll-progress', queueDocumentProgress as EventListener, true);
+      if (typeof window !== 'undefined') {
+        window.removeEventListener('message', queuePreviewProgress as EventListener, true);
+      }
+    };
+
+    document.addEventListener('folio-scroll-progress', queueDocumentProgress as EventListener, true);
+    if (typeof window !== 'undefined') {
+      window.addEventListener('message', queuePreviewProgress as EventListener, true);
+    }
+
     void Promise.all([
       import('../../engines/prototype/prototypeScrollExperienceBridge'),
       import('../../engines/prototype/prototypeInteractionBridge'),
     ]).then(([scrollBridge, interactionBridge]) => {
       if (disposed) return;
+      const bufferedProgress = pendingProgressEvents.splice(0);
+      detachQueueListeners();
       const overlayHandlers = interactionBridge.createPrototypeOverlayVisibilityHandlers(setTransientNodeOverridesByScope);
       detach = scrollBridge.attachPrototypeScrollExperienceBridge({
         pageScopeId,
@@ -1053,14 +1104,17 @@ export function usePrototypeCanvasWorkspaceBridge({
         setComponentInstanceOverridesByPageScope: setTransientNodeOverridesByScope,
         loadRuntime: loadPrototypeScopeEventRuntime,
         runScopeTransition,
+        initialProgressEvents: bufferedProgress,
         ...overlayHandlers,
         onPrototypeAction,
       });
     }).catch(() => {
+      detachQueueListeners();
       // The optional scroll bridge stays inert if its lazy module cannot load.
     });
     return () => {
       disposed = true;
+      detachQueueListeners();
       detach?.();
     };
   }, [

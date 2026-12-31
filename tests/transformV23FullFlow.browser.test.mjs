@@ -575,8 +575,9 @@ describe('FOLIO V2.3 — Real Chromium Full Transform E2E (Composition Scale + C
           const out = {};
           for (const id of nodeIds) {
             const el = svg.querySelector('[data-node-id="' + CSS.escape(id) + '"]');
-            // Component instance wrappers also include an external name caption above the
-            // artwork. Measure the transformed artwork viewport, not that decorative label.
+            // Component instance wrappers also include an external name caption
+            // above the artwork. Measure the transformed artwork viewport, not
+            // that decorative label.
             const measuredElement = el?.classList.contains('component-instance-artwork')
               ? Array.from(el.children).find((child) =>
                   child.tagName.toLowerCase() === 'g' && child.hasAttribute('transform'),

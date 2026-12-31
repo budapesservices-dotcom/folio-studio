@@ -16,6 +16,14 @@
   pointer-events: auto;
 }
 
+/* Keep the left resize grip below the Canvas toolbar; its hit area must not
+   intercept Prototype mode controls at the top edge of a narrow workspace. */
+.inspector-panel > .panel-resize-handle-left {
+  top: 82px;
+  bottom: 0;
+  width: 4px;
+}
+
 .inspector-heading {
   /* Transparent header chrome must not swallow pointer input from the canvas beneath it. */
   pointer-events: none;

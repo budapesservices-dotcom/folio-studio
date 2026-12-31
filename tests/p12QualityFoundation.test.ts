@@ -13,7 +13,6 @@ const rootConfigs = import.meta.glob(
     '../package-lock.json',
     '../.nvmrc',
     '../.github/workflows/ci.yml',
-    '../.github/workflows/deploy.yml',
     '../.devcontainer/devcontainer.json',
     '../docs/ARCHITECTURE.md',
   ],
@@ -86,10 +85,9 @@ describe('P1.2 — Dependency & Lockfile Reproducibility', () => {
     }
   });
 
-  it('aligns .nvmrc, CI, deploy workflows, and devcontainer on reproducible npm ci', () => {
+  it('keeps reproducible npm ci and deploys only the verified main-branch build artifact', () => {
     const nvmrc = rootConfigs['../.nvmrc']?.trim();
     const ciYml = rootConfigs['../.github/workflows/ci.yml'];
-    const deployYml = rootConfigs['../.github/workflows/deploy.yml'];
     const devcontainer = rootConfigs['../.devcontainer/devcontainer.json'];
 
     expect(nvmrc).toMatch(/^\d+$/);
@@ -99,9 +97,21 @@ describe('P1.2 — Dependency & Lockfile Reproducibility', () => {
     expect(ciYml).toContain('cache: npm');
     expect(ciYml).toContain('npm ci');
 
-    expect(deployYml).toContain('node-version-file: .nvmrc');
-    expect(deployYml).toContain('cache: npm');
-    expect(deployYml).toContain('npm ci');
+    const bundleVerificationIndex = ciYml.indexOf('npm run verify:production-bundle');
+    const artifactUploadIndex = ciYml.indexOf('Upload verified Pages artifact');
+    const deployJobIndex = ciYml.indexOf('  deploy:');
+    const deployJob = ciYml.slice(deployJobIndex);
+
+    expect(bundleVerificationIndex).toBeGreaterThanOrEqual(0);
+    expect(artifactUploadIndex).toBeGreaterThan(bundleVerificationIndex);
+    expect(deployJobIndex).toBeGreaterThan(artifactUploadIndex);
+    expect(deployJob).toContain('if: github.event_name == \'push\' && github.ref == \'refs/heads/main\'');
+    expect(deployJob).toContain('needs: [verify, build]');
+    expect(deployJob).toContain('actions/deploy-pages@');
+
+    // Deployment only publishes the artifact produced by the verified build; it must not repeat CI work.
+    expect(deployJob).not.toMatch(/npm (?:ci|test|run (?:test|build|benchmark))/);
+    expect(rootConfigs['../.github/workflows/deploy.yml']).toBeUndefined();
 
     expect(devcontainer).toContain('"postCreateCommand": "npm ci"');
   });

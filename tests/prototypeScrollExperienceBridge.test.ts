@@ -135,6 +135,42 @@ describe('Prototype Scroll Experience bridge', () => {
     expect(states).toHaveLength(2);
   });
 
+  it('replays progress events captured while the lazy bridge is loading', () => {
+    const documentTarget = new EventTarget();
+    vi.stubGlobal('document', documentTarget);
+    const component = {
+      id: 'component-menu',
+      prototypeScope: makeScope(),
+    } as ComponentDefinition;
+    const stateActions: Array<{ transitionId: string; targetStateId: string }> = [];
+
+    const detach = attachPrototypeScrollExperienceBridge({
+      pageScopeId: 'page:home',
+      components: [component],
+      getPageState: () => 'base',
+      initialProgressEvents: [
+        {
+          sectionId: 'instance-a__section',
+          progress: 0.5,
+          componentId: 'component-menu',
+          instanceId: 'instance-a',
+        },
+        {
+          sectionId: 'instance-a__section',
+          progress: Number.NaN,
+          componentId: 'component-menu',
+          instanceId: 'instance-a',
+        },
+      ],
+      onStateAction: (_candidate, match, targetStateId) => {
+        stateActions.push({ transitionId: match.transition.id, targetStateId });
+      },
+    });
+
+    expect(stateActions).toEqual([{ transitionId: 'scrollOpen', targetStateId: 'open' }]);
+    detach();
+  });
+
   it('fails closed for malformed progress and detaches without a second scroll observer', () => {
     const documentTarget = new EventTarget();
     vi.stubGlobal('document', documentTarget);

@@ -64,6 +64,8 @@ export interface PrototypeScrollExperienceBridgeOptions {
     match: PrototypeScopeActionMatch,
     action: PrototypeAction,
   ) => void;
+  /** Progress events captured while this lazy bridge was loading. */
+  initialProgressEvents?: readonly unknown[];
 }
 
 function resolveInstanceOverrides(
@@ -256,6 +258,13 @@ export function attachPrototypeScrollExperienceBridge(
 
   document.addEventListener('folio-scroll-progress', handleScrollProgress as EventListener);
   if (typeof window !== 'undefined') window.addEventListener('message', handlePreviewMessage);
+
+  // Replay valid progress snapshots captured by the workspace while this lazy
+  // module was loading. This closes the event-loss window on first Interact.
+  for (const pendingEvent of options.initialProgressEvents ?? []) {
+    handleProgressDetail(readProgressDetail(pendingEvent));
+  }
+
   return () => {
     disposed = true;
     document.removeEventListener('folio-scroll-progress', handleScrollProgress as EventListener);

@@ -453,7 +453,9 @@
 .workspace-resize-handle.resize-nw { top: 0; left: 0; cursor: nwse-resize; }
 .workspace-resize-handle.resize-se { right: 0; bottom: 0; cursor: nwse-resize; }
 .workspace-resize-handle.resize-sw { bottom: 0; left: 0; cursor: nesw-resize; }
-.canvas-scroll-area { display: flex; flex: 1 1 auto; min-height: 0; align-items: flex-start; justify-content: flex-start; width: 100%; overflow: auto; scrollbar-gutter: stable; padding: 38px 32px 44px; touch-action: none; }
+/* Keep the canvas viewport anchored to the remaining workspace height. A zero flex basis
+   prevents intrinsic canvas content from moving the artboard when overlays mount. */
+.canvas-scroll-area { display: flex; flex: 1 1 0%; min-height: 0; align-items: flex-start; justify-content: flex-start; width: 100%; overflow: auto; scrollbar-gutter: stable; padding: 38px 32px 44px; touch-action: none; }
 .canvas-stage { flex: 0 0 auto; max-width: none; overflow: visible; margin: auto; }
 .artboard-label { display: flex; justify-content: space-between; margin: 0 0 9px; color: #8c96a8; font-size: 9.5px; font-weight: 600; line-height: 12px; letter-spacing: .3px; font-variant-numeric: tabular-nums; }
 .artboard {
