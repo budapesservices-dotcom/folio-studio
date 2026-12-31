@@ -74,13 +74,75 @@ async function ensurePrototypeDockExpanded(browser, description = 'Prototype Sta
     'document.querySelector("[data-testid=prototype-floating-dock]")?.getAttribute("data-dock-state") ?? null',
   );
   if (dockState === 'resting') {
-    await browser.click('[data-testid="prototype-dock-expand"]', { preserveViewportPosition: true });
+    // The resting pill is nested inside a Dock that is still completing its
+    // collapse transform. Wait for the real hit target to stop moving before
+    // dispatching mouse input; otherwise mousedown can land on its old position.
+    await browser.click('[data-testid="prototype-dock-expand"]', { waitForStableClick: true });
   }
   await waitFor(
     browser,
     'document.querySelector("[data-testid=prototype-floating-dock]")?.getAttribute("data-dock-state") === "expanded"',
     description,
   );
+}
+
+async function clickDockStateCard(browser, stateId) {
+  const selector = '[data-dock-testid="prototype-dock-state-' + stateId + '"]';
+  const selectorLiteral = JSON.stringify(selector);
+
+  // Entering a Dock card can reveal its settings control by scrolling the
+  // horizontal card rail. Hover first, let that scroll and the card's hover
+  // transform settle, then re-measure and move onto the card's new position.
+  // This keeps the actual CDP click on the intended card rather than the
+  // stale coordinates captured before pointerenter changed the rail.
+  for (let pass = 0; pass < 2; pass += 1) {
+    const point = await browser.evaluate(`(() => {
+      const card = document.querySelector(${selectorLiteral});
+      if (!(card instanceof HTMLButtonElement)) {
+        throw new Error('Prototype Dock state card is missing: ' + ${selectorLiteral});
+      }
+      card.scrollIntoView({ block: 'nearest', inline: 'center', behavior: 'instant' });
+      const rect = card.getBoundingClientRect();
+      return { x: rect.left + rect.width / 2, y: rect.top + rect.height / 2 };
+    })()`);
+    await browser.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: point.x, y: point.y });
+    await browser.evaluate(`(async () => {
+      const card = document.querySelector(${selectorLiteral});
+      if (!(card instanceof HTMLButtonElement)) {
+        throw new Error('Prototype Dock state card was unmounted: ' + ${selectorLiteral});
+      }
+      const nextFrame = () => new Promise((resolve) => requestAnimationFrame(resolve));
+      const readRect = () => {
+        const rect = card.getBoundingClientRect();
+        return { left: rect.left, top: rect.top, right: rect.right, bottom: rect.bottom };
+      };
+      const sameRect = (left, right) => Boolean(left && right
+        && Math.abs(left.left - right.left) < 0.25
+        && Math.abs(left.top - right.top) < 0.25
+        && Math.abs(left.right - right.right) < 0.25
+        && Math.abs(left.bottom - right.bottom) < 0.25);
+      let previous = null;
+      let stableFrames = 0;
+      const deadline = performance.now() + 2500;
+      while (performance.now() < deadline) {
+        let hasRunningAnimation = false;
+        for (let element = card; element; element = element.parentElement) {
+          if (element.getAnimations().some((animation) => animation.playState === 'running')) {
+            hasRunningAnimation = true;
+            break;
+          }
+        }
+        const current = readRect();
+        stableFrames = !hasRunningAnimation && sameRect(previous, current) ? stableFrames + 1 : 0;
+        previous = current;
+        if (stableFrames >= 2) return;
+        await nextFrame();
+      }
+      throw new Error('Prototype Dock state card did not settle after pointer entry: ' + ${selectorLiteral});
+    })()`);
+  }
+
+  await browser.click(selector, { preserveViewportPosition: true });
 }
 
 async function openPrototypeDockSettings(browser, stateId) {
@@ -2709,11 +2771,7 @@ describe('Prototype Canvas Phase 1 render gate and state freeze (Chromium)', () 
       );
       expect(stateIds).toHaveLength(5);
       for (const stateId of stateIds) {
-        await browser.evaluate(`(() => {
-          const card = document.querySelector('[data-dock-testid="prototype-dock-state-' + ${JSON.stringify(stateId)} + '"]');
-          card?.scrollIntoView({ block: 'nearest', inline: 'center', behavior: 'instant' });
-        })()`);
-        await browser.click('[data-dock-testid="prototype-dock-state-' + stateId + '"]', { preserveViewportPosition: true });
+        await clickDockStateCard(browser, stateId);
         await waitFor(browser, `(() => {
           const boards = Array.from(document.querySelectorAll('.prototype-canvas-artboard[data-state-id]'));
           const live = boards.filter((board) => board.getAttribute('data-render-mode') === 'live');
