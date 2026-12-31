@@ -22,7 +22,19 @@ async function startViteApp() {
     await server.close();
     throw new Error('Vite did not expose an HTTP server address.');
   }
-  return { url: 'http://127.0.0.1:' + address.port + '/', close: () => server.close() };
+  return {
+    url: 'http://127.0.0.1:' + address.port + '/',
+    warmupModules: async (paths) => {
+      // Seeded browser fixtures import these modules before mounting the Studio.
+      // Warm their full client module graphs outside CDP Runtime.evaluate so a
+      // cold Vite transform cannot consume the browser command timeout.
+      for (const path of paths) {
+        await server.warmupRequest(path);
+      }
+        await server.waitForRequestsIdle();
+      },
+      close: () => server.close(),
+    };
 }
 
 async function waitFor(browser, expression, description, timeout = 30000) {
@@ -106,7 +118,11 @@ async function createBrowserFixture(prefix, onTiming = null) {
   }
 }
 
-async function seedMainCanvasActions(browser) {
+async function seedMainCanvasActions(browser, vite) {
+  await vite.warmupModules([
+    '/src/core/document/factory.ts',
+    '/src/core/persistence/indexedDb.ts',
+  ]);
   return browser.evaluate('(' + (async function seed(load) {
     const factory = await load('/src/core/document/factory.ts');
     const persistence = await load('/src/core/persistence/indexedDb.ts');
@@ -495,7 +511,7 @@ describe('Prototype Canvas Phase 2 — real Chromium end-to-end', () => {
     const fixture = await createBrowserFixture('folio-prototype-phase2-svg-connect-');
     const { vite, browser } = fixture;
     try {
-      await seedMainCanvasActions(browser);
+      await seedMainCanvasActions(browser, vite);
       await openSeededApp(browser, vite);
       await browser.click('[data-testid="prototype-canvas-workspace-checkbox"]');
       await waitFor(browser, '!!document.querySelector("[data-testid=prototype-dock-add]")', 'Prototype Dock plus actions');
@@ -789,7 +805,7 @@ describe('Prototype Canvas Phase 2 — real Chromium end-to-end', () => {
     );
     const { vite, browser } = fixture;
     try {
-      await measure('IndexedDB project seeding', () => seedMainCanvasActions(browser));
+      await measure('IndexedDB project seeding', () => seedMainCanvasActions(browser, vite));
       await measure('FOLIO app startup + hydration', () => openSeededApp(browser, vite));
       await hidePropertiesInspector(browser);
       await hideLayersSidebar(browser);
@@ -942,7 +958,7 @@ describe('Prototype Canvas Phase 2 — real Chromium end-to-end', () => {
     const fixture = await createBrowserFixture('folio-prototype-phase2-main-actions-');
     const { vite, browser } = fixture;
     try {
-      await seedMainCanvasActions(browser);
+      await seedMainCanvasActions(browser, vite);
       await openSeededApp(browser, vite);
       await browser.click('[data-testid="main-prototype-interact-mode"]');
       await waitFor(
