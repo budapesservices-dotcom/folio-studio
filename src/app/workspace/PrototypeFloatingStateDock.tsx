@@ -111,6 +111,18 @@ export function PrototypeFloatingStateDock({
   const contextStateIdRef = useRef(contextStateId);
   const pathStateIdsRef = useRef<string[]>([]);
   const onPathChangeRef = useRef(onPathChange);
+  const restingPillRef = useRef<HTMLButtonElement | null>(null);
+  const pendingPointerIdRef = useRef<number | null>(null);
+  const pendingMouseRef = useRef(false);
+  const expandRequestedRef = useRef(false);
+  const onExpandedChangeRef = useRef(onExpandedChange);
+  onExpandedChangeRef.current = onExpandedChange;
+
+  const requestDockExpansion = () => {
+    if (expandRequestedRef.current) return;
+    expandRequestedRef.current = true;
+    onExpandedChangeRef.current(true);
+  };
   quickAddOpenRef.current = quickAddOpen;
   contextStateIdRef.current = contextStateId;
   pathStateIdsRef.current = safePath;
@@ -167,6 +179,67 @@ export function PrototypeFloatingStateDock({
     }
     if (currentPath.length > 0) onPathChangeRef.current(currentPath.length > 1 ? currentPath[currentPath.length - 2] : null);
   };
+
+  useLayoutEffect(() => {
+    if (expanded) {
+      expandRequestedRef.current = false;
+      pendingPointerIdRef.current = null;
+      pendingMouseRef.current = false;
+      return;
+    }
+
+    // The Dock is portaled and swaps its entire resting/expanded subtree.
+    // Observe the completed input gesture at window capture so expansion does
+    // not depend on a button-local handler surviving Preact's DOM replacement.
+    const startedOnRestingPill = (event: Event) => {
+      const pill = restingPillRef.current;
+      return Boolean(pill && event.composedPath().includes(pill));
+    };
+    const onPointerDown = (event: PointerEvent) => {
+      if (!startedOnRestingPill(event)) return;
+      pendingPointerIdRef.current = event.pointerId;
+      pendingMouseRef.current = false;
+      event.stopPropagation();
+    };
+    const onPointerUp = (event: PointerEvent) => {
+      if (pendingPointerIdRef.current !== event.pointerId) return;
+      pendingPointerIdRef.current = null;
+      pendingMouseRef.current = false;
+      event.stopPropagation();
+      requestDockExpansion();
+    };
+    const onPointerCancel = (event: PointerEvent) => {
+      if (pendingPointerIdRef.current !== event.pointerId) return;
+      pendingPointerIdRef.current = null;
+      pendingMouseRef.current = false;
+    };
+    const onMouseDown = (event: MouseEvent) => {
+      if (!startedOnRestingPill(event) || pendingPointerIdRef.current !== null) return;
+      pendingMouseRef.current = true;
+      event.stopPropagation();
+    };
+    const onMouseUp = (event: MouseEvent) => {
+      if (!pendingMouseRef.current) return;
+      pendingMouseRef.current = false;
+      event.stopPropagation();
+      requestDockExpansion();
+    };
+
+    window.addEventListener('pointerdown', onPointerDown, true);
+    window.addEventListener('pointerup', onPointerUp, true);
+    window.addEventListener('pointercancel', onPointerCancel, true);
+    window.addEventListener('mousedown', onMouseDown, true);
+    window.addEventListener('mouseup', onMouseUp, true);
+    return () => {
+      window.removeEventListener('pointerdown', onPointerDown, true);
+      window.removeEventListener('pointerup', onPointerUp, true);
+      window.removeEventListener('pointercancel', onPointerCancel, true);
+      window.removeEventListener('mousedown', onMouseDown, true);
+      window.removeEventListener('mouseup', onMouseUp, true);
+      pendingPointerIdRef.current = null;
+      pendingMouseRef.current = false;
+    };
+  }, [expanded]);
 
   useLayoutEffect(() => {
     if (!expanded) return;
@@ -338,20 +411,11 @@ export function PrototypeFloatingStateDock({
           data-testid="prototype-dock-expand"
           aria-expanded={false}
           aria-label={'Expand Prototype State Dock. Active state ' + (activeState?.name ?? 'None') + ', ' + states.length + ' states'}
-          onPointerDown={(event) => {
-            // Keep the source Canvas from interpreting the Dock gesture. The
-            // Dock must remain mounted until the complete pointer gesture ends.
-            event.stopPropagation();
-          }}
-          onPointerUp={(event) => {
-            event.stopPropagation();
-            onExpandedChange(true);
-          }}
+          ref={restingPillRef}
           onClick={(event) => {
-            // Click also supports keyboard activation; pointer users have
-            // already expanded on pointerup, before the synthesized click.
+            // Preserve keyboard and assistive-technology activation.
             event.stopPropagation();
-            onExpandedChange(true);
+            requestDockExpansion();
           }}
         >
           <span
