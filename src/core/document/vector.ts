@@ -4,10 +4,12 @@
  */
 
 import type {
+  AnchorRef,
   CornerRadiiConfig,
   DesignNode,
   EllipseNode,
   FrameNode,
+  PathContourView,
   PathNode,
   RectNode,
   VectorAnchorPoint,
@@ -15,6 +17,8 @@ import type {
   VectorShapeMeta,
   VectorSubpath,
 } from './types';
+import { applyMatrixToPoint } from '../transform/matrix2d';
+import { computeNodeLocalVisualMatrix } from '../transform/nodeVisualTransform';
 import { resolveOriginPointInBox } from '../transform/referenceOrigin';
 import {
   applyMergedColorBlendToPathNode,
@@ -384,21 +388,151 @@ function computeSubpathBounds(points: readonly VectorAnchorPoint[], closed: bool
   return { minX, minY, maxX, maxY };
 }
 
-function shiftAnchorPoint(pt: VectorAnchorPoint, dx: number, dy: number): VectorAnchorPoint {
+export const MAIN_CONTOUR_ID = 'main';
+
+export function resolveSubpathContourId(subpath: VectorSubpath, subpathIndex: number): string {
+  return subpath.id && subpath.id.length > 0 ? subpath.id : `subpath-${subpathIndex}`;
+}
+
+export function getPathContours(
+  node: Pick<PathNode, 'points' | 'closed' | 'subpaths'>,
+): PathContourView[] {
+  const contours: PathContourView[] = [
+    {
+      contourId: MAIN_CONTOUR_ID,
+      contourIndex: 0,
+      closed: node.closed,
+      points: node.points,
+    },
+  ];
+  if (node.subpaths && node.subpaths.length > 0) {
+    for (let i = 0; i < node.subpaths.length; i += 1) {
+      const sp = node.subpaths[i];
+      contours.push({
+        contourId: resolveSubpathContourId(sp, i),
+        contourIndex: i + 1,
+        closed: sp.closed,
+        points: sp.points,
+      });
+    }
+  }
+  return contours;
+}
+
+export function findAnchorByRef(
+  node: Pick<PathNode, 'points' | 'closed' | 'subpaths'>,
+  ref: Pick<AnchorRef, 'contourId' | 'pointId'>,
+): { contour: PathContourView; pointIndex: number; point: VectorAnchorPoint } | null {
+  const contours = getPathContours(node);
+  const contour = contours.find((c) => c.contourId === ref.contourId);
+  if (!contour) return null;
+  const pointIndex = contour.points.findIndex((pt) => pt.id === ref.pointId);
+  if (pointIndex < 0) return null;
+  return { contour, pointIndex, point: contour.points[pointIndex] };
+}
+
+export function mapPathContour(
+  node: PathNode,
+  contourId: string,
+  updater: (contour: PathContourView) => VectorAnchorPoint[] | null,
+): PathNode | null {
+  if (contourId === MAIN_CONTOUR_ID) {
+    const view: PathContourView = {
+      contourId: MAIN_CONTOUR_ID,
+      contourIndex: 0,
+      closed: node.closed,
+      points: node.points,
+    };
+    const nextPoints = updater(view);
+    if (!nextPoints) return null;
+    return { ...node, points: nextPoints };
+  }
+  if (!node.subpaths || node.subpaths.length === 0) return null;
+  const spIndex = node.subpaths.findIndex((sp, idx) => resolveSubpathContourId(sp, idx) === contourId);
+  if (spIndex < 0) return null;
+  const targetSp = node.subpaths[spIndex];
+  const view: PathContourView = {
+    contourId,
+    contourIndex: spIndex + 1,
+    closed: targetSp.closed,
+    points: targetSp.points,
+  };
+  const nextPoints = updater(view);
+  if (!nextPoints) return null;
+  const nextSubpaths = node.subpaths.map((sp, idx) =>
+    idx === spIndex
+      ? { ...(sp.id !== undefined ? { id: sp.id } : {}), closed: sp.closed, points: nextPoints }
+      : sp,
+  );
+  return { ...node, subpaths: nextSubpaths };
+}
+
+export function deleteAnchorByRef(
+  node: PathNode,
+  ref: Pick<AnchorRef, 'contourId' | 'pointId'>,
+): PathNode | null {
+  const updated = mapPathContour(node, ref.contourId, (contour) => {
+    const minPoints = contour.closed ? 3 : 2;
+    if (contour.points.length <= minPoints) return null;
+    const idx = contour.points.findIndex((pt) => pt.id === ref.pointId);
+    if (idx < 0) return null;
+    return contour.points.filter((_, i) => i !== idx);
+  });
+  if (!updated) return null;
+  return normalizePathNode({ ...updated, shapeMeta: undefined });
+}
+
+export function toggleAnchorPointTypeByRef(
+  node: PathNode,
+  ref: Pick<AnchorRef, 'contourId' | 'pointId'>,
+): PathNode | null {
+  const updated = mapPathContour(node, ref.contourId, (contour) => {
+    const idx = contour.points.findIndex((pt) => pt.id === ref.pointId);
+    if (idx < 0) return null;
+    const pt = contour.points[idx];
+    const hasHandles = Boolean(pt.handleIn || pt.handleOut);
+    if (hasHandles || pt.pointType !== 'corner') {
+      return contour.points.map((p, i) =>
+        i === idx
+          ? { id: p.id, x: p.x, y: p.y, pointType: 'corner' as const, ...(p.cornerRadius ? { cornerRadius: p.cornerRadius } : {}) }
+          : p,
+      );
+    }
+    const prev = idx > 0 ? contour.points[idx - 1] : contour.closed ? contour.points[contour.points.length - 1] : pt;
+    const next = idx < contour.points.length - 1 ? contour.points[idx + 1] : contour.closed ? contour.points[0] : pt;
+    const tx = (next.x - prev.x) * 0.25;
+    const ty = (next.y - prev.y) * 0.25;
+    return contour.points.map((p, i) =>
+      i === idx
+        ? {
+            ...p,
+            pointType: 'smooth' as const,
+            handleIn: { x: roundCoord(p.x - tx), y: roundCoord(p.y - ty) },
+            handleOut: { x: roundCoord(p.x + tx), y: roundCoord(p.y + ty) },
+          }
+        : p,
+    );
+  });
+  if (!updated) return null;
+  return normalizePathNode({ ...updated, shapeMeta: undefined });
+}
+
+function shiftAnchorPoint(pt: VectorAnchorPoint, dx: number, dy: number, round = true): VectorAnchorPoint {
+  const fmt = (v: number) => (round ? roundCoord(v) : v);
   const next: VectorAnchorPoint = {
     id: pt.id,
-    x: roundCoord(pt.x + dx),
-    y: roundCoord(pt.y + dy),
+    x: fmt(pt.x + dx),
+    y: fmt(pt.y + dy),
     pointType: pt.pointType,
   };
   if (pt.handleIn) {
-    next.handleIn = { x: roundCoord(pt.handleIn.x + dx), y: roundCoord(pt.handleIn.y + dy) };
+    next.handleIn = { x: fmt(pt.handleIn.x + dx), y: fmt(pt.handleIn.y + dy) };
   }
   if (pt.handleOut) {
-    next.handleOut = { x: roundCoord(pt.handleOut.x + dx), y: roundCoord(pt.handleOut.y + dy) };
+    next.handleOut = { x: fmt(pt.handleOut.x + dx), y: fmt(pt.handleOut.y + dy) };
   }
   if (typeof pt.cornerRadius === 'number' && pt.cornerRadius > 0) {
-    next.cornerRadius = roundCoord(pt.cornerRadius);
+    next.cornerRadius = fmt(pt.cornerRadius);
   }
   return next;
 }
@@ -463,14 +597,19 @@ export function worldDeltaToNodeLocalDelta(rotation: number, dx: number, dy: num
 
 /**
  * Re-normalizes a PathNode so its local anchor points start at (0, 0) and
- * its (x, y, width, height) match the true sampled curve bounds.
- * Compensates world position for `node.rotation` so editing a rotated path never jumps!
+ * its (x, y, width, height) match the true sampled curve bounds across all contours.
+ * Uses the exact affine invariant matrix (`computeNodeLocalVisualMatrix`) so
+ * unmoved anchors stay pinned under arbitrary rotation, non-uniform/negative scale,
+ * customPivot, transformOrigin, and visualOffset.
  */
-export function normalizePathNode(node: PathNode): PathNode {
-  const boundsList = [
-    computeSubpathBounds(node.points, node.closed),
-    ...(node.subpaths ?? []).map((sp) => computeSubpathBounds(sp.points, sp.closed)),
-  ].filter((entry): entry is NonNullable<typeof entry> => entry !== null);
+export function normalizePathNode(
+  node: PathNode,
+  options?: { readonly round?: boolean },
+): PathNode {
+  const round = options?.round ?? true;
+  const boundsList = getPathContours(node)
+    .map((contour) => computeSubpathBounds(contour.points, contour.closed))
+    .filter((entry): entry is NonNullable<typeof entry> => entry !== null);
 
   if (boundsList.length === 0) {
     return { ...node, width: Math.max(1, node.width), height: Math.max(1, node.height) };
@@ -483,25 +622,26 @@ export function normalizePathNode(node: PathNode): PathNode {
 
   const shiftX = -minX;
   const shiftY = -minY;
-  const width = Math.max(1, roundCoord(maxX - minX));
-  const height = Math.max(1, roundCoord(maxY - minY));
+  const rawWidth = Math.max(1, maxX - minX);
+  const rawHeight = Math.max(1, maxY - minY);
+  const width = round ? Math.max(1, roundCoord(rawWidth)) : rawWidth;
+  const height = round ? Math.max(1, roundCoord(rawHeight)) : rawHeight;
 
-  let nextX = roundCoord(node.x + minX);
-  let nextY = roundCoord(node.y + minY);
-  if (node.rotation) {
-    // Rotate local center shift by +node.rotation so visual world anchors stay pinned in place!
-    const oldCenterX = node.x + node.width / 2;
-    const oldCenterY = node.y + node.height / 2;
-    const dcx = minX + width / 2 - node.width / 2;
-    const dcy = minY + height / 2 - node.height / 2;
-    const rad = (node.rotation * Math.PI) / 180;
-    const cos = Math.cos(rad);
-    const sin = Math.sin(rad);
-    const nextCenterX = oldCenterX + dcx * cos - dcy * sin;
-    const nextCenterY = oldCenterY + dcx * sin + dcy * cos;
-    nextX = roundCoord(nextCenterX - width / 2);
-    nextY = roundCoord(nextCenterY - height / 2);
-  }
+  const oldMatrix = computeNodeLocalVisualMatrix(node);
+  const zeroOriginMatrix = computeNodeLocalVisualMatrix({
+    ...node,
+    x: 0,
+    y: 0,
+    width,
+    height,
+  });
+  const oldOriginInParent = applyMatrixToPoint(oldMatrix, { x: node.x, y: node.y });
+  const shiftedOriginInParent = applyMatrixToPoint(zeroOriginMatrix, { x: shiftX, y: shiftY });
+  const rawNextX = oldOriginInParent.x - shiftedOriginInParent.x;
+  const rawNextY = oldOriginInParent.y - shiftedOriginInParent.y;
+
+  const nextX = round ? roundCoord(rawNextX) : rawNextX;
+  const nextY = round ? roundCoord(rawNextY) : rawNextY;
 
   const next: PathNode = {
     ...node,
@@ -509,12 +649,13 @@ export function normalizePathNode(node: PathNode): PathNode {
     y: nextY,
     width,
     height,
-    points: node.points.map((pt) => shiftAnchorPoint(pt, shiftX, shiftY)),
+    points: node.points.map((pt) => shiftAnchorPoint(pt, shiftX, shiftY, round)),
   };
   if (node.subpaths && node.subpaths.length > 0) {
     next.subpaths = node.subpaths.map((sp) => ({
+      ...(sp.id !== undefined ? { id: sp.id } : {}),
       closed: sp.closed,
-      points: sp.points.map((pt) => shiftAnchorPoint(pt, shiftX, shiftY)),
+      points: sp.points.map((pt) => shiftAnchorPoint(pt, shiftX, shiftY, round)),
     }));
   }
   return next;

@@ -3,7 +3,7 @@ import { computeTextVerticalOffset, wrapTextLines } from '../../core/document/ty
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'preact/hooks';
 import { lazy, Suspense } from 'preact/compat';
 import type { JSX } from 'preact';
-import type { ComponentDefinition, DesignNode, TextNode } from '../../core/document/types';
+import type { AnchorRef, ComponentDefinition, DesignNode, TextNode } from '../../core/document/types';
 import { getBreakpointCanvasWidth } from '../layout/autoLayout';
 import {
   createToolOperation,
@@ -22,7 +22,12 @@ import {
   type ValidatedToolOperation,
 } from './geometryEngine';
 import { getLoadedStudioTool, loadStudioTool } from './tools/studioRegistry';
-import { buildNudgeCoalesceKey, createNudgeCoalescer, type NudgeCoalescer } from './tools/select';
+import {
+  buildNudgeCoalesceKey,
+  createNudgeCoalescer,
+  deriveActiveAnchorFromSelection,
+  type NudgeCoalescer,
+} from './tools/select';
 import {
   createGestureSessionController,
   registerActiveCanvasGestureBridge,
@@ -314,7 +319,16 @@ export function Canvas({
   const [shiftHeld, setShiftHeld] = useState(false);
   const [inlineTextEdit, setInlineTextEdit] = useState<InlineTextEditState | null>(null);
   const [customPivot, setCustomPivot] = useState<{ x: number; y: number } | null>(null);
-  const [activeAnchor, setActiveAnchor] = useState<{ nodeId: string; pointIndex: number } | null>(null);
+  const [selectedAnchors, setSelectedAnchors] = useState<readonly AnchorRef[]>([]);
+  const [legacyActiveAnchor, setLegacyActiveAnchor] = useState<{ nodeId: string; pointIndex: number; contourId?: string; pointId?: string } | null>(null);
+  const setActiveAnchor = (next: { nodeId: string; pointIndex: number; contourId?: string; pointId?: string } | null) => {
+    setLegacyActiveAnchor(next);
+    if (!next) {
+      setSelectedAnchors([]);
+    } else if (next.contourId && next.pointId) {
+      setSelectedAnchors([{ nodeId: next.nodeId, contourId: next.contourId, pointId: next.pointId }]);
+    }
+  };
   const [hoverPoint, setHoverPoint] = useState<{ x: number; y: number } | null>(null);
   const [hoverNodeId, setHoverNodeId] = useState<string | null>(null);
   const [hoveredAutoLayoutHandle, setHoveredAutoLayoutHandle] = useState<HoveredAutoLayoutHandle>(null);
@@ -777,6 +791,14 @@ export function Canvas({
     ? getLoadedStudioTool(toolId)!
     : getLoadedStudioTool('select')!;
 
+  const activeAnchor = useMemo(
+    () =>
+      selectedAnchors.length > 0
+        ? deriveActiveAnchorFromSelection(selectedAnchors, canvasNodes)
+        : legacyActiveAnchor,
+    [selectedAnchors, canvasNodes, legacyActiveAnchor],
+  );
+
   const createToolContext = (): CanvasToolContext => ({
     document,
     canvasNodes,
@@ -800,6 +822,7 @@ export function Canvas({
     workspace,
     designTokens,
     customPivot,
+    selectedAnchors,
     activeAnchor,
   });
 
@@ -1079,6 +1102,11 @@ export function Canvas({
     if ('previewNodes' in transition) updatePreview(transition.previewNodes ?? null);
     if ('previewCreateNodes' in transition) setPreviewCreateNodes(transition.previewCreateNodes ?? null);
     if ('customPivot' in transition) setCustomPivot(transition.customPivot ?? null);
+    if ('selectedAnchors' in transition) {
+      const nextAnchors = transition.selectedAnchors ?? [];
+      setLegacyActiveAnchor(null);
+      setSelectedAnchors(nextAnchors);
+    }
     if ('activeAnchor' in transition) setActiveAnchor(transition.activeAnchor ?? null);
     if (transition.guides) {
       const nextGuides = transition.guides;

@@ -8,6 +8,7 @@ import type {
 } from '../../core/document/types';
 import {
   buildRoundedRectSvgPath,
+  getPathContours,
   nodeLocalPointToWorld,
   serializePathPointsToSvgD,
   type PlanarArrangement,
@@ -264,12 +265,17 @@ export function VectorAnchorOverlay({
   nodeOverrides?: Readonly<Record<string, PrototypeNodeOverride>>;
   interactive: boolean;
   activeSession: CanvasToolSession | null;
-  activeAnchor: { nodeId: string; pointIndex: number } | null;
+  activeAnchor: { nodeId: string; pointIndex: number; contourId?: string; pointId?: string } | null;
   invZoom: number;
 }) {
   if (nodes.length === 0) return null;
   const focusedAnchor = activeSession?.kind === 'anchor-edit'
-    ? { nodeId: activeSession.node.id, pointIndex: activeSession.pointIndex }
+    ? {
+        nodeId: activeSession.node.id,
+        pointIndex: activeSession.pointIndex,
+        contourId: activeSession.anchorRef?.contourId,
+        pointId: activeSession.anchorRef?.pointId,
+      }
     : activeAnchor;
   const handleR = 4.2 * invZoom;
   const smoothR = 4.8 * invZoom;
@@ -285,85 +291,100 @@ export function VectorAnchorOverlay({
           nodeById,
         );
         const d = serializePathPointsToSvgD(node.points, node.closed, node.subpaths);
+        const contours = getPathContours(node);
         return (
           <g key={`vec-${node.id}`} transform={transform}>
             <g transform={`translate(${node.x} ${node.y})`}>
               <path class="canvas-vector-wireframe" d={d} />
-              {node.points.map((pt, index) => {
-                const isActive = focusedAnchor?.nodeId === node.id && focusedAnchor.pointIndex === index;
-                const isSmooth = pt.pointType === 'smooth' || pt.pointType === 'symmetric';
-                return (
-                  <g key={pt.id}>
-                    {pt.handleIn && (
-                      <>
-                        <line
-                          class="canvas-bezier-tangent"
-                          x1={pt.x}
-                          y1={pt.y}
-                          x2={pt.handleIn.x}
-                          y2={pt.handleIn.y}
-                        />
+              {contours.map((contour) =>
+                contour.points.map((pt, index) => {
+                  const isActive =
+                    focusedAnchor?.nodeId === node.id &&
+                    (focusedAnchor.contourId && focusedAnchor.pointId
+                      ? focusedAnchor.contourId === contour.contourId && focusedAnchor.pointId === pt.id
+                      : contour.contourIndex === 0 && focusedAnchor.pointIndex === index);
+                  const isSmooth = pt.pointType === 'smooth' || pt.pointType === 'symmetric';
+                  return (
+                    <g key={`${contour.contourId}:${pt.id}`}>
+                      {pt.handleIn && (
+                        <>
+                          <line
+                            class="canvas-bezier-tangent"
+                            x1={pt.x}
+                            y1={pt.y}
+                            x2={pt.handleIn.x}
+                            y2={pt.handleIn.y}
+                          />
+                          <circle
+                            class="canvas-bezier-handle"
+                            cx={pt.handleIn.x}
+                            cy={pt.handleIn.y}
+                            r={handleR}
+                            data-anchor-node-id={interactive ? node.id : undefined}
+                            data-anchor-contour-id={interactive ? contour.contourId : undefined}
+                            data-anchor-point-id={interactive ? pt.id : undefined}
+                            data-anchor-index={interactive ? String(index) : undefined}
+                            data-anchor-part={interactive ? 'handle-in' : undefined}
+                            pointer-events={interactive ? 'all' : 'none'}
+                          />
+                        </>
+                      )}
+                      {pt.handleOut && (
+                        <>
+                          <line
+                            class="canvas-bezier-tangent"
+                            x1={pt.x}
+                            y1={pt.y}
+                            x2={pt.handleOut.x}
+                            y2={pt.handleOut.y}
+                          />
+                          <circle
+                            class="canvas-bezier-handle"
+                            cx={pt.handleOut.x}
+                            cy={pt.handleOut.y}
+                            r={handleR}
+                            data-anchor-node-id={interactive ? node.id : undefined}
+                            data-anchor-contour-id={interactive ? contour.contourId : undefined}
+                            data-anchor-point-id={interactive ? pt.id : undefined}
+                            data-anchor-index={interactive ? String(index) : undefined}
+                            data-anchor-part={interactive ? 'handle-out' : undefined}
+                            pointer-events={interactive ? 'all' : 'none'}
+                          />
+                        </>
+                      )}
+                      {isSmooth ? (
                         <circle
-                          class="canvas-bezier-handle"
-                          cx={pt.handleIn.x}
-                          cy={pt.handleIn.y}
-                          r={handleR}
+                          class={'canvas-vector-anchor is-smooth' + (isActive ? ' is-active' : '')}
+                          cx={pt.x}
+                          cy={pt.y}
+                          r={smoothR}
                           data-anchor-node-id={interactive ? node.id : undefined}
+                          data-anchor-contour-id={interactive ? contour.contourId : undefined}
+                          data-anchor-point-id={interactive ? pt.id : undefined}
                           data-anchor-index={interactive ? String(index) : undefined}
-                          data-anchor-part={interactive ? 'handle-in' : undefined}
+                          data-anchor-part={interactive ? 'anchor' : undefined}
                           pointer-events={interactive ? 'all' : 'none'}
                         />
-                      </>
-                    )}
-                    {pt.handleOut && (
-                      <>
-                        <line
-                          class="canvas-bezier-tangent"
-                          x1={pt.x}
-                          y1={pt.y}
-                          x2={pt.handleOut.x}
-                          y2={pt.handleOut.y}
-                        />
-                        <circle
-                          class="canvas-bezier-handle"
-                          cx={pt.handleOut.x}
-                          cy={pt.handleOut.y}
-                          r={handleR}
+                      ) : (
+                        <rect
+                          class={'canvas-vector-anchor' + (isActive ? ' is-active' : '')}
+                          x={pt.x - cornerSize / 2}
+                          y={pt.y - cornerSize / 2}
+                          width={cornerSize}
+                          height={cornerSize}
+                          rx={1.5 * invZoom}
                           data-anchor-node-id={interactive ? node.id : undefined}
+                          data-anchor-contour-id={interactive ? contour.contourId : undefined}
+                          data-anchor-point-id={interactive ? pt.id : undefined}
                           data-anchor-index={interactive ? String(index) : undefined}
-                          data-anchor-part={interactive ? 'handle-out' : undefined}
+                          data-anchor-part={interactive ? 'anchor' : undefined}
                           pointer-events={interactive ? 'all' : 'none'}
                         />
-                      </>
-                    )}
-                    {isSmooth ? (
-                      <circle
-                        class={'canvas-vector-anchor is-smooth' + (isActive ? ' is-active' : '')}
-                        cx={pt.x}
-                        cy={pt.y}
-                        r={smoothR}
-                        data-anchor-node-id={interactive ? node.id : undefined}
-                        data-anchor-index={interactive ? String(index) : undefined}
-                        data-anchor-part={interactive ? 'anchor' : undefined}
-                        pointer-events={interactive ? 'all' : 'none'}
-                      />
-                    ) : (
-                      <rect
-                        class={'canvas-vector-anchor' + (isActive ? ' is-active' : '')}
-                        x={pt.x - cornerSize / 2}
-                        y={pt.y - cornerSize / 2}
-                        width={cornerSize}
-                        height={cornerSize}
-                        rx={1.5 * invZoom}
-                        data-anchor-node-id={interactive ? node.id : undefined}
-                        data-anchor-index={interactive ? String(index) : undefined}
-                        data-anchor-part={interactive ? 'anchor' : undefined}
-                        pointer-events={interactive ? 'all' : 'none'}
-                      />
-                    )}
-                  </g>
-                );
-              })}
+                      )}
+                    </g>
+                  );
+                }),
+              )}
             </g>
           </g>
         );
@@ -430,7 +451,7 @@ export interface CanvasInteractiveOverlaysProps {
   readonly canResize: boolean;
   readonly showVectorAnchors: boolean;
   readonly vectorAnchorsInteractive: boolean;
-  readonly activeAnchor: { nodeId: string; pointIndex: number } | null;
+  readonly activeAnchor: { nodeId: string; pointIndex: number; contourId?: string; pointId?: string } | null;
   readonly previewCreateNodes: DesignNode[] | null;
   readonly isolatedPreviewNodes?: readonly DesignNode[] | null;
   readonly canvasNodes: DesignNode[];

@@ -40,6 +40,8 @@ export {
 export interface VectorAnchorHit {
   nodeId: string;
   pointIndex: number;
+  contourId?: string;
+  pointId?: string;
   part: 'anchor' | 'handle-in' | 'handle-out';
 }
 
@@ -138,6 +140,7 @@ export interface AnchorEditSession {
   pointerId: number;
   node: PathNode;
   pointIndex: number;
+  anchorRef?: import('../../../core/document/types').AnchorRef;
   part: 'anchor' | 'handle-in' | 'handle-out';
   start: { x: number; y: number };
   previewNode?: PathNode;
@@ -285,7 +288,8 @@ export interface CanvasToolContext {
   designTokens?: import('../../../core/document/types').DesignTokenCollection;
   workspace?: ToolWorkspaceScope;
   customPivot?: { x: number; y: number } | null;
-  activeAnchor?: { nodeId: string; pointIndex: number } | null;
+  selectedAnchors?: readonly import('../../../core/document/types').AnchorRef[];
+  activeAnchor?: { nodeId: string; pointIndex: number; contourId?: string; pointId?: string } | null;
 }
 
 export type CanvasToolOverlay =
@@ -319,7 +323,8 @@ export interface CanvasToolTransition {
   moveLayer?: { nodeId: string; targetId: string; position: 'before' | 'after' | 'inside' };
   sampledColor?: { color: string; sourceName: string; target?: 'fill' | 'stroke' };
   customPivot?: { x: number; y: number } | null;
-  activeAnchor?: { nodeId: string; pointIndex: number } | null;
+  selectedAnchors?: readonly import('../../../core/document/types').AnchorRef[];
+  activeAnchor?: { nodeId: string; pointIndex: number; contourId?: string; pointId?: string } | null;
   editTextNodeId?: string;
   nextToolId?: CanvasToolId;
   notice?: string;

@@ -4,7 +4,7 @@ import {
   type EffectiveLayerState,
 } from '../../../core/document/layers';
 import { classifyNodeChange } from '../../../core/document/nodeChanges';
-import type { CssLengthValue, DesignNode, FrameNode, PathNode, RectNode } from '../../../core/document/types';
+import type { AnchorRef, CssLengthValue, DesignNode, FrameNode, PathNode, RectNode } from '../../../core/document/types';
 import {
   applyMatrixToPoint,
   applyMatrixToVector,
@@ -19,13 +19,18 @@ import {
   type Matrix2D,
 } from '../../../core/transform';
 import {
+  deleteAnchorByRef,
   deleteAnchorPoint,
+  findAnchorByRef,
+  getPathContours,
+  MAIN_CONTOUR_ID,
+  mapPathContour,
   normalizePathNode,
   setAllPathCornerRadii,
   setAnchorCornerRadius,
   toggleAnchorPointType,
+  toggleAnchorPointTypeByRef,
   updateParametricPathNode,
-  worldDeltaToNodeLocalDelta,
 } from '../../../core/document/vector';
 import {
   buildAutoLayoutReorderPreviewNodes,
@@ -173,18 +178,48 @@ function computeStarInnerRatioFromLocal(
   return Math.max(0.15, Math.min(0.9, Math.round(ratio * 100) / 100));
 }
 
+const MIN_INVERTIBLE_DET = 1e-10;
+
+export function deriveActiveAnchorFromSelection(
+  selectedAnchors: readonly AnchorRef[] | undefined,
+  nodes: readonly DesignNode[],
+): { nodeId: string; pointIndex: number; contourId: string; pointId: string } | null {
+  if (!selectedAnchors || selectedAnchors.length === 0) return null;
+  const last = selectedAnchors[selectedAnchors.length - 1];
+  const node = nodes.find((n): n is PathNode => n.id === last.nodeId && n.type === 'path');
+  if (!node) return null;
+  const found = findAnchorByRef(node, last);
+  if (!found) return null;
+  return {
+    nodeId: last.nodeId,
+    contourId: last.contourId,
+    pointId: last.pointId,
+    pointIndex: found.pointIndex,
+  };
+}
+
 /**
  * Resolves a world-space pointer through the complete node + ancestor affine
  * transform. Path geometry is stored relative to the node's x/y origin, while
  * computeNodeWorldMatrix maps positioned document-space geometry into the world.
+ * Guards against singular / near-zero determinant matrices (`|det| < 1e-10`).
  */
-function getNodeWorldToGeometryLocalMatrix(
+export function getNodeWorldToGeometryLocalMatrix(
   node: DesignNode,
   context: CanvasToolContext,
 ) {
   const nodeById =
     context.staticNodeById ?? new Map(context.canvasNodes.map((candidate) => [candidate.id, candidate]));
-  return invertMatrix(computeNodeWorldMatrix(node, nodeById));
+  const world = computeNodeWorldMatrix(node, nodeById);
+  const det = world[0] * world[3] - world[1] * world[2];
+  if (!Number.isFinite(det) || Math.abs(det) < MIN_INVERTIBLE_DET) {
+    return null;
+  }
+  const inv = invertMatrix(world);
+  if (!inv || inv.some((v) => !Number.isFinite(v))) {
+    return null;
+  }
+  return inv;
 }
 
 function worldPointToNodeGeometryLocal(
@@ -941,30 +976,60 @@ function createSelectTool(id: CanvasToolId, exactLayer: boolean, uniformScale = 
         const pathNode = context.selectableNodes.find(
           (node): node is PathNode => node.id === event.anchorHit?.nodeId && node.type === 'path',
         );
-        if (pathNode && event.anchorHit.pointIndex >= 0 && event.anchorHit.pointIndex < pathNode.points.length) {
-          if (event.anchorHit.part === 'anchor' && (event.altKey || (event.detail ?? 0) >= 2)) {
-            const toggled = toggleAnchorPointType(pathNode, event.anchorHit.pointIndex);
+        if (pathNode) {
+          const hitContourId = event.anchorHit.contourId ?? MAIN_CONTOUR_ID;
+          const resolved = event.anchorHit.pointId
+            ? findAnchorByRef(pathNode, { contourId: hitContourId, pointId: event.anchorHit.pointId })
+            : (() => {
+                const contour = getPathContours(pathNode).find((c) => c.contourId === hitContourId);
+                if (!contour) return null;
+                const pt = contour.points[event.anchorHit.pointIndex];
+                return pt ? { contour, pointIndex: event.anchorHit.pointIndex, point: pt } : null;
+              })();
+          if (resolved) {
+            const anchorRef: AnchorRef = {
+              nodeId: pathNode.id,
+              contourId: resolved.contour.contourId,
+              pointId: resolved.point.id,
+            };
+            const activeAnchor = {
+              nodeId: pathNode.id,
+              contourId: anchorRef.contourId,
+              pointId: anchorRef.pointId,
+              pointIndex: resolved.pointIndex,
+            };
+            if (event.anchorHit.part === 'anchor' && (event.altKey || (event.detail ?? 0) >= 2)) {
+              const toggled =
+                toggleAnchorPointTypeByRef(pathNode, anchorRef) ??
+                (anchorRef.contourId === MAIN_CONTOUR_ID
+                  ? toggleAnchorPointType(pathNode, resolved.pointIndex)
+                  : null);
+              if (!toggled) return { preventDefault: true };
+              return {
+                commitNodes: [{ ...toggled, shapeMeta: undefined }],
+                selection: [pathNode.id],
+                selectedAnchors: [anchorRef],
+                activeAnchor,
+                preventDefault: true,
+              };
+            }
             return {
-              commitNodes: [{ ...toggled, shapeMeta: undefined }],
               selection: [pathNode.id],
-              activeAnchor: { nodeId: pathNode.id, pointIndex: event.anchorHit.pointIndex },
+              selectedAnchors: [anchorRef],
+              activeAnchor,
+              session: {
+                kind: 'anchor-edit',
+                pointerId: event.pointerId,
+                node: pathNode,
+                pointIndex: resolved.pointIndex,
+                anchorRef,
+                part: event.anchorHit.part,
+                start: event.point,
+              },
+              capturePointer: true,
               preventDefault: true,
             };
           }
-          return {
-            selection: [pathNode.id],
-            activeAnchor: { nodeId: pathNode.id, pointIndex: event.anchorHit.pointIndex },
-            session: {
-              kind: 'anchor-edit',
-              pointerId: event.pointerId,
-              node: pathNode,
-              pointIndex: event.anchorHit.pointIndex,
-              part: event.anchorHit.part,
-              start: event.point,
-            },
-            capturePointer: true,
-            preventDefault: true,
-          };
         }
       }
 
@@ -1399,37 +1464,43 @@ function createSelectTool(id: CanvasToolId, exactLayer: boolean, uniformScale = 
           y: event.point.y - session.start.y,
         });
         const localPointer = worldPointToNodeGeometryLocal(inverseWorldMatrix, session.node, event.point);
-        const points = session.node.points.map((pt, index) => {
-          if (index !== session.pointIndex) return pt;
-          if (session.part === 'anchor') {
-            return {
-              ...pt,
-              x: Math.round((pt.x + localDelta.x) * 100) / 100,
-              y: Math.round((pt.y + localDelta.y) * 100) / 100,
-              ...(pt.handleIn ? { handleIn: { x: Math.round((pt.handleIn.x + localDelta.x) * 100) / 100, y: Math.round((pt.handleIn.y + localDelta.y) * 100) / 100 } } : {}),
-              ...(pt.handleOut ? { handleOut: { x: Math.round((pt.handleOut.x + localDelta.x) * 100) / 100, y: Math.round((pt.handleOut.y + localDelta.y) * 100) / 100 } } : {}),
-            };
-          }
-          const localX = Math.round(localPointer.x * 100) / 100;
-          const localY = Math.round(localPointer.y * 100) / 100;
-          if (session.part === 'handle-out') {
+        const targetContourId = session.anchorRef?.contourId ?? MAIN_CONTOUR_ID;
+        const targetPointId = session.anchorRef?.pointId;
+        const updatedNode = mapPathContour(session.node, targetContourId, (contour) =>
+          contour.points.map((pt, index) => {
+            const isTarget = targetPointId ? pt.id === targetPointId : index === session.pointIndex;
+            if (!isTarget) return pt;
+            if (session.part === 'anchor') {
+              return {
+                ...pt,
+                x: Math.round((pt.x + localDelta.x) * 100) / 100,
+                y: Math.round((pt.y + localDelta.y) * 100) / 100,
+                ...(pt.handleIn ? { handleIn: { x: Math.round((pt.handleIn.x + localDelta.x) * 100) / 100, y: Math.round((pt.handleIn.y + localDelta.y) * 100) / 100 } } : {}),
+                ...(pt.handleOut ? { handleOut: { x: Math.round((pt.handleOut.x + localDelta.x) * 100) / 100, y: Math.round((pt.handleOut.y + localDelta.y) * 100) / 100 } } : {}),
+              };
+            }
+            const localX = Math.round(localPointer.x * 100) / 100;
+            const localY = Math.round(localPointer.y * 100) / 100;
+            if (session.part === 'handle-out') {
+              const mirror = !event.altKey && pt.pointType !== 'corner';
+              return {
+                ...pt,
+                handleOut: { x: localX, y: localY },
+                ...(mirror ? { handleIn: { x: Math.round((pt.x * 2 - localX) * 100) / 100, y: Math.round((pt.y * 2 - localY) * 100) / 100 } } : {}),
+                pointType: event.altKey ? ('corner' as const) : pt.pointType,
+              };
+            }
             const mirror = !event.altKey && pt.pointType !== 'corner';
             return {
               ...pt,
-              handleOut: { x: localX, y: localY },
-              ...(mirror ? { handleIn: { x: Math.round((pt.x * 2 - localX) * 100) / 100, y: Math.round((pt.y * 2 - localY) * 100) / 100 } } : {}),
+              handleIn: { x: localX, y: localY },
+              ...(mirror ? { handleOut: { x: Math.round((pt.x * 2 - localX) * 100) / 100, y: Math.round((pt.y * 2 - localY) * 100) / 100 } } : {}),
               pointType: event.altKey ? ('corner' as const) : pt.pointType,
             };
-          }
-          const mirror = !event.altKey && pt.pointType !== 'corner';
-          return {
-            ...pt,
-            handleIn: { x: localX, y: localY },
-            ...(mirror ? { handleOut: { x: Math.round((pt.x * 2 - localX) * 100) / 100, y: Math.round((pt.y * 2 - localY) * 100) / 100 } } : {}),
-            pointType: event.altKey ? ('corner' as const) : pt.pointType,
-          };
-        });
-        const previewNode = normalizePathNode({ ...session.node, points, shapeMeta: undefined });
+          }),
+        );
+        if (!updatedNode) return { preventDefault: true };
+        const previewNode = normalizePathNode({ ...updatedNode, shapeMeta: undefined });
         return {
           session: { ...session, previewNode },
           previewNodes: [previewNode],
@@ -2165,15 +2236,26 @@ function createSelectTool(id: CanvasToolId, exactLayer: boolean, uniformScale = 
         return { session: null, previewNodes: null, previewCreateNodes: null, guides: [], ...restorePivot, preventDefault: true };
       }
       // Direct Selection (A): Delete / Backspace deletes active anchor point cleanly!
-      if (exactLayer && !context.session && (event.key === 'Backspace' || event.key === 'Delete') && context.activeAnchor) {
+      const effectiveActiveAnchor =
+        deriveActiveAnchorFromSelection(context.selectedAnchors, context.selectableNodes) ??
+        context.activeAnchor ??
+        null;
+      if (exactLayer && !context.session && (event.key === 'Backspace' || event.key === 'Delete') && effectiveActiveAnchor) {
         const target = context.selectableNodes.find(
-          (node): node is PathNode => node.id === context.activeAnchor?.nodeId && node.type === 'path',
+          (node): node is PathNode => node.id === effectiveActiveAnchor.nodeId && node.type === 'path',
         );
         if (target) {
-          const updated = deleteAnchorPoint(target, context.activeAnchor.pointIndex);
+          const updated =
+            effectiveActiveAnchor.contourId && effectiveActiveAnchor.pointId
+              ? deleteAnchorByRef(target, {
+                  contourId: effectiveActiveAnchor.contourId,
+                  pointId: effectiveActiveAnchor.pointId,
+                })
+              : deleteAnchorPoint(target, effectiveActiveAnchor.pointIndex);
           if (updated) {
             return {
               commitNodes: [updated],
+              selectedAnchors: [],
               activeAnchor: null,
               notice: 'Deleted anchor point.',
               preventDefault: true,
@@ -2215,32 +2297,38 @@ function createSelectTool(id: CanvasToolId, exactLayer: boolean, uniformScale = 
         const dx = event.key === 'ArrowLeft' ? -step : event.key === 'ArrowRight' ? step : 0;
         const dy = event.key === 'ArrowUp' ? -step : event.key === 'ArrowDown' ? step : 0;
 
-        if (exactLayer && context.activeAnchor) {
+        if (exactLayer && effectiveActiveAnchor) {
           const targetPath = context.selectableNodes.find(
-            (node): node is PathNode => node.id === context.activeAnchor?.nodeId && node.type === 'path',
+            (node): node is PathNode => node.id === effectiveActiveAnchor.nodeId && node.type === 'path',
           );
-          if (targetPath && context.activeAnchor.pointIndex >= 0 && context.activeAnchor.pointIndex < targetPath.points.length) {
-            const nodeById = context.staticNodeById ?? new Map(context.canvasNodes.map((node) => [node.id, node]));
-            const inverseWorldMatrix = invertMatrix(computeNodeWorldMatrix(targetPath, nodeById));
-            const localDelta = inverseWorldMatrix
-              ? applyMatrixToVector(inverseWorldMatrix, { x: dx, y: dy })
-              : worldDeltaToNodeLocalDelta(targetPath.rotation || 0, dx, dy);
-            const points = targetPath.points.map((pt, index) => {
-              if (index !== context.activeAnchor?.pointIndex) return pt;
+          if (targetPath) {
+            const inverseWorldMatrix = getNodeWorldToGeometryLocalMatrix(targetPath, context);
+            if (!inverseWorldMatrix) return { preventDefault: true };
+            const localDelta = applyMatrixToVector(inverseWorldMatrix, { x: dx, y: dy });
+            const targetContourId = effectiveActiveAnchor.contourId ?? MAIN_CONTOUR_ID;
+            const targetPointId = effectiveActiveAnchor.pointId;
+            const updated = mapPathContour(targetPath, targetContourId, (contour) =>
+              contour.points.map((pt, index) => {
+                const isTarget = targetPointId ? pt.id === targetPointId : index === effectiveActiveAnchor.pointIndex;
+                if (!isTarget) return pt;
+                return {
+                  ...pt,
+                  x: Math.round((pt.x + localDelta.x) * 100) / 100,
+                  y: Math.round((pt.y + localDelta.y) * 100) / 100,
+                  ...(pt.handleIn ? { handleIn: { x: Math.round((pt.handleIn.x + localDelta.x) * 100) / 100, y: Math.round((pt.handleIn.y + localDelta.y) * 100) / 100 } } : {}),
+                  ...(pt.handleOut ? { handleOut: { x: Math.round((pt.handleOut.x + localDelta.x) * 100) / 100, y: Math.round((pt.handleOut.y + localDelta.y) * 100) / 100 } } : {}),
+                };
+              }),
+            );
+            if (updated) {
+              const normalized = normalizePathNode({ ...updated, shapeMeta: undefined });
               return {
-                ...pt,
-                x: Math.round((pt.x + localDelta.x) * 100) / 100,
-                y: Math.round((pt.y + localDelta.y) * 100) / 100,
-                ...(pt.handleIn ? { handleIn: { x: Math.round((pt.handleIn.x + localDelta.x) * 100) / 100, y: Math.round((pt.handleIn.y + localDelta.y) * 100) / 100 } } : {}),
-                ...(pt.handleOut ? { handleOut: { x: Math.round((pt.handleOut.x + localDelta.x) * 100) / 100, y: Math.round((pt.handleOut.y + localDelta.y) * 100) / 100 } } : {}),
+                commitNodes: [normalized],
+                ...(context.selectedAnchors ? { selectedAnchors: context.selectedAnchors } : {}),
+                activeAnchor: effectiveActiveAnchor,
+                preventDefault: true,
               };
-            });
-            const normalized = normalizePathNode({ ...targetPath, points, shapeMeta: undefined });
-            return {
-              commitNodes: [normalized],
-              activeAnchor: context.activeAnchor,
-              preventDefault: true,
-            };
+            }
           }
         }
 

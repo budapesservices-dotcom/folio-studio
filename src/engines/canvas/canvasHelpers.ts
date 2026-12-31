@@ -263,11 +263,19 @@ export function buildCanvasPointerInput(
   if (anchorElement) {
     const nodeId = anchorElement.getAttribute('data-anchor-node-id');
     const idxRaw = anchorElement.getAttribute('data-anchor-index');
+    const contourId = anchorElement.getAttribute('data-anchor-contour-id') ?? undefined;
+    const pointId = anchorElement.getAttribute('data-anchor-point-id') ?? undefined;
     const part = anchorElement.getAttribute('data-anchor-part') as VectorAnchorHit['part'] | null;
-    if (nodeId && idxRaw !== null && part) {
-      const pointIndex = Number(idxRaw);
-      if (Number.isInteger(pointIndex) && pointIndex >= 0) {
-        anchorHit = { nodeId, pointIndex, part };
+    if (nodeId && part) {
+      const pointIndex = idxRaw !== null ? Number(idxRaw) : 0;
+      if ((Number.isInteger(pointIndex) && pointIndex >= 0) || (contourId && pointId)) {
+        anchorHit = {
+          nodeId,
+          pointIndex: Number.isInteger(pointIndex) && pointIndex >= 0 ? pointIndex : 0,
+          ...(contourId ? { contourId } : {}),
+          ...(pointId ? { pointId } : {}),
+          part,
+        };
       }
     }
   }
