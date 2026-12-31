@@ -7,6 +7,7 @@ import motionTimelineViewSource from '../src/app/workspace/MotionTimelineView.ts
 import motionGraphEditorSource from '../src/app/workspace/MotionGraphEditor.tsx?raw';
 import motionExportModalSource from '../src/app/workspace/MotionExportModal.tsx?raw';
 import canvasWindowsSource from '../src/app/workspace/CanvasWindows.tsx?raw';
+import toolRailSource from '../src/app/workspace/ToolRail.tsx?raw';
 
 describe('Fullscreen-safe Studio Portal Host', () => {
   const originalDocument = globalThis.document;
@@ -85,6 +86,7 @@ describe('Fullscreen-safe Studio Portal Host', () => {
       ['MotionGraphEditor.tsx', motionGraphEditorSource],
       ['MotionExportModal.tsx', motionExportModalSource],
       ['CanvasWindows.tsx', canvasWindowsSource],
+      ['ToolRail.tsx', toolRailSource],
     ];
 
     for (const [name, source] of portalModules) {
