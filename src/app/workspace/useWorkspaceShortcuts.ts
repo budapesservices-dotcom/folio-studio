@@ -1,5 +1,6 @@
 import { useEffect, useRef } from 'preact/hooks';
 import type { RefObject } from 'preact';
+import { runAbortFirstUndoRedo } from '../../engines/canvas/gestureSessionGate';
 import {
   getClippingMaskBaseId,
   getEffectiveLayerStates,
@@ -153,14 +154,17 @@ export function useWorkspaceShortcuts({
       if (modifier && key === 'z') {
         event.preventDefault();
         const historyClient = inMainOnlyOverlay ? getCommandClient('main') : activeClient;
-        if (event.shiftKey) historyClient.redo();
-        else historyClient.undo();
+        if (event.shiftKey) {
+          runAbortFirstUndoRedo('redo', () => historyClient.redo());
+        } else {
+          runAbortFirstUndoRedo('undo', () => historyClient.undo());
+        }
         return;
       }
       if (modifier && key === 'y') {
         event.preventDefault();
         const historyClient = inMainOnlyOverlay ? getCommandClient('main') : activeClient;
-        historyClient.redo();
+        runAbortFirstUndoRedo('redo', () => historyClient.redo());
         return;
       }
 

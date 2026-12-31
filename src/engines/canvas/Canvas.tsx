@@ -23,6 +23,12 @@ import {
 } from './geometryEngine';
 import { getLoadedStudioTool, loadStudioTool } from './tools/studioRegistry';
 import { buildNudgeCoalesceKey, createNudgeCoalescer, type NudgeCoalescer } from './tools/select';
+import {
+  createGestureSessionController,
+  registerActiveCanvasGestureBridge,
+  type GestureAbortReason,
+  type GestureSessionController,
+} from './gestureSessionGate';
 import { preloadVectorDrawingEngine } from './tools/vectorDrawingLoader';
 import {
   DEFAULT_CANVAS_TOOL_OPTIONS,
@@ -443,8 +449,58 @@ export function Canvas({
 
   const selectionKey = selectedNodeIds.join(',');
 
+  const gestureControllerRef = useRef<GestureSessionController | null>(null);
+  if (!gestureControllerRef.current) {
+    gestureControllerRef.current = createGestureSessionController(document.id);
+  }
+  const prevDocumentNodesRef = useRef<readonly DesignNode[]>(document.nodes);
+  if (
+    prevDocumentNodesRef.current !== document.nodes ||
+    gestureControllerRef.current.getState().documentId !== document.id
+  ) {
+    const nodesChanged = prevDocumentNodesRef.current !== document.nodes;
+    prevDocumentNodesRef.current = document.nodes;
+    gestureControllerRef.current.syncDocument(document.id, nodesChanged);
+  }
+
+  const abortActiveGesture = (reason: GestureAbortReason): boolean => {
+    return (
+      gestureControllerRef.current?.abortActiveGesture(
+        reason,
+        releaseCapturedPointer,
+        () => {
+          toolSessionRef.current = null;
+          lastActivePointerInputRef.current = null;
+          setToolSession(null);
+          previewRef.current = null;
+          setPreviewNodes(null);
+          setPreviewCreateNodes(null);
+          setGuides([]);
+        },
+      ) ?? false
+    );
+  };
+  const abortActiveGestureRef = useRef(abortActiveGesture);
+  abortActiveGestureRef.current = abortActiveGesture;
+
+  useEffect(
+    () =>
+      registerActiveCanvasGestureBridge({
+        hasActiveGesture: () =>
+          Boolean(toolSessionRef.current) || Boolean(gestureControllerRef.current?.hasActiveGesture()),
+        abortActiveGesture: (reason) => abortActiveGestureRef.current(reason),
+      }),
+    [],
+  );
+
   const updateToolSession = (next: CanvasToolSession | null) => {
+    const hadSession = toolSessionRef.current !== null;
     toolSessionRef.current = next;
+    if (!hadSession && next) {
+      gestureControllerRef.current?.beginGesture();
+    } else if (hadSession && !next) {
+      gestureControllerRef.current?.endGesture();
+    }
     if (!next) {
       lastActivePointerInputRef.current = null;
       releaseCapturedPointer();
@@ -457,8 +513,10 @@ export function Canvas({
     prevDocumentIdRef.current = document.id;
     rollbackActiveRigDrag(undefined, { toolId, documentId: document.id });
     if (!hasActiveRigDrag()) {
-      releaseCapturedPointer();
-      updateToolSession(null);
+      if (!abortActiveGesture(docChanged ? 'document-change' : 'tool-change')) {
+        releaseCapturedPointer();
+        updateToolSession(null);
+      }
     }
     lastActivePointerInputRef.current = null;
     resetPanSession();
@@ -542,8 +600,10 @@ export function Canvas({
     clearMotionPathDrag();
     lastActivePointerInputRef.current = null;
     rollbackActiveRigDrag();
-    releaseCapturedPointer();
-    updateToolSession(null);
+    if (!abortActiveGesture('blur')) {
+      releaseCapturedPointer();
+      updateToolSession(null);
+    }
     previewRef.current = null;
     setPreviewNodes(null);
     setPreviewCreateNodes(null);
@@ -1006,6 +1066,7 @@ export function Canvas({
     pointerId?: number,
     sourceEvent?: { preventDefault(): void },
   ) => {
+    const gestureCommitAllowed = gestureControllerRef.current?.canCommitActiveGesture() ?? true;
     if ('session' in transition) updateToolSession(transition.session ?? null);
     if ('previewNodes' in transition) updatePreview(transition.previewNodes ?? null);
     if ('previewCreateNodes' in transition) setPreviewCreateNodes(transition.previewCreateNodes ?? null);
@@ -1017,6 +1078,11 @@ export function Canvas({
     }
     if (transition.capturePointer && svg && pointerId !== undefined) capturePointer(svg, pointerId);
     if (transition.preventDefault) sourceEvent?.preventDefault();
+
+    if (!gestureCommitAllowed && transition.commitNodes && transition.commitNodes.length > 0) {
+      updatePreview(null);
+      return;
+    }
 
     const operations = extractToolOperationsFromTransition(toolId, workspace, transition);
     if (operations.length > 0) {
@@ -1293,6 +1359,9 @@ export function Canvas({
       return;
     }
     cancelPendingPointerFrames();
+    if (abortActiveGesture('pointercancel')) {
+      return;
+    }
     const input = createPointerInput(event);
     const transition = activeTool.onPointerCancel(input, createToolContext());
     applyToolTransition(transition, event.currentTarget, event.pointerId, event);
