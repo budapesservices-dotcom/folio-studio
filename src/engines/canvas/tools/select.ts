@@ -2384,6 +2384,7 @@ function createSelectTool(id: CanvasToolId, exactLayer: boolean, uniformScale = 
                 documentId: context.document.id,
                 kind: 'anchor-nudge',
                 anchorRefs,
+                axisOrModifier: `${event.key}:${event.shiftKey ? 'shift' : 'base'}`,
               });
               return {
                 commitNodes: [normalized],
@@ -2460,6 +2461,12 @@ function createSelectTool(id: CanvasToolId, exactLayer: boolean, uniformScale = 
           if (flowRoots.length > 0) {
             return {
               commitNodes: flowRoots.map((root) => applyWorldDeltaToVisualOffset(root, nodeById, dx, dy)),
+              coalesceKey: serializeOpCoalesceKey({
+                documentId: context.document.id,
+                kind: 'node-nudge',
+                nodeIds: flowRoots.map((root) => root.id),
+                axisOrModifier: `${event.key}:${event.shiftKey ? 'shift' : 'base'}`,
+              }),
               preventDefault: true,
             };
           }
@@ -2491,6 +2498,7 @@ function createSelectTool(id: CanvasToolId, exactLayer: boolean, uniformScale = 
             documentId: context.document.id,
             kind: 'node-nudge',
             nodeIds: nudged.map((n) => n.id),
+            axisOrModifier: `${event.key}:${event.shiftKey ? 'shift' : 'base'}`,
           });
           return {
             commitNodes: nudged,

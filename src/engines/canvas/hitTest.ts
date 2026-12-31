@@ -1,7 +1,7 @@
 import { isTransparentColor } from '../../core/document/styling';
 import { doesNodeClipChildren, type EffectiveLayerState } from '../../core/document/layers';
 import type { CornerRadiiConfig, DesignNode, PathNode, VectorAnchorPoint } from '../../core/document/types';
-import { applyCornerRoundingToAnchors } from '../../core/document/vector';
+import { applyCornerRoundingToAnchors, isPointInCompoundPathFill } from '../../core/document/vector';
 import { orderOverlayRenderNodes } from './overlayLayer';
 import {
   applyMatrixToPoint,
@@ -256,40 +256,7 @@ function isPointInClosedContours(
   py: number,
   fillRule: 'nonzero' | 'evenodd',
 ): boolean {
-  if (fillRule === 'evenodd') {
-    let inside = false;
-    for (const contour of contours) {
-      if (!contour.closed || contour.points.length < 3) continue;
-      const pts = contour.points;
-      for (let i = 0, j = pts.length - 1; i < pts.length; j = i, i += 1) {
-        const xi = pts[i].x;
-        const yi = pts[i].y;
-        const xj = pts[j].x;
-        const yj = pts[j].y;
-        const intersect = (yi > py) !== (yj > py) && px < ((xj - xi) * (py - yi)) / (yj - yi) + xi;
-        if (intersect) inside = !inside;
-      }
-    }
-    return inside;
-  }
-
-  let winding = 0;
-  for (const contour of contours) {
-    if (!contour.closed || contour.points.length < 3) continue;
-    const pts = contour.points;
-    for (let i = 0; i < pts.length; i += 1) {
-      const a = pts[i];
-      const b = pts[(i + 1) % pts.length];
-      if (a.y <= py) {
-        if (b.y > py && (b.x - a.x) * (py - a.y) - (px - a.x) * (b.y - a.y) > 0) {
-          winding += 1;
-        }
-      } else if (b.y <= py && (b.x - a.x) * (py - a.y) - (px - a.x) * (b.y - a.y) < 0) {
-        winding -= 1;
-      }
-    }
-  }
-  return winding !== 0;
+  return isPointInCompoundPathFill(contours, px, py, fillRule);
 }
 
 function computeContoursVisualArea(contours: readonly PolylineContour[], fallbackArea: number): number {
@@ -520,6 +487,14 @@ function isWorldPointInsideClipAncestor(ancestor: DesignNode, worldPoint: Canvas
   const local = toNodeLocalPoint(ancestor, worldPoint);
   if (ancestor.type === 'ellipse') {
     return isPointInEllipse(local.x, local.y, ancestor.width, ancestor.height, 0);
+  }
+  if (ancestor.type === 'path') {
+    return isPointInCompoundPathFill(
+      getPathContours(ancestor),
+      local.x,
+      local.y,
+      ancestor.style.fillRule ?? 'nonzero',
+    );
   }
   const style = 'style' in ancestor ? (ancestor.style as { radius?: number; cornerRadii?: CornerRadiiConfig }) : undefined;
   return isPointInRoundedRect(

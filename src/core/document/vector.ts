@@ -366,6 +366,44 @@ export function sampleSubpathToPolygon(
   return out;
 }
 
+
+/**
+ * Tests a point against already-flattened Path contours using SVG fill rules.
+ * Open contours are implicitly closed for fill geometry, as required by SVG fill semantics.
+ */
+export function isPointInCompoundPathFill(
+  contours: readonly { readonly points: readonly Point2D[]; readonly closed: boolean }[],
+  x: number,
+  y: number,
+  fillRule: 'nonzero' | 'evenodd' = 'nonzero',
+): boolean {
+  let winding = 0;
+  let evenOddInside = false;
+
+  for (const contour of contours) {
+    // SVG fill implicitly closes open subpaths; only degenerate 1–2 point contours have no area.
+    if (contour.points.length < 3) continue;
+    const points = contour.points;
+
+    for (let i = 0, j = points.length - 1; i < points.length; j = i, i += 1) {
+      const a = points[j];
+      const b = points[i];
+      if ((a.y > y) !== (b.y > y)) {
+        const crossingX = a.x + ((y - a.y) * (b.x - a.x)) / (b.y - a.y);
+        if (x < crossingX) evenOddInside = !evenOddInside;
+      }
+
+      if (a.y <= y) {
+        if (b.y > y && (b.x - a.x) * (y - a.y) - (x - a.x) * (b.y - a.y) > 0) winding += 1;
+      } else if (b.y <= y && (b.x - a.x) * (y - a.y) - (x - a.x) * (b.y - a.y) < 0) {
+        winding -= 1;
+      }
+    }
+  }
+
+  return fillRule === 'evenodd' ? evenOddInside : winding !== 0;
+}
+
 function computeSubpathBounds(points: readonly VectorAnchorPoint[], closed: boolean): {
   minX: number;
   minY: number;
