@@ -403,7 +403,7 @@ describe('P0.3 Auto Layout Resize Solver', () => {
       y: 0,
       width: 100,
       height: 70,
-      layoutChild: { widthMode: 'fixed', heightMode: 'fixed' },
+      layoutChild: { widthMode: 'fixed', heightMode: 'fixed', alignSelf: 'stretch' },
     };
 
     const solvedFlex = computeAutoLayoutNodes([flexParent, flexFixedChild]);
@@ -444,11 +444,34 @@ describe('P0.3 Auto Layout Resize Solver', () => {
       y: 0,
       width: 150,
       height: 60,
-      layoutChild: { widthMode: 'fixed', heightMode: 'fixed' },
+      layoutChild: { widthMode: 'fixed', heightMode: 'fixed', alignSelf: 'stretch' },
     };
 
     const solvedGrid = computeAutoLayoutNodes([gridParent, gridTallSibling, gridFixedChild]);
     expect(solvedGrid.find((n) => n.id === gridFixedChild.id)?.height).toBeCloseTo(60, 1);
+
+    const gridSpanChild: RectNode = {
+      ...createRectNode(),
+      id: 'grid-span-fixed-child',
+      parentId: gridParent.id,
+      x: 0,
+      y: 0,
+      width: 100,
+      height: 60,
+      layoutChild: { widthMode: 'fixed', heightMode: 'fixed', gridRowSpan: 2, alignSelf: 'stretch' },
+    };
+    const gridSpanTallSibling: RectNode = {
+      ...createRectNode(),
+      id: 'grid-span-tall-sibling',
+      parentId: gridParent.id,
+      x: 0,
+      y: 0,
+      width: 100,
+      height: 180,
+      layoutChild: { widthMode: 'fixed', heightMode: 'fixed' },
+    };
+    const solvedGridSpan = computeAutoLayoutNodes([gridParent, gridSpanChild, gridSpanTallSibling]);
+    expect(solvedGridSpan.find((n) => n.id === gridSpanChild.id)?.height).toBeCloseTo(60, 1);
   });
 
   it('(h) reflow preview respects active non-desktop breakpoint from context', () => {

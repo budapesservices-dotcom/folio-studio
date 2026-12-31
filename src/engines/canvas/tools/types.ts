@@ -1,4 +1,4 @@
-import type { DesignNode, FolioDocument, PathNode, VectorAnchorPoint } from '../../../core/document/types';
+import type { BreakpointId, DesignNode, FolioDocument, PathNode, VectorAnchorPoint } from '../../../core/document/types';
 import type { EffectiveLayerState } from '../../../core/document/layers';
 import type { PlanarArrangement } from '../../../core/document/vector';
 import type { SpatialIndexHandle } from '../../../core/kernels/types';
@@ -271,6 +271,8 @@ export interface CanvasToolContext {
   zoom: number;
   canvasUnitsPerPixel?: number;
   effectiveDocWidth?: number;
+  /** Responsive layout breakpoint currently active in the Canvas workspace. */
+  activeBreakpoint?: BreakpointId;
   spatialIndex?: SpatialIndexHandle | null;
   staticNodeById?: ReadonlyMap<string, DesignNode> | null;
   /** Parent-to-child ID index from the static scene; stable for the lifetime of a drag. */

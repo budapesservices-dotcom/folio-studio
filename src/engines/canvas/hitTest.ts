@@ -2,6 +2,7 @@ import { isTransparentColor } from '../../core/document/styling';
 import { doesNodeClipChildren, type EffectiveLayerState } from '../../core/document/layers';
 import type { CornerRadiiConfig, DesignNode, PathNode, VectorAnchorPoint } from '../../core/document/types';
 import { applyCornerRoundingToAnchors } from '../../core/document/vector';
+import { orderOverlayRenderNodes } from './overlayLayer';
 import {
   applyMatrixToPoint,
   computeAncestorChainMatrix,
@@ -691,7 +692,7 @@ function getPaintOrderEntry(nodes: readonly DesignNode[]): PaintOrderCacheEntry 
     bucket.push(node);
   }
 
-  const paintOrder: DesignNode[] = [];
+  const structuralPaintOrder: DesignNode[] = [];
   const visited = new Set<string>();
 
   const visit = (parentKey: string | null): void => {
@@ -703,13 +704,16 @@ function getPaintOrderEntry(nodes: readonly DesignNode[]): PaintOrderCacheEntry 
       if (visited.has(node.id)) continue;
       visited.add(node.id);
       if (node.visible === false) continue;
-      paintOrder.push(node);
+      structuralPaintOrder.push(node);
       visit(node.id);
     }
   };
 
   visit(null);
 
+  // Overlays are painted after regular content. Hit-testing consumes this same
+  // final order so the visually topmost overlay is also the selected target.
+  const paintOrder = orderOverlayRenderNodes(structuralPaintOrder, nodeById);
   const topToBottom = [...paintOrder].reverse();
   const entry: PaintOrderCacheEntry = { paintOrder, topToBottom, nodeById };
   paintOrderCache.set(nodes, entry);
@@ -717,9 +721,9 @@ function getPaintOrderEntry(nodes: readonly DesignNode[]): PaintOrderCacheEntry 
 }
 
 /**
- * Returns the deterministic bottom-to-top paint order for `nodes`, pruning any
- * `visible === false` node together with its entire subtree. Memoized by `nodes`
- * array reference via WeakMap.
+ * Returns the deterministic bottom-to-top render order for `nodes`, including
+ * z-index sibling order and floating overlay subtrees, while pruning any
+ * `visible === false` node together with its entire subtree. Memoized by `nodes`.
  */
 export function getAuthoritativePaintOrder(
   nodes: readonly DesignNode[],
