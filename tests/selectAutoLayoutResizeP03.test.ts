@@ -372,10 +372,11 @@ describe('P0.3 Auto Layout Resize Solver', () => {
 
     expect(css).toContain('width: 280px;');
     expect(css).toContain('height: 140px;');
-    expect(css.some((d) => d.includes('align-self: stretch'))).toBe(false);
+    // Explicit alignment metadata remains authored; fixed dimensions make stretch inert.
+    expect(css.some((d) => d.includes('align-self: stretch'))).toBe(true);
     expect(css.some((d) => d.includes('align-self: flex-start'))).toBe(false);
     expect(css.some((d) => d.startsWith('flex: '))).toBe(false);
-    expect(finalChild.layoutChild?.alignSelf).toBeUndefined();
+    expect(finalChild.layoutChild?.alignSelf).toBe('stretch');
   });
 
   it('(g) native solver: explicit fixed wins over stretch in both Flex and Grid containers', () => {
@@ -449,6 +450,29 @@ describe('P0.3 Auto Layout Resize Solver', () => {
 
     const solvedGrid = computeAutoLayoutNodes([gridParent, gridTallSibling, gridFixedChild]);
     expect(solvedGrid.find((n) => n.id === gridFixedChild.id)?.height).toBeCloseTo(60, 1);
+
+    const gridSpanChild: RectNode = {
+      ...createRectNode(),
+      id: 'grid-span-fixed-child',
+      parentId: gridParent.id,
+      x: 0,
+      y: 0,
+      width: 100,
+      height: 60,
+      layoutChild: { widthMode: 'fixed', heightMode: 'fixed', gridRowSpan: 2 },
+    };
+    const gridSpanTallSibling: RectNode = {
+      ...createRectNode(),
+      id: 'grid-span-tall-sibling',
+      parentId: gridParent.id,
+      x: 0,
+      y: 0,
+      width: 100,
+      height: 180,
+      layoutChild: { widthMode: 'fixed', heightMode: 'fixed' },
+    };
+    const solvedGridSpan = computeAutoLayoutNodes([gridParent, gridSpanChild, gridSpanTallSibling]);
+    expect(solvedGridSpan.find((n) => n.id === gridSpanChild.id)?.height).toBeCloseTo(60, 1);
   });
 
   it('(h) reflow preview respects active non-desktop breakpoint from context', () => {
