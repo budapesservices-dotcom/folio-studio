@@ -1,4 +1,5 @@
 import type { DesignNode, DesignTokenCollection, FolioDocument } from '../../core/document/types';
+import { runAbortFirstUndoRedo } from '../../engines/canvas/gestureSessionGate';
 import type { PathfinderOperation } from '../../core/document/vector';
 import type { CanvasToolId } from '../../core/tools/operationContract';
 import type { EditorTarget } from '../editorContext';
@@ -83,8 +84,8 @@ export function buildGlobalToolbarMenuActions({
     activeToolId,
     activeThemeId: designTokens.activeThemeId,
     themes: designTokens.themes,
-    onUndo: () => focusedCommandClient.undo(),
-    onRedo: () => focusedCommandClient.redo(),
+    onUndo: () => runAbortFirstUndoRedo('undo', () => focusedCommandClient.undo()),
+    onRedo: () => runAbortFirstUndoRedo('redo', () => focusedCommandClient.redo()),
     onCut: () => onCut(activeEditorId),
     onCopy: () => onCopy(activeEditorId),
     onPaste: () => onPaste(activeEditorId),

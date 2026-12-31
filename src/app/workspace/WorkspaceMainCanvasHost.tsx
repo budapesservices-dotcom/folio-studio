@@ -1,4 +1,5 @@
 import type { getActiveDocument } from '../../core/document/project';
+import { runAbortFirstUndoRedo } from '../../engines/canvas/gestureSessionGate';
 import type { EditorTarget, getActiveEditorContext } from '../editorContext';
 import type { useWorkspaceStores } from '../useWorkspaceStores';
 import type { useWorkspaceWindows } from './useWorkspaceWindows';
@@ -125,8 +126,8 @@ export function WorkspaceMainCanvasHost({
         onHoverHint={() => toolShell.updateToolbarHint('CANVAS', 'Scroll to pan vertically; Shift + scroll to pan horizontally; Ctrl/Cmd + scroll to zoom at pointer.', ['SCROLL: PAN Y', 'SHIFT + SCROLL: PAN X', 'CTRL/CMD + SCROLL: ZOOM'])}
         onAlign={(alignment) => selectionActions.alignSelection(alignment, 'main')}
         onDistribute={(axis) => selectionActions.distributeSelection(axis, 'main')}
-        onUndo={() => focusedCommandClient.undo()}
-        onRedo={() => focusedCommandClient.redo()}
+        onUndo={() => runAbortFirstUndoRedo('undo', () => focusedCommandClient.undo())}
+        onRedo={() => runAbortFirstUndoRedo('redo', () => focusedCommandClient.redo())}
         onZoomChange={windows.setZoom}
         onPanChange={windows.setMainPan}
         onResetView={windows.resetMainView}

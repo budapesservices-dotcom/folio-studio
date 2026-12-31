@@ -1,4 +1,5 @@
 import { getStudioToolMetadata } from '../../engines/canvas/tools/studioRegistry';
+import { runAbortFirstUndoRedo } from '../../engines/canvas/gestureSessionGate';
 import type { EditorTarget } from '../editorContext';
 import type { WorkspaceToolMode } from '../../engines/canvas/tools/types';
 import type { useWorkspaceStores } from '../useWorkspaceStores';
@@ -182,8 +183,8 @@ export function WorkspaceGlobalChromeHost({
         onApplyTemplate={pageActions.applyTemplatePackage}
         onOpenCreateTemplate={dialogs.openSaveAsTemplate}
         onOpenManageTemplates={dialogs.openAdminTemplateLibrary}
-        onUndo={() => focusedCommandClient.undo()}
-        onRedo={() => focusedCommandClient.redo()}
+        onUndo={() => runAbortFirstUndoRedo('undo', () => focusedCommandClient.undo())}
+        onRedo={() => runAbortFirstUndoRedo('redo', () => focusedCommandClient.redo())}
         onUpdateToolbarHint={toolShell.updateToolbarHint}
       />}
 
