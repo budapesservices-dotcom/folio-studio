@@ -69,6 +69,8 @@ jobs:
       perf_tests: ${{ steps.scopes.outputs.perf_tests }}
       physics: ${{ steps.scopes.outputs.physics }}
       character_rig: ${{ steps.scopes.outputs.character_rig }}
+      run_any: ${{ steps.scopes.outputs.run_any }}
+      matrix: ${{ steps.scopes.outputs.matrix }}
     steps:
       - name: Check out repository and comparison history
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -85,28 +87,12 @@ jobs:
   benchmark:
     name: Performance — ${{ matrix.scope }}
     needs: detect
-    if: >-
-      ${{
-        needs.detect.outputs.run_all == 'true' ||
-        (matrix.scope == 'skinning' && needs.detect.outputs.skinning == 'true') ||
-        (matrix.scope == 'perf-tests' && needs.detect.outputs.perf_tests == 'true') ||
-        (matrix.scope == 'physics' && needs.detect.outputs.physics == 'true') ||
-        (matrix.scope == 'character-rig' && needs.detect.outputs.character_rig == 'true')
-      }}
+    if: needs.detect.outputs.run_any == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 35
     strategy:
       fail-fast: false
-      matrix:
-        include:
-          - scope: skinning
-            command: 'npm run benchmark:path-skinning -- --scale=standard --samples=20'
-          - scope: perf-tests
-            command: 'npm run test:perf'
-          - scope: physics
-            command: 'npm run benchmark:physics -- --scale=all --samples=100'
-          - scope: character-rig
-            command: 'npm run benchmark:character-rig -- --scale=all --samples=100'
+      matrix: ${{ fromJSON(needs.detect.outputs.matrix) }}
     steps:
       - name: Check out repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
