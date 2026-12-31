@@ -1421,7 +1421,6 @@ export function PrototypeCanvasWorkspace({
             right: inspectorRightInset + 'px',
             zIndex: 319,
             maxHeight: Math.max(120, (sourceBoard?.viewportHeight ?? window.innerHeight) - 168) + 'px',
-            pointerEvents: 'auto',
           }}
         >
           <div class="prototype-state-title-row">
@@ -1722,7 +1721,6 @@ export function PrototypeCanvasWorkspace({
             right: inspectorRightInset + 'px',
             zIndex: 319,
             maxHeight: Math.max(120, (sourceBoard?.viewportHeight ?? window.innerHeight) - 168) + 'px',
-            pointerEvents: 'auto',
           }}
         >
           <div class="prototype-state-title-row">
