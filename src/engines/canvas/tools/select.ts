@@ -352,6 +352,45 @@ function preserveAffineResizeAnchor(
   };
 }
 
+function isFlowChildInAutoLayout(
+  node: DesignNode,
+  parent: DesignNode | undefined,
+): boolean {
+  if (!parent?.layout) return false;
+  if (parent.layout.mode !== 'flex' && parent.layout.mode !== 'grid') return false;
+  const pos = node.layoutChild?.position;
+  return pos !== 'absolute' && pos !== 'fixed';
+}
+
+function getCenterAlignedResizeAxes(
+  node: DesignNode,
+  parent: DesignNode | undefined,
+): { centerX: boolean; centerY: boolean } {
+  if (!isFlowChildInAutoLayout(node, parent) || parent?.layout?.mode !== 'flex') {
+    return { centerX: false, centerY: false };
+  }
+  const dir = parent.layout.direction ?? 'row';
+  const isRow = dir === 'row' || dir === 'row-reverse';
+  const effectiveAlign =
+    node.layoutChild?.alignSelf && node.layoutChild.alignSelf !== 'auto'
+      ? node.layoutChild.alignSelf
+      : (parent.layout.alignItems ?? 'start');
+  const justify = parent.layout.justifyContent ?? 'start';
+  const centerMain = justify === 'center';
+  const centerCross = effectiveAlign === 'center';
+  return {
+    centerX: isRow ? centerMain : centerCross,
+    centerY: isRow ? centerCross : centerMain,
+  };
+}
+
+function clampResizeAxis(value: number, min?: number, max?: number): number {
+  let out = Math.max(1, value);
+  if (min !== undefined && Number.isFinite(min)) out = Math.max(out, min);
+  if (max !== undefined && Number.isFinite(max)) out = Math.min(out, max);
+  return out;
+}
+
 function buildFrameResizeReflowPreview(
   context: CanvasToolContext,
   session: SelectTransformSession,
@@ -362,6 +401,7 @@ function buildFrameResizeReflowPreview(
   const selectedIds = new Set(session.selectionIds ?? session.ids);
   const originalById = new Map(session.nodes.map((node) => [node.id, node]));
   const resizedById = new Map(resizedNodes.map((node) => [node.id, node]));
+  const canvasById = context.staticNodeById ?? new Map(context.canvasNodes.map((node) => [node.id, node]));
   const selectedRoots = session.nodes.filter((node) => {
     if (!selectedIds.has(node.id)) return false;
     let parentId = node.parentId;
@@ -385,33 +425,92 @@ function buildFrameResizeReflowPreview(
     const original = originalById.get(raw.id);
     if (!original) return raw;
     let node = scaleNodeResizeMetrics(raw, scaleX, scaleY);
-    if (!selectedIds.has(node.id) || !node.layoutChild) return node;
+    if (!selectedIds.has(node.id)) return node;
     const widthChanged = affectsWidth && Math.abs(raw.width - original.width) > 0.01;
     const heightChanged = affectsHeight && Math.abs(raw.height - original.height) > 0.01;
     if (!widthChanged && !heightChanged) return node;
-    const nextChild = { ...node.layoutChild };
+
+    const parent = node.parentId ? canvasById.get(node.parentId) : undefined;
+    const isFlowChild = isFlowChildInAutoLayout(node, parent);
+    const isAutoLayoutContainer = node.layout?.mode === 'flex' || node.layout?.mode === 'grid';
+
+    if (widthChanged && (node.layoutChild?.minWidth !== undefined || node.layoutChild?.maxWidth !== undefined)) {
+      const clampedW = clampResizeAxis(node.width, node.layoutChild.minWidth, node.layoutChild.maxWidth);
+      if (clampedW !== node.width) node = { ...node, width: clampedW };
+    }
+    if (heightChanged && (node.layoutChild?.minHeight !== undefined || node.layoutChild?.maxHeight !== undefined)) {
+      const clampedH = clampResizeAxis(node.height, node.layoutChild.minHeight, node.layoutChild.maxHeight);
+      if (clampedH !== node.height) node = { ...node, height: clampedH };
+    }
+
+    if (!node.layoutChild && !isFlowChild && !isAutoLayoutContainer) return node;
+    const nextChild = { ...(node.layoutChild ?? {}) };
     let mutated = false;
     if (widthChanged) {
       if (nextChild.widthValue !== undefined) { delete nextChild.widthValue; mutated = true; }
-      if (nextChild.widthMode && nextChild.widthMode !== 'fixed') { nextChild.widthMode = 'fixed'; mutated = true; }
+      if (nextChild.widthMode && nextChild.widthMode !== 'fixed') {
+        nextChild.widthMode = 'fixed';
+        mutated = true;
+      } else if (!nextChild.widthMode && isFlowChild && parent?.layout?.mode === 'grid') {
+        nextChild.widthMode = 'fixed';
+        mutated = true;
+      }
     }
     if (heightChanged) {
       if (nextChild.heightValue !== undefined) { delete nextChild.heightValue; mutated = true; }
-      if (nextChild.heightMode && nextChild.heightMode !== 'fixed') { nextChild.heightMode = 'fixed'; mutated = true; }
+      if (nextChild.heightMode && nextChild.heightMode !== 'fixed') {
+        nextChild.heightMode = 'fixed';
+        mutated = true;
+      }
+    }
+    if (isFlowChild && parent?.layout) {
+      const isFlex = parent.layout.mode === 'flex';
+      const dir = parent.layout.direction ?? 'row';
+      const isRow = dir === 'row' || dir === 'row-reverse';
+      const crossChanged = isFlex ? (isRow ? heightChanged : widthChanged) : heightChanged;
+      if (crossChanged) {
+        const parentAlign = parent.layout.alignItems ?? (isFlex ? 'start' : 'stretch');
+        if (nextChild.alignSelf === 'stretch') {
+          if (parentAlign === 'stretch') {
+            nextChild.alignSelf = 'start';
+          } else {
+            delete nextChild.alignSelf;
+          }
+          mutated = true;
+        } else if (parentAlign === 'stretch' && (!nextChild.alignSelf || nextChild.alignSelf === 'auto')) {
+          nextChild.alignSelf = 'start';
+          mutated = true;
+        }
+      }
     }
     if (mutated) node = { ...node, layoutChild: nextChild };
     return node;
   });
 
-  const hierarchyRoots = selectedRoots.filter(isResizeHierarchyContainer);
-  if (!hierarchyRoots.length) return adjusted;
+  const reflowContainerIds: string[] = [];
+  const seenContainerIds = new Set<string>();
+  for (const root of selectedRoots) {
+    if (isResizeHierarchyContainer(root) && !seenContainerIds.has(root.id)) {
+      seenContainerIds.add(root.id);
+      reflowContainerIds.push(root.id);
+    }
+    const isAffineResizeRoot = Boolean(session.resizeRootId === root.id && session.resizeWorldToLocal);
+    if (!isAffineResizeRoot && root.parentId && !seenContainerIds.has(root.parentId)) {
+      const parent = canvasById.get(root.parentId);
+      if (isFlowChildInAutoLayout(root, parent) && parent) {
+        seenContainerIds.add(parent.id);
+        reflowContainerIds.push(parent.id);
+      }
+    }
+  }
+  if (!reflowContainerIds.length) return adjusted;
   const adjustedById = new Map(adjusted.map((node) => [node.id, node]));
   let workingNodes = context.canvasNodes.map((node) => adjustedById.get(node.id) ?? node);
-  for (const root of hierarchyRoots) {
+  for (const containerId of reflowContainerIds) {
     workingNodes = computeAutoLayoutNodes(workingNodes, {
       breakpoint: 'desktop',
       tokens: context.designTokens,
-      onlyContainerId: root.id,
+      onlyContainerId: containerId,
     });
   }
   const solvedById = new Map(workingNodes.map((node) => [node.id, node]));
@@ -1355,15 +1454,31 @@ function createSelectTool(id: CanvasToolId, exactLayer: boolean, uniformScale = 
         const localResolvedPivot = affineResize && resolvedPivot && session.resizeWorldToLocal
           ? applyMatrixToPoint(session.resizeWorldToLocal, resolvedPivot)
           : resolvedPivot;
+        const singleFlowParent = singleSelectedRoot?.parentId
+          ? nodeById.get(singleSelectedRoot.parentId)
+          : undefined;
+        const centerAlignedAxes = singleSelectedRoot
+          ? getCenterAlignedResizeAxes(singleSelectedRoot, singleFlowParent)
+          : { centerX: false, centerY: false };
+        const affineFromCenter = event.altKey && !resolvedOrigin && !localResolvedPivot;
+        const worldFromCenter = event.altKey && !resolvedOrigin && !resolvedPivot;
+        const effectiveAffineDx =
+          !affineFromCenter && centerAlignedAxes.centerX ? affineDelta.x * 2 : affineDelta.x;
+        const effectiveAffineDy =
+          !affineFromCenter && centerAlignedAxes.centerY ? affineDelta.y * 2 : affineDelta.y;
+        const effectiveWorldDx =
+          !worldFromCenter && centerAlignedAxes.centerX ? snappedResize.dx * 2 : snappedResize.dx;
+        const effectiveWorldDy =
+          !worldFromCenter && centerAlignedAxes.centerY ? snappedResize.dy * 2 : snappedResize.dy;
         const resizedRawInitial = affineResize && resizeRoot && session.resizeLocalBounds
           ? resizeNodes(
               session.nodes,
               session.resizeLocalBounds,
               session.handle,
-              affineDelta.x,
-              affineDelta.y,
+              effectiveAffineDx,
+              effectiveAffineDy,
               {
-                fromCenter: event.altKey && !resolvedOrigin && !localResolvedPivot,
+                fromCenter: affineFromCenter,
                 constrainAspect: event.shiftKey || nodeLocksAspect || selectedLine,
                 ...(aspectScaleBasis !== undefined ? { aspectScaleBasis } : {}),
                 ...(localResolvedPivot ? { pivot: localResolvedPivot, pivotSpace: 'parent-local' as const } : {}),
@@ -1377,11 +1492,11 @@ function createSelectTool(id: CanvasToolId, exactLayer: boolean, uniformScale = 
               session.nodes,
               session.bounds,
               session.handle,
-              snappedResize.dx,
-              snappedResize.dy,
+              effectiveWorldDx,
+              effectiveWorldDy,
               {
                 uniformScale: Boolean(session.uniformScale),
-                fromCenter: event.altKey && !resolvedOrigin && !resolvedPivot,
+                fromCenter: worldFromCenter,
                 constrainAspect: event.shiftKey || nodeLocksAspect || selectedLine,
                 ...(aspectScaleBasis !== undefined ? { aspectScaleBasis } : {}),
                 ...(resolvedPivot ? { pivot: resolvedPivot } : {}),
