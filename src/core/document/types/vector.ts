@@ -21,8 +21,22 @@ export interface VectorAnchorPoint {
 }
 
 export interface VectorSubpath {
+  readonly id?: string;
   points: VectorAnchorPoint[];
   closed: boolean;
+}
+
+export interface AnchorRef {
+  readonly nodeId: string;
+  readonly contourId: string;
+  readonly pointId: string;
+}
+
+export interface PathContourView {
+  readonly contourId: string;
+  readonly contourIndex: number;
+  readonly closed: boolean;
+  readonly points: readonly VectorAnchorPoint[];
 }
 
 export type VectorPathKind =
