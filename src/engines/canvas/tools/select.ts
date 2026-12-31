@@ -1,4 +1,8 @@
-import { expandSelectedLayerIds, getCanvasClickSelectionIds } from '../../../core/document/layers';
+import {
+  expandSelectedLayerIds,
+  getCanvasClickSelectionIds,
+  type EffectiveLayerState,
+} from '../../../core/document/layers';
 import { classifyNodeChange } from '../../../core/document/nodeChanges';
 import type { CssLengthValue, DesignNode, FrameNode, PathNode, RectNode } from '../../../core/document/types';
 import {
@@ -521,6 +525,122 @@ function buildFrameResizeReflowPreview(
   return outputScope.map((node) => solvedById.get(node.id) ?? node);
 }
 
+export function isNodeEffectivelyLocked(
+  node: DesignNode,
+  nodeById: ReadonlyMap<string, DesignNode>,
+  layerStates?: ReadonlyMap<string, EffectiveLayerState> | null,
+): boolean {
+  if (node.locked) return true;
+  if (layerStates?.get(node.id)?.locked) return true;
+  let parentId = node.parentId;
+  let guard = 0;
+  while (parentId && guard < 64) {
+    guard += 1;
+    if (layerStates?.get(parentId)?.locked) return true;
+    const parent = nodeById.get(parentId);
+    if (!parent) break;
+    if (parent.locked) return true;
+    parentId = parent.parentId;
+  }
+  return false;
+}
+
+export interface NudgeCoalesceBatch {
+  readonly key: string;
+  readonly nodeIds: readonly string[];
+  readonly dx: number;
+  readonly dy: number;
+  readonly count: number;
+  readonly committedNodes: readonly DesignNode[];
+}
+
+export interface NudgeCoalescerOptions {
+  readonly windowMs?: number;
+  readonly now?: () => number;
+  readonly onCommit: (batch: NudgeCoalesceBatch) => void;
+}
+
+export interface NudgeCoalescer {
+  push(params: {
+    key: string;
+    dx: number;
+    dy: number;
+    nodes: readonly DesignNode[];
+    timestamp?: number;
+  }): void;
+  flush(): boolean;
+  hasPending(): boolean;
+  reset(): void;
+}
+
+export function buildNudgeCoalesceKey(
+  nodeIds: readonly string[],
+  key: string,
+  shiftKey: boolean,
+): string {
+  return `${[...nodeIds].sort().join(',')}|${key}|${shiftKey ? 'shift' : 'base'}`;
+}
+
+export function createNudgeCoalescer(options: NudgeCoalescerOptions): NudgeCoalescer {
+  const windowMs = options.windowMs ?? 400;
+  const now = options.now ?? (() => Date.now());
+  let pending: {
+    key: string;
+    nodeIds: readonly string[];
+    dx: number;
+    dy: number;
+    count: number;
+    committedNodes: readonly DesignNode[];
+    lastTimestamp: number;
+  } | null = null;
+
+  const flush = (): boolean => {
+    if (!pending) return false;
+    const batch: NudgeCoalesceBatch = {
+      key: pending.key,
+      nodeIds: pending.nodeIds,
+      dx: pending.dx,
+      dy: pending.dy,
+      count: pending.count,
+      committedNodes: pending.committedNodes,
+    };
+    pending = null;
+    options.onCommit(batch);
+    return true;
+  };
+
+  return {
+    push(params) {
+      const ts = params.timestamp ?? now();
+      if (pending && (pending.key !== params.key || ts - pending.lastTimestamp > windowMs)) {
+        flush();
+      }
+      if (pending) {
+        pending.dx += params.dx;
+        pending.dy += params.dy;
+        pending.count += 1;
+        pending.committedNodes = params.nodes;
+        pending.lastTimestamp = ts;
+      } else {
+        pending = {
+          key: params.key,
+          nodeIds: params.nodes.map((n) => n.id),
+          dx: params.dx,
+          dy: params.dy,
+          count: 1,
+          committedNodes: params.nodes,
+          lastTimestamp: ts,
+        };
+      }
+    },
+    flush,
+    hasPending: () => pending !== null,
+    reset() {
+      pending = null;
+    },
+  };
+}
+
 function createSelectTool(id: CanvasToolId, exactLayer: boolean, uniformScale = false): CanvasToolHandler {
   const label = uniformScale ? 'Scale' : exactLayer ? 'Direct Selection' : 'Select';
   const shortcut = uniformScale ? 'K' : exactLayer ? 'A' : 'V';
@@ -529,17 +649,22 @@ function createSelectTool(id: CanvasToolId, exactLayer: boolean, uniformScale = 
     canvasNodes: readonly DesignNode[],
     selectableNodes: readonly DesignNode[],
     skipExpansion: boolean,
+    layerStates?: ReadonlyMap<string, EffectiveLayerState> | null,
   ): DesignNode[] => {
     const selectedSet = new Set(selectedIds);
+    const nodeById = new Map(canvasNodes.map((node) => [node.id, node]));
     if (skipExpansion) {
-      return selectableNodes.filter((node) => selectedSet.has(node.id));
+      return selectableNodes.filter(
+        (node) => selectedSet.has(node.id) && !isNodeEffectivelyLocked(node, nodeById, layerStates),
+      );
     }
     const expandedSet = new Set(expandSelectedLayerIds(canvasNodes, selectedIds));
     const selectableIdSet = new Set(selectableNodes.map((node) => node.id));
     return canvasNodes.filter(
       (node) =>
         expandedSet.has(node.id)
-        && (selectedSet.has(node.id) ? selectableIdSet.has(node.id) : !node.locked),
+        && !isNodeEffectivelyLocked(node, nodeById, layerStates)
+        && (selectedSet.has(node.id) ? selectableIdSet.has(node.id) : true),
     );
   };
 
@@ -549,12 +674,15 @@ function createSelectTool(id: CanvasToolId, exactLayer: boolean, uniformScale = 
     selectableNodes: readonly DesignNode[],
     skipExpansion: boolean,
     isUniformScale: boolean,
+    layerStates?: ReadonlyMap<string, EffectiveLayerState> | null,
   ): DesignNode[] => {
     const selectedSet = new Set(selectedIds);
     const nodeById = new Map(canvasNodes.map((node) => [node.id, node]));
     const selectableIdSet = new Set(selectableNodes.map((node) => node.id));
     if (skipExpansion) {
-      const directNodes = selectableNodes.filter((node) => selectedSet.has(node.id));
+      const directNodes = selectableNodes.filter(
+        (node) => selectedSet.has(node.id) && !isNodeEffectivelyLocked(node, nodeById, layerStates),
+      );
       const frameDescendantIds = new Set<string>();
       for (const node of directNodes) {
         if (node.type === 'frame' || ('isContainer' in node && node.isContainer === true)) {
@@ -562,7 +690,8 @@ function createSelectTool(id: CanvasToolId, exactLayer: boolean, uniformScale = 
         }
       }
       return canvasNodes.filter((node) =>
-        selectedSet.has(node.id) ? selectableIdSet.has(node.id) : frameDescendantIds.has(node.id),
+        !isNodeEffectivelyLocked(node, nodeById, layerStates)
+        && (selectedSet.has(node.id) ? selectableIdSet.has(node.id) : frameDescendantIds.has(node.id)),
       );
     }
     // V2.3 Composition Scale (Scale Tool `K`): scale ONLY top-most selected roots via
@@ -583,14 +712,16 @@ function createSelectTool(id: CanvasToolId, exactLayer: boolean, uniformScale = 
         (node) =>
           selectedSet.has(node.id) &&
           selectableIdSet.has(node.id) &&
+          !isNodeEffectivelyLocked(node, nodeById, layerStates) &&
           !hasSelectedAncestor(node),
       );
     }
-    const scopeIds = new Set<string>(selectedIds);
+    const scopeIds = new Set<string>();
     const frameDescendantIds = new Set<string>();
     for (const id of selectedIds) {
       const node = nodeById.get(id);
-      if (!node) continue;
+      if (!node || isNodeEffectivelyLocked(node, nodeById, layerStates)) continue;
+      scopeIds.add(id);
       if (node.type === 'frame' || ('isContainer' in node && node.isContainer === true)) {
         for (const descendantId of expandSelectedLayerIds(canvasNodes, [id])) {
           scopeIds.add(descendantId);
@@ -603,6 +734,7 @@ function createSelectTool(id: CanvasToolId, exactLayer: boolean, uniformScale = 
     return canvasNodes.filter(
       (node) =>
         scopeIds.has(node.id)
+        && !isNodeEffectivelyLocked(node, nodeById, layerStates)
         && (selectedSet.has(node.id)
           ? selectableIdSet.has(node.id)
           : frameDescendantIds.has(node.id) || !node.locked),
@@ -890,8 +1022,13 @@ function createSelectTool(id: CanvasToolId, exactLayer: boolean, uniformScale = 
           context.selectableNodes,
           exactLayer,
           uniformScale,
+          context.layerStates,
         );
-        const targetNodes = resizingNodes.length > 0 ? resizingNodes : context.selectedNodes;
+        const unlockedSelected = context.selectedNodes.filter(
+          (node) => !isNodeEffectivelyLocked(node, nodeById, context.layerStates),
+        );
+        const targetNodes = resizingNodes.length > 0 ? resizingNodes : unlockedSelected;
+        if (targetNodes.length === 0) return {};
         const affineResizeRoot = !uniformScale && context.selectedNodes.length === 1
           ? context.selectedNodes[0]
           : null;
@@ -2110,10 +2247,13 @@ function createSelectTool(id: CanvasToolId, exactLayer: boolean, uniformScale = 
         }
 
         if (context.selectedNodes.length > 0) {
+          const nodeById = context.staticNodeById ?? new Map(context.canvasNodes.map((node) => [node.id, node]));
           // Single flow child inside an Auto-Layout container reorders along the layout axis on Arrow keys!
           if (!event.shiftKey) {
             const selectedSet = new Set(context.selectedNodes.map((n) => n.id));
-            const selectedRoots = context.selectedNodes.filter((n) => !n.parentId || !selectedSet.has(n.parentId));
+            const selectedRoots = context.selectedNodes.filter(
+              (n) => (!n.parentId || !selectedSet.has(n.parentId)) && !isNodeEffectivelyLocked(n, nodeById, context.layerStates),
+            );
             if (selectedRoots.length === 1 && selectedRoots[0].parentId) {
               const singleChild = selectedRoots[0];
               const parentContainer = context.canvasNodes.find((n) => n.id === singleChild.parentId);
@@ -2149,9 +2289,15 @@ function createSelectTool(id: CanvasToolId, exactLayer: boolean, uniformScale = 
             context.canvasNodes,
             context.selectableNodes,
             exactLayer,
+            context.layerStates,
           );
-          const targets = nudgeTargets.length > 0 ? nudgeTargets : context.selectedNodes;
-          const nodeById = context.staticNodeById ?? new Map(context.canvasNodes.map((node) => [node.id, node]));
+          const unlockedSelected = context.selectedNodes.filter(
+            (node) => !isNodeEffectivelyLocked(node, nodeById, context.layerStates),
+          );
+          const targets = nudgeTargets.length > 0 ? nudgeTargets : unlockedSelected;
+          if (targets.length === 0) {
+            return { preventDefault: true };
+          }
           const targetIds = new Set(targets.map((node) => node.id));
           const targetRoots = targets.filter((node) => !node.parentId || !targetIds.has(node.parentId));
 
