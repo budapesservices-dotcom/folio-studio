@@ -339,10 +339,14 @@ export function PrototypeFloatingStateDock({
           aria-expanded={false}
           aria-label={'Expand Prototype State Dock. Active state ' + (activeState?.name ?? 'None') + ', ' + states.length + ' states'}
           onPointerDown={(event) => {
+            // Keep the source Canvas from interpreting the Dock gesture, but
+            // leave the button mounted until the browser dispatches its click.
+            event.stopPropagation();
+          }}
+          onClick={(event) => {
             event.stopPropagation();
             onExpandedChange(true);
           }}
-          onClick={() => onExpandedChange(true)}
         >
           <span
             class={'prototype-dock-active-dot is-' + (
