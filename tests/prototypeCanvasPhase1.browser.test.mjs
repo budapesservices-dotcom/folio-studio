@@ -86,15 +86,22 @@ async function ensurePrototypeDockExpanded(browser, description = 'Prototype Sta
     'document.querySelector(' + JSON.stringify(dockSelector) + ')?.getAttribute("data-dock-state") ?? null',
   );
   if (dockState === 'resting') {
-    // Wait for the real pill to finish its collapse transition, then issue a
-    // user-level pointer click to the control owned by this exact scope.
+    // The collapsed -> expanded transition must update both the rendered Dock
+    // and its scope-local UI memory. A Dock that starts in its default expanded
+    // state does not need an explicit persisted override.
     await browser.click(dockSelector + ' [data-testid="prototype-dock-expand"]', { waitForStableClick: true });
+    await waitFor(
+      browser,
+      '(() => { const dock = document.querySelector(' + JSON.stringify(dockSelector) + '); if (!dock || dock.getAttribute("data-dock-state") !== "expanded") return false; const scopeId = dock.getAttribute("data-scope-id"); const memory = JSON.parse(localStorage.getItem("folio.prototype-canvas.graph-ui-memory.v2") || "{}"); return memory[scopeId]?.dockExpanded === true; })()',
+      description,
+    );
+  } else {
+    await waitFor(
+      browser,
+      'document.querySelector(' + JSON.stringify(dockSelector) + ')?.getAttribute("data-dock-state") === "expanded"',
+      description,
+    );
   }
-  await waitFor(
-    browser,
-    '(() => { const dock = document.querySelector(' + JSON.stringify(dockSelector) + '); if (!dock || dock.getAttribute("data-dock-state") !== "expanded") return false; const scopeId = dock.getAttribute("data-scope-id"); const memory = JSON.parse(localStorage.getItem("folio.prototype-canvas.graph-ui-memory.v2") || "{}"); return memory[scopeId]?.dockExpanded === true; })()',
-    description,
-  );
   return dockSelector;
 }
 
@@ -1173,9 +1180,15 @@ describe('Prototype Canvas Phase 1 render gate and state freeze (Chromium)', () 
       const mainDockSelector = await ensurePrototypeDockExpanded(browser, 'Main Canvas Dock expanded after Resting Pill');
       await waitFor(
         browser,
-        'document.querySelector(' + JSON.stringify(mainDockSelector) + ')?.querySelectorAll(".prototype-dock-state-card").length === 3',
-        'Expanded Dock after Resting Pill',
+        '(() => { const dock = document.querySelector(' + JSON.stringify(mainDockSelector) + '); const card = dock?.querySelector(".prototype-dock-state-card"); return dock?.getAttribute("data-dock-state") === "expanded" && dock.querySelectorAll(".prototype-dock-state-card").length === 1 && card?.getAttribute("data-state-id") === ' + JSON.stringify(sourceStateId) + '; })()',
+        'Expanded Dock returns to the single root state after Resting Pill',
       );
+      const expandedRootEvidence = await browser.evaluate('(() => { const dock = document.querySelector(' + JSON.stringify(mainDockSelector) + '); const scopeId = dock?.getAttribute("data-scope-id"); const memory = JSON.parse(localStorage.getItem("folio.prototype-canvas.graph-ui-memory.v2") || "{}")[scopeId]; return { cardIds: Array.from(dock?.querySelectorAll(".prototype-dock-state-card") ?? []).map((card) => card.getAttribute("data-state-id")), activeBranchParentId: memory?.activeBranchParentId ?? null, dockExpanded: memory?.dockExpanded ?? null }; })()');
+      expect(expandedRootEvidence).toEqual({
+        cardIds: [sourceStateId],
+        activeBranchParentId: null,
+        dockExpanded: true,
+      });
       await browser.click('[data-testid="prototype-dock-add"]', { preserveViewportPosition: true });
       await waitFor(browser, '!!document.querySelector(".prototype-dock-add-menu")', 'Prototype Dock plus menu');
       await browser.click('[data-testid="prototype-flow-toggle"]', { preserveViewportPosition: true });
@@ -1187,7 +1200,11 @@ describe('Prototype Canvas Phase 1 render gate and state freeze (Chromium)', () 
       await waitFor(browser, 'document.querySelector("[data-testid=prototype-floating-dock]")?.getAttribute("data-dock-state") === "resting"', 'fold the dock while Flow Graph is open');
       await waitFor(browser, '!document.querySelector("[data-testid=prototype-state-graph]")', 'unmount Flow Graph when the dock is folded');
       await ensurePrototypeDockExpanded(browser);
-      await waitFor(browser, 'document.querySelectorAll(".prototype-dock-state-card").length === 3', 'restore the expanded state dock');
+      await waitFor(
+        browser,
+        '(() => { const dock = document.querySelector(' + JSON.stringify(mainDockSelector) + '); const card = dock?.querySelector(".prototype-dock-state-card"); return dock?.getAttribute("data-dock-state") === "expanded" && dock.querySelectorAll(".prototype-dock-state-card").length === 1 && card?.getAttribute("data-state-id") === ' + JSON.stringify(sourceStateId) + '; })()',
+        'restore the expanded root state dock without flattening nested children',
+      );
       await browser.click('[data-testid="prototype-dock-add"]', { preserveViewportPosition: true });
       await waitFor(browser, '!!document.querySelector(".prototype-dock-add-menu")', 'Prototype Dock plus menu');
       await browser.click('[data-testid="prototype-flow-toggle"]', { preserveViewportPosition: true });
