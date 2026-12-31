@@ -1065,7 +1065,10 @@ function solveGridContainer(
     let nextH: number;
     if (ratio && heightMode !== 'fill') {
       nextH = clampSize(nextW / ratio, childCfg?.minHeight, childCfg?.maxHeight);
-    } else if (heightMode === 'fill' || (!hasExplicitFixedHeight && effectiveAlign === 'stretch') || rowSpan > 1) {
+    } else if (
+      heightMode === 'fill' ||
+      (!hasExplicitFixedHeight && (effectiveAlign === 'stretch' || rowSpan > 1))
+    ) {
       nextH = clampSize(spanHeight, childCfg?.minHeight, childCfg?.maxHeight);
     } else if (heightMode === 'relative') {
       const pct = Math.max(1, childCfg?.heightPercent ?? 100) / 100;
