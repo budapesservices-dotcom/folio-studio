@@ -515,6 +515,8 @@
   height: 16px;
 }
 .prototype-dock-state-name {
+  position: relative;
+  z-index: 1;
   display: block;
   flex: 1 1 auto;
   min-width: 0;
@@ -534,6 +536,7 @@
   text-overflow: ellipsis;
   white-space: nowrap;
   cursor: pointer;
+  pointer-events: auto;
 }
 .prototype-dock-state-name:hover { color: #fff; }
 .prototype-dock-state-name:focus-visible {
@@ -812,7 +815,14 @@
 }
 .prototype-dock-cards.is-source-overlap
 .prototype-dock-card-wrap.is-source-hit-overlap
-.prototype-dock-card-meta button {
+.prototype-dock-card-meta > .prototype-dock-state-name {
+  position: relative;
+  z-index: 2;
+  pointer-events: auto !important;
+}
+.prototype-dock-cards.is-source-overlap
+.prototype-dock-card-wrap.is-source-hit-overlap
+.prototype-dock-card-meta .prototype-dock-card-actions button {
   pointer-events: auto !important;
 }
 

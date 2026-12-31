@@ -285,9 +285,13 @@ export function PrototypeFloatingStateDock({
             class="prototype-dock-state-name"
             data-testid={'prototype-dock-select-state-' + state.id}
             data-dock-testid={'prototype-dock-state-' + state.id}
-            aria-label={'Select state ' + state.name}
-            title={'Select state ' + state.name}
-            onClick={() => onSelectState(state.id)}
+            aria-label={parentAnchor
+              ? 'Return to parent state ' + state.name
+              : 'Select state ' + state.name}
+            title={parentAnchor ? 'Return to parent state' : 'Select state ' + state.name}
+            onClick={() => parentAnchor
+              ? onPathChange(safePath.length > 1 ? safePath[safePath.length - 2] : null)
+              : onSelectState(state.id)}
           >{state.name}</button>
           <div class="prototype-dock-card-actions">
             {!parentAnchor && count > 0 && (

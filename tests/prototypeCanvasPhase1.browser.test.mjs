@@ -1145,7 +1145,7 @@ describe('Prototype Canvas Phase 1 render gate and state freeze (Chromium)', () 
 
       await browser.evaluate(`window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }))`);
       await waitFor(browser, `JSON.parse(localStorage.getItem("folio.prototype-canvas.graph-ui-memory.v2") || "{}")[document.querySelector("[data-testid=prototype-canvas-panel]").getAttribute("data-scope-id")]?.activeBranchParentId === ${JSON.stringify(sourceStateId)}`, 'Escape moves up one dock level');
-      await browser.click('.prototype-dock-card-wrap.is-parent-anchor .prototype-dock-state-card', { preserveViewportPosition: true });
+      await browser.click('.prototype-dock-card-wrap.is-parent-anchor .prototype-dock-state-name', { preserveViewportPosition: true });
       await waitFor(browser, 'JSON.parse(localStorage.getItem("folio.prototype-canvas.graph-ui-memory.v2") || "{}")[document.querySelector("[data-testid=prototype-canvas-panel]").getAttribute("data-scope-id")]?.activeBranchParentId === null', 'clicking the parent anchor returns to the root state row');
 
       await browser.click('[data-testid="prototype-dock-add"]', { preserveViewportPosition: true });
@@ -2708,7 +2708,7 @@ describe('Prototype Canvas Phase 1 render gate and state freeze (Chromium)', () 
       expect(after.source.height).toBeCloseTo(first.source.height, 0);
       expect(after.scroll).toEqual(first.scroll);
 
-      await browser.click('[data-testid="prototype-dock-state-card-' + first.stateId + '"]', { preserveViewportPosition: true });
+      await browser.click('[data-testid="prototype-dock-select-state-' + first.stateId + '"]', { preserveViewportPosition: true });
       await waitFor(browser, `(() => {
         const boards = Array.from(document.querySelectorAll('.prototype-canvas-artboard[data-state-id]'));
         const live = boards.filter((board) => board.getAttribute('data-render-mode') === 'live');
