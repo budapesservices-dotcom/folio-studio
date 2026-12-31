@@ -111,9 +111,6 @@ export function PrototypeFloatingStateDock({
   const contextStateIdRef = useRef(contextStateId);
   const pathStateIdsRef = useRef<string[]>([]);
   const onPathChangeRef = useRef(onPathChange);
-  const restingPillRef = useRef<HTMLButtonElement | null>(null);
-  const pendingPointerIdRef = useRef<number | null>(null);
-  const pendingMouseRef = useRef(false);
   const expandRequestedRef = useRef(false);
   const onExpandedChangeRef = useRef(onExpandedChange);
   onExpandedChangeRef.current = onExpandedChange;
@@ -181,65 +178,25 @@ export function PrototypeFloatingStateDock({
   };
 
   useLayoutEffect(() => {
-    if (expanded) {
-      expandRequestedRef.current = false;
-      pendingPointerIdRef.current = null;
-      pendingMouseRef.current = false;
-      return;
-    }
-
-    // The Dock is portaled and swaps its entire resting/expanded subtree.
-    // Observe the completed input gesture at window capture so expansion does
-    // not depend on a button-local handler surviving Preact's DOM replacement.
-    const startedOnRestingPill = (event: Event) => {
-      const pill = restingPillRef.current;
-      return Boolean(pill && event.composedPath().includes(pill));
-    };
-    const onPointerDown = (event: PointerEvent) => {
-      if (!startedOnRestingPill(event)) return;
-      pendingPointerIdRef.current = event.pointerId;
-      pendingMouseRef.current = false;
-      event.stopPropagation();
-    };
-    const onPointerUp = (event: PointerEvent) => {
-      if (pendingPointerIdRef.current !== event.pointerId) return;
-      pendingPointerIdRef.current = null;
-      pendingMouseRef.current = false;
-      event.stopPropagation();
-      requestDockExpansion();
-    };
-    const onPointerCancel = (event: PointerEvent) => {
-      if (pendingPointerIdRef.current !== event.pointerId) return;
-      pendingPointerIdRef.current = null;
-      pendingMouseRef.current = false;
-    };
-    const onMouseDown = (event: MouseEvent) => {
-      if (!startedOnRestingPill(event) || pendingPointerIdRef.current !== null) return;
-      pendingMouseRef.current = true;
-      event.stopPropagation();
-    };
-    const onMouseUp = (event: MouseEvent) => {
-      if (!pendingMouseRef.current) return;
-      pendingMouseRef.current = false;
-      event.stopPropagation();
-      requestDockExpansion();
-    };
-
-    window.addEventListener('pointerdown', onPointerDown, true);
-    window.addEventListener('pointerup', onPointerUp, true);
-    window.addEventListener('pointercancel', onPointerCancel, true);
-    window.addEventListener('mousedown', onMouseDown, true);
-    window.addEventListener('mouseup', onMouseUp, true);
-    return () => {
-      window.removeEventListener('pointerdown', onPointerDown, true);
-      window.removeEventListener('pointerup', onPointerUp, true);
-      window.removeEventListener('pointercancel', onPointerCancel, true);
-      window.removeEventListener('mousedown', onMouseDown, true);
-      window.removeEventListener('mouseup', onMouseUp, true);
-      pendingPointerIdRef.current = null;
-      pendingMouseRef.current = false;
-    };
+    if (expanded) expandRequestedRef.current = false;
   }, [expanded]);
+
+  useLayoutEffect(() => {
+    // The Dock swaps its resting/expanded subtree. Delegate activation from
+    // window capture so the click is handled before Preact can replace the
+    // resting button, and match by the actual event path rather than a ref
+    // whose target may be refreshed during the portal's commit.
+    const onRestingPillClick = (event: MouseEvent) => {
+      const targetsRestingPill = event.composedPath().some((entry) =>
+        entry instanceof HTMLElement && entry.dataset.testid === 'prototype-dock-expand',
+      );
+      if (!targetsRestingPill) return;
+      event.stopPropagation();
+      requestDockExpansion();
+    };
+    window.addEventListener('click', onRestingPillClick, true);
+    return () => window.removeEventListener('click', onRestingPillClick, true);
+  }, []);
 
   useLayoutEffect(() => {
     if (!expanded) return;
@@ -411,12 +368,6 @@ export function PrototypeFloatingStateDock({
           data-testid="prototype-dock-expand"
           aria-expanded={false}
           aria-label={'Expand Prototype State Dock. Active state ' + (activeState?.name ?? 'None') + ', ' + states.length + ' states'}
-          ref={restingPillRef}
-          onClick={(event) => {
-            // Preserve keyboard and assistive-technology activation.
-            event.stopPropagation();
-            requestDockExpansion();
-          }}
         >
           <span
             class={'prototype-dock-active-dot is-' + (
