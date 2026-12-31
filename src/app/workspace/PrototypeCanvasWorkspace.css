@@ -787,6 +787,15 @@
 .prototype-floating-dock .prototype-dock-actions button,
 .prototype-floating-dock .prototype-dock-add-menu { pointer-events: auto; }
 
+/* The default button rule above re-enables Dock thumbnails even when their wrapper
+   is click-through. Keep overlapping previews inert; separate metadata actions
+   remain enabled by the rules above. */
+.prototype-dock-cards.is-source-overlap
+.prototype-dock-card-wrap.is-source-hit-overlap
+.prototype-dock-state-card {
+  pointer-events: none !important;
+}
+
 
 /* Flow Graph owns pointer input while the Dock remains a visual floating rail.
    The unified plus control stays available for collapsing the dock, while the

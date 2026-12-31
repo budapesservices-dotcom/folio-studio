@@ -1005,7 +1005,7 @@ describe('Prototype Canvas Phase 1 render gate and state freeze (Chromium)', () 
         const panel = document.querySelector('[data-testid="prototype-canvas-panel"]');
         const cards = Array.from(document.querySelectorAll('.prototype-dock-state-card'));
         const active = panel?.querySelector('.prototype-dock-active-artboard');
-        const saved = JSON.parse(localStorage.getItem('folio.prototype-canvas.graph-ui-memory.v1') || '{}');
+        const saved = JSON.parse(localStorage.getItem('folio.prototype-canvas.graph-ui-memory.v2') || '{}');
         const scopeId = panel?.getAttribute('data-scope-id');
         const transitions = Array.from(document.querySelectorAll('.prototype-dock-state-card'));
         return {
@@ -1029,13 +1029,13 @@ describe('Prototype Canvas Phase 1 render gate and state freeze (Chromium)', () 
       const firstPathEvidence = await browser.evaluate(`(() => {
         const panel = document.querySelector('[data-testid="prototype-canvas-panel"]');
         const scopeId = panel?.getAttribute('data-scope-id');
-        const memory = JSON.parse(localStorage.getItem('folio.prototype-canvas.graph-ui-memory.v1') || '{}')[scopeId];
+        const memory = JSON.parse(localStorage.getItem('folio.prototype-canvas.graph-ui-memory.v2') || '{}')[scopeId];
         return {
-          path: memory?.dockPathStateIds ?? [],
+          activeBranchParentId: memory?.activeBranchParentId ?? null,
           parentAnchor: document.querySelector('.prototype-dock-card-wrap.is-parent-anchor [data-state-id]')?.getAttribute('data-state-id') ?? null,
         };
       })()`);
-      expect(firstPathEvidence.path).toEqual([sourceStateId]);
+      expect(firstPathEvidence.activeBranchParentId).toBe(sourceStateId);
       expect(firstPathEvidence.parentAnchor).toBe(sourceStateId);
 
       // The quick-add action must branch from the visible selected child,
@@ -1047,15 +1047,15 @@ describe('Prototype Canvas Phase 1 render gate and state freeze (Chromium)', () 
       const nestedPathEvidence = await browser.evaluate(`(() => {
         const panel = document.querySelector('[data-testid="prototype-canvas-panel"]');
         const scopeId = panel?.getAttribute('data-scope-id');
-        const memory = JSON.parse(localStorage.getItem('folio.prototype-canvas.graph-ui-memory.v1') || '{}')[scopeId];
+        const memory = JSON.parse(localStorage.getItem('folio.prototype-canvas.graph-ui-memory.v2') || '{}')[scopeId];
         return {
-          path: memory?.dockPathStateIds ?? [],
+          activeBranchParentId: memory?.activeBranchParentId ?? null,
           parentAnchor: document.querySelector('.prototype-dock-card-wrap.is-parent-anchor [data-state-id]')?.getAttribute('data-state-id') ?? null,
           cards: Array.from(document.querySelectorAll('.prototype-dock-state-card')).map((card) => card.getAttribute('data-state-id')),
           breadcrumbCount: document.querySelectorAll('.prototype-dock-breadcrumb button').length,
         };
       })()`);
-      expect(nestedPathEvidence.path).toEqual([sourceStateId, firstBranchId]);
+      expect(nestedPathEvidence.activeBranchParentId).toBe(firstBranchId);
       expect(nestedPathEvidence.parentAnchor).toBe(firstBranchId);
       expect(nestedPathEvidence.cards).toHaveLength(2);
       expect(nestedPathEvidence.breadcrumbCount).toBe(3);
@@ -1077,14 +1077,14 @@ describe('Prototype Canvas Phase 1 render gate and state freeze (Chromium)', () 
       const pathAfterMenuDismiss = await browser.evaluate(`(() => {
         const panel = document.querySelector('[data-testid="prototype-canvas-panel"]');
         const scopeId = panel?.getAttribute('data-scope-id');
-        return JSON.parse(localStorage.getItem('folio.prototype-canvas.graph-ui-memory.v1') || '{}')[scopeId]?.dockPathStateIds ?? [];
+        return JSON.parse(localStorage.getItem('folio.prototype-canvas.graph-ui-memory.v2') || '{}')[scopeId]?.activeBranchParentId ?? null;
       })()`);
-      expect(pathAfterMenuDismiss).toEqual([sourceStateId, firstBranchId]);
+      expect(pathAfterMenuDismiss).toBe(firstBranchId);
 
       await browser.evaluate(`window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }))`);
-      await waitFor(browser, 'JSON.parse(localStorage.getItem("folio.prototype-canvas.graph-ui-memory.v1") || "{}")[document.querySelector("[data-testid=prototype-canvas-panel]").getAttribute("data-scope-id")]?.dockPathStateIds?.length === 1', 'Escape moves up one dock level');
+      await waitFor(browser, `JSON.parse(localStorage.getItem("folio.prototype-canvas.graph-ui-memory.v2") || "{}")[document.querySelector("[data-testid=prototype-canvas-panel]").getAttribute("data-scope-id")]?.activeBranchParentId === ${JSON.stringify(sourceStateId)}`, 'Escape moves up one dock level');
       await browser.click('.prototype-dock-card-wrap.is-parent-anchor .prototype-dock-state-card', { preserveViewportPosition: true });
-      await waitFor(browser, 'JSON.parse(localStorage.getItem("folio.prototype-canvas.graph-ui-memory.v1") || "{}")[document.querySelector("[data-testid=prototype-canvas-panel]").getAttribute("data-scope-id")]?.dockPathStateIds?.length === 0', 'clicking the parent anchor returns to the root state row');
+      await waitFor(browser, 'JSON.parse(localStorage.getItem("folio.prototype-canvas.graph-ui-memory.v2") || "{}")[document.querySelector("[data-testid=prototype-canvas-panel]").getAttribute("data-scope-id")]?.activeBranchParentId === null', 'clicking the parent anchor returns to the root state row');
 
       await browser.click('[data-testid="prototype-dock-add"]', { preserveViewportPosition: true });
       await waitFor(browser, '!!document.querySelector(".prototype-dock-add-menu")', 'Prototype Dock plus menu');
@@ -1102,7 +1102,7 @@ describe('Prototype Canvas Phase 1 render gate and state freeze (Chromium)', () 
       await waitFor(browser, '!!document.querySelector(".prototype-dock-add-menu")', 'Prototype Dock plus menu');
       await browser.click('[data-testid="prototype-flow-toggle"]', { preserveViewportPosition: true });
       await waitFor(browser, '!!document.querySelector("[data-testid=prototype-state-graph]")', 'switch to transition flow graph');
-      await waitFor(browser, 'JSON.parse(localStorage.getItem("folio.prototype-canvas.graph-ui-memory.v1") || "{}")[document.querySelector("[data-testid=prototype-canvas-panel]").getAttribute("data-scope-id")]?.selectedStateId', 'scoped local artboard selection memory');
+      await waitFor(browser, 'JSON.parse(localStorage.getItem("folio.prototype-canvas.graph-ui-memory.v2") || "{}")[document.querySelector("[data-testid=prototype-canvas-panel]").getAttribute("data-scope-id")]?.selectedStateId', 'scoped local artboard selection memory');
       await browser.click('[data-testid="prototype-dock-add"]', { preserveViewportPosition: true });
       await waitFor(browser, '!!document.querySelector(".prototype-dock-add-menu")', 'Prototype Dock plus menu');
       await browser.click('[data-testid="prototype-dock-collapse"]', { preserveViewportPosition: true });
@@ -1238,7 +1238,7 @@ describe('Prototype Canvas Phase 1 render gate and state freeze (Chromium)', () 
       ).toEqual({ sourceInside: true, targetInside: true, distinctStates: true });
       const wireGesture = await browser.evaluate(`(() => {
         const scopeId = document.querySelector('.prototype-canvas-panel small')?.textContent ?? '';
-        const graphMemory = JSON.parse(localStorage.getItem('folio.prototype-canvas.graph-ui-memory.v1') || '{}')[scopeId];
+        const graphMemory = JSON.parse(localStorage.getItem('folio.prototype-canvas.graph-ui-memory.v2') || '{}')[scopeId];
         // Interact Mode starts from the scope's initial state. Author this
         // scroll transition from that same state; using the currently selected
         // graph card can create an edge that the runtime can never enter.
@@ -1328,7 +1328,7 @@ describe('Prototype Canvas Phase 1 render gate and state freeze (Chromium)', () 
       await waitFor(browser, '!!document.querySelector("[data-testid=prototype-edge-inspector]")', 'transition quick inspector');
       await browser.click('[data-testid="prototype-edge-inspector-close"]');
       await waitFor(browser, '!document.querySelector("[data-testid=prototype-edge-inspector]") && !document.querySelector("[data-testid=prototype-state-inspector]")', 'close the transition inspector');
-      await waitFor(browser, 'Object.values(JSON.parse(localStorage.getItem("folio.prototype-canvas.graph-ui-memory.v1") || "{}")).some((memory) => memory.inspectorOpen === false)', 'persist inspector closed state');
+      await waitFor(browser, 'Object.values(JSON.parse(localStorage.getItem("folio.prototype-canvas.graph-ui-memory.v2") || "{}")).some((memory) => memory.inspectorOpen === false)', 'persist inspector closed state');
       await browser.click('[data-edge-id]');
       await waitFor(browser, '!!document.querySelector("[data-testid=prototype-edge-inspector]")', 'reopen transition inspector from midpoint triangle');
       await browser.evaluate(`(() => {
@@ -1468,7 +1468,7 @@ describe('Prototype Canvas Phase 1 render gate and state freeze (Chromium)', () 
 
       const memoryBeforeUnmount = await browser.evaluate(`(() => {
         const scopeId = document.querySelector('.prototype-canvas-panel small')?.textContent ?? '';
-        const memoryByScope = JSON.parse(localStorage.getItem('folio.prototype-canvas.graph-ui-memory.v1') || '{}');
+        const memoryByScope = JSON.parse(localStorage.getItem('folio.prototype-canvas.graph-ui-memory.v2') || '{}');
         return {
           scopeId,
           selectedStateId: memoryByScope[scopeId]?.selectedStateId ?? null,
@@ -1503,7 +1503,7 @@ describe('Prototype Canvas Phase 1 render gate and state freeze (Chromium)', () 
       await waitFor(browser, restoreCardMemoryExpression, 'scoped card memory restore');
       const memoryAfterRemount = await browser.evaluate(`(() => {
         const scopeId = document.querySelector('.prototype-canvas-panel small')?.textContent ?? '';
-        const memoryByScope = JSON.parse(localStorage.getItem('folio.prototype-canvas.graph-ui-memory.v1') || '{}');
+        const memoryByScope = JSON.parse(localStorage.getItem('folio.prototype-canvas.graph-ui-memory.v2') || '{}');
         const selectedCard = document.querySelector('.prototype-dock-state-card.is-selected[data-state-id]');
         return {
           scopeId,
@@ -2232,6 +2232,9 @@ describe('Prototype Canvas Phase 1 render gate and state freeze (Chromium)', () 
           hitInsidePrototypeBoard: Boolean(hit?.closest('.prototype-canvas-artboard')),
           hitInsideSourceCanvas: Boolean(source && hit && source.contains(hit)),
           dockCardHitPassThrough: Boolean(document.querySelector('.prototype-dock-cards.is-source-overlap .prototype-dock-card-wrap.is-source-hit-overlap')),
+          dockCardPointerEvents: Array.from(document.querySelectorAll('.prototype-dock-cards.is-source-overlap .prototype-dock-card-wrap.is-source-hit-overlap .prototype-dock-state-card'))
+            .map((card) => getComputedStyle(card).pointerEvents),
+          hitInsideDockCard: Boolean(hit?.closest('.prototype-dock-state-card')),
           hitElement: hit?.outerHTML?.slice(0, 220) ?? null,
         };
       })()`);
@@ -2241,7 +2244,10 @@ describe('Prototype Canvas Phase 1 render gate and state freeze (Chromium)', () 
       expect(sourceHitEvidence.edgeAddPointerEvents).toBe('auto');
       expect(sourceHitEvidence.hitInsidePrototypeBoard, JSON.stringify(sourceHitEvidence)).toBe(false);
       expect(sourceHitEvidence.dockCardHitPassThrough).toBe(true);
-      expect(sourceHitEvidence.hitInsideSourceCanvas, JSON.stringify(sourceHitEvidence)).toBe(true);
+      expect(sourceHitEvidence.dockCardPointerEvents.length).toBeGreaterThan(0);
+       expect(sourceHitEvidence.dockCardPointerEvents.every((value) => value === 'none')).toBe(true);
+       expect(sourceHitEvidence.hitInsideDockCard).toBe(false);
+       expect(sourceHitEvidence.hitInsideSourceCanvas, JSON.stringify(sourceHitEvidence)).toBe(true);
       await browser.click('.component-canvas-window .canvas-stage svg.artboard[data-workspace="component"] [data-node-id="component-trigger"]', { preserveViewportPosition: true });
       await waitFor(
         browser,
