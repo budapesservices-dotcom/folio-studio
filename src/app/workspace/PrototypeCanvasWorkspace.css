@@ -407,7 +407,7 @@
 .prototype-dock-state-card {
   position: relative;
   display: flex !important;
-  flex: 0 0 88px;
+  flex: 0 0 56px;
   align-items: stretch;
   width: 88px;
   min-width: 0;
@@ -432,7 +432,7 @@
   position: relative;
   display: block;
   box-sizing: border-box;
-  flex: 0 0 56px;
+  flex: 0 0 88px;
   width: 88px;
   height: 56px;
   overflow: hidden;
