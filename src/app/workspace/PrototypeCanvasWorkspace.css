@@ -795,6 +795,16 @@
 .prototype-dock-state-card {
   pointer-events: none !important;
 }
+.prototype-dock-cards.is-source-overlap
+.prototype-dock-card-wrap.is-source-hit-overlap
+.prototype-dock-state-card * {
+  pointer-events: none !important;
+}
+.prototype-dock-cards.is-source-overlap
+.prototype-dock-card-wrap.is-source-hit-overlap
+.prototype-dock-card-meta button {
+  pointer-events: auto !important;
+}
 
 
 /* Flow Graph owns pointer input while the Dock remains a visual floating rail.

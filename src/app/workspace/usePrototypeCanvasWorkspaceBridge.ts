@@ -373,7 +373,10 @@ export function usePrototypeCanvasWorkspaceBridge({
       && (patch.autoRevealNodeIds === undefined
         || (patch.autoRevealNodeIds.length === previous.autoRevealNodeIds.length
           && patch.autoRevealNodeIds.every((id, index) => id === previous.autoRevealNodeIds[index])));
-    if (patchIsUnchanged) return;
+    // Before the lazy store hydrates, this ref contains defaults only and
+    // cannot prove that persisted memory already matches the patch. Keep the
+    // update so store initialization can merge it over the persisted snapshot.
+    if (patchIsUnchanged && runtimeMemoryStoreRef.current) return;
     const store = runtimeMemoryStoreRef.current;
     const next = store
       ? store.update(scopeId, patch)
