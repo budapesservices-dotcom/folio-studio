@@ -288,6 +288,7 @@ export function PrototypeCanvasWorkspace({
     if (dockCards) {
       resizeObserver?.observe(dockCards);
       mutationObserver?.observe(dockCards, { childList: true, subtree: true });
+      dockCards.addEventListener('scroll', updateSourceBoard, { passive: true });
     }
     const windowLayoutObserver = workspaceWindow && typeof MutationObserver !== 'undefined'
       ? new MutationObserver(updateSourceBoard)
@@ -299,6 +300,7 @@ export function PrototypeCanvasWorkspace({
       mutationObserver?.disconnect();
       windowLayoutObserver?.disconnect();
       scrollArea.removeEventListener('scroll', updateSourceBoard);
+      dockCards?.removeEventListener('scroll', updateSourceBoard);
       window.removeEventListener('resize', updateSourceBoard);
       window.removeEventListener('scroll', updateSourceBoard, true);
     };
