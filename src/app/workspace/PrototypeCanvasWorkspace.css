@@ -374,6 +374,12 @@
   scrollbar-width: none;
   scrollbar-color: transparent transparent;
 }
+.prototype-floating-dock:has(.prototype-dock-cards.is-source-overlap) { pointer-events: none; }
+.prototype-floating-dock:has(.prototype-dock-cards.is-source-overlap) .prototype-dock-breadcrumb,
+.prototype-floating-dock:has(.prototype-dock-cards.is-source-overlap) .prototype-dock-actions,
+.prototype-floating-dock:has(.prototype-dock-cards.is-source-overlap) .prototype-dock-add-menu,
+.prototype-floating-dock:has(.prototype-dock-cards.is-source-overlap) .prototype-dock-card-wrap:not(.is-source-hit-overlap),
+.prototype-floating-dock:has(.prototype-dock-cards.is-source-overlap) .prototype-dock-card-wrap.is-source-hit-overlap .prototype-dock-card-meta button { pointer-events: auto; }
 .prototype-dock-cards.is-source-overlap { pointer-events: none; }
 .prototype-dock-cards.is-source-overlap .prototype-dock-card-wrap { pointer-events: auto; }
 .prototype-dock-cards.is-source-overlap .prototype-dock-card-wrap.is-source-hit-overlap { pointer-events: none; }
