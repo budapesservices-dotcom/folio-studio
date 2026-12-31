@@ -1451,12 +1451,20 @@ describe('Prototype Canvas Phase 2 — real Chromium end-to-end', () => {
       expect(scrollProgressEvents.some((detail) => detail?.componentId === seed.componentId && detail?.instanceId === "scroll-instance-a" && detail?.progress > 0.4 && detail?.progress < 0.6)).toBe(true);
       const scrollSources = await browser.evaluate('window.__folioPhase2ScrollSources');
       expect(scrollSources.some((source) => source.ownedFrame && source.opaqueSandboxOrigin)).toBe(true);
-      await waitFor(
-        browser,
-        'document.querySelector("[data-node-id=scroll-instance-a]")?.querySelectorAll("text").length === 0 && document.querySelector("[data-node-id=scroll-instance-b]")?.querySelectorAll("text").length === 1',
-        'forwarded scrollTrigger to affect only scroll-instance-a while preserving scroll-instance-b',
-        30000,
-      );
+      try {
+        await waitFor(
+          browser,
+          'document.querySelector("[data-node-id=scroll-instance-a]")?.querySelectorAll("text").length === 0 && document.querySelector("[data-node-id=scroll-instance-b]")?.querySelectorAll("text").length === 1',
+          'forwarded scrollTrigger to affect only scroll-instance-a while preserving scroll-instance-b',
+          30000,
+        );
+      } catch (error) {
+        const bridgeDiagnostics = await browser.evaluate(
+          'window.__folioPrototypeBridgeDebug?.filter((entry) => String(entry.stage ?? "").startsWith("scroll-")) ?? []',
+        );
+        const currentArtwork = await browser.evaluate('(() => ({ a: document.querySelector("[data-node-id=scroll-instance-a]")?.querySelectorAll("text").length ?? -1, b: document.querySelector("[data-node-id=scroll-instance-b]")?.querySelectorAll("text").length ?? -1, visibleOverrideIds: document.querySelector("svg.artboard[data-workspace=main]")?.getAttribute("data-test-visible-override-ids") ?? null }))()');
+        throw new Error(String(error) + '; bridgeDiagnostics=' + JSON.stringify(bridgeDiagnostics) + '; currentArtwork=' + JSON.stringify(currentArtwork));
+      }
       await browser.evaluate('if (window.__folioPhase2ScrollPump) clearInterval(window.__folioPhase2ScrollPump)');
       expect(await browser.evaluate('window.__folioPhase2ScrollSources.some((source) => source.ownedFrame && source.opaqueSandboxOrigin)')).toBe(true);
       const after = await browser.evaluate('(() => ({ a: document.querySelector("[data-node-id=scroll-instance-a]")?.textContent ?? "", b: document.querySelector("[data-node-id=scroll-instance-b]")?.textContent ?? "" }))()');

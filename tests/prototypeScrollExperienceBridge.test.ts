@@ -135,6 +135,43 @@ describe('Prototype Scroll Experience bridge', () => {
     expect(states).toHaveLength(2);
   });
 
+  it('does not consume an active range while a Component Instance is still in a different state', () => {
+    const documentTarget = new EventTarget();
+    vi.stubGlobal('document', documentTarget);
+    const component = {
+      id: 'component-menu',
+      prototypeScope: makeScope(),
+    } as ComponentDefinition;
+    const statesByPage = new Map<string, Map<string, string>>([
+      ['page:home', new Map([['instance-a', 'stale-state']])],
+    ]);
+    const stateActions: string[] = [];
+    const detail = {
+      sectionId: 'instance-a__section',
+      progress: 0.5,
+      componentId: 'component-menu',
+      instanceId: 'instance-a',
+    };
+    const detach = attachPrototypeScrollExperienceBridge({
+      pageScopeId: 'page:home',
+      components: [component],
+      getPageState: () => 'base',
+      componentInstanceStateByPageScopeRef: { current: statesByPage },
+      onStateAction: (_candidate, match, targetStateId) => {
+        stateActions.push(match.transition.id + ':' + targetStateId);
+      },
+    });
+
+    dispatchProgress(documentTarget, detail);
+    expect(stateActions).toEqual([]);
+
+    statesByPage.get('page:home')?.set('instance-a', 'base');
+    dispatchProgress(documentTarget, detail);
+    expect(stateActions).toEqual(['scrollOpen:open']);
+
+    detach();
+  });
+
   it('replays progress events captured while the lazy bridge is loading', () => {
     const documentTarget = new EventTarget();
     vi.stubGlobal('document', documentTarget);

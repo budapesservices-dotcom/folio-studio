@@ -381,8 +381,10 @@
 .prototype-dock-card-wrap {
   position: relative;
   display: flex;
-  align-items: flex-start;
   flex: 0 0 88px;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 2px;
   width: 88px;
   height: 74px;
 }
@@ -394,13 +396,11 @@
 .prototype-dock-state-card {
   position: relative;
   display: flex !important;
-  flex-direction: column;
+  flex: 0 0 56px;
   align-items: stretch;
-  flex: 0 0 auto;
-  gap: 2px;
   width: 88px;
   min-width: 0;
-  height: 74px;
+  height: 56px;
   min-height: 0;
   padding: 0 !important;
   overflow: visible;
@@ -476,12 +476,12 @@
 }
 .prototype-dock-preview-placeholder i:nth-child(2) { width: 62%; }
 .prototype-dock-preview-placeholder i:nth-child(3) { width: 78%; }
-.prototype-dock-trigger-badge {
+.prototype-dock-trigger-badge,
+.prototype-dock-parent-badge {
   position: absolute;
   top: 3px;
-  left: 3px;
-  max-width: 42px;
   overflow: hidden;
+  max-width: 42px;
   padding: 1px 3px;
   border-radius: 3px;
   background: rgba(14,17,24,.78);
@@ -492,14 +492,45 @@
   white-space: nowrap;
   pointer-events: none;
 }
+.prototype-dock-trigger-badge { left: 3px; }
+.prototype-dock-parent-badge { right: 3px; }
+.prototype-dock-card-meta {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  width: 88px;
+  min-width: 0;
+  height: 16px;
+}
+.prototype-dock-state-name {
+  display: block;
+  flex: 1 1 auto;
+  min-width: 0;
+  width: auto;
+  height: 16px;
+  overflow: hidden;
+  color: rgba(244,246,251,.91);
+  font-size: 9px;
+  line-height: 15px;
+  text-align: left;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.prototype-dock-card-actions {
+  display: flex;
+  flex: 0 0 auto;
+  align-items: center;
+  gap: 2px;
+}
 .prototype-dock-branch-badge,
 .prototype-dock-logic-badge {
-  position: absolute;
+  position: static;
   display: grid;
+  flex: 0 0 auto;
   place-items: center;
-  min-width: 19px;
-  height: 15px;
-  padding: 0 3px;
+  min-width: 16px;
+  height: 14px;
+  padding: 0 2px;
   border: 1px solid rgba(255,255,255,.22);
   border-radius: 4px;
   background: rgba(16,20,29,.88);
@@ -507,37 +538,21 @@
   font: 8px/1 Inter,system-ui,sans-serif;
   cursor: pointer;
 }
-.prototype-dock-branch-badge { top: 3px; right: 3px; }
 .prototype-dock-branch-badge:hover,
 .prototype-dock-logic-badge:hover { filter: brightness(1.25); }
 .prototype-dock-logic-badge {
-  right: 3px;
-  bottom: 3px;
-  min-width: 15px;
+  min-width: 14px;
   color: #f5d58c;
   border-color: rgba(245,213,140,.45);
 }
-.prototype-dock-state-name {
-  display: block;
-  width: 88px;
-  height: 16px;
-  overflow: hidden;
-  color: rgba(244,246,251,.91);
-  font-size: 9px;
-  line-height: 15px;
-  text-align: center;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
 .prototype-dock-card-settings {
-  position: absolute;
-  right: 3px;
-  bottom: 2px;
-  z-index: 2;
+  position: static;
+  z-index: auto;
   display: none;
-  width: 19px;
-  min-height: 18px;
-  height: 18px;
+  flex: 0 0 16px;
+  width: 16px;
+  min-height: 14px;
+  height: 14px;
   padding: 0 !important;
   border-radius: 4px !important;
   background: rgba(15,18,25,.94) !important;

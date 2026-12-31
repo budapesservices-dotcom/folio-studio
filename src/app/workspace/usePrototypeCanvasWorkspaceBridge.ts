@@ -1105,6 +1105,7 @@ export function usePrototypeCanvasWorkspaceBridge({
         loadRuntime: loadPrototypeScopeEventRuntime,
         runScopeTransition,
         initialProgressEvents: bufferedProgress,
+        onDebug: import.meta.env.MODE === 'test' ? recordPrototypeBridgeDebug : undefined,
         ...overlayHandlers,
         onPrototypeAction,
       });

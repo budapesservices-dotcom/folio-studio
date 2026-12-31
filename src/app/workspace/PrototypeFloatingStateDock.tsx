@@ -258,38 +258,43 @@ export function PrototypeFloatingStateDock({
             <span
               class="prototype-dock-trigger-badge"
               data-testid={isInitialState ? 'prototype-dock-initial-marker' : undefined}
-            >{parentAnchor ? '←' : isInitialState ? '●' : incoming ? triggerName(incoming.trigger.type) : ''}</span>
+            >{isInitialState ? '●' : !parentAnchor && incoming ? triggerName(incoming.trigger.type) : ''}</span>
+            {parentAnchor && <span class="prototype-dock-parent-badge" aria-hidden="true">←</span>}
           </span>
-          <span class="prototype-dock-state-name">{state.name}</span>
         </button>
-        {!parentAnchor && count > 0 && (
-          <button
-            type="button"
-            class="prototype-dock-branch-badge"
-            data-testid={'prototype-dock-branch-' + state.id}
-            aria-label={'Open ' + count + ' child states of ' + state.name}
-            title={'Open ' + count + ' child states'}
-            onClick={() => onPathChange(state.id)}
-          >⑂ {count}</button>
-        )}
-        {!parentAnchor && customLogic && (
-          <button
-            type="button"
-            class="prototype-dock-logic-badge"
-            data-testid={'prototype-dock-logic-' + state.id}
-            aria-label={'Open custom logic for ' + state.name}
-            title="Open Custom Logic X-Ray"
-            onClick={() => onOpenCustomLogic(state.id)}
-          >⚡</button>
-        )}
-        <button
-          type="button"
-          class="prototype-dock-card-settings"
-          data-testid={'prototype-dock-state-settings-' + state.id}
-          aria-label={'State settings for ' + state.name}
-          title={'State settings for ' + state.name}
-          onClick={() => onOpenSettings(state.id)}
-        >▾</button>
+        <div class="prototype-dock-card-meta">
+          <span class="prototype-dock-state-name">{state.name}</span>
+          <div class="prototype-dock-card-actions">
+            {!parentAnchor && count > 0 && (
+              <button
+                type="button"
+                class="prototype-dock-branch-badge"
+                data-testid={'prototype-dock-branch-' + state.id}
+                aria-label={'Open ' + count + ' child states of ' + state.name}
+                title={'Open ' + count + ' child states'}
+                onClick={() => onPathChange(state.id)}
+              >⑂ {count}</button>
+            )}
+            {!parentAnchor && customLogic && (
+              <button
+                type="button"
+                class="prototype-dock-logic-badge"
+                data-testid={'prototype-dock-logic-' + state.id}
+                aria-label={'Open custom logic for ' + state.name}
+                title="Open Custom Logic X-Ray"
+                onClick={() => onOpenCustomLogic(state.id)}
+              >⚡</button>
+            )}
+            <button
+              type="button"
+              class="prototype-dock-card-settings"
+              data-testid={'prototype-dock-state-settings-' + state.id}
+              aria-label={'State settings for ' + state.name}
+              title={'State settings for ' + state.name}
+              onClick={() => onOpenSettings(state.id)}
+            >▾</button>
+          </div>
+        </div>
 
       </div>
     );
