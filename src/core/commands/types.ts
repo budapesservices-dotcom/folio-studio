@@ -284,12 +284,14 @@ export interface NodeCreatePayload {
 
 export interface NodeReplacePayload {
   node: DesignNode;
+  coalesceKey?: string;
 }
 
 export interface NodeReplaceManyPayload {
   removeIds: string[];
   insertNodes: DesignNode[];
   selectIds?: string[];
+  coalesceKey?: string;
 }
 
 export interface NodeSplitPayload {
@@ -299,6 +301,7 @@ export interface NodeSplitPayload {
 
 export interface NodeUpdateManyPayload {
   nodes: DesignNode[];
+  coalesceKey?: string;
 }
 
 export interface NodeEditPayload {
@@ -335,6 +338,7 @@ export interface NodeTransformPayload {
     ref: NativeNodeRef;
     transform: NativeNodeTransform;
   }>;
+  coalesceKey?: string;
 }
 
 export interface NodeSetPropertiesPayload {

@@ -1778,8 +1778,18 @@ export function executeNativeCommandTransaction(
   const includesDirectHistoryStep = appliedSteps.some(
     (step) => step.command.type === 'history.undo' || step.command.type === 'history.redo',
   );
+  const singleStepCoalesceKey =
+    appliedSteps.length === 1 &&
+    appliedSteps[0].command.payload &&
+    typeof appliedSteps[0].command.payload === 'object'
+      ? (appliedSteps[0].command.payload as { coalesceKey?: unknown }).coalesceKey
+      : undefined;
+  const preserveCoalescedSingleStep =
+    typeof singleStepCoalesceKey === 'string' &&
+    singleStepCoalesceKey.length > 0 &&
+    workingState.historyGroup === singleStepCoalesceKey;
   const finalCandidateState: EditorState = freezeGraph(
-    projectMutated && !resetsHistory && !includesDirectHistoryStep
+    projectMutated && !resetsHistory && !includesDirectHistoryStep && !preserveCoalescedSingleStep
       ? (() => {
           const txDelta = computeProjectDelta(beforeSnapshot.editorState.project, workingState.project, {
             label: 'Transaction',

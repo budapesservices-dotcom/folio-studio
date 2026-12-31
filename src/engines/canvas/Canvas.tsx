@@ -23,12 +23,7 @@ import {
   type ValidatedToolOperation,
 } from './geometryEngine';
 import { getLoadedStudioTool, loadStudioTool } from './tools/studioRegistry';
-import {
-  buildNudgeCoalesceKey,
-  createNudgeCoalescer,
-  deriveActiveAnchorFromSelection,
-  type NudgeCoalescer,
-} from './tools/select';
+import { deriveActiveAnchorFromSelection } from './tools/select';
 import {
   createGestureSessionController,
   registerActiveCanvasGestureBridge,
@@ -567,37 +562,35 @@ export function Canvas({
 
   const syncActiveSessionModifiersRef = useRef<(event: KeyboardEvent) => void>(() => {});
   const nudgeFlushTimerRef = useRef<number | null>(null);
-  const nudgeCommitRef = useRef<(nodes: readonly DesignNode[]) => void>(() => {});
-  const nudgeCoalescerRef = useRef<NudgeCoalescer | null>(null);
-  if (!nudgeCoalescerRef.current) {
-    nudgeCoalescerRef.current = createNudgeCoalescer({
-      windowMs: 350,
-      onCommit: (batch) => {
-        nudgeCommitRef.current(batch.committedNodes);
-      },
-    });
-  }
+  const hasOpenNudgeGroupRef = useRef(false);
+  const selectedAnchorsKey = selectedAnchors
+    .map((anchor) => `${anchor.nodeId}:${anchor.contourId}:${anchor.pointId}`)
+    .join(',');
   const flushPendingNudge = () => {
     if (nudgeFlushTimerRef.current !== null) {
       window.clearTimeout(nudgeFlushTimerRef.current);
       nudgeFlushTimerRef.current = null;
     }
-    nudgeCoalescerRef.current?.flush();
+    if (!hasOpenNudgeGroupRef.current) return;
+    hasOpenNudgeGroupRef.current = false;
+    onCommitDocumentHeight?.();
   };
 
   const flushPendingNudgeRef = useRef(flushPendingNudge);
   flushPendingNudgeRef.current = flushPendingNudge;
 
-  // Close a nudge history group before the selection, document, or active tool changes.
+  // Close an open nudge history group before anchor selection, node selection, document, or active tool changes.
   useLayoutEffect(() => {
-    flushPendingNudge();
-  }, [selectionKey, document.id, toolId]);
+    flushPendingNudgeRef.current();
+  }, [selectedAnchorsKey, selectionKey, document.id, toolId]);
 
-  useEffect(() => () => flushPendingNudge(), [toolId]);
+  useEffect(() => () => flushPendingNudgeRef.current(), []);
 
-  // Flush synchronously in capture phase so Undo/Redo observes the nudge commit first.
+  // Flush synchronously in capture phase so Undo/Redo observes the nudge commit first
+  // without interfering with P0.1 Abort-First when a pointer gesture is active.
   useEffect(() => {
     const handleHistoryShortcut = (event: KeyboardEvent) => {
+      if (toolSessionRef.current !== null) return;
       if (!(event.ctrlKey || event.metaKey) || event.altKey) return;
       const key = event.key.toLowerCase();
       if (key === 'z' || key === 'y') flushPendingNudgeRef.current();
@@ -1664,9 +1657,6 @@ export function Canvas({
     ) {
       return;
     }
-    nudgeCommitRef.current = (committedNodes) => {
-      applyToolTransition({ commitNodes: [...committedNodes], previewNodes: null });
-    };
     const isArrowNudgeKey =
       !toolSessionRef.current &&
       !event.altKey &&
@@ -1691,31 +1681,16 @@ export function Canvas({
       isArrowNudgeKey &&
       transition.commitNodes &&
       transition.commitNodes.length > 0 &&
-      !transition.moveLayer &&
-      !transition.activeAnchor
+      !transition.moveLayer
     ) {
-      if (transition.preventDefault) event.preventDefault();
-      const step = event.shiftKey ? 10 : 1;
-      const dx = event.key === 'ArrowLeft' ? -step : event.key === 'ArrowRight' ? step : 0;
-      const dy = event.key === 'ArrowUp' ? -step : event.key === 'ArrowDown' ? step : 0;
-      const key = buildNudgeCoalesceKey(
-        transition.commitNodes.map((n) => n.id),
-        event.key,
-        event.shiftKey,
-      );
-      updatePreview(transition.commitNodes);
-      nudgeCoalescerRef.current?.push({
-        key,
-        dx,
-        dy,
-        nodes: transition.commitNodes,
-      });
+      applyToolTransition({ ...transition, previewNodes: null }, undefined, undefined, event);
+      hasOpenNudgeGroupRef.current = true;
       if (nudgeFlushTimerRef.current !== null) {
         window.clearTimeout(nudgeFlushTimerRef.current);
       }
       nudgeFlushTimerRef.current = window.setTimeout(() => {
         nudgeFlushTimerRef.current = null;
-        nudgeCoalescerRef.current?.flush();
+        flushPendingNudgeRef.current();
       }, 350);
       return;
     }

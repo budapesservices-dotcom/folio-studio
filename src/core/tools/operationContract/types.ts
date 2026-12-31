@@ -220,6 +220,7 @@ export interface CreateNodesOperationPayload {
 export interface TransformNodesOperationPayload {
   readonly kind: 'transform-nodes';
   readonly nodes: readonly DesignNode[];
+  readonly coalesceKey?: string;
 }
 
 export interface ReplaceNodeWithNodesOperationPayload {
@@ -331,6 +332,7 @@ export type ToolOperation =
  */
 export interface ToolTransitionCommitOutput {
   readonly commitNodes?: readonly DesignNode[];
+  readonly coalesceKey?: string | null;
   readonly createNodes?: readonly DesignNode[];
   readonly replaceNodeWithNodes?: {
     readonly nodeId: string;

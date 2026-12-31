@@ -68,7 +68,7 @@ export function validateToolOperationPayload(
     }
 
     case 'transform-nodes': {
-      const extra = findUnexpectedKey(input, ['kind', 'nodes']);
+      const extra = findUnexpectedKey(input, ['kind', 'nodes', 'coalesceKey']);
       if (extra) {
         return fail(
           'INVALID_PAYLOAD',
@@ -78,6 +78,16 @@ export function validateToolOperationPayload(
       }
       const nodesErr = validateNodeArray(input.nodes, `${pathPrefix}.nodes`, { allowEmpty: false });
       if (nodesErr) return nodesErr;
+      if (
+        input.coalesceKey !== undefined &&
+        (!isNonEmptyString(input.coalesceKey) || input.coalesceKey.length > 256)
+      ) {
+        return fail(
+          'INVALID_PAYLOAD',
+          'transform-nodes coalesceKey must be a non-empty string up to 256 characters.',
+          `${pathPrefix}.coalesceKey`,
+        );
+      }
       return { ok: true };
     }
 

@@ -161,7 +161,11 @@ export const NATIVE_COMMAND_REGISTRY = Object.freeze({
     validatePayload: validateNodeReplacePayload,
     toEditorActions(command: NativeCommand): readonly EditorAction[] {
       if (command.type !== 'node.replace') return [];
-      return [{ type: 'replace-node', node: command.payload.node }];
+      return [{
+        type: 'replace-node',
+        node: command.payload.node,
+        ...(command.payload.coalesceKey ? { coalesceKey: command.payload.coalesceKey } : {}),
+      }];
     },
   }),
   'node.transform': Object.freeze({
@@ -176,7 +180,11 @@ export const NATIVE_COMMAND_REGISTRY = Object.freeze({
         ...node,
         ...command.payload.nodes[index].transform,
       }));
-      return [{ type: 'transform-nodes', nodes }];
+      return [{
+        type: 'transform-nodes',
+        nodes,
+        ...(command.payload.coalesceKey ? { coalesceKey: command.payload.coalesceKey } : {}),
+      }];
     },
   }),
   'node.set-properties': Object.freeze({
@@ -779,6 +787,7 @@ export const EXTENDED_NATIVE_COMMAND_REGISTRY = Object.freeze({
         removeIds: [...command.payload.removeIds],
         insertNodes: [...command.payload.insertNodes],
         ...(command.payload.selectIds !== undefined ? { selectIds: [...command.payload.selectIds] } : {}),
+        ...(command.payload.coalesceKey ? { coalesceKey: command.payload.coalesceKey } : {}),
       }];
     },
   }),
@@ -808,6 +817,7 @@ export const EXTENDED_NATIVE_COMMAND_REGISTRY = Object.freeze({
       return [{
         type: 'transform-nodes',
         nodes: [...command.payload.nodes],
+        ...(command.payload.coalesceKey ? { coalesceKey: command.payload.coalesceKey } : {}),
       }];
     },
   }),

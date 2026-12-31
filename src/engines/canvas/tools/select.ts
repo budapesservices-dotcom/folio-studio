@@ -33,6 +33,7 @@ import {
   updateParametricPathNode,
 } from '../../../core/document/vector';
 import { doesMarqueeIntersectClippedNode } from '../clipIntersection';
+import { serializeOpCoalesceKey } from '../../history/opSignature';
 import {
   buildAutoLayoutReorderPreviewNodes,
   buildAutoLayoutScrubPreviewNodes,
@@ -611,8 +612,14 @@ export function buildNudgeCoalesceKey(
   nodeIds: readonly string[],
   key: string,
   shiftKey: boolean,
+  documentId = 'default',
 ): string {
-  return `${[...nodeIds].sort().join(',')}|${key}|${shiftKey ? 'shift' : 'base'}`;
+  return serializeOpCoalesceKey({
+    documentId,
+    kind: 'node-nudge',
+    nodeIds,
+    axisOrModifier: `${key}:${shiftKey ? 'shift' : 'base'}`,
+  });
 }
 
 export function createNudgeCoalescer(options: NudgeCoalescerOptions): NudgeCoalescer {
@@ -2363,8 +2370,24 @@ function createSelectTool(id: CanvasToolId, exactLayer: boolean, uniformScale = 
             );
             if (updated) {
               const normalized = normalizePathNode({ ...updated, shapeMeta: undefined });
+              const anchorRefs: AnchorRef[] =
+                context.selectedAnchors && context.selectedAnchors.length > 0
+                  ? [...context.selectedAnchors]
+                  : [
+                      {
+                        nodeId: targetPath.id,
+                        contourId: targetContourId,
+                        pointId: targetPointId ?? targetPath.points[effectiveActiveAnchor.pointIndex]?.id ?? String(effectiveActiveAnchor.pointIndex),
+                      },
+                    ];
+              const coalesceKey = serializeOpCoalesceKey({
+                documentId: context.document.id,
+                kind: 'anchor-nudge',
+                anchorRefs,
+              });
               return {
                 commitNodes: [normalized],
+                coalesceKey,
                 ...(context.selectedAnchors ? { selectedAnchors: context.selectedAnchors } : {}),
                 activeAnchor: effectiveActiveAnchor,
                 preventDefault: true,
@@ -2464,8 +2487,14 @@ function createSelectTool(id: CanvasToolId, exactLayer: boolean, uniformScale = 
               y: Math.round((node.y + dy) * 100) / 100,
             };
           });
+          const coalesceKey = serializeOpCoalesceKey({
+            documentId: context.document.id,
+            kind: 'node-nudge',
+            nodeIds: nudged.map((n) => n.id),
+          });
           return {
             commitNodes: nudged,
+            coalesceKey,
             preventDefault: true,
           };
         }

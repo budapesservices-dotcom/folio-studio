@@ -71,10 +71,21 @@ export function validateNodeReplacePayload(
   const normalized = cloneRuntimeData(value);
   if (!normalized.ok) return invalid('INVALID_PAYLOAD', 'The payload must contain only plain own data properties.');
   const data = normalized.value;
-  if (!isRecord(data) || !hasOnlyKeys(data, ['node']) || !isDesignNodeData(data.node)) {
+  if (
+    !isRecord(data) ||
+    !hasOnlyKeys(data, ['node', 'coalesceKey']) ||
+    !isDesignNodeData(data.node) ||
+    (data.coalesceKey !== undefined && !isNonEmptyString(data.coalesceKey, 256))
+  ) {
     return invalid('INVALID_PAYLOAD', 'Node replacement requires a complete valid Folio node.');
   }
-  return { ok: true, value: { node: data.node } };
+  return {
+    ok: true,
+    value: {
+      node: data.node,
+      ...(data.coalesceKey !== undefined ? { coalesceKey: data.coalesceKey } : {}),
+    },
+  };
 }
 
 export function validateNodeTransformPayload(
@@ -86,8 +97,14 @@ export function validateNodeTransformPayload(
 }
 
 function validateNodeTransformPayloadData(value: unknown): ValidationOutcome<NodeTransformPayload> {
-  if (!isRecord(value) || !hasOnlyKeys(value, ['nodes']) ||
-      !Array.isArray(value.nodes) || value.nodes.length === 0 || value.nodes.length > 100) {
+  if (
+    !isRecord(value) ||
+    !hasOnlyKeys(value, ['nodes', 'coalesceKey']) ||
+    !Array.isArray(value.nodes) ||
+    value.nodes.length === 0 ||
+    value.nodes.length > 100 ||
+    (value.coalesceKey !== undefined && !isNonEmptyString(value.coalesceKey, 256))
+  ) {
     return invalid('INVALID_PAYLOAD', 'A transform command requires between 1 and 100 node transforms.');
   }
 
@@ -119,7 +136,13 @@ function validateNodeTransformPayloadData(value: unknown): ValidationOutcome<Nod
   if (!hasUniqueNodeRefs(nodes.map((item) => item.ref))) {
     return invalid('INVALID_REFERENCE', 'A node may appear only once in one transform command.');
   }
-  return { ok: true, value: { nodes } };
+  return {
+    ok: true,
+    value: {
+      nodes,
+      ...(value.coalesceKey !== undefined ? { coalesceKey: value.coalesceKey } : {}),
+    },
+  };
 }
 
 export function validateNodeSetPropertiesPayload(
@@ -291,12 +314,13 @@ export function validateNodeReplaceManyPayload(
   const data = normalized.value;
   if (
     !isRecord(data) ||
-    !hasOnlyKeys(data, ['removeIds', 'insertNodes', 'selectIds']) ||
+    !hasOnlyKeys(data, ['removeIds', 'insertNodes', 'selectIds', 'coalesceKey']) ||
     !Array.isArray(data.removeIds) ||
     !Array.isArray(data.insertNodes) ||
     (data.removeIds.length === 0 && data.insertNodes.length === 0) ||
     data.removeIds.length > 200 ||
-    data.insertNodes.length > 200
+    data.insertNodes.length > 200 ||
+    (data.coalesceKey !== undefined && !isNonEmptyString(data.coalesceKey, 256))
   ) {
     return invalid('INVALID_PAYLOAD', 'Multi-node replacement requires valid removeIds and/or insertNodes.');
   }
@@ -330,6 +354,7 @@ export function validateNodeReplaceManyPayload(
       removeIds,
       insertNodes,
       ...(selectIds !== undefined ? { selectIds } : {}),
+      ...(data.coalesceKey !== undefined ? { coalesceKey: data.coalesceKey } : {}),
     },
   };
 }
@@ -369,10 +394,11 @@ export function validateNodeUpdateManyPayload(
   const data = normalized.value;
   if (
     !isRecord(data) ||
-    !hasOnlyKeys(data, ['nodes']) ||
+    !hasOnlyKeys(data, ['nodes', 'coalesceKey']) ||
     !Array.isArray(data.nodes) ||
     data.nodes.length === 0 ||
-    data.nodes.length > 200
+    data.nodes.length > 200 ||
+    (data.coalesceKey !== undefined && !isNonEmptyString(data.coalesceKey, 256))
   ) {
     return invalid('INVALID_PAYLOAD', 'Multi-node update requires between 1 and 200 valid nodes.');
   }
@@ -384,7 +410,13 @@ export function validateNodeUpdateManyPayload(
     seenIds.add(entry.id);
     nodes.push(entry);
   }
-  return { ok: true, value: { nodes } };
+  return {
+    ok: true,
+    value: {
+      nodes,
+      ...(data.coalesceKey !== undefined ? { coalesceKey: data.coalesceKey } : {}),
+    },
+  };
 }
 
 export function validateNodeEditPayload(

@@ -78,16 +78,16 @@ export type EditorAction =
   | { type: 'select-nodes'; nodeIds: string[] }
   | { type: 'add-node'; node: DesignNode }
   | { type: 'add-nodes'; nodes: DesignNode[] }
-  | { type: 'replace-node'; node: DesignNode }
+  | { type: 'replace-node'; node: DesignNode; coalesceKey?: string }
   | { type: 'set-nodes-properties'; nodeIds: string[]; properties: Partial<Pick<DesignNode, 'visible' | 'locked' | 'layerColor' | 'overlay'>> }
   | { type: 'rename-nodes'; updates: Array<{ nodeId: string; name: string }> }
   | { type: 'replace-node-with-nodes'; nodeId: string; nodes: DesignNode[] }
-  | { type: 'replace-nodes'; removeIds: string[]; insertNodes: DesignNode[]; selectIds?: string[] }
+  | { type: 'replace-nodes'; removeIds: string[]; insertNodes: DesignNode[]; selectIds?: string[]; coalesceKey?: string }
   | { type: 'edit-node'; node: DesignNode; coalesceKey: string }
   | { type: 'commit-edit' }
   | { type: 'delete-nodes'; nodeIds: string[] }
   | { type: 'set-nodes-canvas-state'; nodeIds: string[]; onCanvas: boolean }
-  | { type: 'transform-nodes'; nodes: DesignNode[] }
+  | { type: 'transform-nodes'; nodes: DesignNode[]; coalesceKey?: string }
   | { type: 'delete-node'; nodeId: string }
   | { type: 'move-layer'; nodeId: string; targetId: string; position: LayerDropPosition }
   | { type: 'move-layers'; nodeIds: string[]; targetId: string; position: LayerDropPosition }
@@ -670,6 +670,22 @@ export function editorReducer(state: EditorState, action: EditorAction): EditorS
         next,
         action.selectIds ?? action.insertNodes.map((node) => node.id),
       );
+      if (action.coalesceKey) {
+        const past = pushDeltaToPast(state, next, action.coalesceKey);
+        const nextHistoryGroup =
+          past.length > 0 && past[past.length - 1].coalesceKey === action.coalesceKey
+            ? action.coalesceKey
+            : null;
+        return {
+          ...state,
+          project: next,
+          selectedNodeId: ids.length === 1 ? ids[0] : null,
+          selectedNodeIds: ids,
+          past,
+          future: [],
+          historyGroup: nextHistoryGroup,
+        };
+      }
       return withSnapshot(state, next, ids.length === 1 ? ids[0] : null, ids);
     }
 
@@ -738,7 +754,21 @@ export function editorReducer(state: EditorState, action: EditorAction): EditorS
         nodes: document.nodes.map((node) => (node.id === action.node.id ? action.node : node)),
       };
       const cleanedDocument = cleanupDocumentDanglingRigBindings(nextDocument).document;
-      return withSnapshot(state, touch(updateActiveDocument(state.project, cleanedDocument)));
+      const nextProject = touch(updateActiveDocument(state.project, cleanedDocument));
+      if (action.coalesceKey) {
+        const nextPast = pushDeltaToPast(state, nextProject, action.coalesceKey);
+        return {
+          ...state,
+          project: nextProject,
+          past: nextPast,
+          future: [],
+          historyGroup:
+            nextPast[nextPast.length - 1]?.coalesceKey === action.coalesceKey
+              ? action.coalesceKey
+              : null,
+        };
+      }
+      return withSnapshot(state, nextProject);
     }
 
     case 'transform-nodes': {
@@ -753,10 +783,21 @@ export function editorReducer(state: EditorState, action: EditorAction): EditorS
       });
       if (!changed) return state;
       const cleanedDocument = cleanupDocumentDanglingRigBindings({ ...document, nodes }).document;
-      return withSnapshot(
-        state,
-        touch(updateActiveDocument(state.project, cleanedDocument)),
-      );
+      const nextProject = touch(updateActiveDocument(state.project, cleanedDocument));
+      if (action.coalesceKey) {
+        const nextPast = pushDeltaToPast(state, nextProject, action.coalesceKey);
+        return {
+          ...state,
+          project: nextProject,
+          past: nextPast,
+          future: [],
+          historyGroup:
+            nextPast[nextPast.length - 1]?.coalesceKey === action.coalesceKey
+              ? action.coalesceKey
+              : null,
+        };
+      }
+      return withSnapshot(state, nextProject);
     }
 
     case 'move-layer': {

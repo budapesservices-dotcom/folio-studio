@@ -316,6 +316,7 @@ export interface MainCanvasCommandClient {
     insertNodes: readonly DesignNode[],
     description?: string,
     selectIds?: readonly string[],
+    coalesceKey?: string,
   ): NativeCommandResult;
   commitAutoLayoutConstruction(
     plan: AutoLayoutConstructionPlan | null | undefined,
@@ -343,7 +344,7 @@ export interface MainCanvasCommandClient {
     description?: string,
     animationClips?: readonly AnimationClip[],
   ): NativeCommandResult | NativeCommandTransactionResult;
-  transformNodes(nodes: readonly DesignNode[], description?: string): NativeCommandResult;
+  transformNodes(nodes: readonly DesignNode[], description?: string, coalesceKey?: string): NativeCommandResult;
   editNode(node: DesignNode, coalesceKey: string, description?: string): NativeCommandResult;
   setNodesProperties(
     nodeIds: readonly string[],
@@ -1207,7 +1208,7 @@ export function createWorkspaceCommandClient(
       return submit('node.replace', { kind: 'node', ref }, { node: stripUndefinedEntries(node) }, description);
     },
 
-    replaceNodes(removeIds, insertNodes, description = 'Replace nodes', selectIds) {
+    replaceNodes(removeIds, insertNodes, description = 'Replace nodes', selectIds, coalesceKey) {
       const astView = getActiveAstView();
       if (removeIds.length === 0 && insertNodes.length === 0) {
         return makeNoOpResult('No nodes were supplied to replace.', astView.address);
@@ -1220,6 +1221,7 @@ export function createWorkspaceCommandClient(
           removeIds: [...removeIds],
           insertNodes: cleanInsert,
           ...(selectIds !== undefined ? { selectIds: [...selectIds] } : {}),
+          ...(coalesceKey ? { coalesceKey } : {}),
         },
         description,
       );
@@ -1424,9 +1426,10 @@ export function createWorkspaceCommandClient(
       );
     },
 
-    transformNodes(nodes, description = 'Transform nodes') {
+    transformNodes(nodes, description = 'Transform nodes', coalesceKey) {
       const astView = getActiveAstView();
       if (nodes.length === 0) return makeNoOpResult('No nodes were supplied to transform.', astView.address);
+      const coalesceField = coalesceKey ? { coalesceKey } : {};
 
       // Canvas resizes (scaled text fontSize, PathNode anchor scaling, or Scale
       // tool K stroke/radius scaling) carry style/point changes beyond x/y/w/h.
@@ -1440,14 +1443,14 @@ export function createWorkspaceCommandClient(
           return submit(
             'node.replace',
             { kind: 'node', ref: makeNodeRef(astView, nodes[0].id) },
-            { node: stripUndefinedEntries(nodes[0]) },
+            { node: stripUndefinedEntries(nodes[0]), ...coalesceField },
             description,
           );
         }
         return submit(
           'node.update-many',
           { kind: 'document', address: astView.address },
-          { nodes: nodes.map((node) => stripUndefinedEntries(node)) },
+          { nodes: nodes.map((node) => stripUndefinedEntries(node)), ...coalesceField },
           description,
         );
       }
@@ -1456,7 +1459,7 @@ export function createWorkspaceCommandClient(
         ref: makeNodeRef(astView, node.id),
         transform: buildNativeNodeTransform(astView.getNode(node.id), node),
       }));
-      return submit('node.transform', { kind: 'document', address: astView.address }, { nodes: entries }, description);
+      return submit('node.transform', { kind: 'document', address: astView.address }, { nodes: entries, ...coalesceField }, description);
     },
 
     editNode(node, coalesceKey, description = 'Edit node properties') {
