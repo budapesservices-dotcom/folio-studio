@@ -1395,7 +1395,11 @@ describe('Stage 1 — Foundation Repair: Atomic Reparenting, Flex Child Normaliz
         if (alignMode === 'start') expect(sChild.x).toBe(66);
         if (alignMode === 'center') expect(sChild.x).toBe(66 + (240 - 120) / 2);
         if (alignMode === 'end') expect(sChild.x).toBe(306 - 120);
-        if (alignMode === 'stretch') expect(sChild.width).toBe(240);
+        // An explicit fixed cross-axis size is not stretched by alignItems.
+        if (alignMode === 'stretch') {
+          expect(sChild.x).toBe(66);
+          expect(sChild.width).toBe(120);
+        }
       }
 
       // Scenario 8, 9, 10: Fill + Hug, Relative + Hug, and minWidth/maxWidth in horizontal Flex
