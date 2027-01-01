@@ -254,20 +254,6 @@ function expectedSelectionExpression(keys) {
   return 'JSON.stringify(' + selectedAnchorKeysExpression() + ') === ' + JSON.stringify(JSON.stringify(expected));
 }
 
-async function readStoredPaths(browser) {
-  return browser.evaluate(
-    '(async()=>{const open=indexedDB.open("folio-studio");' +
-    'const db=await new Promise((resolve,reject)=>{open.onsuccess=()=>resolve(open.result);' +
-    'open.onerror=()=>reject(open.error||new Error("Could not open project database for anchor verification"));' +
-    'open.onblocked=()=>reject(new Error("Project database read was blocked"));});' +
-    'try{const tx=db.transaction("projects","readonly");' +
-    'const request=tx.objectStore("projects").get(' + JSON.stringify('') + ');' +
-    'const projectId=await new Promise((resolve,reject)=>{request.onsuccess=()=>resolve(request.result);' +
-    'request.onerror=()=>reject(request.error||new Error("Could not read project snapshot"));});' +
-    'return projectId;}finally{db.close();}})()',
-  );
-}
-
 async function readFixturePathGeometry(browser, projectId) {
   return browser.evaluate(
     '(async()=>{const open=indexedDB.open("folio-studio");' +
