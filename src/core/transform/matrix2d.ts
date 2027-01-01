@@ -87,6 +87,73 @@ export function invertMatrix(m: Matrix2D): Matrix2D | null {
   ];
 }
 
+/**
+ * Condition-aware 2x2 SVD matrix inversion guard for 2D affine transforms.
+ * - Normalizes linear part by `s = max(|a|, |b|, |c|, |d|)` (`s >= 1e-12`) so small
+ *   uniform scales (e.g. `1e-6`, `|det| = 1e-12`) pass without determinant underflow.
+ * - Rejects singular, near-collinear (`sigmaMin / sigmaMax < 1e-8`), or extreme
+ *   anisotropic matrices without throwing or producing `NaN`/`Infinity`.
+ */
+export function invertMatrixConditionAware(m: Matrix2D): Matrix2D | null {
+  const [a, b, c, d, tx, ty] = m;
+  if (
+    !Number.isFinite(a) ||
+    !Number.isFinite(b) ||
+    !Number.isFinite(c) ||
+    !Number.isFinite(d) ||
+    !Number.isFinite(tx) ||
+    !Number.isFinite(ty)
+  ) {
+    return null;
+  }
+
+  const s = Math.max(Math.abs(a), Math.abs(b), Math.abs(c), Math.abs(d));
+  if (!Number.isFinite(s) || s < 1e-12) {
+    return null;
+  }
+
+  const na = a / s;
+  const nb = b / s;
+  const nc = c / s;
+  const nd = d / s;
+  const F = na * na + nb * nb + nc * nc + nd * nd;
+  const D = na * nd - nb * nc;
+  const disc = Math.max(0, F * F - 4 * D * D);
+  const sigmaMax = Math.sqrt((F + Math.sqrt(disc)) / 2);
+  if (!Number.isFinite(sigmaMax) || sigmaMax === 0) {
+    return null;
+  }
+  const sigmaMin = Math.abs(D) / sigmaMax;
+  if (!Number.isFinite(sigmaMin) || sigmaMin / sigmaMax < 1e-8) {
+    return null;
+  }
+
+  const scaledDet = s * D;
+  if (!Number.isFinite(scaledDet) || scaledDet === 0) {
+    return null;
+  }
+  const invScaledDet = 1 / scaledDet;
+  const ia = nd * invScaledDet;
+  const ib = -nb * invScaledDet;
+  const ic = -nc * invScaledDet;
+  const id = na * invScaledDet;
+  const itx = -(ia * tx + ic * ty);
+  const ity = -(ib * tx + id * ty);
+
+  if (
+    !Number.isFinite(ia) ||
+    !Number.isFinite(ib) ||
+    !Number.isFinite(ic) ||
+    !Number.isFinite(id) ||
+    !Number.isFinite(itx) ||
+    !Number.isFinite(ity)
+  ) {
+    return null;
+  }
+
+  return [ia, ib, ic, id, itx, ity];
+}
+
 /** Transforms a 2D point `(x, y)` by affine matrix `m`. */
 export function applyMatrixToPoint(m: Matrix2D, point: Point2D): Point2D {
   return {

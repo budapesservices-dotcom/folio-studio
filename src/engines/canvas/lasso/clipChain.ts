@@ -4,8 +4,11 @@ import { getPathContours } from '../../../core/document/vector';
 import {
   applyMatrixToPoint,
   computeNodeWorldMatrix,
+  invertMatrixConditionAware,
   type Matrix2D,
 } from '../../../core/transform';
+
+export { invertMatrixConditionAware };
 
 export interface Point2D {
   readonly x: number;
@@ -50,72 +53,6 @@ export type LassoClipCache = Map<string, CompiledAncestorClip | 'OUTSIDE'>;
 
 export function createLassoClipCache(): LassoClipCache {
   return new Map();
-}
-
-/**
- * Condition-aware 2x2 SVD matrix inversion guard for 2D affine transforms.
- * - Allows small uniform scales (e.g. 1e-4 where |det| = 1e-8).
- * - Rejects singular, near-collinear (sin(theta) < 1e-8), or extreme
- *   anisotropic matrices without throwing or producing NaN/Infinity.
- */
-export function invertMatrixConditionAware(m: Matrix2D): Matrix2D | null {
-  const [a, b, c, d, tx, ty] = m;
-  if (
-    !Number.isFinite(a) ||
-    !Number.isFinite(b) ||
-    !Number.isFinite(c) ||
-    !Number.isFinite(d) ||
-    !Number.isFinite(tx) ||
-    !Number.isFinite(ty)
-  ) {
-    return null;
-  }
-
-  const s = Math.max(Math.abs(a), Math.abs(b), Math.abs(c), Math.abs(d));
-  if (!Number.isFinite(s) || s < 1e-12) {
-    return null;
-  }
-
-  const na = a / s;
-  const nb = b / s;
-  const nc = c / s;
-  const nd = d / s;
-  const F = na * na + nb * nb + nc * nc + nd * nd;
-  const D = na * nd - nb * nc;
-  const disc = Math.max(0, F * F - 4 * D * D);
-  const sigmaMax = Math.sqrt((F + Math.sqrt(disc)) / 2);
-  if (!Number.isFinite(sigmaMax) || sigmaMax === 0) {
-    return null;
-  }
-  const sigmaMin = Math.abs(D) / sigmaMax;
-  if (!Number.isFinite(sigmaMin) || sigmaMin / sigmaMax < 1e-8) {
-    return null;
-  }
-
-  const det = a * d - b * c;
-  if (!Number.isFinite(det) || det === 0) {
-    return null;
-  }
-  const invDet = 1 / det;
-  const ia = d * invDet;
-  const ib = -b * invDet;
-  const ic = -c * invDet;
-  const id = a * invDet;
-  const itx = (c * ty - d * tx) * invDet;
-  const ity = (b * tx - a * ty) * invDet;
-
-  if (
-    !Number.isFinite(ia) ||
-    !Number.isFinite(ib) ||
-    !Number.isFinite(ic) ||
-    !Number.isFinite(id) ||
-    !Number.isFinite(itx) ||
-    !Number.isFinite(ity)
-  ) {
-    return null;
-  }
-
-  return [ia, ib, ic, id, itx, ity];
 }
 
 export function computePointsBBox(points: readonly Point2D[]): BBox2D {

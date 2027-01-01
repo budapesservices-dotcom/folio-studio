@@ -31,6 +31,7 @@ export {
   createTranslationMatrix,
   decomposeMatrix2D,
   invertMatrix,
+  invertMatrixConditionAware,
   isIdentityMatrix,
   matrixToCssValue,
   matrixToSvgAttribute,
