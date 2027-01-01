@@ -4,6 +4,7 @@ import {
   bboxesOverlap,
   computeBBoxSpan,
   computePointsBBox,
+  createLassoClipCache,
   invertMatrixConditionAware,
   resolveNodeClipChain,
   type CompiledEllipseRegion,
@@ -14,15 +15,23 @@ import {
   type Point2D,
 } from './clipChain';
 import { compileNodeInkAtoms, type InkAtom } from './inkGeometry';
+import { compileLassoRegion, type CompiledLassoRegion, type Interval1D } from './lassoRegion';
+
+export type LassoSelectionMode = 'crossing' | 'enclosed' | 'coverage';
 
 export interface LassoIntersectOptions {
-  /** Lasso polygon fill rule (default `'evenodd'` in Branch 1). */
+  /** Lasso polygon fill rule (default `'evenodd'`). */
   readonly fillRule?: FillRule;
+  /** Selection mode (default `'crossing'`). */
+  readonly mode?: LassoSelectionMode;
+  /** Coverage threshold in `(0, 1]` for `mode === 'coverage'` (default `0.95`). */
+  readonly coverageThreshold?: number;
 }
 
-interface Interval1D {
-  readonly start: number;
-  readonly end: number;
+export interface LassoCoverageResult {
+  readonly intersectionArea: number;
+  readonly visibleArea: number;
+  readonly coverage: number;
 }
 
 const BOUNDARY_EPS = 1e-9;
@@ -240,69 +249,6 @@ function flattenEllipseToPolygon(ellipse: CompiledEllipseRegion): CompiledPolygo
   };
 }
 
-function scanlinePolygonIntervals(region: CompiledPolygonRegion, y: number): Interval1D[] {
-  if (y <= region.bbox.minY || y >= region.bbox.maxY) return [];
-
-  if (region.fillRule === 'evenodd') {
-    const xs: number[] = [];
-    for (let c = 0; c < region.contours.length; c += 1) {
-      const poly = region.contours[c];
-      const n = poly.length;
-      for (let i = 0, j = n - 1; i < n; j = i++) {
-        const a = poly[j];
-        const b = poly[i];
-        if ((a.y <= y && b.y > y) || (b.y <= y && a.y > y)) {
-          const x = a.x + ((y - a.y) * (b.x - a.x)) / (b.y - a.y);
-          xs.push(x);
-        }
-      }
-    }
-    xs.sort((u, v) => u - v);
-    const out: Interval1D[] = [];
-    for (let i = 0; i + 1 < xs.length; i += 2) {
-      if (xs[i + 1] > xs[i]) {
-        out.push({ start: xs[i], end: xs[i + 1] });
-      }
-    }
-    return out;
-  }
-
-  // Nonzero winding rule
-  const crossings: Array<{ x: number; dir: number }> = [];
-  for (let c = 0; c < region.contours.length; c += 1) {
-    const poly = region.contours[c];
-    const n = poly.length;
-    for (let i = 0, j = n - 1; i < n; j = i++) {
-      const a = poly[j];
-      const b = poly[i];
-      if (a.y <= y && b.y > y) {
-        const x = a.x + ((y - a.y) * (b.x - a.x)) / (b.y - a.y);
-        crossings.push({ x, dir: 1 });
-      } else if (b.y <= y && a.y > y) {
-        const x = a.x + ((y - a.y) * (b.x - a.x)) / (b.y - a.y);
-        crossings.push({ x, dir: -1 });
-      }
-    }
-  }
-  crossings.sort((u, v) => u.x - v.x);
-  const out: Interval1D[] = [];
-  let winding = 0;
-  let openStart: number | null = null;
-  for (let i = 0; i < crossings.length; i += 1) {
-    const prevWinding = winding;
-    winding += crossings[i].dir;
-    if (prevWinding === 0 && winding !== 0) {
-      openStart = crossings[i].x;
-    } else if (prevWinding !== 0 && winding === 0 && openStart !== null) {
-      if (crossings[i].x > openStart) {
-        out.push({ start: openStart, end: crossings[i].x });
-      }
-      openStart = null;
-    }
-  }
-  return out;
-}
-
 /**
  * Analytic 1D scanline interval for an ellipse at horizontal line `y`:
  *   u = A*x + B, v = C*x + D
@@ -323,12 +269,6 @@ function scanlineEllipseIntervals(region: CompiledEllipseRegion, y: number): Int
   const x0 = (-qb - sqrtDisc) / (2 * qa);
   const x1 = (-qb + sqrtDisc) / (2 * qa);
   return x1 > x0 ? [{ start: x0, end: x1 }] : [];
-}
-
-function scanlineRegionIntervals(region: CompiledRegion, y: number): Interval1D[] {
-  return region.kind === 'ellipse'
-    ? scanlineEllipseIntervals(region, y)
-    : scanlinePolygonIntervals(region, y);
 }
 
 function intersectTwoIntervalLists(a: readonly Interval1D[], b: readonly Interval1D[]): Interval1D[] {
@@ -421,27 +361,205 @@ function collectRegionEdges(region: CompiledPolygonRegion): Array<readonly [Poin
   return edges;
 }
 
+function scanlinePolygonIntervalsWindowed(
+  region: CompiledPolygonRegion,
+  y: number,
+  xLo: number,
+  xHi: number,
+): Interval1D[] {
+  if (y <= region.bbox.minY || y >= region.bbox.maxY || xHi <= xLo) return [];
+
+  if (region.fillRule === 'evenodd') {
+    let baseParity = 0;
+    const xs: number[] = [];
+    for (let c = 0; c < region.contours.length; c += 1) {
+      const poly = region.contours[c];
+      const n = poly.length;
+      for (let i = 0, j = n - 1; i < n; j = i++) {
+        const a = poly[j];
+        const b = poly[i];
+        if (!((a.y <= y && b.y > y) || (b.y <= y && a.y > y))) continue;
+        const eMinX = a.x < b.x ? a.x : b.x;
+        const eMaxX = a.x > b.x ? a.x : b.x;
+        if (eMinX > xHi) continue;
+        if (eMaxX < xLo) {
+          baseParity ^= 1;
+          continue;
+        }
+        const x = a.x + ((y - a.y) * (b.x - a.x)) / (b.y - a.y);
+        if (x < xLo) {
+          baseParity ^= 1;
+        } else if (x <= xHi) {
+          xs.push(x);
+        }
+      }
+    }
+    if (xs.length === 0) {
+      return baseParity === 1 ? [{ start: xLo, end: xHi }] : [];
+    }
+    xs.sort((u, v) => u - v);
+    const out: Interval1D[] = [];
+    let parity = baseParity;
+    let openStart = parity === 1 ? xLo : NaN;
+    for (let i = 0; i < xs.length; i += 1) {
+      const x = xs[i];
+      if (parity === 0) {
+        openStart = x;
+        parity = 1;
+      } else {
+        if (x > openStart) out.push({ start: openStart, end: x });
+        parity = 0;
+      }
+    }
+    if (parity === 1 && xHi > openStart) {
+      out.push({ start: openStart, end: xHi });
+    }
+    return out;
+  }
+
+  let baseWinding = 0;
+  const crossings: Array<{ x: number; dir: number }> = [];
+  for (let c = 0; c < region.contours.length; c += 1) {
+    const poly = region.contours[c];
+    const n = poly.length;
+    for (let i = 0, j = n - 1; i < n; j = i++) {
+      const a = poly[j];
+      const b = poly[i];
+      let dir = 0;
+      if (a.y <= y && b.y > y) dir = 1;
+      else if (b.y <= y && a.y > y) dir = -1;
+      else continue;
+      const eMinX = a.x < b.x ? a.x : b.x;
+      const eMaxX = a.x > b.x ? a.x : b.x;
+      if (eMinX > xHi) continue;
+      if (eMaxX < xLo) {
+        baseWinding += dir;
+        continue;
+      }
+      const x = a.x + ((y - a.y) * (b.x - a.x)) / (b.y - a.y);
+      if (x < xLo) {
+        baseWinding += dir;
+      } else if (x <= xHi) {
+        crossings.push({ x, dir });
+      }
+    }
+  }
+  if (crossings.length === 0) {
+    return baseWinding !== 0 ? [{ start: xLo, end: xHi }] : [];
+  }
+  crossings.sort((u, v) => u.x - v.x);
+  const out: Interval1D[] = [];
+  let winding = baseWinding;
+  let openStart = winding !== 0 ? xLo : NaN;
+  for (let i = 0; i < crossings.length; i += 1) {
+    const prev = winding;
+    winding += crossings[i].dir;
+    if (prev === 0 && winding !== 0) {
+      openStart = crossings[i].x;
+    } else if (prev !== 0 && winding === 0) {
+      if (crossings[i].x > openStart) {
+        out.push({ start: openStart, end: crossings[i].x });
+      }
+    }
+  }
+  if (winding !== 0 && xHi > openStart) {
+    out.push({ start: openStart, end: xHi });
+  }
+  return out;
+}
+
+function scanlineRegionIntervalsWindowed(
+  region: CompiledRegion,
+  y: number,
+  xLo: number,
+  xHi: number,
+): Interval1D[] {
+  if (region.kind === 'ellipse') {
+    const raw = scanlineEllipseIntervals(region, y);
+    if (raw.length === 0) return [];
+    return intersectTwoIntervalLists(raw, [{ start: xLo, end: xHi }]);
+  }
+  return scanlinePolygonIntervalsWindowed(region, y, xLo, xHi);
+}
+
+function unionIntervalLists(lists: readonly (readonly Interval1D[])[]): Interval1D[] {
+  const flat: Interval1D[] = [];
+  for (let i = 0; i < lists.length; i += 1) {
+    const list = lists[i];
+    for (let j = 0; j < list.length; j += 1) {
+      flat.push(list[j]);
+    }
+  }
+  if (flat.length <= 1) return flat;
+  flat.sort((a, b) => a.start - b.start);
+  const out: Interval1D[] = [flat[0]];
+  for (let i = 1; i < flat.length; i += 1) {
+    const cur = flat[i];
+    const prev = out[out.length - 1];
+    if (cur.start <= prev.end) {
+      if (cur.end > prev.end) {
+        out[out.length - 1] = { start: prev.start, end: cur.end };
+      }
+    } else {
+      out.push(cur);
+    }
+  }
+  return out;
+}
+
+function intervalsLength(intervals: readonly Interval1D[]): number {
+  let total = 0;
+  for (let i = 0; i < intervals.length; i += 1) {
+    total += intervals[i].end - intervals[i].start;
+  }
+  return total;
+}
+
+function isCompiledLassoRegion(
+  input: CompiledLassoRegion | readonly Point2D[],
+): input is CompiledLassoRegion {
+  return !Array.isArray(input) && 'kind' in input && input.kind === 'compiled-lasso';
+}
+
+function resolveCompiledLasso(
+  input: CompiledLassoRegion | readonly Point2D[],
+  fillRule: FillRule,
+): CompiledLassoRegion | null {
+  if (isCompiledLassoRegion(input)) {
+    return input.fillRule === fillRule ? input : compileLassoRegion(input.toPoints(), fillRule);
+  }
+  return compileLassoRegion(input, fillRule);
+}
+
 function doesLassoIntersectInkAtom(
-  lassoPoints: readonly Point2D[],
-  lassoRegion: CompiledPolygonRegion,
+  compiledLasso: CompiledLassoRegion,
   atom: InkAtom,
   clipRegions: readonly CompiledRegion[],
 ): boolean {
+  const lassoPoints = compiledLasso.toPoints();
+  const lassoRegion: CompiledPolygonRegion = {
+    kind: 'polygon',
+    contours: [lassoPoints],
+    fillRule: compiledLasso.fillRule,
+    bbox: compiledLasso.bbox,
+  };
+
   // 1D safe path for zero-area shapes (open unfilled paths with strokeWidth <= 0)
   if (atom.kind === 'polylines') {
     return doesPolylinesIntersectLassoAndClips(atom.lines, lassoRegion, clipRegions);
   }
 
   // Fast AABB rejection against atom & all clip regions
-  if (!bboxesOverlap(atom.bbox, lassoRegion.bbox)) return false;
+  if (!bboxesOverlap(atom.bbox, compiledLasso.bbox)) return false;
   for (let i = 0; i < clipRegions.length; i += 1) {
     if (!bboxesOverlap(atom.bbox, clipRegions[i].bbox)) return false;
   }
 
-  const allRegions: CompiledRegion[] = [lassoRegion, atom, ...clipRegions];
   const allContain = (p: Point2D): boolean => {
-    for (let i = 0; i < allRegions.length; i += 1) {
-      if (!pointInRegion(p, allRegions[i])) return false;
+    if (!compiledLasso.containsPoint(p.x, p.y)) return false;
+    if (!pointInRegion(p, atom)) return false;
+    for (let i = 0; i < clipRegions.length; i += 1) {
+      if (!pointInRegion(p, clipRegions[i])) return false;
     }
     return true;
   };
@@ -471,22 +589,27 @@ function doesLassoIntersectInkAtom(
     }
   }
 
-  // --- Event-Complete Midpoint Scanline ---
-  let lo = -Infinity;
-  let hi = Infinity;
-  for (const r of allRegions) {
+  // --- Event-Complete Midpoint Scanline with Per-Set Windowed baseWinding ---
+  const nonLassoRegions: CompiledRegion[] = [atom, ...clipRegions];
+  let lo = compiledLasso.bbox.minY;
+  let hi = compiledLasso.bbox.maxY;
+  let xLo = compiledLasso.bbox.minX;
+  let xHi = compiledLasso.bbox.maxX;
+  for (const r of nonLassoRegions) {
     if (r.bbox.minY > lo) lo = r.bbox.minY;
     if (r.bbox.maxY < hi) hi = r.bbox.maxY;
+    if (r.bbox.minX > xLo) xLo = r.bbox.minX;
+    if (r.bbox.maxX < xHi) xHi = r.bbox.maxX;
   }
-  if (hi <= lo) return false;
+  if (hi <= lo || xHi <= xLo) return false;
 
   // Keep at most 1 analytic ellipse; flatten any additional ellipses so all Y-events
   // are exact without requiring a quartic ellipse-ellipse solver.
   let analyticEllipse: CompiledEllipseRegion | null = null;
   const scanRegions: CompiledRegion[] = [];
-  const polyRegions: CompiledPolygonRegion[] = [];
+  const polyRegions: CompiledPolygonRegion[] = [lassoRegion];
 
-  for (const r of allRegions) {
+  for (const r of nonLassoRegions) {
     if (r.kind === 'ellipse') {
       if (!analyticEllipse) {
         analyticEllipse = r;
@@ -563,11 +686,11 @@ function doesLassoIntersectInkAtom(
 
   for (let i = 1; i < ys.length; i += 1) {
     const ym = (ys[i - 1] + ys[i]) * 0.5;
-    let current = scanlineRegionIntervals(scanRegions[0], ym);
+    let current = compiledLasso.scanlineIntervalsWindowed(ym, xLo, xHi);
     if (current.length === 0) continue;
 
-    for (let r = 1; r < scanRegions.length; r += 1) {
-      const next = scanlineRegionIntervals(scanRegions[r], ym);
+    for (let r = 0; r < scanRegions.length; r += 1) {
+      const next = scanlineRegionIntervalsWindowed(scanRegions[r], ym, xLo, xHi);
       if (next.length === 0) {
         current = [];
         break;
@@ -585,37 +708,266 @@ function doesLassoIntersectInkAtom(
 }
 
 /**
- * Exact, zoom-invariant Crossing intersection test between a Lasso polygon
- * and the visible (clipped) ink atoms of a `DesignNode`:
- *   ∃ A_i ∈ InkAtoms(N) : L ∩ A_i ∩ C_1 ∩ ... ∩ C_k ≠ ∅
+ * Computes exact visible area and Lasso-intersection area for `node` using
+ * Event-Complete Scanline with multi-atom 1D union (preventing double-counting)
+ * and 3-point Simpson's rule on slabs with an active analytic ellipse.
+ * Always bypasses Fast Witness early-accept.
+ */
+export function computeLassoNodeCoverage(
+  lassoInput: CompiledLassoRegion | readonly Point2D[],
+  node: DesignNode,
+  nodeById: ReadonlyMap<string, DesignNode>,
+  _clipCache: LassoClipCache,
+  options: Pick<LassoIntersectOptions, 'fillRule'> = {},
+): LassoCoverageResult {
+  const zero: LassoCoverageResult = { intersectionArea: 0, visibleArea: 0, coverage: 0 };
+  const compiledLasso = resolveCompiledLasso(lassoInput, options.fillRule ?? 'evenodd');
+  if (!compiledLasso) return zero;
+
+  const worldMatrix = computeNodeWorldMatrix(node, nodeById);
+  if (!invertMatrixConditionAware(worldMatrix)) return zero;
+
+  // For visibleArea we need the full clip chain using an isolated cache so
+  // 'OUTSIDE' entries from Lasso-bbox queries never poison visibleArea.
+  const fullWorldBBox = { minX: -Infinity, minY: -Infinity, maxX: Infinity, maxY: Infinity };
+  const clipChain = resolveNodeClipChain(node, nodeById, fullWorldBBox, createLassoClipCache());
+  if (clipChain === 'OUTSIDE') return zero;
+
+  const rawAtoms = compileNodeInkAtoms(node, worldMatrix);
+  const areaAtoms: CompiledRegion[] = [];
+  for (const a of rawAtoms) {
+    if (a.kind !== 'polylines') areaAtoms.push(a);
+  }
+  if (areaAtoms.length === 0) return zero;
+
+  const clipRegions: CompiledRegion[] = clipChain.map((c) => c.region);
+
+  // Union Y/X bounds across all area atoms, then intersect with clip bounds
+  let atomMinY = Infinity;
+  let atomMaxY = -Infinity;
+  let atomMinX = Infinity;
+  let atomMaxX = -Infinity;
+  for (const a of areaAtoms) {
+    if (a.bbox.minY < atomMinY) atomMinY = a.bbox.minY;
+    if (a.bbox.maxY > atomMaxY) atomMaxY = a.bbox.maxY;
+    if (a.bbox.minX < atomMinX) atomMinX = a.bbox.minX;
+    if (a.bbox.maxX > atomMaxX) atomMaxX = a.bbox.maxX;
+  }
+
+  let lo = atomMinY;
+  let hi = atomMaxY;
+  let xLo = atomMinX;
+  let xHi = atomMaxX;
+  for (const c of clipRegions) {
+    if (c.bbox.minY > lo) lo = c.bbox.minY;
+    if (c.bbox.maxY < hi) hi = c.bbox.maxY;
+    if (c.bbox.minX > xLo) xLo = c.bbox.minX;
+    if (c.bbox.maxX < xHi) xHi = c.bbox.maxX;
+  }
+  if (hi <= lo || xHi <= xLo) return zero;
+
+  // Keep at most 1 analytic ellipse; flatten additional ellipses so Y-events are complete
+  let analyticEllipse: CompiledEllipseRegion | null = null;
+  const scanAtoms: CompiledRegion[] = [];
+  const scanClips: CompiledRegion[] = [];
+  const polyRegions: CompiledPolygonRegion[] = [{
+    kind: 'polygon',
+    contours: [compiledLasso.toPoints()],
+    fillRule: compiledLasso.fillRule,
+    bbox: compiledLasso.bbox,
+  }];
+
+  const registerRegion = (r: CompiledRegion, target: CompiledRegion[]) => {
+    if (r.kind === 'ellipse') {
+      if (!analyticEllipse) {
+        analyticEllipse = r;
+        target.push(r);
+      } else {
+        const flattened = flattenEllipseToPolygon(r);
+        target.push(flattened);
+        polyRegions.push(flattened);
+      }
+    } else {
+      target.push(r);
+      polyRegions.push(r);
+    }
+  };
+
+  for (const a of areaAtoms) registerRegion(a, scanAtoms);
+  for (const c of clipRegions) registerRegion(c, scanClips);
+
+  const rawEvents: number[] = [lo, hi];
+  const activeEllipse = analyticEllipse as CompiledEllipseRegion | null;
+  if (activeEllipse) {
+    if (activeEllipse.bbox.minY >= lo && activeEllipse.bbox.minY <= hi) {
+      rawEvents.push(activeEllipse.bbox.minY);
+    }
+    if (activeEllipse.bbox.maxY >= lo && activeEllipse.bbox.maxY <= hi) {
+      rawEvents.push(activeEllipse.bbox.maxY);
+    }
+  }
+  const allEdges: Array<readonly [Point2D, Point2D]> = [];
+  for (const pr of polyRegions) {
+    for (const contour of pr.contours) {
+      for (const p of contour) {
+        if (p.y >= lo && p.y <= hi) rawEvents.push(p.y);
+      }
+    }
+    const edges = collectRegionEdges(pr);
+    for (const edge of edges) {
+      allEdges.push(edge);
+    }
+  }
+
+  for (let i = 0; i < allEdges.length; i += 1) {
+    const [a, b] = allEdges[i];
+    const e1MinY = Math.min(a.y, b.y);
+    const e1MaxY = Math.max(a.y, b.y);
+    if (e1MaxY < lo || e1MinY > hi) continue;
+
+    if (analyticEllipse) {
+      const hits = intersectSegmentEllipse(a, b, analyticEllipse);
+      for (const h of hits) {
+        if (h.point.y >= lo && h.point.y <= hi) rawEvents.push(h.point.y);
+      }
+    }
+
+    for (let j = i + 1; j < allEdges.length; j += 1) {
+      const [c, d] = allEdges[j];
+      const e2MinY = Math.min(c.y, d.y);
+      const e2MaxY = Math.max(c.y, d.y);
+      if (e2MaxY < lo || e2MinY > hi) continue;
+      if (e1MaxY < e2MinY || e2MaxY < e1MinY) continue;
+      const hit = intersectSegments(a, b, c, d);
+      if (hit && hit.point.y >= lo && hit.point.y <= hi) {
+        rawEvents.push(hit.point.y);
+      }
+    }
+  }
+
+  rawEvents.sort((a, b) => a - b);
+  const ys: number[] = [];
+  for (let i = 0; i < rawEvents.length; i += 1) {
+    const y = rawEvents[i];
+    if (ys.length === 0) {
+      ys.push(y);
+    } else {
+      const prev = ys[ys.length - 1];
+      const dedupeTol = Math.max(1e-11, Math.abs(y) * 1e-12);
+      if (y - prev > dedupeTol) {
+        ys.push(y);
+      }
+    }
+  }
+
+  const evalLine = (y: number): { readonly visLen: number; readonly hitLen: number } => {
+    const atomIntervals: Interval1D[][] = [];
+    for (let a = 0; a < scanAtoms.length; a += 1) {
+      const ivs = scanlineRegionIntervalsWindowed(scanAtoms[a], y, xLo, xHi);
+      if (ivs.length > 0) atomIntervals.push(ivs);
+    }
+    if (atomIntervals.length === 0) return { visLen: 0, hitLen: 0 };
+
+    let visible = atomIntervals.length === 1 ? atomIntervals[0] : unionIntervalLists(atomIntervals);
+    for (let c = 0; c < scanClips.length; c += 1) {
+      const clipIvs = scanlineRegionIntervalsWindowed(scanClips[c], y, xLo, xHi);
+      if (clipIvs.length === 0) return { visLen: 0, hitLen: 0 };
+      visible = intersectTwoIntervalLists(visible, clipIvs);
+      if (visible.length === 0) return { visLen: 0, hitLen: 0 };
+    }
+
+    const visLen = intervalsLength(visible);
+    if (visLen <= 0) return { visLen: 0, hitLen: 0 };
+
+    const lassoIvs = compiledLasso.scanlineIntervalsWindowed(y, xLo, xHi);
+    if (lassoIvs.length === 0) return { visLen, hitLen: 0 };
+    const hit = intersectTwoIntervalLists(visible, lassoIvs);
+    return { visLen, hitLen: intervalsLength(hit) };
+  };
+
+  let visibleArea = 0;
+  let intersectionArea = 0;
+
+  for (let i = 1; i < ys.length; i += 1) {
+    const y0 = ys[i - 1];
+    const y1 = ys[i];
+    const dy = y1 - y0;
+    if (dy <= 0) continue;
+    const ym = (y0 + y1) * 0.5;
+
+    const ellipseActiveOnSlab =
+      activeEllipse !== null &&
+      y1 > activeEllipse.bbox.minY &&
+      y0 < activeEllipse.bbox.maxY;
+
+    if (ellipseActiveOnSlab) {
+      // 3-point Simpson's rule for accurate quadratic arc integration
+      const eps = Math.min(1e-9 * dy, dy * 0.25);
+      const sA = evalLine(y0 + eps);
+      const sM = evalLine(ym);
+      const sB = evalLine(y1 - eps);
+      visibleArea += ((sA.visLen + 4 * sM.visLen + sB.visLen) * dy) / 6;
+      intersectionArea += ((sA.hitLen + 4 * sM.hitLen + sB.hitLen) * dy) / 6;
+    } else {
+      const sM = evalLine(ym);
+      visibleArea += sM.visLen * dy;
+      intersectionArea += sM.hitLen * dy;
+    }
+  }
+
+  const coverage = visibleArea > 0 ? Math.min(1, intersectionArea / visibleArea) : 0;
+  return { intersectionArea, visibleArea, coverage };
+}
+
+/**
+ * Exact, zoom-invariant intersection test between a Lasso polygon (or precompiled
+ * `CompiledLassoRegion`) and the visible (clipped) ink atoms of a `DesignNode`:
+ * - `'crossing'` (default): `∃ A_i ∈ InkAtoms(N) : L ∩ A_i ∩ C_1 ... ∩ C_k ≠ ∅`
+ * - `'enclosed'`: `visibleArea > 0 && intersectionArea >= visibleArea * (1 - 1e-4)`
+ * - `'coverage'`: `visibleArea > 0 && (intersectionArea / visibleArea) >= coverageThreshold`
  */
 export function doesLassoIntersectVisibleNode(
-  lassoPoints: readonly Point2D[],
+  lassoInput: CompiledLassoRegion | readonly Point2D[],
   node: DesignNode,
   nodeById: ReadonlyMap<string, DesignNode>,
   clipCache: LassoClipCache,
   options: LassoIntersectOptions = {},
 ): boolean {
-  if (isCollinearPolygon(lassoPoints)) return false;
+  const fillRule = options.fillRule ?? 'evenodd';
+  const mode = options.mode ?? 'crossing';
+  const compiledLasso = resolveCompiledLasso(lassoInput, fillRule);
+  if (!compiledLasso) return false;
 
-  const lassoBBox = computePointsBBox(lassoPoints);
-  const clipChain = resolveNodeClipChain(node, nodeById, lassoBBox, clipCache);
+  if (mode === 'enclosed' || mode === 'coverage') {
+    if (resolveNodeClipChain(node, nodeById, compiledLasso.bbox, clipCache) === 'OUTSIDE') {
+      return false;
+    }
+    const { visibleArea, intersectionArea } = computeLassoNodeCoverage(
+      compiledLasso,
+      node,
+      nodeById,
+      clipCache,
+      { fillRule },
+    );
+    if (!(visibleArea > 0)) return false;
+    if (mode === 'enclosed') {
+      return intersectionArea >= visibleArea * (1 - 1e-4);
+    }
+    const threshold = options.coverageThreshold ?? 0.95;
+    return intersectionArea / visibleArea >= threshold;
+  }
+
+  const clipChain = resolveNodeClipChain(node, nodeById, compiledLasso.bbox, clipCache);
   if (clipChain === 'OUTSIDE') return false;
 
   const worldMatrix = computeNodeWorldMatrix(node, nodeById);
   if (!invertMatrixConditionAware(worldMatrix)) return false;
 
-  const lassoRegion: CompiledPolygonRegion = {
-    kind: 'polygon',
-    contours: [lassoPoints],
-    fillRule: options.fillRule ?? 'evenodd',
-    bbox: lassoBBox,
-  };
   const clipRegions: CompiledRegion[] = clipChain.map((c) => c.region);
 
   const atoms = compileNodeInkAtoms(node, worldMatrix);
   for (let i = 0; i < atoms.length; i += 1) {
-    if (doesLassoIntersectInkAtom(lassoPoints, lassoRegion, atoms[i], clipRegions)) {
+    if (doesLassoIntersectInkAtom(compiledLasso, atoms[i], clipRegions)) {
       return true;
     }
   }
