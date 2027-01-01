@@ -383,10 +383,7 @@ describe('Real Chromium vector-anchor workflow', () => {
         // Direct Selection marquee over the lower edge selects anchors on already-selected paths.
         await dragArtboardPath(browser, [
           { x: 260, y: 420 },
-          { x: 910, y: 420 },
           { x: 910, y: 505 },
-          { x: 260, y: 505 },
-          { x: 260, y: 420 },
         ]);
         await waitFor(
           browser,
