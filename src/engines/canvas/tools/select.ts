@@ -233,6 +233,43 @@ function computeStarInnerRatioFromLocal(
   return Math.max(0.15, Math.min(0.9, Math.round(ratio * 100) / 100));
 }
 
+/**
+ * Keeps anchor references whose PathNode remains in the current object selection
+ * and whose point still exists. This is used when the selection changes so an
+ * Lasso -> Direct Selection handoff does not discard valid anchors.
+ */
+export function reconcileSelectedAnchorsForSelection(
+  selectedAnchors: readonly AnchorRef[] | undefined,
+  selectedPathNodes: readonly PathNode[],
+): readonly AnchorRef[] {
+  if (!selectedAnchors || selectedAnchors.length === 0) return selectedAnchors ?? [];
+  if (selectedPathNodes.length === 0) return [];
+
+  const pathById = new Map<string, PathNode>();
+  for (const node of selectedPathNodes) {
+    pathById.set(node.id, node);
+  }
+  const seen = new Set<string>();
+  const result: AnchorRef[] = [];
+  for (const ref of selectedAnchors) {
+    const node = pathById.get(ref.nodeId);
+    if (!node || !findAnchorByRef(node, ref)) continue;
+    const key = `${ref.nodeId}\\0${ref.contourId}\\0${ref.pointId}`;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    result.push(ref);
+  }
+
+  // Preserve referential identity when all refs are still valid and already unique.
+  if (
+    result.length === selectedAnchors.length &&
+    result.every((ref, index) => ref === selectedAnchors[index])
+  ) {
+    return selectedAnchors;
+  }
+  return result;
+}
+
 export function deriveActiveAnchorFromSelection(
   selectedAnchors: readonly AnchorRef[] | undefined,
   nodes: readonly DesignNode[],

@@ -24,7 +24,7 @@ import { MAIN_CONTOUR_ID } from '../src/core/document/vector';
 import { applyMatrixToPoint, computeNodeWorldMatrix } from '../src/core/transform';
 import { CanvasInteractiveOverlays } from '../src/engines/canvas/CanvasOverlays';
 import { lassoSelectionTool } from '../src/engines/canvas/tools/lasso-selection';
-import { deriveActiveAnchorFromSelection, directSelectionTool } from '../src/engines/canvas/tools/select';
+import { deriveActiveAnchorFromSelection, directSelectionTool, reconcileSelectedAnchorsForSelection } from '../src/engines/canvas/tools/select';
 import {
   DEFAULT_CANVAS_TOOL_OPTIONS,
   type CanvasToolContext,
@@ -144,6 +144,50 @@ function collectVNodes(node: ComponentChildren, out: Array<VNode<Record<string, 
 }
 
 describe('Direct Selection P1 — Anchor Marquee, Anchor Lasso, Overlay Sync, Lock/Clip & Atomic Undo/Redo', () => {
+  it('0. Anchor Lasso selection survives owner-selection reconciliation and remains editable after switching to Direct Selection', () => {
+    const p1 = makePathNode('p1', [pt('a1', 10, 10), pt('b1', 20, 20), pt('c1', 30, 30)]);
+    const p2 = makePathNode('p2', [pt('a2', 40, 40), pt('b2', 50, 50), pt('c2', 60, 60)]);
+    const selected: AnchorRef[] = [
+      { nodeId: 'p1', contourId: MAIN_CONTOUR_ID, pointId: 'a1' },
+      { nodeId: 'p1', contourId: MAIN_CONTOUR_ID, pointId: 'b1' },
+      { nodeId: 'p2', contourId: MAIN_CONTOUR_ID, pointId: 'a2' },
+    ];
+
+    // Anchor Lasso changes object selection to the PathNodes owning the selected anchors.
+    const afterLassoSelection = reconcileSelectedAnchorsForSelection(selected, [p1, p2]);
+    expect(afterLassoSelection).toEqual(selected);
+
+    // Switching to a narrower object selection keeps anchors owned by the still-selected PathNode.
+    const afterSelectionChange = reconcileSelectedAnchorsForSelection(afterLassoSelection, [p1]);
+    expect(afterSelectionChange).toEqual(selected.slice(0, 2));
+
+    // Re-selecting both PathNodes retains both sets, while removed point IDs are pruned.
+    const p1WithoutA1: PathNode = { ...p1, points: p1.points.filter((point) => point.id !== 'a1') };
+    expect(reconcileSelectedAnchorsForSelection(selected, [p1WithoutA1, p2])).toEqual(selected.slice(1));
+
+    // The retained multi-anchor selection is accepted by Direct Selection after the handoff.
+    const directDown = directSelectionTool.onPointerDown(
+      makePointer(
+        { x: 20, y: 20 },
+        {
+          anchorHit: {
+            nodeId: 'p1',
+            contourId: MAIN_CONTOUR_ID,
+            pointId: 'b1',
+            pointIndex: 1,
+            part: 'anchor',
+          },
+        },
+      ),
+      makeContext([p1, p2], ['p1', 'p2'], { selectedAnchors: afterLassoSelection }),
+    );
+    expect(directDown.selectedAnchors).toEqual(afterLassoSelection);
+    expect(directDown.session?.kind).toBe('anchor-edit');
+
+    // A document/object context with no selected owner must not retain stale anchors.
+    expect(reconcileSelectedAnchorsForSelection(selected, [])).toEqual([]);
+  });
+
   it('1. Direct Selection Anchor Marquee selects world-space anchors across 2 PathNodes with Shift/Ctrl and falls back to object marquee', () => {
     const p1 = makePathNode('p1', [pt('a1', 0, 0), pt('b1', 100, 0), pt('c1', 100, 100)], {
       x: 50,
