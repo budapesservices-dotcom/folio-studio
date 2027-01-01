@@ -499,14 +499,17 @@ describe('Real Chromium vector-anchor workflow', () => {
           }, nodeId + '/' + pointId + ' restored by Redo');
         }
 
-        // Changing the owner-object selection must clear stale anchor highlights.
+        // Deselect the owners in Select, then re-enter Direct Selection and
+        // select one Path again. A stale anchor set would visibly reappear here.
         await chooseTool(browser, 'select');
         const blank = await artboardPoint(browser, 1120, 700);
         await pointerClick(browser, blank);
+        await chooseTool(browser, 'direct-selection');
+        await pointerClick(browser, await artboardPoint(browser, 380, 300));
         await waitFor(
           browser,
           'document.querySelectorAll(' + JSON.stringify(SELECTED_ANCHORS) + ').length === 0',
-          'clearing the selected Path owners also clears anchor highlights',
+          'reselecting the Path owner after deselection does not resurrect stale anchor highlights',
         );
 
         expect(browser.pageErrors).toEqual([]);
