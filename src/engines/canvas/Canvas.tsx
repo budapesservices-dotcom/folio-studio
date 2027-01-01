@@ -23,7 +23,7 @@ import {
   type ValidatedToolOperation,
 } from './geometryEngine';
 import { getLoadedStudioTool, loadStudioTool } from './tools/studioRegistry';
-import { deriveActiveAnchorFromSelection } from './tools/select';
+import { deriveActiveAnchorFromSelection, reconcileSelectedAnchorsForSelection } from './tools/select';
 import {
   createGestureSessionController,
   registerActiveCanvasGestureBridge,
@@ -536,7 +536,7 @@ export function Canvas({
     setPreviewNodes(null);
     setPreviewCreateNodes(null);
     setGuides([]);
-    setActiveAnchor(null);
+    if (docChanged) setActiveAnchor(null);
     setHoverPoint(null);
     setHoverNodeId(null);
     if (docChanged) {
@@ -554,12 +554,6 @@ export function Canvas({
       void preloadVectorDrawingEngine();
     }
   }, [toolId]);
-
-  useEffect(() => {
-    setCustomPivot(null);
-    setActiveAnchor(null);
-    setHoveredAutoLayoutHandle(null);
-  }, [selectionKey, document.id]);
 
   const syncActiveSessionModifiersRef = useRef<(event: KeyboardEvent) => void>(() => {});
   const nudgeFlushTimerRef = useRef<number | null>(null);
@@ -744,6 +738,23 @@ export function Canvas({
     onGpuMetrics,
     nodeOverrides,
   });
+
+  // Reconcile anchor references against the current selected PathNodes rather than
+  // clearing them whenever the object selection changes. This preserves selected
+  // anchors when Anchor Lasso selects its owning paths and the user switches to
+  // Direct Selection, while pruning refs when a path/point is no longer selected.
+  const anchorSelectionDocumentIdRef = useRef(document.id);
+  const selectedPathNodeKey = selectedPathNodes.map((node) => node.id).join('\\0');
+  useEffect(() => {
+    const documentChanged = anchorSelectionDocumentIdRef.current !== document.id;
+    anchorSelectionDocumentIdRef.current = document.id;
+    setCustomPivot(null);
+    setLegacyActiveAnchor(null);
+    setSelectedAnchors((current) =>
+      documentChanged ? [] : reconcileSelectedAnchorsForSelection(current, selectedPathNodes),
+    );
+    setHoveredAutoLayoutHandle(null);
+  }, [selectionKey, document.id, document.nodes, selectedPathNodeKey]);
 
   const inlineEditNode = useMemo(() => {
     if (!inlineTextEdit) return null;
