@@ -241,10 +241,9 @@ function computeStarInnerRatioFromLocal(
 export function reconcileSelectedAnchorsForSelection(
   selectedAnchors: readonly AnchorRef[] | undefined,
   selectedPathNodes: readonly PathNode[],
-): AnchorRef[] {
-  if (!selectedAnchors || selectedAnchors.length === 0 || selectedPathNodes.length === 0) {
-    return [];
-  }
+): readonly AnchorRef[] {
+  if (!selectedAnchors || selectedAnchors.length === 0) return selectedAnchors ?? [];
+  if (selectedPathNodes.length === 0) return [];
 
   const pathById = new Map<string, PathNode>();
   for (const node of selectedPathNodes) {
@@ -259,6 +258,14 @@ export function reconcileSelectedAnchorsForSelection(
     if (seen.has(key)) continue;
     seen.add(key);
     result.push(ref);
+  }
+
+  // Preserve referential identity when all refs are still valid and already unique.
+  if (
+    result.length === selectedAnchors.length &&
+    result.every((ref, index) => ref === selectedAnchors[index])
+  ) {
+    return selectedAnchors;
   }
   return result;
 }
