@@ -1979,8 +1979,14 @@ export function Canvas({
             selectionBounds={selectionBounds}
             showSelectionBox={showSelectionBox}
             canResize={canResize}
-            showVectorAnchors={showVectorAnchors}
+            showVectorAnchors={
+              showVectorAnchors ||
+              (toolId === 'lasso-selection' &&
+                toolOptions.lassoTarget === 'anchors' &&
+                selectedPathNodes.length > 0)
+            }
             vectorAnchorsInteractive={vectorAnchorsInteractive}
+            selectedAnchors={selectedAnchors}
             activeAnchor={activeAnchor}
             hoveredAnchor={hoveredAnchor}
             previewCreateNodes={previewCreateNodes}

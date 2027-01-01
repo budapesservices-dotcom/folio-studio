@@ -1,4 +1,5 @@
 import { getCanvasClickSelectionIds } from '../../../core/document/layers';
+import type { PathNode } from '../../../core/document/types';
 import {
   compileLassoRegion,
   createBoundedWindowLassoDecimator,
@@ -9,8 +10,10 @@ import {
   extractLassoPreviewPoints,
   formatLassoPreviewSvgPoints,
   queryLassoCandidateNodes,
+  selectAnchorsInLasso,
 } from '../lasso';
 import { getCanvasUnitsPerPixel } from './geometry';
+import { deriveActiveAnchorFromSelection, isNodeEffectivelyLocked } from './select';
 import type { CanvasToolContext, CanvasToolHandler, LassoSelectionSession } from './types';
 
 function filterExistingIds(
@@ -124,6 +127,7 @@ export const lassoSelectionTool: CanvasToolHandler = {
       const hasModifier = finalSession.additive || finalSession.subtractive;
       return {
         selection: hasModifier ? filterExistingIds(finalSession.initialIds, context.canvasNodes) : [],
+        ...(!hasModifier ? { selectedAnchors: [], activeAnchor: null } : {}),
         session: null,
         guides: [],
         preventDefault: true,
@@ -136,6 +140,39 @@ export const lassoSelectionTool: CanvasToolHandler = {
       nodeById,
       context.spatialIndex,
     );
+    const lassoTarget = context.toolOptions?.lassoTarget ?? 'objects';
+    if (lassoTarget === 'anchors') {
+      const targetPaths = candidates.filter(
+        (node): node is PathNode =>
+          node.type === 'path' &&
+          node.visible !== false &&
+          !isNodeEffectivelyLocked(node, nodeById, context.layerStates),
+      );
+      const nextAnchors = selectAnchorsInLasso(compiledLasso, targetPaths, nodeById, {
+        existing: context.selectedAnchors,
+        additive: finalSession.additive,
+        subtractive: finalSession.subtractive,
+      });
+      let nextSelection: string[];
+      if (nextAnchors.length > 0) {
+        const anchorNodeIds = new Set(nextAnchors.map((ref) => ref.nodeId));
+        nextSelection = context.canvasNodes
+          .filter((node) => anchorNodeIds.has(node.id))
+          .map((node) => node.id);
+      } else {
+        const hasModifier = finalSession.additive || finalSession.subtractive;
+        nextSelection = hasModifier ? filterExistingIds(finalSession.initialIds, context.canvasNodes) : [];
+      }
+      return {
+        selection: nextSelection,
+        selectedAnchors: nextAnchors,
+        activeAnchor: deriveActiveAnchorFromSelection(nextAnchors, context.canvasNodes),
+        session: null,
+        previewNodes: null,
+        guides: [],
+        preventDefault: true,
+      };
+    }
     const clipCache = createLassoClipCache();
     const lassoMode = context.toolOptions?.lassoMode ?? 'crossing';
     const coverageThreshold = context.toolOptions?.lassoCoverageThreshold ?? 0.95;

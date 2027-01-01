@@ -639,21 +639,39 @@ export function ToolOptionsBar({
       {hasToolControls && (
         <div class="studio-options-group studio-options-fields" role="group" aria-label="Active tool parameters">
           {toolId === 'lasso-selection' && (
-            <label class="studio-opt-field">
-              <span>Mode</span>
-              <select
-                value={toolOptions.lassoMode ?? 'crossing'}
-                aria-label="Lasso selection mode"
-                onChange={(event) => {
-                  const val = (event.target as HTMLSelectElement).value as 'crossing' | 'enclosed' | 'coverage';
-                  onChangeOptions({ lassoMode: val });
-                }}
-              >
-                <option value="crossing">Crossing</option>
-                <option value="enclosed">Enclosed</option>
-                <option value="coverage">Coverage</option>
-              </select>
-            </label>
+            <>
+              <label class="studio-opt-field">
+                <span>Target</span>
+                <select
+                  value={toolOptions.lassoTarget ?? 'objects'}
+                  aria-label="Lasso selection target"
+                  onChange={(event) => {
+                    const val = (event.target as HTMLSelectElement).value as 'objects' | 'anchors';
+                    onChangeOptions({ lassoTarget: val });
+                  }}
+                >
+                  <option value="objects">Objects</option>
+                  <option value="anchors">Anchors</option>
+                </select>
+              </label>
+              {(toolOptions.lassoTarget ?? 'objects') === 'objects' && (
+                <label class="studio-opt-field">
+                  <span>Mode</span>
+                  <select
+                    value={toolOptions.lassoMode ?? 'crossing'}
+                    aria-label="Lasso selection mode"
+                    onChange={(event) => {
+                      const val = (event.target as HTMLSelectElement).value as 'crossing' | 'enclosed' | 'coverage';
+                      onChangeOptions({ lassoMode: val });
+                    }}
+                  >
+                    <option value="crossing">Crossing</option>
+                    <option value="enclosed">Enclosed</option>
+                    <option value="coverage">Coverage</option>
+                  </select>
+                </label>
+              )}
+            </>
           )}
           {toolId === 'draw-polygon' && (
             <label class="studio-opt-field">
