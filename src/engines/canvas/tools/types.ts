@@ -164,6 +164,8 @@ export interface LassoSelectionSession {
   kind: 'lasso-selection';
   pointerId: number;
   points: Array<{ x: number; y: number }>;
+  buffer?: import('../lasso').LassoBuffer;
+  decimator?: import('../lasso').BoundedWindowLassoDecimator;
   additive: boolean;
   subtractive: boolean;
   initialIds: string[];

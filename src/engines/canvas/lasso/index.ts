@@ -26,3 +26,21 @@ export {
   pointInRegion,
   type LassoIntersectOptions,
 } from './scanKernel';
+export {
+  compileNodeInkAtoms,
+  hasVisibleNodeFill,
+  hasVisibleNodeStroke,
+  type InkAtom,
+} from './inkGeometry';
+export {
+  appendLassoPoint,
+  createBoundedWindowLassoDecimator,
+  createLassoBuffer,
+  extractLassoPoints,
+  extractLassoPreviewPoints,
+  resolveCoalescedPointerEvents,
+  shouldSkipShapeAwareHitTest,
+  type BoundedWindowLassoDecimator,
+  type LassoBuffer,
+  type LassoDecimatorPushResult,
+} from './lassoBuffer';
