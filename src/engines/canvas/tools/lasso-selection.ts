@@ -1,12 +1,13 @@
 import { getCanvasClickSelectionIds } from '../../../core/document/layers';
 import {
+  compileLassoRegion,
   createBoundedWindowLassoDecimator,
   createLassoBuffer,
   createLassoClipCache,
   doesLassoIntersectVisibleNode,
   extractLassoPoints,
   extractLassoPreviewPoints,
-  isCollinearPolygon,
+  queryLassoCandidateNodes,
 } from '../lasso';
 import { getCanvasUnitsPerPixel } from './geometry';
 import type { CanvasToolContext, CanvasToolHandler, LassoSelectionSession } from './types';
@@ -111,14 +112,14 @@ export const lassoSelectionTool: CanvasToolHandler = {
       additive: event.shiftKey,
       subtractive: event.ctrlKey || event.metaKey,
     };
-    let points: Array<{ x: number; y: number }>;
+    let compiledLasso = null;
     if (finalSession.decimator && finalSession.buffer) {
       finalSession.decimator.finish(event.point.x, event.point.y);
-      points = extractLassoPoints(finalSession.buffer);
+      compiledLasso = compileLassoRegion(finalSession.buffer, 'evenodd');
     } else {
-      points = [...finalSession.points, event.point];
+      compiledLasso = compileLassoRegion([...finalSession.points, event.point], 'evenodd');
     }
-    if (isCollinearPolygon(points)) {
+    if (!compiledLasso) {
       const hasModifier = finalSession.additive || finalSession.subtractive;
       return {
         selection: hasModifier ? filterExistingIds(finalSession.initialIds, context.canvasNodes) : [],
@@ -128,9 +129,15 @@ export const lassoSelectionTool: CanvasToolHandler = {
       };
     }
     const nodeById = context.staticNodeById ?? new Map(context.canvasNodes.map((node) => [node.id, node]));
+    const candidates = queryLassoCandidateNodes(
+      compiledLasso.bbox,
+      context.selectableNodes,
+      nodeById,
+      context.spatialIndex,
+    );
     const clipCache = createLassoClipCache();
-    const hits = context.selectableNodes
-      .filter((node) => doesLassoIntersectVisibleNode(points, node, nodeById, clipCache))
+    const hits = candidates
+      .filter((node) => doesLassoIntersectVisibleNode(compiledLasso, node, nodeById, clipCache))
       .map((node) => node.id);
     return {
       selection: mergeSelection(finalSession, hits, context.canvasNodes),

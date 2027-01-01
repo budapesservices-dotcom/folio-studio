@@ -20,11 +20,14 @@ export {
   type Point2D,
 } from './clipChain';
 export {
+  computeLassoNodeCoverage,
   computePolygonArea2,
   doesLassoIntersectVisibleNode,
   isCollinearPolygon,
   pointInRegion,
+  type LassoCoverageResult,
   type LassoIntersectOptions,
+  type LassoSelectionMode,
 } from './scanKernel';
 export {
   compileNodeInkAtoms,
@@ -44,3 +47,12 @@ export {
   type LassoBuffer,
   type LassoDecimatorPushResult,
 } from './lassoBuffer';
+export {
+  compileLassoRegion,
+  type CompiledLassoRegion,
+  type Interval1D,
+} from './lassoRegion';
+export {
+  computeLassoQueryPad,
+  queryLassoCandidateNodes,
+} from './spatialQuery';
