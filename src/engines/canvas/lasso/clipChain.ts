@@ -4,6 +4,7 @@ import { getPathContours } from '../../../core/document/vector';
 import {
   applyMatrixToPoint,
   computeNodeWorldMatrix,
+  getMatrixMaxScale,
   invertMatrixConditionAware,
   type Matrix2D,
 } from '../../../core/transform';
@@ -273,6 +274,77 @@ export function flattenPathContoursWorld(
         const p1 = a.handleOut ? pt(a.handleOut.x, a.handleOut.y) : p0;
         const p2 = b.handleIn ? pt(b.handleIn.x, b.handleIn.y) : p3;
         appendWangCubicWorld(out, p0, p1, p2, p3, flatTol);
+      } else {
+        out.push(p3);
+      }
+    }
+    if (contour.closed && out.length > 1) {
+      const first = out[0];
+      const last = out[out.length - 1];
+      if (Math.hypot(first.x - last.x, first.y - last.y) <= 1e-12) {
+        out.pop();
+      }
+    }
+    result.push(out);
+  }
+  return result;
+}
+
+/**
+ * Flattens all contours of a `PathNode` in node-positioned local space (`node.x + lx, node.y + ly`)
+ * using Wang's formula with a tolerance derived from the world-space span divided by
+ * `getMatrixMaxScale(worldMatrix)`, so extreme non-uniform scale or shear stays accurate
+ * without subdividing unnecessarily.
+ */
+export function flattenPathContoursLocal(
+  node: PathNode,
+  worldMatrix: Matrix2D,
+): Point2D[][] {
+  const contours = getPathContours(node);
+  const ptWorld = (lx: number, ly: number): Point2D =>
+    applyMatrixToPoint(worldMatrix, { x: node.x + lx, y: node.y + ly });
+  const controlWorldPts: Point2D[] = [];
+  for (const contour of contours) {
+    for (const anchor of contour.points) {
+      controlWorldPts.push(ptWorld(anchor.x, anchor.y));
+      if (anchor.handleIn) controlWorldPts.push(ptWorld(anchor.handleIn.x, anchor.handleIn.y));
+      if (anchor.handleOut) controlWorldPts.push(ptWorld(anchor.handleOut.x, anchor.handleOut.y));
+    }
+  }
+  const span =
+    controlWorldPts.length > 0
+      ? computeBBoxSpan(computePointsBBox(controlWorldPts))
+      : computeBBoxSpan(
+          computePointsBBox([
+            ptWorld(0, 0),
+            ptWorld(node.width, 0),
+            ptWorld(node.width, node.height),
+            ptWorld(0, node.height),
+          ]),
+        );
+  const maxScale = Math.max(1e-9, getMatrixMaxScale(worldMatrix));
+  const localFlatTol = Math.max(1e-9, (span * 1e-3) / maxScale);
+
+  const ptLocal = (lx: number, ly: number): Point2D => ({
+    x: node.x + lx,
+    y: node.y + ly,
+  });
+
+  const result: Point2D[][] = [];
+  for (const contour of contours) {
+    const pts = contour.points;
+    if (pts.length < 2) continue;
+    const out: Point2D[] = [ptLocal(pts[0].x, pts[0].y)];
+    const segCount = contour.closed ? pts.length : pts.length - 1;
+    for (let i = 0; i < segCount; i += 1) {
+      const a = pts[i];
+      const b = pts[(i + 1) % pts.length];
+      const p0 = ptLocal(a.x, a.y);
+      const p3 = ptLocal(b.x, b.y);
+      if (a.handleOut || b.handleIn) {
+        const p1 = a.handleOut ? ptLocal(a.handleOut.x, a.handleOut.y) : p0;
+        const p2 = b.handleIn ? ptLocal(b.handleIn.x, b.handleIn.y) : p3;
+        appendWangCubicWorld(out, p0, p1, p2, p3, localFlatTol);
       } else {
         out.push(p3);
       }

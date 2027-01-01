@@ -179,6 +179,9 @@ export interface CanvasToolOptions {
   paintBucketColor: string;
   paintBucketTokenId?: string;
   paintBucketTarget: PaintBucketTarget;
+  /** Runtime-only Lasso Selection mode & coverage threshold (never serialized to .flop) */
+  lassoMode?: 'crossing' | 'enclosed' | 'coverage';
+  lassoCoverageThreshold?: number;
   paintBucketGapTolerance: PaintBucketGapTolerance;
 }
 

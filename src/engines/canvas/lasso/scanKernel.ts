@@ -349,18 +349,6 @@ function doesPolylinesIntersectLassoAndClips(
   return false;
 }
 
-function collectRegionEdges(region: CompiledPolygonRegion): Array<readonly [Point2D, Point2D]> {
-  const edges: Array<readonly [Point2D, Point2D]> = [];
-  for (const contour of region.contours) {
-    const n = contour.length;
-    if (n < 2) continue;
-    for (let i = 0, j = n - 1; i < n; j = i++) {
-      edges.push([contour[j], contour[i]]);
-    }
-  }
-  return edges;
-}
-
 function scanlinePolygonIntervalsWindowed(
   region: CompiledPolygonRegion,
   y: number,
@@ -531,21 +519,146 @@ function resolveCompiledLasso(
   return compileLassoRegion(input, fillRule);
 }
 
+interface SweepEdge {
+  readonly a: Point2D;
+  readonly b: Point2D;
+  readonly minY: number;
+  readonly maxY: number;
+  readonly minX: number;
+  readonly maxX: number;
+}
+
+/**
+ * Sub-quadratic Y-event collector shared by both the intersection kernel and the
+ * coverage kernel:
+ * 1. Appends Lasso vertex Ys + lazy-cached Lasso self-intersections (compiled at most 1x per gesture).
+ * 2. Collects non-Lasso vertices & edges overlapping `[lo, hi]`.
+ * 3. Intersects each non-Lasso edge against Lasso via Y-bucket `collectSegmentIntersectionYs`.
+ * 4. Runs a `minY`-sorted sweep across non-Lasso edges (`break` when `e2.minY > e1.maxY` + X-AABB skip).
+ * 5. Intersects `analyticEllipse` (if any) only against overlapping non-Lasso edges and Lasso edges in the ellipse's Y-buckets & X-span.
+ *
+ * Returns `true` immediately if `onHitPoint` witnesses a valid intersection point.
+ */
+function collectSubQuadraticEventYs(
+  compiledLasso: CompiledLassoRegion,
+  nonLassoPolys: readonly CompiledPolygonRegion[],
+  analyticEllipse: CompiledEllipseRegion | null,
+  lo: number,
+  hi: number,
+  rawEvents: number[],
+  onHitPoint?: (pt: Point2D) => boolean,
+): boolean {
+  compiledLasso.collectVertexAndSelfEventYs(lo, hi, rawEvents);
+
+  const nonLassoEdges: SweepEdge[] = [];
+  for (let pIdx = 0; pIdx < nonLassoPolys.length; pIdx += 1) {
+    const pr = nonLassoPolys[pIdx];
+    for (let cIdx = 0; cIdx < pr.contours.length; cIdx += 1) {
+      const contour = pr.contours[cIdx];
+      const n = contour.length;
+      for (let i = 0; i < n; i += 1) {
+        const pt = contour[i];
+        if (pt.y >= lo && pt.y <= hi) rawEvents.push(pt.y);
+      }
+      if (n < 2) continue;
+      for (let i = 0, j = n - 1; i < n; j = i++) {
+        const a = contour[j];
+        const b = contour[i];
+        const eMinY = a.y < b.y ? a.y : b.y;
+        const eMaxY = a.y > b.y ? a.y : b.y;
+        if (eMaxY < lo || eMinY > hi) continue;
+        const eMinX = a.x < b.x ? a.x : b.x;
+        const eMaxX = a.x > b.x ? a.x : b.x;
+        nonLassoEdges.push({ a, b, minY: eMinY, maxY: eMaxY, minX: eMinX, maxX: eMaxX });
+      }
+    }
+  }
+
+  // Non-Lasso edges vs Lasso (Y-bucket accelerated) + vs analyticEllipse
+  for (let i = 0; i < nonLassoEdges.length; i += 1) {
+    const e = nonLassoEdges[i];
+    if (compiledLasso.collectSegmentIntersectionYs(e.a, e.b, lo, hi, rawEvents, onHitPoint)) {
+      return true;
+    }
+    if (analyticEllipse) {
+      const eb = analyticEllipse.bbox;
+      if (
+        !(
+          e.maxX + BOUNDARY_EPS < eb.minX ||
+          e.minX - BOUNDARY_EPS > eb.maxX ||
+          e.maxY + BOUNDARY_EPS < eb.minY ||
+          e.minY - BOUNDARY_EPS > eb.maxY
+        )
+      ) {
+        const hits = intersectSegmentEllipse(e.a, e.b, analyticEllipse);
+        for (let h = 0; h < hits.length; h += 1) {
+          const hp = hits[h].point;
+          if (onHitPoint && onHitPoint(hp)) return true;
+          if (hp.y >= lo && hp.y <= hi) rawEvents.push(hp.y);
+        }
+      }
+    }
+  }
+
+  // Analytic ellipse vs Lasso edges in the ellipse's Y-buckets & X-span
+  if (analyticEllipse) {
+    const eb = analyticEllipse.bbox;
+    const qMinY = eb.minY > lo ? eb.minY : lo;
+    const qMaxY = eb.maxY < hi ? eb.maxY : hi;
+    if (qMaxY + BOUNDARY_EPS >= qMinY) {
+      const hitEarly = compiledLasso.forEachEdgeInBBox(
+        eb.minX,
+        qMinY,
+        eb.maxX,
+        qMaxY,
+        (ax, ay, bx, by) => {
+          const hits = intersectSegmentEllipse({ x: ax, y: ay }, { x: bx, y: by }, analyticEllipse);
+          for (let h = 0; h < hits.length; h += 1) {
+            const hp = hits[h].point;
+            if (onHitPoint && onHitPoint(hp)) return true;
+            if (hp.y >= lo && hp.y <= hi) rawEvents.push(hp.y);
+          }
+          return false;
+        },
+      );
+      if (hitEarly) return true;
+    }
+  }
+
+  // Non-Lasso vs Non-Lasso: minY-sorted sweep with early break & X-AABB pruning
+  if (nonLassoEdges.length > 1) {
+    nonLassoEdges.sort((u, v) => u.minY - v.minY);
+    for (let i = 0; i < nonLassoEdges.length; i += 1) {
+      const e1 = nonLassoEdges[i];
+      for (let j = i + 1; j < nonLassoEdges.length; j += 1) {
+        const e2 = nonLassoEdges[j];
+        if (e2.minY > e1.maxY + BOUNDARY_EPS) break;
+        if (e1.maxX + BOUNDARY_EPS < e2.minX || e2.maxX + BOUNDARY_EPS < e1.minX) continue;
+        const hit = intersectSegments(e1.a, e1.b, e2.a, e2.b);
+        if (hit) {
+          if (onHitPoint && onHitPoint(hit.point)) return true;
+          if (hit.point.y >= lo && hit.point.y <= hi) rawEvents.push(hit.point.y);
+        }
+      }
+    }
+  }
+
+  return false;
+}
+
 function doesLassoIntersectInkAtom(
   compiledLasso: CompiledLassoRegion,
   atom: InkAtom,
   clipRegions: readonly CompiledRegion[],
 ): boolean {
-  const lassoPoints = compiledLasso.toPoints();
-  const lassoRegion: CompiledPolygonRegion = {
-    kind: 'polygon',
-    contours: [lassoPoints],
-    fillRule: compiledLasso.fillRule,
-    bbox: compiledLasso.bbox,
-  };
-
   // 1D safe path for zero-area shapes (open unfilled paths with strokeWidth <= 0)
   if (atom.kind === 'polylines') {
+    const lassoRegion: CompiledPolygonRegion = {
+      kind: 'polygon',
+      contours: [compiledLasso.toPoints()],
+      fillRule: compiledLasso.fillRule,
+      bbox: compiledLasso.bbox,
+    };
     return doesPolylinesIntersectLassoAndClips(atom.lines, lassoRegion, clipRegions);
   }
 
@@ -577,13 +690,17 @@ function doesLassoIntersectInkAtom(
       }
     }
   }
-  for (const p of lassoPoints) {
+  const xy = compiledLasso.xy;
+  const lassoCount = compiledLasso.count;
+  for (let i = 0; i < lassoCount; i += 1) {
+    const px = xy[i * 2];
+    const py = xy[i * 2 + 1];
     if (
-      p.x >= atom.bbox.minX - BOUNDARY_EPS &&
-      p.x <= atom.bbox.maxX + BOUNDARY_EPS &&
-      p.y >= atom.bbox.minY - BOUNDARY_EPS &&
-      p.y <= atom.bbox.maxY + BOUNDARY_EPS &&
-      allContain(p)
+      px >= atom.bbox.minX - BOUNDARY_EPS &&
+      px <= atom.bbox.maxX + BOUNDARY_EPS &&
+      py >= atom.bbox.minY - BOUNDARY_EPS &&
+      py <= atom.bbox.maxY + BOUNDARY_EPS &&
+      allContain({ x: px, y: py })
     ) {
       return true;
     }
@@ -607,7 +724,7 @@ function doesLassoIntersectInkAtom(
   // are exact without requiring a quartic ellipse-ellipse solver.
   let analyticEllipse: CompiledEllipseRegion | null = null;
   const scanRegions: CompiledRegion[] = [];
-  const polyRegions: CompiledPolygonRegion[] = [lassoRegion];
+  const nonLassoPolys: CompiledPolygonRegion[] = [];
 
   for (const r of nonLassoRegions) {
     if (r.kind === 'ellipse') {
@@ -617,56 +734,27 @@ function doesLassoIntersectInkAtom(
       } else {
         const flattened = flattenEllipseToPolygon(r);
         scanRegions.push(flattened);
-        polyRegions.push(flattened);
+        nonLassoPolys.push(flattened);
       }
     } else {
       scanRegions.push(r);
-      polyRegions.push(r);
+      nonLassoPolys.push(r);
     }
   }
 
   const rawEvents: number[] = [lo, hi];
-  const allEdges: Array<readonly [Point2D, Point2D]> = [];
-
-  for (const pr of polyRegions) {
-    for (const contour of pr.contours) {
-      for (const p of contour) {
-        if (p.y >= lo && p.y <= hi) rawEvents.push(p.y);
-      }
-    }
-    const edges = collectRegionEdges(pr);
-    for (const edge of edges) {
-      allEdges.push(edge);
-    }
-  }
-
-  // All edge-edge intersections (including Lasso self-intersections) in [lo, hi]
-  for (let i = 0; i < allEdges.length; i += 1) {
-    const [a, b] = allEdges[i];
-    const e1MinY = Math.min(a.y, b.y);
-    const e1MaxY = Math.max(a.y, b.y);
-    if (e1MaxY < lo || e1MinY > hi) continue;
-
-    if (analyticEllipse) {
-      const hits = intersectSegmentEllipse(a, b, analyticEllipse);
-      for (const h of hits) {
-        if (allContain(h.point)) return true;
-        if (h.point.y >= lo && h.point.y <= hi) rawEvents.push(h.point.y);
-      }
-    }
-
-    for (let j = i + 1; j < allEdges.length; j += 1) {
-      const [c, d] = allEdges[j];
-      const e2MinY = Math.min(c.y, d.y);
-      const e2MaxY = Math.max(c.y, d.y);
-      if (e2MaxY < lo || e2MinY > hi) continue;
-      if (e1MaxY < e2MinY || e2MaxY < e1MinY) continue;
-      const hit = intersectSegments(a, b, c, d);
-      if (hit) {
-        if (allContain(hit.point)) return true;
-        if (hit.point.y >= lo && hit.point.y <= hi) rawEvents.push(hit.point.y);
-      }
-    }
+  if (
+    collectSubQuadraticEventYs(
+      compiledLasso,
+      nonLassoPolys,
+      analyticEllipse,
+      lo,
+      hi,
+      rawEvents,
+      allContain,
+    )
+  ) {
+    return true;
   }
 
   rawEvents.sort((a, b) => a - b);
@@ -708,9 +796,11 @@ function doesLassoIntersectInkAtom(
 }
 
 /**
- * Computes exact visible area and Lasso-intersection area for `node` using
- * Event-Complete Scanline with multi-atom 1D union (preventing double-counting)
- * and 3-point Simpson's rule on slabs with an active analytic ellipse.
+ * Computes a tolerance-bounded numerical estimate of visible area and
+ * Lasso-intersection area for `node` using Event-Complete Scanline with
+ * multi-atom 1D union (preventing double-counting), adaptive curve flattening,
+ * polygonal stroke capsules, and 3-point Simpson's rule on slabs with an active
+ * analytic ellipse (not an exact closed-form analytic integral).
  * Always bypasses Fast Witness early-accept.
  */
 export function computeLassoNodeCoverage(
@@ -770,12 +860,7 @@ export function computeLassoNodeCoverage(
   let analyticEllipse: CompiledEllipseRegion | null = null;
   const scanAtoms: CompiledRegion[] = [];
   const scanClips: CompiledRegion[] = [];
-  const polyRegions: CompiledPolygonRegion[] = [{
-    kind: 'polygon',
-    contours: [compiledLasso.toPoints()],
-    fillRule: compiledLasso.fillRule,
-    bbox: compiledLasso.bbox,
-  }];
+  const nonLassoPolys: CompiledPolygonRegion[] = [];
 
   const registerRegion = (r: CompiledRegion, target: CompiledRegion[]) => {
     if (r.kind === 'ellipse') {
@@ -785,11 +870,11 @@ export function computeLassoNodeCoverage(
       } else {
         const flattened = flattenEllipseToPolygon(r);
         target.push(flattened);
-        polyRegions.push(flattened);
+        nonLassoPolys.push(flattened);
       }
     } else {
       target.push(r);
-      polyRegions.push(r);
+      nonLassoPolys.push(r);
     }
   };
 
@@ -806,44 +891,15 @@ export function computeLassoNodeCoverage(
       rawEvents.push(activeEllipse.bbox.maxY);
     }
   }
-  const allEdges: Array<readonly [Point2D, Point2D]> = [];
-  for (const pr of polyRegions) {
-    for (const contour of pr.contours) {
-      for (const p of contour) {
-        if (p.y >= lo && p.y <= hi) rawEvents.push(p.y);
-      }
-    }
-    const edges = collectRegionEdges(pr);
-    for (const edge of edges) {
-      allEdges.push(edge);
-    }
-  }
 
-  for (let i = 0; i < allEdges.length; i += 1) {
-    const [a, b] = allEdges[i];
-    const e1MinY = Math.min(a.y, b.y);
-    const e1MaxY = Math.max(a.y, b.y);
-    if (e1MaxY < lo || e1MinY > hi) continue;
-
-    if (analyticEllipse) {
-      const hits = intersectSegmentEllipse(a, b, analyticEllipse);
-      for (const h of hits) {
-        if (h.point.y >= lo && h.point.y <= hi) rawEvents.push(h.point.y);
-      }
-    }
-
-    for (let j = i + 1; j < allEdges.length; j += 1) {
-      const [c, d] = allEdges[j];
-      const e2MinY = Math.min(c.y, d.y);
-      const e2MaxY = Math.max(c.y, d.y);
-      if (e2MaxY < lo || e2MinY > hi) continue;
-      if (e1MaxY < e2MinY || e2MaxY < e1MinY) continue;
-      const hit = intersectSegments(a, b, c, d);
-      if (hit && hit.point.y >= lo && hit.point.y <= hi) {
-        rawEvents.push(hit.point.y);
-      }
-    }
-  }
+  collectSubQuadraticEventYs(
+    compiledLasso,
+    nonLassoPolys,
+    activeEllipse,
+    lo,
+    hi,
+    rawEvents,
+  );
 
   rawEvents.sort((a, b) => a - b);
   const ys: number[] = [];

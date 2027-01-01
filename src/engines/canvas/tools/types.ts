@@ -317,7 +317,7 @@ export interface CanvasToolContext {
 
 export type CanvasToolOverlay =
   | { kind: 'marquee'; bounds: Bounds }
-  | { kind: 'lasso'; points: Array<{ x: number; y: number }> }
+  | { kind: 'lasso'; points: Array<{ x: number; y: number }>; pointsAttr?: string }
   | { kind: 'draw-preview'; node: DesignNode; label: string; labelX: number; labelY: number }
   | { kind: 'pen-draft'; points: VectorAnchorPoint[]; cursor: { x: number; y: number }; hoverClose: boolean; closedPreview?: boolean; previewPoints?: VectorAnchorPoint[]; segmentHud?: string }
   | {
