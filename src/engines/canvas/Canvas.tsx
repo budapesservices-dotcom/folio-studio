@@ -1047,9 +1047,13 @@ export function Canvas({
     )
       ? hitTestVectorHandles(raw.point, selectedPathNodes, { zoom, nodeById })
       : null;
+    // The rendered SVG marker is the authoritative hit target. The geometry scan is
+    // a fallback for clicks near a marker when the SVG itself did not receive the hit.
+    // Never let a null geometry result erase a valid DOM anchor/handle target.
+    const effectiveAnchorHit = raw.anchorHit ?? directSelectAnchorHit;
     const effectiveRaw =
       toolId === 'direct-selection' && selectedPathNodes.length > 0
-        ? { ...raw, anchorHit: directSelectAnchorHit }
+        ? { ...raw, anchorHit: effectiveAnchorHit }
         : raw;
     if (
       !shouldSkipShapeAwareHitTest(toolId, toolSessionRef.current?.kind) &&

@@ -1101,11 +1101,15 @@ function createSelectTool(id: CanvasToolId, exactLayer: boolean, uniformScale = 
                 preventDefault: true,
               };
             }
-            const altPendingToggle = event.anchorHit.part === 'anchor' && Boolean(event.altKey);
+            // Match object selection: Shift and Ctrl/Cmd all toggle membership.
+            // Alt only edits the point when no selection modifier is held.
+            const togglesAnchorSelection = event.shiftKey || event.ctrlKey || event.metaKey;
+            const altPendingToggle =
+              event.anchorHit.part === 'anchor' && Boolean(event.altKey) && !togglesAnchorSelection;
             const existingAnchors = context.selectedAnchors ?? [];
             const alreadySelected = existingAnchors.some((ref) => isSameAnchorRef(ref, anchorRef));
 
-            if (event.anchorHit.part === 'anchor' && event.shiftKey) {
+            if (event.anchorHit.part === 'anchor' && togglesAnchorSelection) {
               if (alreadySelected) {
                 const nextAnchors = existingAnchors.filter((ref) => !isSameAnchorRef(ref, anchorRef));
                 return {
@@ -1149,7 +1153,7 @@ function createSelectTool(id: CanvasToolId, exactLayer: boolean, uniformScale = 
               };
             }
 
-            if (event.anchorHit.part === 'anchor' && !event.shiftKey && alreadySelected && existingAnchors.length > 1) {
+            if (event.anchorHit.part === 'anchor' && !togglesAnchorSelection && alreadySelected && existingAnchors.length > 1) {
               const nextAnchors: AnchorRef[] = [...existingAnchors];
               const nodeIds = resolveAnchorSelectionNodes(nextAnchors, pathNode.id, context.canvasNodes);
               const multiNodeIdSet = new Set(nodeIds);

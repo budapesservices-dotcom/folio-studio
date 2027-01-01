@@ -183,6 +183,21 @@ async function pointerClick(browser, point, modifiers = 0) {
   });
 }
 
+async function pointerDoubleClick(browser, point) {
+  for (const clickCount of [1, 2]) {
+    await browser.send('Input.dispatchMouseEvent', {
+      type: 'mouseMoved', x: point.x, y: point.y,
+    });
+    await browser.send('Input.dispatchMouseEvent', {
+      type: 'mousePressed', x: point.x, y: point.y, button: 'left', clickCount,
+    });
+    await browser.send('Input.dispatchMouseEvent', {
+      type: 'mouseReleased', x: point.x, y: point.y, button: 'left', clickCount,
+    });
+    if (clickCount === 1) await delay(70);
+  }
+}
+
 async function dragArtboardPath(browser, points) {
   const screenPoints = [];
   for (const point of points) screenPoints.push(await artboardPoint(browser, point.x, point.y));
@@ -265,7 +280,7 @@ async function readFixturePathGeometry(browser, projectId) {
     'request.onerror=()=>reject(request.error||new Error("Could not read anchor project snapshot"));});' +
     'const page=project?.pages?.find((item)=>item.id===project.activePageId)||project?.pages?.[0];' +
     'return (page?.document?.nodes||[]).filter((node)=>node.type==="path").map((node)=>({' +
-    'id:node.id,x:node.x,y:node.y,points:(node.points||[]).map((point)=>({id:point.id,x:point.x,y:point.y}))}));' +
+    'id:node.id,x:node.x,y:node.y,points:(node.points||[]).map((point)=>({id:point.id,x:point.x,y:point.y,pointType:point.pointType}))}));' +
     '}finally{db.close();}})()',
   );
 }
@@ -299,7 +314,7 @@ function expectPointNear(actual, expected, description) {
 
 describe('Real Chromium vector-anchor workflow', () => {
   browserIt(
-    'selects anchors by Lasso and marquee, preserves the handoff, shift-toggles, multi-drags, and verifies Undo/Redo',
+    'selects anchors by Lasso and marquee, preserves the handoff, click/double-click edits, modifier-toggles, multi-drags, and verifies Undo/Redo',
     async () => {
       let vite;
       let browser;
@@ -384,6 +399,30 @@ describe('Real Chromium vector-anchor workflow', () => {
           TOP_ANCHORS.map(([nodeId, pointId]) => nodeId + ':' + pointId).sort(),
         );
 
+        // Plain click on one selected anchor collapses the multi-selection to that point.
+        const primaryAnchor = TOP_ANCHORS[0];
+        const primaryAnchorScreenPoint = await anchorScreenPoint(browser, primaryAnchor[0], primaryAnchor[1]);
+        await pointerClick(browser, primaryAnchorScreenPoint);
+        await waitFor(
+          browser,
+          expectedSelectionExpression([primaryAnchor]),
+          'plain click replaces the multi-anchor selection with exactly the clicked anchor',
+        );
+
+        // A real double-click on an anchor changes its point type, not the owning Path selection.
+        await pointerDoubleClick(browser, primaryAnchorScreenPoint);
+        const typedPaths = await waitForStoredGeometry(
+          browser,
+          projectId,
+          (paths) => paths.find((node) => node.id === primaryAnchor[0])?.points
+            .find((point) => point.id === primaryAnchor[1])?.pointType === 'smooth',
+          'double-click to toggle the selected Corner anchor to Smooth',
+        );
+        expect(
+          typedPaths.find((node) => node.id === primaryAnchor[0])?.points
+            .find((point) => point.id === primaryAnchor[1])?.pointType,
+        ).toBe('smooth');
+
         // Direct Selection marquee over the lower edge selects anchors on already-selected paths.
         await dragArtboardPath(browser, [
           { x: 260, y: 420 },
@@ -408,6 +447,21 @@ describe('Real Chromium vector-anchor workflow', () => {
           browser,
           expectedSelectionExpression(BOTTOM_ANCHORS),
           'Shift-clicking the selected anchor removes only that anchor',
+        );
+
+        // Ctrl-click mirrors Shift-click so the modifier contract is consistent with Path selection.
+        await pointerClick(browser, await anchorScreenPoint(browser, 'path-left', 'left-a'), 2);
+        const withCtrlAdded = [...BOTTOM_ANCHORS, ['path-left', 'left-a']];
+        await waitFor(
+          browser,
+          expectedSelectionExpression(withCtrlAdded),
+          'Ctrl-click adds an anchor without replacing the existing selection',
+        );
+        await pointerClick(browser, await anchorScreenPoint(browser, 'path-left', 'left-a'), 2);
+        await waitFor(
+          browser,
+          expectedSelectionExpression(BOTTOM_ANCHORS),
+          'Ctrl-clicking the selected anchor removes only that anchor',
         );
 
         // Drag one selected anchor; all selected anchors across both paths must move by the same world delta.
