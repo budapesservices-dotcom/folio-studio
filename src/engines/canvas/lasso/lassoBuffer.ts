@@ -88,8 +88,14 @@ export interface BoundedWindowLassoDecimator {
   readonly minStep: number;
   readonly buffer: LassoBuffer;
   getLastPoint(): Point2D;
+  /** Incrementally formats committed buffer points + live tip into an SVG `points` attribute string without allocating `Point2D[]`. */
+  formatPreviewSvgPoints(): string;
   push(x: number, y: number): LassoDecimatorPushResult;
   finish(upX: number, upY: number): void;
+}
+
+export function formatLassoPreviewSvgPoints(decimator: BoundedWindowLassoDecimator): string {
+  return decimator.formatPreviewSvgPoints();
 }
 
 export function extractLassoPreviewPoints(decimator: BoundedWindowLassoDecimator): Point2D[] {
@@ -175,6 +181,9 @@ export function createBoundedWindowLassoDecimator(
   let lastX = startX;
   let lastY = startY;
 
+  let committedSvgPoints = '';
+  let formattedCount = 0;
+
   appendLassoPoint(buffer, startX, startY);
 
   const violatesWindow = (px: number, py: number): boolean => {
@@ -194,6 +203,33 @@ export function createBoundedWindowLassoDecimator(
     buffer,
     getLastPoint(): Point2D {
       return { x: lastX, y: lastY };
+    },
+    formatPreviewSvgPoints(): string {
+      const bufCount = buffer.count;
+      const xy = buffer.xy;
+      if (formattedCount > bufCount) {
+        committedSvgPoints = '';
+        formattedCount = 0;
+      }
+      if (formattedCount < bufCount) {
+        let chunk = '';
+        for (let i = formattedCount; i < bufCount; i += 1) {
+          const pair = `${xy[i * 2]},${xy[i * 2 + 1]}`;
+          chunk = chunk.length === 0 ? pair : `${chunk} ${pair}`;
+        }
+        committedSvgPoints =
+          committedSvgPoints.length === 0 ? chunk : `${committedSvgPoints} ${chunk}`;
+        formattedCount = bufCount;
+      }
+      if (bufCount === 0) {
+        return `${lastX},${lastY}`;
+      }
+      const tailX = xy[(bufCount - 1) * 2];
+      const tailY = xy[(bufCount - 1) * 2 + 1];
+      if (Math.hypot(lastX - tailX, lastY - tailY) > 1e-12) {
+        return `${committedSvgPoints} ${lastX},${lastY}`;
+      }
+      return committedSvgPoints;
     },
     push(x: number, y: number): LassoDecimatorPushResult {
       const dx = x - lastX;

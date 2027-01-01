@@ -754,7 +754,7 @@ export function CanvasInteractiveOverlays({
       {toolOverlay?.kind === 'lasso' && (
         <polyline
           class="canvas-lasso"
-          points={toolOverlay.points.map((point) => point.x + ',' + point.y).join(' ')}
+          points={toolOverlay.pointsAttr ?? toolOverlay.points.map((point) => point.x + ',' + point.y).join(' ')}
           pointer-events="none"
         />
       )}

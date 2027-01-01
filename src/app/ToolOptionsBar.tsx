@@ -62,6 +62,7 @@ const OPTION_TOOLS = new Set<CanvasToolId>([
   'draw-text',
   'eyedropper',
   'measure',
+  'lasso-selection',
 ]);
 
 const BRUSH_SIZE_PRESETS = [2, 4, 8, 12, 18, 28, 44, 64, 100] as const;
@@ -637,6 +638,23 @@ export function ToolOptionsBar({
 
       {hasToolControls && (
         <div class="studio-options-group studio-options-fields" role="group" aria-label="Active tool parameters">
+          {toolId === 'lasso-selection' && (
+            <label class="studio-opt-field">
+              <span>Mode</span>
+              <select
+                value={toolOptions.lassoMode ?? 'crossing'}
+                aria-label="Lasso selection mode"
+                onChange={(event) => {
+                  const val = (event.target as HTMLSelectElement).value as 'crossing' | 'enclosed' | 'coverage';
+                  onChangeOptions({ lassoMode: val });
+                }}
+              >
+                <option value="crossing">Crossing</option>
+                <option value="enclosed">Enclosed</option>
+                <option value="coverage">Coverage</option>
+              </select>
+            </label>
+          )}
           {toolId === 'draw-polygon' && (
             <label class="studio-opt-field">
               <span>Sides</span>

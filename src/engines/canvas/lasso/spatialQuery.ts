@@ -1,5 +1,5 @@
 import type { DesignNode } from '../../../core/document/types';
-import { computeNodeWorldMatrix } from '../../../core/transform';
+import { computeNodeWorldMatrix, getMatrixMaxScale } from '../../../core/transform';
 import type { BBox2D } from './clipChain';
 
 export interface LassoSpatialIndex {
@@ -15,7 +15,7 @@ export interface LassoSpatialIndex {
  * Computes the maximum extra ink outset margin (beyond `buildSpatialIndexForNodes`'s
  * baseline `strokePad`) needed to guarantee that `spatialIndex.queryRect(expandedLassoRect)`
  * is a 100% superset of every node whose stroke or arrowhead could intersect the Lasso
- * (zero false negatives).
+ * (zero false negatives), including under extreme shear via `getMatrixMaxScale`.
  */
 export function computeLassoQueryPad(
   selectableNodes: readonly DesignNode[],
@@ -25,6 +25,10 @@ export function computeLassoQueryPad(
   const parentScaleCache = new Map<string, number>();
 
   const getNodeWorldScale = (node: DesignNode): number => {
+    const skewNode = node as { readonly skewX?: number; readonly skewY?: number };
+    if ((skewNode.skewX ?? 0) !== 0 || (skewNode.skewY ?? 0) !== 0) {
+      return Math.max(getMatrixMaxScale(computeNodeWorldMatrix(node, nodeById)), 1);
+    }
     const localScale = Math.max(Math.abs(node.scaleX ?? 1), Math.abs(node.scaleY ?? 1), 1);
     if (!node.parentId) return localScale;
     let parentScale = parentScaleCache.get(node.parentId);
@@ -32,7 +36,7 @@ export function computeLassoQueryPad(
       const parent = nodeById.get(node.parentId);
       if (parent) {
         const pm = computeNodeWorldMatrix(parent, nodeById);
-        parentScale = Math.max(Math.hypot(pm[0], pm[1]), Math.hypot(pm[2], pm[3]), 1);
+        parentScale = Math.max(getMatrixMaxScale(pm), 1);
       } else {
         parentScale = 1;
       }
@@ -59,7 +63,7 @@ export function computeLassoQueryPad(
     const basePad = Math.max(4, sw * 1.5);
     const worldScale = getNodeWorldScale(node);
     const worldStroke = sw * worldScale;
-    let inkOutset = worldStroke;
+    let inkOutset = worldStroke * 1.5;
     if (hasArrow) {
       const arrowLen = Math.max(8 * worldScale, worldStroke * 3.5);
       const arrowHalfW = Math.max(5 * worldScale, worldStroke * 2.2);

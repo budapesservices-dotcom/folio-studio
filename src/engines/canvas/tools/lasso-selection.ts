@@ -7,6 +7,7 @@ import {
   doesLassoIntersectVisibleNode,
   extractLassoPoints,
   extractLassoPreviewPoints,
+  formatLassoPreviewSvgPoints,
   queryLassoCandidateNodes,
 } from '../lasso';
 import { getCanvasUnitsPerPixel } from './geometry';
@@ -136,8 +137,11 @@ export const lassoSelectionTool: CanvasToolHandler = {
       context.spatialIndex,
     );
     const clipCache = createLassoClipCache();
+    const lassoMode = context.toolOptions?.lassoMode ?? 'crossing';
+    const coverageThreshold = context.toolOptions?.lassoCoverageThreshold ?? 0.95;
+    const intersectOptions = { mode: lassoMode, coverageThreshold };
     const hits = candidates
-      .filter((node) => doesLassoIntersectVisibleNode(compiledLasso, node, nodeById, clipCache))
+      .filter((node) => doesLassoIntersectVisibleNode(compiledLasso, node, nodeById, clipCache, intersectOptions))
       .map((node) => node.id);
     return {
       selection: mergeSelection(finalSession, hits, context.canvasNodes),
@@ -157,13 +161,24 @@ export const lassoSelectionTool: CanvasToolHandler = {
   renderOverlay(context) {
     const session = context.session;
     if (session?.kind !== 'lasso-selection') return null;
+    const decimator = session.decimator;
+    if (decimator) {
+      const pointsAttr = formatLassoPreviewSvgPoints(decimator);
+      let cachedPoints: Array<{ x: number; y: number }> | null = null;
+      return {
+        kind: 'lasso',
+        pointsAttr,
+        get points() {
+          if (!cachedPoints) {
+            cachedPoints = extractLassoPreviewPoints(decimator);
+          }
+          return cachedPoints;
+        },
+      };
+    }
     return {
       kind: 'lasso',
-      points: session.decimator
-        ? extractLassoPreviewPoints(session.decimator)
-        : session.buffer
-          ? extractLassoPoints(session.buffer)
-          : session.points,
+      points: session.buffer ? extractLassoPoints(session.buffer) : session.points,
     };
   },
   cursorStyle: () => 'crosshair',

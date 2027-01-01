@@ -6,7 +6,7 @@ import {
   computeBBoxSpan,
   computeContoursBBox,
   computePointsBBox,
-  flattenPathContoursWorld,
+  flattenPathContoursLocal,
   flattenRoundedRectWorld,
   type CompiledEllipseRegion,
   type CompiledPolygonRegion,
@@ -87,10 +87,16 @@ function flattenEllipseWorld(ellipse: CompiledEllipseRegion): Point2D[] {
 }
 
 /**
- * Builds a world-space capsule polygon (with octagonal end-caps) around
- * segment `a -> b` with half-width `radius`.
+ * Builds an affine-exact capsule polygon around local-space segment `a -> b`
+ * with local half-width `radius`, then transforms every vertex to world space
+ * via `worldMatrix` (preserving non-uniform scale and shear 100% identically to SVG).
  */
-function buildSegmentCapsuleWorld(a: Point2D, b: Point2D, radius: number): CompiledPolygonRegion {
+function buildSegmentCapsuleLocalToWorld(
+  a: Point2D,
+  b: Point2D,
+  radius: number,
+  worldMatrix: Matrix2D,
+): CompiledPolygonRegion {
   const dx = b.x - a.x;
   const dy = b.y - a.y;
   const len = Math.hypot(dx, dy);
@@ -100,7 +106,12 @@ function buildSegmentCapsuleWorld(a: Point2D, b: Point2D, radius: number): Compi
   if (len <= 1e-12) {
     for (let i = 0; i < 8; i += 1) {
       const ang = (i / 8) * Math.PI * 2;
-      pts.push({ x: a.x + Math.cos(ang) * radius, y: a.y + Math.sin(ang) * radius });
+      pts.push(
+        applyMatrixToPoint(worldMatrix, {
+          x: a.x + Math.cos(ang) * radius,
+          y: a.y + Math.sin(ang) * radius,
+        }),
+      );
     }
   } else {
     const ux = dx / len;
@@ -112,20 +123,24 @@ function buildSegmentCapsuleWorld(a: Point2D, b: Point2D, radius: number): Compi
       const ang = (i / capSteps) * Math.PI;
       const ca = Math.cos(ang);
       const sa = Math.sin(ang);
-      pts.push({
-        x: b.x + (nx * ca + ux * sa) * radius,
-        y: b.y + (ny * ca + uy * sa) * radius,
-      });
+      pts.push(
+        applyMatrixToPoint(worldMatrix, {
+          x: b.x + (nx * ca + ux * sa) * radius,
+          y: b.y + (ny * ca + uy * sa) * radius,
+        }),
+      );
     }
     // End-cap around A from -normal to +normal
     for (let i = 0; i <= capSteps; i += 1) {
       const ang = (i / capSteps) * Math.PI;
       const ca = Math.cos(ang);
       const sa = Math.sin(ang);
-      pts.push({
-        x: a.x + (-nx * ca - ux * sa) * radius,
-        y: a.y + (-ny * ca - uy * sa) * radius,
-      });
+      pts.push(
+        applyMatrixToPoint(worldMatrix, {
+          x: a.x + (-nx * ca - ux * sa) * radius,
+          y: a.y + (-ny * ca - uy * sa) * radius,
+        }),
+      );
     }
   }
 
@@ -138,25 +153,32 @@ function buildSegmentCapsuleWorld(a: Point2D, b: Point2D, radius: number): Compi
 }
 
 /**
- * Builds a triangular arrowhead polygon at `tip` pointing along unit direction `(ux, uy)`.
+ * Builds a triangular arrowhead polygon in local space at `tip` pointing along
+ * local unit direction `(ux, uy)`, then transforms all 3 vertices by `worldMatrix`.
  */
-function buildArrowheadPolygon(
+function buildArrowheadLocalToWorld(
   tip: Point2D,
   ux: number,
   uy: number,
-  strokeWidth: number,
-  worldScale: number,
+  localStrokeWidth: number,
+  worldMatrix: Matrix2D,
 ): CompiledPolygonRegion {
-  const arrowLen = Math.max(8 * worldScale, strokeWidth * 3.5);
-  const arrowHalfW = Math.max(5 * worldScale, strokeWidth * 2.2);
+  const arrowLen = Math.max(8, localStrokeWidth * 3.5);
+  const arrowHalfW = Math.max(5, localStrokeWidth * 2.2);
   const nx = -uy;
   const ny = ux;
   const baseCenterX = tip.x - ux * arrowLen;
   const baseCenterY = tip.y - uy * arrowLen;
   const pts: Point2D[] = [
-    tip,
-    { x: baseCenterX + nx * arrowHalfW, y: baseCenterY + ny * arrowHalfW },
-    { x: baseCenterX - nx * arrowHalfW, y: baseCenterY - ny * arrowHalfW },
+    applyMatrixToPoint(worldMatrix, tip),
+    applyMatrixToPoint(worldMatrix, {
+      x: baseCenterX + nx * arrowHalfW,
+      y: baseCenterY + ny * arrowHalfW,
+    }),
+    applyMatrixToPoint(worldMatrix, {
+      x: baseCenterX - nx * arrowHalfW,
+      y: baseCenterY - ny * arrowHalfW,
+    }),
   ];
   return {
     kind: 'polygon',
@@ -166,15 +188,9 @@ function buildArrowheadPolygon(
   };
 }
 
-function getAverageWorldScale(m: Matrix2D): number {
-  const sx = Math.hypot(m[0], m[1]);
-  const sy = Math.hypot(m[2], m[3]);
-  return (sx + sy) * 0.5;
-}
-
 function compilePathInkAtoms(node: PathNode, worldMatrix: Matrix2D): InkAtom[] {
-  const lines = flattenPathContoursWorld(node, worldMatrix);
-  if (lines.length === 0) return [];
+  const localLines = flattenPathContoursLocal(node, worldMatrix);
+  if (localLines.length === 0) return [];
 
   const contoursMeta = getPathContours(node);
   const filled = hasVisibleNodeFill(node);
@@ -182,34 +198,35 @@ function compilePathInkAtoms(node: PathNode, worldMatrix: Matrix2D): InkAtom[] {
   const atoms: InkAtom[] = [];
 
   if (filled) {
-    const validContours = lines.filter((c) => c.length >= 3);
-    if (validContours.length > 0) {
+    const worldLines = localLines
+      .filter((c) => c.length >= 3)
+      .map((c) => c.map((p) => applyMatrixToPoint(worldMatrix, p)));
+    if (worldLines.length > 0) {
       atoms.push({
         kind: 'polygon',
-        contours: validContours,
+        contours: worldLines,
         fillRule: node.style.fillRule ?? 'nonzero',
-        bbox: computeContoursBBox(validContours),
+        bbox: computeContoursBBox(worldLines),
       });
     }
   }
 
   if (stroked) {
-    const worldScale = Math.max(1e-9, getAverageWorldScale(worldMatrix));
-    const worldStrokeWidth = node.style.strokeWidth * worldScale;
-    const halfW = Math.max(worldStrokeWidth * 0.5, 1e-6);
+    const localStrokeWidth = node.style.strokeWidth;
+    const halfW = Math.max(localStrokeWidth * 0.5, 1e-6);
 
-    for (let cIdx = 0; cIdx < lines.length; cIdx += 1) {
-      const poly = lines[cIdx];
+    for (let cIdx = 0; cIdx < localLines.length; cIdx += 1) {
+      const poly = localLines[cIdx];
       const isClosed = contoursMeta[cIdx]?.closed ?? node.closed;
       if (poly.length < 2) continue;
       const segCount = isClosed ? poly.length : poly.length - 1;
       for (let i = 0; i < segCount; i += 1) {
         const a = poly[i];
         const b = poly[(i + 1) % poly.length];
-        atoms.push(buildSegmentCapsuleWorld(a, b, halfW));
+        atoms.push(buildSegmentCapsuleLocalToWorld(a, b, halfW, worldMatrix));
       }
 
-      // Arrowheads on open contours
+      // Arrowheads on open contours (built in local space, transformed by worldMatrix)
       if (!isClosed && poly.length >= 2) {
         if (node.style.arrowEnd) {
           const prev = poly[poly.length - 2];
@@ -217,7 +234,13 @@ function compilePathInkAtoms(node: PathNode, worldMatrix: Matrix2D): InkAtom[] {
           const len = Math.hypot(tip.x - prev.x, tip.y - prev.y);
           if (len > 1e-9) {
             atoms.push(
-              buildArrowheadPolygon(tip, (tip.x - prev.x) / len, (tip.y - prev.y) / len, worldStrokeWidth, worldScale),
+              buildArrowheadLocalToWorld(
+                tip,
+                (tip.x - prev.x) / len,
+                (tip.y - prev.y) / len,
+                localStrokeWidth,
+                worldMatrix,
+              ),
             );
           }
         }
@@ -227,7 +250,13 @@ function compilePathInkAtoms(node: PathNode, worldMatrix: Matrix2D): InkAtom[] {
           const len = Math.hypot(tip.x - next.x, tip.y - next.y);
           if (len > 1e-9) {
             atoms.push(
-              buildArrowheadPolygon(tip, (tip.x - next.x) / len, (tip.y - next.y) / len, worldStrokeWidth, worldScale),
+              buildArrowheadLocalToWorld(
+                tip,
+                (tip.x - next.x) / len,
+                (tip.y - next.y) / len,
+                localStrokeWidth,
+                worldMatrix,
+              ),
             );
           }
         }
@@ -237,11 +266,10 @@ function compilePathInkAtoms(node: PathNode, worldMatrix: Matrix2D): InkAtom[] {
 
   // Fallback for open path with neither fill nor stroke (zero-area hairline)
   if (atoms.length === 0) {
-    // Also check if anchor points exist for degenerate 2-point line
     const pt = (lx: number, ly: number): Point2D =>
       applyMatrixToPoint(worldMatrix, { x: node.x + lx, y: node.y + ly });
-    const fallbackLines = lines.length > 0
-      ? lines
+    const fallbackLines = localLines.length > 0
+      ? localLines.map((c) => c.map((p) => applyMatrixToPoint(worldMatrix, p)))
       : contoursMeta.map((c) => c.points.map((p) => pt(p.x, p.y))).filter((l) => l.length >= 2);
     if (fallbackLines.length > 0) {
       atoms.push({ kind: 'polylines', lines: fallbackLines });

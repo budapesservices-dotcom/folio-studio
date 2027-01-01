@@ -154,6 +154,25 @@ export function invertMatrixConditionAware(m: Matrix2D): Matrix2D | null {
   return [ia, ib, ic, id, itx, ity];
 }
 
+/**
+ * Computes the exact 2x2 operator norm (maximum singular value `sigma_max`) of
+ * the linear part of affine matrix `m`, normalized by `max(|a|, |b|, |c|, |d|)`
+ * to avoid overflow/underflow. Returns `0` for zero or non-finite linear parts.
+ */
+export function getMatrixMaxScale(m: Matrix2D): number {
+  const [a, b, c, d] = m;
+  const s = Math.max(Math.abs(a), Math.abs(b), Math.abs(c), Math.abs(d));
+  if (!Number.isFinite(s) || s === 0) return 0;
+  const na = a / s;
+  const nb = b / s;
+  const nc = c / s;
+  const nd = d / s;
+  const F = na * na + nb * nb + nc * nc + nd * nd;
+  const D = na * nd - nb * nc;
+  const disc = Math.max(0, F * F - 4 * D * D);
+  return s * Math.sqrt((F + Math.sqrt(disc)) / 2);
+}
+
 /** Transforms a 2D point `(x, y)` by affine matrix `m`. */
 export function applyMatrixToPoint(m: Matrix2D, point: Point2D): Point2D {
   return {

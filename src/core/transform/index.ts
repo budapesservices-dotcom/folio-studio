@@ -30,6 +30,7 @@ export {
   createSkewMatrix,
   createTranslationMatrix,
   decomposeMatrix2D,
+  getMatrixMaxScale,
   invertMatrix,
   invertMatrixConditionAware,
   isIdentityMatrix,

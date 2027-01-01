@@ -29,6 +29,37 @@ export interface CompiledLassoRegion {
   scanlineIntervalsWindowed(y: number, xLo: number, xHi: number): Interval1D[];
   /** Returns vertex array view for event/edge collection. */
   toPoints(): readonly Point2D[];
+  /** Number of times lazy self-intersection compilation has run (0 before first call, 1 after). */
+  readonly selfIntersectionCompileCount: number;
+  /** Lazily computes & caches self-intersection Y coordinates (at most once per gesture). */
+  getSelfIntersectionYs(): readonly number[];
+  /** Appends Lasso vertex Ys and cached self-intersection Ys within `[yLo, yHi]` into `out`. */
+  collectVertexAndSelfEventYs(yLo: number, yHi: number, out: number[]): void;
+  /**
+   * Intersects segment `a -> b` against Lasso edges in overlapping Y-buckets with X-AABB
+   * pruning and zero-alloc `Int32Array` edge stamping. Appends intersection Ys in `[yLo, yHi]`
+   * to `out`. If `onHitPoint` is provided and returns `true`, stops immediately and returns `true`.
+   */
+  collectSegmentIntersectionYs(
+    a: Point2D,
+    b: Point2D,
+    yLo: number,
+    yHi: number,
+    out: number[],
+    onHitPoint?: (pt: Point2D) => boolean,
+  ): boolean;
+  /**
+   * Visits each unique Lasso edge whose AABB overlaps `[qMinX, qMaxX] x [qMinY, qMaxY]`
+   * using Y-bucket indexing and zero-alloc `Int32Array` edge stamping. Stops early if
+   * `visitor` returns `true`.
+   */
+  forEachEdgeInBBox(
+    qMinX: number,
+    qMinY: number,
+    qMaxX: number,
+    qMaxY: number,
+    visitor: (ax: number, ay: number, bx: number, by: number) => boolean | void,
+  ): boolean;
 }
 
 function isCollinearFlat(xy: Float64Array, count: number): boolean {
@@ -344,6 +375,190 @@ export function compileLassoRegion(
     return out;
   };
 
+  // Reusable zero-alloc edge stamp for deduplicating multi-bucket edges across queries
+  const edgeStamp = new Int32Array(count);
+  let stampCounter = 0;
+  const nextStamp = (): number => {
+    stampCounter += 1;
+    if (stampCounter >= 0x7fffffff) {
+      edgeStamp.fill(0);
+      stampCounter = 1;
+    }
+    return stampCounter;
+  };
+
+  let cachedSelfYs: number[] | null = null;
+  let selfCompileCount = 0;
+
+  const getSelfIntersectionYs = (): readonly number[] => {
+    if (cachedSelfYs !== null) return cachedSelfYs;
+    selfCompileCount += 1;
+    const ys: number[] = [];
+    const seenPairs = new Set<number>();
+
+    for (let b = 0; b < bucketCount; b += 1) {
+      const start = bucketOffsets[b];
+      const end = bucketOffsets[b + 1];
+      for (let m = start; m < end; m += 1) {
+        const i = bucketEdges[m];
+        const ax = eX0[i];
+        const ay = eY0[i];
+        const bx = eX1[i];
+        const by = eY1[i];
+        const iMinX = eMinX[i];
+        const iMaxX = eMaxX[i];
+        const iMinY = eMinY[i];
+        const iMaxY = eMaxY[i];
+        const rX = bx - ax;
+        const rY = by - ay;
+
+        for (let n = m + 1; n < end; n += 1) {
+          const j = bucketEdges[n];
+          const loIdx = i < j ? i : j;
+          const hiIdx = i < j ? j : i;
+          // Skip adjacent edges in the closed Lasso loop
+          if (hiIdx - loIdx <= 1 || (loIdx === 0 && hiIdx === count - 1)) continue;
+          if (iMaxX + BOUNDARY_EPS < eMinX[j] || eMaxX[j] + BOUNDARY_EPS < iMinX) continue;
+          if (iMaxY + BOUNDARY_EPS < eMinY[j] || eMaxY[j] + BOUNDARY_EPS < iMinY) continue;
+          const pairKey = loIdx * count + hiIdx;
+          if (seenPairs.has(pairKey)) continue;
+          seenPairs.add(pairKey);
+
+          const cx = eX0[j];
+          const cy = eY0[j];
+          const sX = eX1[j] - cx;
+          const sY = eY1[j] - cy;
+          const denom = rX * sY - rY * sX;
+          if (Math.abs(denom) <= 1e-14) continue;
+          const qpx = cx - ax;
+          const qpy = cy - ay;
+          const t = (qpx * sY - qpy * sX) / denom;
+          const u = (qpx * rY - qpy * rX) / denom;
+          if (t >= -1e-9 && t <= 1 + 1e-9 && u >= -1e-9 && u <= 1 + 1e-9) {
+            const ct = t < 0 ? 0 : t > 1 ? 1 : t;
+            ys.push(ay + ct * rY);
+          }
+        }
+      }
+    }
+
+    cachedSelfYs = ys;
+    return cachedSelfYs;
+  };
+
+  const collectVertexAndSelfEventYs = (yLo: number, yHi: number, out: number[]): void => {
+    for (let i = 0; i < count; i += 1) {
+      const y = xy[i * 2 + 1];
+      if (y >= yLo && y <= yHi) out.push(y);
+    }
+    const selfYs = getSelfIntersectionYs();
+    for (let i = 0; i < selfYs.length; i += 1) {
+      const y = selfYs[i];
+      if (y >= yLo && y <= yHi) out.push(y);
+    }
+  };
+
+  const collectSegmentIntersectionYs = (
+    a: Point2D,
+    b: Point2D,
+    yLo: number,
+    yHi: number,
+    out: number[],
+    onHitPoint?: (pt: Point2D) => boolean,
+  ): boolean => {
+    const sMinX = a.x < b.x ? a.x : b.x;
+    const sMaxX = a.x > b.x ? a.x : b.x;
+    const sMinY = a.y < b.y ? a.y : b.y;
+    const sMaxY = a.y > b.y ? a.y : b.y;
+    if (
+      sMaxX + BOUNDARY_EPS < minX ||
+      sMinX - BOUNDARY_EPS > maxX ||
+      sMaxY + BOUNDARY_EPS < minY ||
+      sMinY - BOUNDARY_EPS > maxY
+    ) {
+      return false;
+    }
+    if (sMaxY + BOUNDARY_EPS < yLo || sMinY - BOUNDARY_EPS > yHi) return false;
+
+    const qMinY = sMinY > yLo ? sMinY : yLo;
+    const qMaxY = sMaxY < yHi ? sMaxY : yHi;
+    const b0 = clampBucket(Math.floor((qMinY - BOUNDARY_EPS - minY) * invBucketH));
+    const b1 = clampBucket(Math.floor((qMaxY + BOUNDARY_EPS - minY) * invBucketH));
+    const stamp = nextStamp();
+    const rX = b.x - a.x;
+    const rY = b.y - a.y;
+
+    for (let bk = b0; bk <= b1; bk += 1) {
+      const start = bucketOffsets[bk];
+      const end = bucketOffsets[bk + 1];
+      for (let k = start; k < end; k += 1) {
+        const idx = bucketEdges[k];
+        if (edgeStamp[idx] === stamp) continue;
+        edgeStamp[idx] = stamp;
+        if (sMaxX + BOUNDARY_EPS < eMinX[idx] || eMaxX[idx] + BOUNDARY_EPS < sMinX) continue;
+        if (sMaxY + BOUNDARY_EPS < eMinY[idx] || eMaxY[idx] + BOUNDARY_EPS < sMinY) continue;
+
+        const cx = eX0[idx];
+        const cy = eY0[idx];
+        const dX = eX1[idx] - cx;
+        const dY = eY1[idx] - cy;
+        const denom = rX * dY - rY * dX;
+        if (Math.abs(denom) <= 1e-14) continue;
+        const qpx = cx - a.x;
+        const qpy = cy - a.y;
+        const t = (qpx * dY - qpy * dX) / denom;
+        const u = (qpx * rY - qpy * rX) / denom;
+        if (t >= -1e-9 && t <= 1 + 1e-9 && u >= -1e-9 && u <= 1 + 1e-9) {
+          const ct = t < 0 ? 0 : t > 1 ? 1 : t;
+          const hx = a.x + ct * rX;
+          const hy = a.y + ct * rY;
+          if (onHitPoint && onHitPoint({ x: hx, y: hy })) {
+            return true;
+          }
+          if (hy >= yLo && hy <= yHi) {
+            out.push(hy);
+          }
+        }
+      }
+    }
+    return false;
+  };
+
+  const forEachEdgeInBBox = (
+    qMinX: number,
+    qMinY: number,
+    qMaxX: number,
+    qMaxY: number,
+    visitor: (ax: number, ay: number, bx: number, by: number) => boolean | void,
+  ): boolean => {
+    if (
+      qMaxX + BOUNDARY_EPS < minX ||
+      qMinX - BOUNDARY_EPS > maxX ||
+      qMaxY + BOUNDARY_EPS < minY ||
+      qMinY - BOUNDARY_EPS > maxY
+    ) {
+      return false;
+    }
+    const b0 = clampBucket(Math.floor((qMinY - BOUNDARY_EPS - minY) * invBucketH));
+    const b1 = clampBucket(Math.floor((qMaxY + BOUNDARY_EPS - minY) * invBucketH));
+    const stamp = nextStamp();
+    for (let bk = b0; bk <= b1; bk += 1) {
+      const start = bucketOffsets[bk];
+      const end = bucketOffsets[bk + 1];
+      for (let k = start; k < end; k += 1) {
+        const idx = bucketEdges[k];
+        if (edgeStamp[idx] === stamp) continue;
+        edgeStamp[idx] = stamp;
+        if (qMaxX + BOUNDARY_EPS < eMinX[idx] || eMaxX[idx] + BOUNDARY_EPS < qMinX) continue;
+        if (qMaxY + BOUNDARY_EPS < eMinY[idx] || eMaxY[idx] + BOUNDARY_EPS < qMinY) continue;
+        if (visitor(eX0[idx], eY0[idx], eX1[idx], eY1[idx]) === true) {
+          return true;
+        }
+      }
+    }
+    return false;
+  };
+
   return {
     kind: 'compiled-lasso',
     xy,
@@ -355,6 +570,13 @@ export function compileLassoRegion(
     bucketEdges,
     containsPoint,
     scanlineIntervalsWindowed,
+    get selfIntersectionCompileCount() {
+      return selfCompileCount;
+    },
+    getSelfIntersectionYs,
+    collectVertexAndSelfEventYs,
+    collectSegmentIntersectionYs,
+    forEachEdgeInBBox,
     toPoints(): readonly Point2D[] {
       if (!cachedPoints) {
         cachedPoints = new Array<Point2D>(count);
