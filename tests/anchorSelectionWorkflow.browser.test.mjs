@@ -505,8 +505,13 @@ describe('Real Chromium vector-anchor workflow', () => {
         await pointerClick(browser, await artboardPoint(browser, 380, 300));
         await waitFor(
           browser,
+          'Boolean(document.querySelector(' + JSON.stringify(ARTBOARD) + ')?.querySelector("[data-selection-contour=\\\"path-left\\\"]"))',
+          'Direct Selection can select the Path owner again after a real deselection',
+        );
+        await waitFor(
+          browser,
           'document.querySelectorAll(' + JSON.stringify(SELECTED_ANCHORS) + ').length === 0',
-          'reselecting the Path owner after deselection does not resurrect stale anchor highlights',
+          'reselecting the Path owner does not resurrect stale anchor highlights',
         );
 
         expect(browser.pageErrors).toEqual([]);
