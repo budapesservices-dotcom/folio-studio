@@ -33,6 +33,7 @@ import {
   updateParametricPathNode,
 } from '../../../core/document/vector';
 import { doesMarqueeIntersectClippedNode } from '../clipIntersection';
+import { selectAnchorsInWorldRect } from '../lasso';
 import { serializeOpCoalesceKey } from '../../history/opSignature';
 import {
   buildAutoLayoutReorderPreviewNodes,
@@ -2416,9 +2417,71 @@ function createSelectTool(id: CanvasToolId, exactLayer: boolean, uniformScale = 
         const dragged = box.width > clickThreshold || box.height > clickThreshold;
         if (!dragged) {
           const selection = session.additive || session.subtractive ? session.initialIds : [];
-          return { selection, session: null, previewNodes: null, previewCreateNodes: null, guides: [], preventDefault: true };
+          return {
+            selection,
+            ...(!session.additive && !session.subtractive ? { selectedAnchors: [], activeAnchor: null } : {}),
+            session: null,
+            previewNodes: null,
+            previewCreateNodes: null,
+            guides: [],
+            preventDefault: true,
+          };
         }
         const nodeById = context.staticNodeById ?? new Map(context.canvasNodes.map((node) => [node.id, node]));
+        if (exactLayer) {
+          const editablePathMap = new Map<string, PathNode>();
+          for (const node of context.selectedNodes) {
+            if (
+              node.type === 'path' &&
+              node.visible !== false &&
+              !isNodeEffectivelyLocked(node, nodeById, context.layerStates)
+            ) {
+              editablePathMap.set(node.id, node);
+            }
+          }
+          if (context.selectedAnchors) {
+            for (const ref of context.selectedAnchors) {
+              if (editablePathMap.has(ref.nodeId)) continue;
+              const owner = nodeById.get(ref.nodeId);
+              if (
+                owner &&
+                owner.type === 'path' &&
+                owner.visible !== false &&
+                !isNodeEffectivelyLocked(owner, nodeById, context.layerStates)
+              ) {
+                editablePathMap.set(owner.id, owner);
+              }
+            }
+          }
+          const selectedEditablePaths = Array.from(editablePathMap.values());
+          if (selectedEditablePaths.length > 0) {
+            const rect = {
+              minX: box.x,
+              minY: box.y,
+              maxX: box.x + box.width,
+              maxY: box.y + box.height,
+            };
+            const rawHits = selectAnchorsInWorldRect(rect, selectedEditablePaths, nodeById);
+            if (rawHits.length > 0) {
+              const nextAnchors = selectAnchorsInWorldRect(rect, selectedEditablePaths, nodeById, {
+                existing: context.selectedAnchors,
+                additive: session.additive,
+                subtractive: session.subtractive,
+              });
+              const fallbackNodeId = selectedEditablePaths[0].id;
+              return {
+                selection: resolveAnchorSelectionNodes(nextAnchors, fallbackNodeId, context.canvasNodes),
+                selectedAnchors: nextAnchors,
+                activeAnchor: deriveActiveAnchorFromSelection(nextAnchors, context.canvasNodes),
+                session: null,
+                previewNodes: null,
+                previewCreateNodes: null,
+                guides: [],
+                preventDefault: true,
+              };
+            }
+          }
+        }
         const spatialIds = context.spatialIndex
           ? new Set(
               context.spatialIndex.queryRect({
@@ -2456,7 +2519,15 @@ function createSelectTool(id: CanvasToolId, exactLayer: boolean, uniformScale = 
         } else {
           selection = resolved;
         }
-        return { selection, session: null, previewNodes: null, previewCreateNodes: null, guides: [], preventDefault: true };
+        return {
+          selection,
+          ...(!session.additive && !session.subtractive ? { selectedAnchors: [], activeAnchor: null } : {}),
+          session: null,
+          previewNodes: null,
+          previewCreateNodes: null,
+          guides: [],
+          preventDefault: true,
+        };
       }
       if (rawSession.kind === 'select-transform') {
         const unitsPerPx = getCanvasUnitsPerPixel(context);

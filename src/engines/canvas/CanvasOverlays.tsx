@@ -1,5 +1,6 @@
 import { computeTextVisualBounds } from '../../core/document/typography';
 import type {
+  AnchorRef,
   AssetReference,
   ComponentDefinition,
   DesignNode,
@@ -259,6 +260,7 @@ export function VectorAnchorOverlay({
   nodeOverrides,
   interactive,
   activeSession,
+  selectedAnchors,
   activeAnchor,
   hoveredAnchor,
   invZoom,
@@ -268,6 +270,7 @@ export function VectorAnchorOverlay({
   nodeOverrides?: Readonly<Record<string, PrototypeNodeOverride>>;
   interactive: boolean;
   activeSession: CanvasToolSession | null;
+  selectedAnchors?: readonly AnchorRef[];
   activeAnchor: { nodeId: string; pointIndex: number; contourId?: string; pointId?: string } | null;
   hoveredAnchor?: { nodeId: string; pointIndex: number; contourId?: string; pointId?: string; part: 'anchor' | 'handle-in' | 'handle-out' } | null;
   invZoom: number;
@@ -281,6 +284,12 @@ export function VectorAnchorOverlay({
         pointId: activeSession.anchorRef?.pointId,
       }
     : activeAnchor;
+  const selectedAnchorKeySet = new Set<string>();
+  if (selectedAnchors) {
+    for (const ref of selectedAnchors) {
+      selectedAnchorKeySet.add(`${ref.nodeId}:${ref.contourId}:${ref.pointId}`);
+    }
+  }
   const handleR = 4.2 * invZoom;
   const smoothR = 4.8 * invZoom;
   const cornerSize = 9 * invZoom;
@@ -320,6 +329,8 @@ export function VectorAnchorOverlay({
                     (focusedAnchor.contourId && focusedAnchor.pointId
                       ? focusedAnchor.contourId === contour.contourId && focusedAnchor.pointId === pt.id
                       : contour.contourIndex === 0 && focusedAnchor.pointIndex === index);
+                  const isSelected =
+                    isActive || selectedAnchorKeySet.has(`${node.id}:${contour.contourId}:${pt.id}`);
                   const isSmooth = pt.pointType === 'smooth' || pt.pointType === 'symmetric';
                   const anchorClipped = checkClipped(pt.x, pt.y);
                   const anchorHovered = isPartHovered(contour.contourId, pt.id, index, 'anchor');
@@ -391,7 +402,7 @@ export function VectorAnchorOverlay({
                         <circle
                           class={
                             'canvas-vector-anchor is-smooth' +
-                            (isActive ? ' is-active' : '') +
+                            (isSelected ? ' is-active' : '') +
                             (anchorClipped ? ' is-clipped' : '') +
                             (anchorHovered ? ' is-hovered' : '')
                           }
@@ -399,6 +410,7 @@ export function VectorAnchorOverlay({
                           cy={pt.y}
                           r={smoothR}
                           opacity={anchorClipped ? 0.45 : undefined}
+                          data-anchor-selected={isSelected ? 'true' : undefined}
                           data-anchor-node-id={interactive ? node.id : undefined}
                           data-anchor-contour-id={interactive ? contour.contourId : undefined}
                           data-anchor-point-id={interactive ? pt.id : undefined}
@@ -410,7 +422,7 @@ export function VectorAnchorOverlay({
                         <rect
                           class={
                             'canvas-vector-anchor' +
-                            (isActive ? ' is-active' : '') +
+                            (isSelected ? ' is-active' : '') +
                             (anchorClipped ? ' is-clipped' : '') +
                             (anchorHovered ? ' is-hovered' : '')
                           }
@@ -420,6 +432,7 @@ export function VectorAnchorOverlay({
                           height={cornerSize}
                           rx={1.5 * invZoom}
                           opacity={anchorClipped ? 0.45 : undefined}
+                          data-anchor-selected={isSelected ? 'true' : undefined}
                           data-anchor-node-id={interactive ? node.id : undefined}
                           data-anchor-contour-id={interactive ? contour.contourId : undefined}
                           data-anchor-point-id={interactive ? pt.id : undefined}
@@ -498,6 +511,7 @@ export interface CanvasInteractiveOverlaysProps {
   readonly canResize: boolean;
   readonly showVectorAnchors: boolean;
   readonly vectorAnchorsInteractive: boolean;
+  readonly selectedAnchors?: readonly AnchorRef[];
   readonly activeAnchor: { nodeId: string; pointIndex: number; contourId?: string; pointId?: string } | null;
   readonly hoveredAnchor?: { nodeId: string; pointIndex: number; contourId?: string; pointId?: string; part: 'anchor' | 'handle-in' | 'handle-out' } | null;
   readonly previewCreateNodes: DesignNode[] | null;
@@ -552,6 +566,7 @@ export function CanvasInteractiveOverlays({
   canResize,
   showVectorAnchors,
   vectorAnchorsInteractive,
+  selectedAnchors,
   activeAnchor,
   hoveredAnchor,
   previewCreateNodes,
@@ -1384,13 +1399,17 @@ export function CanvasInteractiveOverlays({
         </g>
       )}
 
-      {showVectorAnchors && (
+      {(showVectorAnchors ||
+        (toolId === 'lasso-selection' &&
+          toolOptions?.lassoTarget === 'anchors' &&
+          selectedPathNodes.length > 0)) && (
         <VectorAnchorOverlay
           nodes={selectedPathNodes}
           nodeById={canvasNodeById}
           nodeOverrides={nodeOverrides}
           interactive={vectorAnchorsInteractive}
           activeSession={toolSession}
+          selectedAnchors={selectedAnchors}
           activeAnchor={activeAnchor}
           hoveredAnchor={hoveredAnchor}
           invZoom={invZoom}
