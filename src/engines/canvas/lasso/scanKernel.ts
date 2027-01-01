@@ -1,13 +1,9 @@
-import type { DesignNode, PathNode } from '../../../core/document/types';
-import { computeNodeWorldMatrix, type Matrix2D } from '../../../core/transform';
+import type { DesignNode } from '../../../core/document/types';
+import { computeNodeWorldMatrix } from '../../../core/transform';
 import {
   bboxesOverlap,
-  compileEllipseRegion,
   computeBBoxSpan,
-  computeContoursBBox,
   computePointsBBox,
-  flattenPathContoursWorld,
-  flattenRoundedRectWorld,
   invertMatrixConditionAware,
   resolveNodeClipChain,
   type CompiledEllipseRegion,
@@ -17,6 +13,7 @@ import {
   type LassoClipCache,
   type Point2D,
 } from './clipChain';
+import { compileNodeInkAtoms, type InkAtom } from './inkGeometry';
 
 export interface LassoIntersectOptions {
   /** Lasso polygon fill rule (default `'evenodd'` in Branch 1). */
@@ -353,20 +350,6 @@ function intersectTwoIntervalLists(a: readonly Interval1D[], b: readonly Interva
   return out;
 }
 
-function isOpenUnfilledPath(node: PathNode): boolean {
-  const contours = node.subpaths && node.subpaths.length > 0
-    ? [{ closed: node.closed }, ...node.subpaths]
-    : [{ closed: node.closed }];
-  const anyClosed = contours.some((c) => c.closed);
-  if (anyClosed) return false;
-  const fill = node.style.fill?.trim().toLowerCase();
-  return !fill || fill === 'none' || fill === 'transparent';
-}
-
-/**
- * 1D parameter-splitting intersection test for zero-area polylines
- * (lines, arrows, open paths without fill) against Lasso + all ancestor clips.
- */
 function doesPolylinesIntersectLassoAndClips(
   polylines: readonly (readonly Point2D[])[],
   lassoRegion: CompiledPolygonRegion,
@@ -438,99 +421,24 @@ function collectRegionEdges(region: CompiledPolygonRegion): Array<readonly [Poin
   return edges;
 }
 
-function compileNodeRegion(
-  node: DesignNode,
-  worldMatrix: Matrix2D,
-): CompiledRegion | { readonly kind: 'polylines'; readonly lines: readonly (readonly Point2D[])[] } | null {
-  if (node.type === 'path') {
-    const lines = flattenPathContoursWorld(node, worldMatrix);
-    if (lines.length === 0) return null;
-    if (isOpenUnfilledPath(node)) {
-      return { kind: 'polylines', lines };
-    }
-    const validContours = lines.filter((c) => c.length >= 3);
-    if (validContours.length === 0) {
-      return { kind: 'polylines', lines };
-    }
-    return {
-      kind: 'polygon',
-      contours: validContours,
-      fillRule: node.style.fillRule ?? 'nonzero',
-      bbox: computeContoursBBox(validContours),
-    };
-  }
-
-  if (node.width <= 0 || node.height <= 0) return null;
-
-  if (node.type === 'ellipse') {
-    return compileEllipseRegion(node.x, node.y, node.width, node.height, worldMatrix);
-  }
-
-  const borderRadius =
-    node.type === 'frame' || node.type === 'rect' ? node.style.radius : undefined;
-  const cornerRadii =
-    node.type === 'frame' || node.type === 'rect' ? node.style.cornerRadii : undefined;
-  const poly = flattenRoundedRectWorld(
-    node.x,
-    node.y,
-    node.width,
-    node.height,
-    borderRadius,
-    worldMatrix,
-    cornerRadii,
-  );
-  return {
-    kind: 'polygon',
-    contours: [poly],
-    fillRule: 'nonzero',
-    bbox: computePointsBBox(poly),
-  };
-}
-
-/**
- * Exact, zoom-invariant Crossing intersection test between a Lasso polygon
- * and the visible (clipped) footprint of a `DesignNode`:
- *   L ∩ N ∩ C_1 ∩ ... ∩ C_k ≠ ∅
- */
-export function doesLassoIntersectVisibleNode(
+function doesLassoIntersectInkAtom(
   lassoPoints: readonly Point2D[],
-  node: DesignNode,
-  nodeById: ReadonlyMap<string, DesignNode>,
-  clipCache: LassoClipCache,
-  options: LassoIntersectOptions = {},
+  lassoRegion: CompiledPolygonRegion,
+  atom: InkAtom,
+  clipRegions: readonly CompiledRegion[],
 ): boolean {
-  if (isCollinearPolygon(lassoPoints)) return false;
-
-  const lassoBBox = computePointsBBox(lassoPoints);
-  const clipChain = resolveNodeClipChain(node, nodeById, lassoBBox, clipCache);
-  if (clipChain === 'OUTSIDE') return false;
-
-  const worldMatrix = computeNodeWorldMatrix(node, nodeById);
-  if (!invertMatrixConditionAware(worldMatrix)) return false;
-
-  const lassoRegion: CompiledPolygonRegion = {
-    kind: 'polygon',
-    contours: [lassoPoints],
-    fillRule: options.fillRule ?? 'evenodd',
-    bbox: lassoBBox,
-  };
-  const clipRegions: CompiledRegion[] = clipChain.map((c) => c.region);
-
-  const compiledNode = compileNodeRegion(node, worldMatrix);
-  if (!compiledNode) return false;
-
-  // 1D safe path for zero-area shapes (lines, arrows, open unfilled paths)
-  if (compiledNode.kind === 'polylines') {
-    return doesPolylinesIntersectLassoAndClips(compiledNode.lines, lassoRegion, clipRegions);
+  // 1D safe path for zero-area shapes (open unfilled paths with strokeWidth <= 0)
+  if (atom.kind === 'polylines') {
+    return doesPolylinesIntersectLassoAndClips(atom.lines, lassoRegion, clipRegions);
   }
 
-  // Fast AABB rejection against node & all clip regions
-  if (!bboxesOverlap(compiledNode.bbox, lassoBBox)) return false;
+  // Fast AABB rejection against atom & all clip regions
+  if (!bboxesOverlap(atom.bbox, lassoRegion.bbox)) return false;
   for (let i = 0; i < clipRegions.length; i += 1) {
-    if (!bboxesOverlap(compiledNode.bbox, clipRegions[i].bbox)) return false;
+    if (!bboxesOverlap(atom.bbox, clipRegions[i].bbox)) return false;
   }
 
-  const allRegions: CompiledRegion[] = [lassoRegion, compiledNode, ...clipRegions];
+  const allRegions: CompiledRegion[] = [lassoRegion, atom, ...clipRegions];
   const allContain = (p: Point2D): boolean => {
     for (let i = 0; i < allRegions.length; i += 1) {
       if (!pointInRegion(p, allRegions[i])) return false;
@@ -539,13 +447,13 @@ export function doesLassoIntersectVisibleNode(
   };
 
   // --- Clip-Safe Fast Witness (handles interior hits & boundary tangency) ---
-  if (compiledNode.kind === 'ellipse') {
-    if (allContain(compiledNode.center)) return true;
+  if (atom.kind === 'ellipse') {
+    if (allContain(atom.center)) return true;
   } else {
-    const cx = (compiledNode.bbox.minX + compiledNode.bbox.maxX) * 0.5;
-    const cy = (compiledNode.bbox.minY + compiledNode.bbox.maxY) * 0.5;
+    const cx = (atom.bbox.minX + atom.bbox.maxX) * 0.5;
+    const cy = (atom.bbox.minY + atom.bbox.maxY) * 0.5;
     if (allContain({ x: cx, y: cy })) return true;
-    for (const contour of compiledNode.contours) {
+    for (const contour of atom.contours) {
       for (const p of contour) {
         if (allContain(p)) return true;
       }
@@ -553,10 +461,10 @@ export function doesLassoIntersectVisibleNode(
   }
   for (const p of lassoPoints) {
     if (
-      p.x >= compiledNode.bbox.minX - BOUNDARY_EPS &&
-      p.x <= compiledNode.bbox.maxX + BOUNDARY_EPS &&
-      p.y >= compiledNode.bbox.minY - BOUNDARY_EPS &&
-      p.y <= compiledNode.bbox.maxY + BOUNDARY_EPS &&
+      p.x >= atom.bbox.minX - BOUNDARY_EPS &&
+      p.x <= atom.bbox.maxX + BOUNDARY_EPS &&
+      p.y >= atom.bbox.minY - BOUNDARY_EPS &&
+      p.y <= atom.bbox.maxY + BOUNDARY_EPS &&
       allContain(p)
     ) {
       return true;
@@ -673,5 +581,43 @@ export function doesLassoIntersectVisibleNode(
     }
   }
 
+  return false;
+}
+
+/**
+ * Exact, zoom-invariant Crossing intersection test between a Lasso polygon
+ * and the visible (clipped) ink atoms of a `DesignNode`:
+ *   ∃ A_i ∈ InkAtoms(N) : L ∩ A_i ∩ C_1 ∩ ... ∩ C_k ≠ ∅
+ */
+export function doesLassoIntersectVisibleNode(
+  lassoPoints: readonly Point2D[],
+  node: DesignNode,
+  nodeById: ReadonlyMap<string, DesignNode>,
+  clipCache: LassoClipCache,
+  options: LassoIntersectOptions = {},
+): boolean {
+  if (isCollinearPolygon(lassoPoints)) return false;
+
+  const lassoBBox = computePointsBBox(lassoPoints);
+  const clipChain = resolveNodeClipChain(node, nodeById, lassoBBox, clipCache);
+  if (clipChain === 'OUTSIDE') return false;
+
+  const worldMatrix = computeNodeWorldMatrix(node, nodeById);
+  if (!invertMatrixConditionAware(worldMatrix)) return false;
+
+  const lassoRegion: CompiledPolygonRegion = {
+    kind: 'polygon',
+    contours: [lassoPoints],
+    fillRule: options.fillRule ?? 'evenodd',
+    bbox: lassoBBox,
+  };
+  const clipRegions: CompiledRegion[] = clipChain.map((c) => c.region);
+
+  const atoms = compileNodeInkAtoms(node, worldMatrix);
+  for (let i = 0; i < atoms.length; i += 1) {
+    if (doesLassoIntersectInkAtom(lassoPoints, lassoRegion, atoms[i], clipRegions)) {
+      return true;
+    }
+  }
   return false;
 }

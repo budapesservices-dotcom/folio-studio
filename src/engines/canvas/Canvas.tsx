@@ -57,6 +57,7 @@ import { useCanvasMotionPathInteractions } from './useCanvasMotionPathInteractio
 import { useCanvasOverlayDerivatives } from './useCanvasOverlayDerivatives';
 import { getCanvasArtboardCaptionStyle } from './canvasCaptionMetrics';
 import { CanvasBottomHeightBar, ViewportFoldGuide } from './pageHeight';
+import { resolveCoalescedPointerEvents, shouldSkipShapeAwareHitTest } from './lasso';
 import './canvas.css';
 
 export type { CanvasContextMenuActions };
@@ -1034,6 +1035,7 @@ export function Canvas({
         ? { ...raw, anchorHit: directSelectAnchorHit }
         : raw;
     if (
+      !shouldSkipShapeAwareHitTest(toolId, toolSessionRef.current?.kind) &&
       effectiveRaw.resizeHandle === null &&
       !effectiveRaw.rotateHandle &&
       !effectiveRaw.smartHandleHit &&
@@ -1306,26 +1308,22 @@ export function Canvas({
     if (handleMotionPathPointerMove(event, svg)) return;
     if (handleRigPointerMove(event, svg, pointerId, resolveShapeAwareHitNodeId)) return;
 
-    const isFreehandActive = toolSessionRef.current?.kind === 'freehand';
+    const isCoalescedStreamActive =
+      toolSessionRef.current?.kind === 'freehand' ||
+      toolSessionRef.current?.kind === 'lasso-selection';
     if (toolSessionRef.current) {
       event.preventDefault();
     }
 
-    if (isFreehandActive) {
+    if (isCoalescedStreamActive) {
       const baseInput = createPointerInput(event);
-      const coalesced =
-        typeof (event as unknown as PointerEvent).getCoalescedEvents === 'function'
-          ? (event as unknown as PointerEvent).getCoalescedEvents()
-          : [];
-      const samples: CanvasToolPointerInput[] =
-        coalesced && coalesced.length > 1
-          ? coalesced.map((ce) => ({
-              ...baseInput,
-              point: toCanvasPoint(svg, ce.clientX, ce.clientY),
-              clientX: ce.clientX,
-              clientY: ce.clientY,
-            }))
-          : [baseInput];
+      const coalesced = resolveCoalescedPointerEvents(event as unknown as PointerEvent);
+      const samples: CanvasToolPointerInput[] = coalesced.map((ce) => ({
+        ...baseInput,
+        point: toCanvasPoint(svg, ce.clientX, ce.clientY),
+        clientX: ce.clientX,
+        clientY: ce.clientY,
+      }));
 
       if (typeof requestAnimationFrame !== 'function') {
         for (const sample of samples) {

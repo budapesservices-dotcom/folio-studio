@@ -1,5 +1,13 @@
 import { getCanvasClickSelectionIds } from '../../../core/document/layers';
-import { createLassoClipCache, doesLassoIntersectVisibleNode, isCollinearPolygon } from '../lasso';
+import {
+  createBoundedWindowLassoDecimator,
+  createLassoBuffer,
+  createLassoClipCache,
+  doesLassoIntersectVisibleNode,
+  extractLassoPoints,
+  extractLassoPreviewPoints,
+  isCollinearPolygon,
+} from '../lasso';
 import { getCanvasUnitsPerPixel } from './geometry';
 import type { CanvasToolContext, CanvasToolHandler, LassoSelectionSession } from './types';
 
@@ -38,11 +46,20 @@ export const lassoSelectionTool: CanvasToolHandler = {
   icon: 'lasso',
   onPointerDown(event, context) {
     if (event.button !== 0) return {};
+    const buffer = createLassoBuffer();
+    const decimator = createBoundedWindowLassoDecimator(
+      buffer,
+      event.point.x,
+      event.point.y,
+      getCanvasUnitsPerPixel(context),
+    );
     return {
       session: {
         kind: 'lasso-selection',
         pointerId: event.pointerId,
         points: [event.point],
+        buffer,
+        decimator,
         additive: event.shiftKey,
         subtractive: event.ctrlKey || event.metaKey,
         initialIds: context.selectedNodeIds,
@@ -57,6 +74,23 @@ export const lassoSelectionTool: CanvasToolHandler = {
     const additive = event.shiftKey;
     const subtractive = event.ctrlKey || event.metaKey;
     const modifiersChanged = additive !== session.additive || subtractive !== session.subtractive;
+
+    if (session.decimator && session.buffer) {
+      const status = session.decimator.push(event.point.x, event.point.y);
+      if (status === 'rejected' && !modifiersChanged) {
+        return { session, preventDefault: true };
+      }
+      return {
+        session: {
+          ...session,
+          additive,
+          subtractive,
+        },
+        preventDefault: true,
+      };
+    }
+
+    // Fallback for synthetic test sessions constructed without a decimator
     const last = session.points[session.points.length - 1];
     const minSample = Math.max(0.4, 1.5 * getCanvasUnitsPerPixel(context));
     if (Math.hypot(event.point.x - last.x, event.point.y - last.y) < minSample) {
@@ -77,7 +111,13 @@ export const lassoSelectionTool: CanvasToolHandler = {
       additive: event.shiftKey,
       subtractive: event.ctrlKey || event.metaKey,
     };
-    const points = [...finalSession.points, event.point];
+    let points: Array<{ x: number; y: number }>;
+    if (finalSession.decimator && finalSession.buffer) {
+      finalSession.decimator.finish(event.point.x, event.point.y);
+      points = extractLassoPoints(finalSession.buffer);
+    } else {
+      points = [...finalSession.points, event.point];
+    }
     if (isCollinearPolygon(points)) {
       const hasModifier = finalSession.additive || finalSession.subtractive;
       return {
@@ -109,7 +149,15 @@ export const lassoSelectionTool: CanvasToolHandler = {
   },
   renderOverlay(context) {
     const session = context.session;
-    return session?.kind === 'lasso-selection' ? { kind: 'lasso', points: session.points } : null;
+    if (session?.kind !== 'lasso-selection') return null;
+    return {
+      kind: 'lasso',
+      points: session.decimator
+        ? extractLassoPreviewPoints(session.decimator)
+        : session.buffer
+          ? extractLassoPoints(session.buffer)
+          : session.points,
+    };
   },
   cursorStyle: () => 'crosshair',
 };
