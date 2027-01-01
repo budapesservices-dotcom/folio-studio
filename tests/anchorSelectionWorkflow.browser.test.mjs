@@ -310,6 +310,10 @@ describe('Real Chromium vector-anchor workflow', () => {
           chromiumBin: chromium,
           profilePrefix: 'folio-anchor-workflow-chromium-',
           matchUrlPrefix: vite.url,
+          waitForComplete: true,
+          initialViewport: { width: 1680, height: 1080 },
+          waitForStableClick: true,
+          commandTimeoutMs: 30000,
         });
         await browser.send('Emulation.setDeviceMetricsOverride', {
           width: 1680, height: 1080, deviceScaleFactor: 1, mobile: false,
