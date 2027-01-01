@@ -157,6 +157,10 @@ export interface AnchorEditSession {
   lastPoint?: { x: number; y: number };
   lastModifiers?: GestureModifierSnapshot;
   previewNode?: PathNode;
+  selectedAnchors?: import('../../../core/document/types').AnchorRef[];
+  multiNodes?: PathNode[];
+  previewNodes?: PathNode[];
+  collapseToSingleOnClick?: boolean;
   symmetricConvert?: boolean;
   altPendingToggle?: boolean;
   passedDeadzone?: boolean;

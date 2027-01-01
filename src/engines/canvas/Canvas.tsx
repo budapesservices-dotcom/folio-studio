@@ -1125,8 +1125,9 @@ export function Canvas({
       const nextAnchors = transition.selectedAnchors ?? [];
       setLegacyActiveAnchor(null);
       setSelectedAnchors(nextAnchors);
+    } else if ('activeAnchor' in transition) {
+      setActiveAnchor(transition.activeAnchor ?? null);
     }
-    if ('activeAnchor' in transition) setActiveAnchor(transition.activeAnchor ?? null);
     if (transition.guides) {
       const nextGuides = transition.guides;
       setGuides((prev) => (areSnapGuidesEqual(prev, nextGuides) ? prev : nextGuides));
