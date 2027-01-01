@@ -56,3 +56,9 @@ export {
   computeLassoQueryPad,
   queryLassoCandidateNodes,
 } from './spatialQuery';
+export {
+  selectAnchorsInLasso,
+  selectAnchorsInWorldRect,
+  type AnchorSelectionMergeOptions,
+} from './anchorSelection';
+

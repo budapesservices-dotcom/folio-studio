@@ -97,6 +97,27 @@ function withSessionModifiers(
   };
 }
 
+function isSameAnchorRef(a: AnchorRef, b: AnchorRef): boolean {
+  return a.nodeId === b.nodeId && a.contourId === b.contourId && a.pointId === b.pointId;
+}
+
+function resolveAnchorSelectionNodes(
+  anchors: readonly AnchorRef[],
+  fallbackNodeId: string,
+  canvasNodes?: readonly DesignNode[],
+): string[] {
+  if (anchors.length === 0) return [fallbackNodeId];
+  const idSet = new Set<string>();
+  for (const anchor of anchors) {
+    idSet.add(anchor.nodeId);
+  }
+  if (canvasNodes && canvasNodes.length > 0) {
+    const ordered = canvasNodes.filter((n) => idSet.has(n.id)).map((n) => n.id);
+    if (ordered.length > 0) return ordered;
+  }
+  return Array.from(idSet);
+}
+
 function computeAngleDeg(center: { x: number; y: number }, point: { x: number; y: number }): number {
   return (Math.atan2(point.y - center.y, point.x - center.x) * 180) / Math.PI;
 }
@@ -1043,6 +1064,89 @@ function createSelectTool(id: CanvasToolId, exactLayer: boolean, uniformScale = 
               };
             }
             const altPendingToggle = event.anchorHit.part === 'anchor' && Boolean(event.altKey);
+            const existingAnchors = context.selectedAnchors ?? [];
+            const alreadySelected = existingAnchors.some((ref) => isSameAnchorRef(ref, anchorRef));
+
+            if (event.anchorHit.part === 'anchor' && event.shiftKey) {
+              if (alreadySelected) {
+                const nextAnchors = existingAnchors.filter((ref) => !isSameAnchorRef(ref, anchorRef));
+                return {
+                  selection: resolveAnchorSelectionNodes(nextAnchors, pathNode.id, context.canvasNodes),
+                  selectedAnchors: nextAnchors,
+                  activeAnchor: deriveActiveAnchorFromSelection(nextAnchors, context.canvasNodes),
+                  preventDefault: true,
+                };
+              }
+              const nextAnchors: AnchorRef[] = [...existingAnchors, anchorRef];
+              const nodeIds = resolveAnchorSelectionNodes(nextAnchors, pathNode.id, context.canvasNodes);
+              const multiNodeIdSet = new Set(nodeIds);
+              const nodeById =
+                context.staticNodeById ?? new Map(context.canvasNodes.map((n) => [n.id, n]));
+              const multiNodes = context.selectableNodes.filter(
+                (n): n is PathNode =>
+                  n.type === 'path' &&
+                  multiNodeIdSet.has(n.id) &&
+                  !isNodeEffectivelyLocked(n, nodeById, context.layerStates),
+              );
+              return {
+                selection: nodeIds,
+                selectedAnchors: nextAnchors,
+                activeAnchor,
+                session: {
+                  kind: 'anchor-edit',
+                  pointerId: event.pointerId,
+                  node: pathNode,
+                  pointIndex: resolved.pointIndex,
+                  anchorRef,
+                  part: event.anchorHit.part,
+                  start: event.point,
+                  selectedAnchors: nextAnchors,
+                  ...(multiNodes.length > 0 ? { multiNodes } : {}),
+                  ...(altPendingToggle
+                    ? { altPendingToggle: true, passedDeadzone: false, zoomAtStart: context.zoom }
+                    : {}),
+                },
+                capturePointer: true,
+                preventDefault: true,
+              };
+            }
+
+            if (event.anchorHit.part === 'anchor' && !event.shiftKey && alreadySelected && existingAnchors.length > 1) {
+              const nextAnchors: AnchorRef[] = [...existingAnchors];
+              const nodeIds = resolveAnchorSelectionNodes(nextAnchors, pathNode.id, context.canvasNodes);
+              const multiNodeIdSet = new Set(nodeIds);
+              const nodeById =
+                context.staticNodeById ?? new Map(context.canvasNodes.map((n) => [n.id, n]));
+              const multiNodes = context.selectableNodes.filter(
+                (n): n is PathNode =>
+                  n.type === 'path' &&
+                  multiNodeIdSet.has(n.id) &&
+                  !isNodeEffectivelyLocked(n, nodeById, context.layerStates),
+              );
+              return {
+                selection: nodeIds,
+                selectedAnchors: nextAnchors,
+                activeAnchor,
+                session: {
+                  kind: 'anchor-edit',
+                  pointerId: event.pointerId,
+                  node: pathNode,
+                  pointIndex: resolved.pointIndex,
+                  anchorRef,
+                  part: event.anchorHit.part,
+                  start: event.point,
+                  selectedAnchors: nextAnchors,
+                  ...(multiNodes.length > 0 ? { multiNodes } : {}),
+                  collapseToSingleOnClick: true,
+                  ...(altPendingToggle
+                    ? { altPendingToggle: true, passedDeadzone: false, zoomAtStart: context.zoom }
+                    : {}),
+                },
+                capturePointer: true,
+                preventDefault: true,
+              };
+            }
+
             return {
               selection: [pathNode.id],
               selectedAnchors: [anchorRef],
@@ -1500,6 +1604,83 @@ function createSelectTool(id: CanvasToolId, exactLayer: boolean, uniformScale = 
       }
 
       if (session.kind === 'anchor-edit') {
+        if (
+          session.part === 'anchor' &&
+          session.selectedAnchors &&
+          session.selectedAnchors.length > 1 &&
+          session.multiNodes &&
+          session.multiNodes.length > 0 &&
+          !session.altPendingToggle
+        ) {
+          const dx = event.point.x - session.start.x;
+          const dy = event.point.y - session.start.y;
+          const previewNodes: PathNode[] = [];
+          let primaryPreview: PathNode | undefined;
+          for (const origNode of session.multiNodes) {
+            const invMatrix = getNodeWorldToGeometryLocalMatrix(origNode, context);
+            if (!invMatrix) {
+              previewNodes.push(origNode);
+              if (origNode.id === session.node.id) primaryPreview = origNode;
+              continue;
+            }
+            const ldx = invMatrix[0] * dx + invMatrix[2] * dy;
+            const ldy = invMatrix[1] * dx + invMatrix[3] * dy;
+            const byContour = new Map<string, Set<string>>();
+            for (const ref of session.selectedAnchors) {
+              if (ref.nodeId !== origNode.id) continue;
+              let set = byContour.get(ref.contourId);
+              if (!set) {
+                set = new Set<string>();
+                byContour.set(ref.contourId, set);
+              }
+              set.add(ref.pointId);
+            }
+            let currentNode: PathNode = origNode;
+            for (const [contourId, pointIds] of byContour) {
+              const mapped = mapPathContour(currentNode, contourId, (contour) =>
+                contour.points.map((pt) => {
+                  if (!pointIds.has(pt.id)) return pt;
+                  return {
+                    ...pt,
+                    x: Math.round((pt.x + ldx) * 100) / 100,
+                    y: Math.round((pt.y + ldy) * 100) / 100,
+                    ...(pt.handleIn
+                      ? {
+                          handleIn: {
+                            x: Math.round((pt.handleIn.x + ldx) * 100) / 100,
+                            y: Math.round((pt.handleIn.y + ldy) * 100) / 100,
+                          },
+                        }
+                      : {}),
+                    ...(pt.handleOut
+                      ? {
+                          handleOut: {
+                            x: Math.round((pt.handleOut.x + ldx) * 100) / 100,
+                            y: Math.round((pt.handleOut.y + ldy) * 100) / 100,
+                          },
+                        }
+                      : {}),
+                  };
+                }),
+              );
+              if (mapped) currentNode = mapped;
+            }
+            const normalized = normalizePathNode({ ...currentNode, shapeMeta: undefined });
+            previewNodes.push(normalized);
+            if (origNode.id === session.node.id) primaryPreview = normalized;
+          }
+          return {
+            session: {
+              ...session,
+              passedDeadzone: true,
+              previewNode: primaryPreview ?? previewNodes[0],
+              previewNodes,
+            },
+            previewNodes,
+            preventDefault: true,
+          };
+        }
+
         const inverseWorldMatrix = getNodeWorldToGeometryLocalMatrix(session.node, context);
         if (!inverseWorldMatrix) return { preventDefault: true };
         let passedDeadzone = session.passedDeadzone ?? true;
@@ -2159,6 +2340,7 @@ function createSelectTool(id: CanvasToolId, exactLayer: boolean, uniformScale = 
         const shouldEvaluateFinalUp =
           movedSinceLastMove &&
           (Boolean(rawSession.previewNode) ||
+            Boolean(rawSession.previewNodes && rawSession.previewNodes.length > 0) ||
             Boolean(rawSession.altPendingToggle) ||
             Math.hypot(event.point.x - rawSession.start.x, event.point.y - rawSession.start.y) >=
               clickDragThreshold);
@@ -2181,7 +2363,43 @@ function createSelectTool(id: CanvasToolId, exactLayer: boolean, uniformScale = 
             preventDefault: true,
           };
         }
+        if (session.previewNodes && session.multiNodes && session.previewNodes.length > 0) {
+          const changedNodes: PathNode[] = [];
+          for (let i = 0; i < session.previewNodes.length; i += 1) {
+            const orig = session.multiNodes[i];
+            const next = session.previewNodes[i];
+            if (orig && next && nodesGeometryChanged([orig], [next])) {
+              changedNodes.push(next);
+            }
+          }
+          if (changedNodes.length > 0) {
+            return {
+              commitNodes: changedNodes,
+              session: null,
+              previewNodes: null,
+              guides: [],
+              preventDefault: true,
+            };
+          }
+        }
         const changed = session.previewNode && nodesGeometryChanged([session.node], [session.previewNode]);
+        if (!changed && session.collapseToSingleOnClick && session.anchorRef) {
+          const singleRef = session.anchorRef;
+          return {
+            selection: [session.node.id],
+            selectedAnchors: [singleRef],
+            activeAnchor: {
+              nodeId: session.node.id,
+              contourId: singleRef.contourId,
+              pointId: singleRef.pointId,
+              pointIndex: session.pointIndex,
+            },
+            session: null,
+            previewNodes: null,
+            guides: [],
+            preventDefault: true,
+          };
+        }
         return {
           ...(changed && session.previewNode ? { commitNodes: [session.previewNode] } : {}),
           session: null,
@@ -2377,7 +2595,75 @@ function createSelectTool(id: CanvasToolId, exactLayer: boolean, uniformScale = 
             : {};
         return { session: null, previewNodes: null, previewCreateNodes: null, guides: [], ...restorePivot, preventDefault: true };
       }
-      // Direct Selection (A): Delete / Backspace deletes active anchor point cleanly!
+      // Direct Selection (A): Delete / Backspace deletes selected anchor point(s) cleanly!
+      if (
+        exactLayer &&
+        !context.session &&
+        (event.key === 'Backspace' || event.key === 'Delete') &&
+        context.selectedAnchors &&
+        context.selectedAnchors.length > 1
+      ) {
+        const nodeById =
+          context.staticNodeById ?? new Map(context.canvasNodes.map((n) => [n.id, n]));
+        const layerStates = context.layerStates;
+        const selectablePathById = new Map<string, PathNode>();
+        for (const node of context.selectableNodes) {
+          if (node.type === 'path' && !isNodeEffectivelyLocked(node, nodeById, layerStates)) {
+            selectablePathById.set(node.id, node);
+          }
+        }
+        const anchorsByNodeId = new Map<string, AnchorRef[]>();
+        for (const ref of context.selectedAnchors) {
+          let list = anchorsByNodeId.get(ref.nodeId);
+          if (!list) {
+            list = [];
+            anchorsByNodeId.set(ref.nodeId, list);
+          }
+          list.push(ref);
+        }
+        const committedNodes: PathNode[] = [];
+        const remainingAnchors: AnchorRef[] = [];
+        let deletedCount = 0;
+        for (const [nodeId, refs] of anchorsByNodeId) {
+          const orig = selectablePathById.get(nodeId);
+          if (!orig) {
+            remainingAnchors.push(...refs);
+            continue;
+          }
+          let current: PathNode = orig;
+          let nodeMutated = false;
+          for (const ref of refs) {
+            const next = deleteAnchorByRef(current, {
+              contourId: ref.contourId,
+              pointId: ref.pointId,
+            });
+            if (next) {
+              current = next;
+              nodeMutated = true;
+              deletedCount += 1;
+            } else {
+              remainingAnchors.push(ref);
+            }
+          }
+          if (nodeMutated) {
+            committedNodes.push(current);
+          }
+        }
+        if (committedNodes.length > 0) {
+          const updatedNodesById = new Map(context.canvasNodes.map((n) => [n.id, n]));
+          for (const c of committedNodes) updatedNodesById.set(c.id, c);
+          const nextNodes = Array.from(updatedNodesById.values());
+          return {
+            commitNodes: committedNodes,
+            selectedAnchors: remainingAnchors,
+            activeAnchor: deriveActiveAnchorFromSelection(remainingAnchors, nextNodes),
+            notice: `Deleted ${deletedCount} anchor point${deletedCount === 1 ? '' : 's'}.`,
+            preventDefault: true,
+          };
+        }
+        return { notice: 'Cannot delete anchor: minimum contour points reached.', preventDefault: true };
+      }
+
       const effectiveActiveAnchor =
         deriveActiveAnchorFromSelection(context.selectedAnchors, context.selectableNodes) ??
         context.activeAnchor ??
