@@ -1,0 +1,28 @@
+export {
+  bboxesOverlap,
+  compileEllipseRegion,
+  computeBBoxSpan,
+  computeContoursBBox,
+  computePointsBBox,
+  createLassoClipCache,
+  flattenPathContoursWorld,
+  flattenRoundedRectWorld,
+  invertMatrixConditionAware,
+  resolveNodeClipChain,
+  type BBox2D,
+  type CompiledAncestorClip,
+  type CompiledEllipseRegion,
+  type CompiledPolygonRegion,
+  type CompiledRegion,
+  type CornerRadiiLike,
+  type FillRule,
+  type LassoClipCache,
+  type Point2D,
+} from './clipChain';
+export {
+  computePolygonArea2,
+  doesLassoIntersectVisibleNode,
+  isCollinearPolygon,
+  pointInRegion,
+  type LassoIntersectOptions,
+} from './scanKernel';
