@@ -81,11 +81,20 @@ export interface CanvasToolKeyInput {
   altKey: boolean;
 }
 
+export interface GestureModifierSnapshot {
+  shiftKey: boolean;
+  altKey: boolean;
+  ctrlKey: boolean;
+  metaKey: boolean;
+}
+
 export interface SelectTransformSession {
   kind: 'select-transform';
   pointerId: number;
   mode: 'move' | 'resize' | 'rotate';
   start: { x: number; y: number };
+  lastPoint?: { x: number; y: number };
+  lastModifiers?: GestureModifierSnapshot;
   nodes: DesignNode[];
   bounds: Bounds;
   ids: string[];
@@ -124,6 +133,8 @@ export interface SmartHandleSession {
   pointerId: number;
   handle: SmartHandleHit;
   start: { x: number; y: number };
+  lastPoint?: { x: number; y: number };
+  lastModifiers?: GestureModifierSnapshot;
   node?: DesignNode;
   previewNode?: DesignNode;
   previewNodes?: DesignNode[];
@@ -143,6 +154,8 @@ export interface AnchorEditSession {
   anchorRef?: import('../../../core/document/types').AnchorRef;
   part: 'anchor' | 'handle-in' | 'handle-out';
   start: { x: number; y: number };
+  lastPoint?: { x: number; y: number };
+  lastModifiers?: GestureModifierSnapshot;
   previewNode?: PathNode;
   symmetricConvert?: boolean;
   altPendingToggle?: boolean;

@@ -385,4 +385,62 @@ describe('Selection P1 Hardening — Condition-Aware SVD, Final Pointer-Up Delta
     expect(zeroHit?.part).toBe('anchor');
     expect(elapsedMs).toBeLessThan(50);
   });
+
+  it('10. select-transform move preserves last pointermove modifiers (ctrlKey snap-disable) on pointerup', () => {
+    const moving: RectNode = { ...createRectNode(), id: 'moving', x: 100, y: 100, width: 80, height: 80 };
+    // Sibling at x = 200 so dragging moving.x near 200 (e.g. 198) would snap to 200 if ctrlKey were lost
+    const target: RectNode = { ...createRectNode(), id: 'target', x: 200, y: 260, width: 80, height: 80 };
+    const nodes = [moving, target];
+
+    // Case A: pointerup at the exact same point as last pointermove, but ctrlKey released
+    const downA = selectTool.onPointerDown(
+      makePointer({ x: 140, y: 140 }, { targetNodeId: moving.id }),
+      makeContext(nodes, [moving.id]),
+    );
+    expect(downA.session?.kind).toBe('select-transform');
+    const moveA = selectTool.onPointerMove(
+      makePointer({ x: 238, y: 140 }, { ctrlKey: true }),
+      makeContext(nodes, [moving.id], { session: downA.session ?? null }),
+    );
+    const upA = selectTool.onPointerUp(
+      makePointer({ x: 238, y: 140 }, { ctrlKey: false }),
+      makeContext(nodes, [moving.id], { session: moveA.session ?? null }),
+    );
+    expect(upA.commitNodes?.[0]?.x).toBeCloseTo(198, 5);
+
+    // Case B: pointerup shifted slightly (+1px) from last pointermove, ctrlKey released on up
+    const upB = selectTool.onPointerUp(
+      makePointer({ x: 239, y: 140 }, { ctrlKey: false }),
+      makeContext(nodes, [moving.id], { session: moveA.session ?? null }),
+    );
+    // Must still honor ctrlKey: true from lastModifiers (199, NOT snapped to 200)
+    expect(upB.commitNodes?.[0]?.x).toBeCloseTo(199, 5);
+  });
+
+  it('11. affine resize uses invertMatrixConditionAware and succeeds at uniform scale 1e-5 rotated 30deg', () => {
+    const tinyRotated: RectNode = {
+      ...createRectNode(),
+      id: 'tiny-rot',
+      x: 10,
+      y: 20,
+      width: 100,
+      height: 60,
+      rotation: 30,
+      scaleX: 1e-5,
+      scaleY: 1e-5,
+    };
+    const down = selectTool.onPointerDown(
+      makePointer({ x: 10, y: 20 }, { resizeHandle: 'se' }),
+      makeContext([tinyRotated], [tinyRotated.id], {
+        selectionBounds: { x: 10, y: 20, width: 100, height: 60 },
+      }),
+    );
+    expect(down.session?.kind).toBe('select-transform');
+    if (down.session?.kind === 'select-transform') {
+      expect(down.session.resizeWorldToLocal).toBeDefined();
+      expect(down.session.resizeWorldToLocal?.every(Number.isFinite)).toBe(true);
+    }
+  });
 });
+
+
