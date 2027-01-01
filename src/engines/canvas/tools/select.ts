@@ -12,6 +12,7 @@ import {
   computeNodeWorldMatrix,
   isIdentityMatrix,
   invertMatrix,
+  invertMatrixConditionAware,
   resolveNodePivot,
   resolveOriginPointInBox,
   worldDeltaToParentLocal,
@@ -180,8 +181,6 @@ function computeStarInnerRatioFromLocal(
   return Math.max(0.15, Math.min(0.9, Math.round(ratio * 100) / 100));
 }
 
-const MIN_INVERTIBLE_DET = 1e-10;
-
 export function deriveActiveAnchorFromSelection(
   selectedAnchors: readonly AnchorRef[] | undefined,
   nodes: readonly DesignNode[],
@@ -213,15 +212,7 @@ export function getNodeWorldToGeometryLocalMatrix(
   const nodeById =
     context.staticNodeById ?? new Map(context.canvasNodes.map((candidate) => [candidate.id, candidate]));
   const world = computeNodeWorldMatrix(node, nodeById);
-  const det = world[0] * world[3] - world[1] * world[2];
-  if (!Number.isFinite(det) || Math.abs(det) < MIN_INVERTIBLE_DET) {
-    return null;
-  }
-  const inv = invertMatrix(world);
-  if (!inv || inv.some((v) => !Number.isFinite(v))) {
-    return null;
-  }
-  return inv;
+  return invertMatrixConditionAware(world);
 }
 
 function worldPointToNodeGeometryLocal(
@@ -2057,16 +2048,23 @@ function createSelectTool(id: CanvasToolId, exactLayer: boolean, uniformScale = 
     },
 
     onPointerUp(event, context): CanvasToolTransition {
-      const session = context.session;
-      if (!session || session.pointerId !== event.pointerId) return {};
-      if (session.kind === 'smart-handle') {
-        if (session.handle.kind === 'pivot') {
+      const rawSession = context.session;
+      if (!rawSession || rawSession.pointerId !== event.pointerId) return {};
+      if (rawSession.kind === 'smart-handle') {
+        if (rawSession.handle.kind === 'pivot') {
           return {
             session: null,
             notice: 'Updated custom rotation pivot (double-click pivot to reset).',
             preventDefault: true,
           };
         }
+        const clickDragThreshold = Math.max(0.5, Math.min(4, 1.5 * getCanvasUnitsPerPixel(context)));
+        const shouldEvaluateFinalUp =
+          Boolean(rawSession.previewNode) ||
+          Math.hypot(event.point.x - rawSession.start.x, event.point.y - rawSession.start.y) >=
+            clickDragThreshold;
+        const moveRes = shouldEvaluateFinalUp ? this.onPointerMove(event, context) : {};
+        const session = moveRes.session?.kind === 'smart-handle' ? moveRes.session : rawSession;
         if (
           (session.handle.kind === 'autolayout-padding' || session.handle.kind === 'autolayout-gap') &&
           session.node &&
@@ -2090,7 +2088,15 @@ function createSelectTool(id: CanvasToolId, exactLayer: boolean, uniformScale = 
           preventDefault: true,
         };
       }
-      if (session.kind === 'anchor-edit') {
+      if (rawSession.kind === 'anchor-edit') {
+        const clickDragThreshold = Math.max(0.5, Math.min(4, 1.5 * getCanvasUnitsPerPixel(context)));
+        const shouldEvaluateFinalUp =
+          Boolean(rawSession.previewNode) ||
+          Boolean(rawSession.altPendingToggle) ||
+          Math.hypot(event.point.x - rawSession.start.x, event.point.y - rawSession.start.y) >=
+            clickDragThreshold;
+        const moveRes = shouldEvaluateFinalUp ? this.onPointerMove(event, context) : {};
+        const session = moveRes.session?.kind === 'anchor-edit' ? moveRes.session : rawSession;
         if (session.altPendingToggle && !session.passedDeadzone) {
           const ref = session.anchorRef;
           const toggled =
@@ -2115,7 +2121,8 @@ function createSelectTool(id: CanvasToolId, exactLayer: boolean, uniformScale = 
           preventDefault: true,
         };
       }
-      if (session.kind === 'marquee-selection') {
+      if (rawSession.kind === 'marquee-selection') {
+        const session = rawSession;
         const box = rectangleBounds(session.start, event.point);
         const unitsPerPx = getCanvasUnitsPerPixel(context);
         const clickThreshold = Math.max(0.5, Math.min(4, 1.5 * unitsPerPx));
@@ -2164,7 +2171,19 @@ function createSelectTool(id: CanvasToolId, exactLayer: boolean, uniformScale = 
         }
         return { selection, session: null, previewNodes: null, previewCreateNodes: null, guides: [], preventDefault: true };
       }
-      if (session.kind === 'select-transform') {
+      if (rawSession.kind === 'select-transform') {
+        const unitsPerPx = getCanvasUnitsPerPixel(context);
+        const clickDragThreshold = Math.max(0.5, Math.min(4, 1.5 * unitsPerPx));
+        const pointerDistFromStart = Math.hypot(
+          event.point.x - rawSession.start.x,
+          event.point.y - rawSession.start.y,
+        );
+        const shouldEvaluateFinalUp =
+          Boolean(rawSession.previewNodes) ||
+          rawSession.mode !== 'move' ||
+          pointerDistFromStart >= clickDragThreshold;
+        const moveRes = shouldEvaluateFinalUp ? this.onPointerMove(event, context) : {};
+        const session = moveRes.session?.kind === 'select-transform' ? moveRes.session : rawSession;
         if (session.cloneMode && session.previewNodes && session.previewNodes.length > 0) {
           const moved = session.nodes.some((orig, idx) => {
             const clone = session.previewNodes?.[idx];

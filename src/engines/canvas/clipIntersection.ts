@@ -4,7 +4,7 @@ import { getPathContours, isPointInCompoundPathFill, sampleSubpathToPolygon } fr
 import {
   applyMatrixToPoint,
   computeNodeWorldMatrix,
-  invertMatrix,
+  invertMatrixConditionAware,
   transformBoxToWorldCorners,
   type Matrix2D,
 } from '../../core/transform';
@@ -17,14 +17,8 @@ export interface WorldRect2D {
   readonly height: number;
 }
 
-const MIN_DET = 1e-10;
-
 function safeInvertMatrix(m: Matrix2D): Matrix2D | null {
-  const det = m[0] * m[3] - m[1] * m[2];
-  if (!Number.isFinite(det) || Math.abs(det) < MIN_DET) return null;
-  const inv = invertMatrix(m);
-  if (!inv || inv.some((v) => !Number.isFinite(v))) return null;
-  return inv;
+  return invertMatrixConditionAware(m);
 }
 
 /**
@@ -361,8 +355,7 @@ export function doesMarqueeIntersectClippedNode(
   if (poly.length < 3) return false;
 
   const candidateWorldM = computeNodeWorldMatrix(candidateNode, nodeById);
-  const det = candidateWorldM[0] * candidateWorldM[3] - candidateWorldM[1] * candidateWorldM[2];
-  if (!Number.isFinite(det) || Math.abs(det) < MIN_DET) return false;
+  if (!invertMatrixConditionAware(candidateWorldM)) return false;
 
   const candidateQuad = [...transformBoxToWorldCorners(
     { x: candidateNode.x, y: candidateNode.y, width: candidateNode.width, height: candidateNode.height },

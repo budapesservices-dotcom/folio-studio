@@ -12,7 +12,7 @@ import {
 } from '../../core/tools/operationContract';
 import { buildCanvasPointerInput, computeEditorPasteboardInsets, toCanvasPoint } from './canvasHelpers';
 import { hitTestStack } from './hitTest';
-import { hitTestVectorHandles } from './vectorHandleHitTest';
+import { hitTestVectorHandles, shouldHitTestVectorHandles } from './vectorHandleHitTest';
 import { CanvasInteractiveOverlays, type HoveredAutoLayoutHandle } from './CanvasOverlays';
 import { CanvasSceneLayer } from './CanvasSceneLayer';
 import { getCanvasAnimationFrameScopeKey, subscribeCanvasAnimationFrame } from './animationFrameBridge';
@@ -1026,10 +1026,16 @@ export function Canvas({
     if (toolSessionRef.current?.kind === 'freehand') {
       return raw;
     }
-    const directSelectAnchorHit =
-      toolId === 'direct-selection' && selectedPathNodes.length > 0 && raw.resizeHandle === null && !raw.rotateHandle && !raw.smartHandleHit
-        ? hitTestVectorHandles(raw.point, selectedPathNodes, { zoom, nodeById })
-        : null;
+    const hasOtherHandleHit =
+      raw.resizeHandle !== null || Boolean(raw.rotateHandle) || Boolean(raw.smartHandleHit);
+    const directSelectAnchorHit = shouldHitTestVectorHandles(
+      toolId,
+      toolSessionRef.current?.kind,
+      selectedPathNodes.length,
+      hasOtherHandleHit,
+    )
+      ? hitTestVectorHandles(raw.point, selectedPathNodes, { zoom, nodeById })
+      : null;
     const effectiveRaw =
       toolId === 'direct-selection' && selectedPathNodes.length > 0
         ? { ...raw, anchorHit: directSelectAnchorHit }
