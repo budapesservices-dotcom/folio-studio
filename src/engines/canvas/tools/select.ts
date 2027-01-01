@@ -246,7 +246,10 @@ export function reconcileSelectedAnchorsForSelection(
     return [];
   }
 
-  const pathById = new Map(selectedPathNodes.map((node) => [node.id, node]));
+  const pathById = new Map<string, PathNode>();
+  for (const node of selectedPathNodes) {
+    pathById.set(node.id, node);
+  }
   const seen = new Set<string>();
   const result: AnchorRef[] = [];
   for (const ref of selectedAnchors) {
