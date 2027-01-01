@@ -11,7 +11,6 @@ import {
   computeAncestorChainMatrix,
   computeNodeWorldMatrix,
   isIdentityMatrix,
-  invertMatrix,
   invertMatrixConditionAware,
   resolveNodePivot,
   resolveOriginPointInBox,
@@ -63,9 +62,40 @@ import {
   isFlowChildInsideAutoLayout,
   resolveFlowChildVisualDragRoots,
 } from './freeformVisualDrag';
-import type { CanvasToolContext, CanvasToolHandler, CanvasToolId, CanvasToolTransition, SelectTransformSession } from './types';
+import type {
+  CanvasToolContext,
+  CanvasToolHandler,
+  CanvasToolId,
+  CanvasToolPointerInput,
+  CanvasToolTransition,
+  GestureModifierSnapshot,
+  SelectTransformSession,
+} from './types';
 import { getCanvasUnitsPerPixel, rectangleBounds } from './geometry';
 import { computeAutoLayoutNodes } from '../../layout/autoLayout';
+
+function captureModifiers(event: CanvasToolPointerInput): GestureModifierSnapshot {
+  return {
+    shiftKey: event.shiftKey,
+    altKey: event.altKey,
+    ctrlKey: event.ctrlKey,
+    metaKey: event.metaKey,
+  };
+}
+
+function withSessionModifiers(
+  event: CanvasToolPointerInput,
+  saved?: GestureModifierSnapshot,
+): CanvasToolPointerInput {
+  if (!saved) return event;
+  return {
+    ...event,
+    shiftKey: saved.shiftKey,
+    altKey: saved.altKey,
+    ctrlKey: saved.ctrlKey,
+    metaKey: saved.metaKey,
+  };
+}
 
 function computeAngleDeg(center: { x: number; y: number }, point: { x: number; y: number }): number {
   return (Math.atan2(point.y - center.y, point.x - center.x) * 180) / Math.PI;
@@ -216,7 +246,7 @@ export function getNodeWorldToGeometryLocalMatrix(
 }
 
 function worldPointToNodeGeometryLocal(
-  inverseWorldMatrix: NonNullable<ReturnType<typeof invertMatrix>>,
+  inverseWorldMatrix: Matrix2D,
   node: DesignNode,
   worldPoint: { x: number; y: number },
 ): { x: number; y: number } {
@@ -1101,7 +1131,16 @@ function createSelectTool(id: CanvasToolId, exactLayer: boolean, uniformScale = 
         const affineWorldMatrix = affineResizeRoot
           ? computeNodeWorldMatrix(affineResizeRoot, nodeById)
           : null;
-        const affineWorldToLocal = affineWorldMatrix ? invertMatrix(affineWorldMatrix) : null;
+        const affineWorldToLocal = affineWorldMatrix ? invertMatrixConditionAware(affineWorldMatrix) : null;
+        const affineLinearScale = affineWorldMatrix
+          ? Math.max(
+              Math.abs(affineWorldMatrix[0]),
+              Math.abs(affineWorldMatrix[1]),
+              Math.abs(affineWorldMatrix[2]),
+              Math.abs(affineWorldMatrix[3]),
+            )
+          : 0;
+        const affineAxisEps = affineLinearScale * 1e-5;
         const affineNeedsLocalResize = Boolean(
           affineWorldMatrix &&
           affineWorldToLocal &&
@@ -1109,10 +1148,10 @@ function createSelectTool(id: CanvasToolId, exactLayer: boolean, uniformScale = 
             // Rotation/shear needs local-axis resizing; negative diagonal bases
             // also need it because a local east/south handle may be on the
             // opposite world-AABB side after a mirror or 180° transform.
-            Math.abs(affineWorldMatrix[1]) > 1e-5 ||
-            Math.abs(affineWorldMatrix[2]) > 1e-5 ||
-            affineWorldMatrix[0] < -1e-5 ||
-            affineWorldMatrix[3] < -1e-5
+            Math.abs(affineWorldMatrix[1]) > affineAxisEps ||
+            Math.abs(affineWorldMatrix[2]) > affineAxisEps ||
+            affineWorldMatrix[0] < -affineAxisEps ||
+            affineWorldMatrix[3] < -affineAxisEps
           ),
         );
         const resizeLocalBounds = affineNeedsLocalResize && affineResizeRoot
@@ -1294,8 +1333,9 @@ function createSelectTool(id: CanvasToolId, exactLayer: boolean, uniformScale = 
     },
 
     onPointerMove(event, context): CanvasToolTransition {
-      const session = context.session;
-      if (!session || session.pointerId !== event.pointerId) return {};
+      const transition = ((): CanvasToolTransition => {
+        const session = context.session;
+        if (!session || session.pointerId !== event.pointerId) return {};
       if (session.kind === 'marquee-selection') {
         return { session: { ...session, current: event.point }, preventDefault: true };
       }
@@ -2045,6 +2085,23 @@ function createSelectTool(id: CanvasToolId, exactLayer: boolean, uniformScale = 
         guides: snapped.guides,
         preventDefault: true,
       };
+      })();
+      if (
+        transition.session &&
+        (transition.session.kind === 'smart-handle' ||
+          transition.session.kind === 'anchor-edit' ||
+          transition.session.kind === 'select-transform')
+      ) {
+        return {
+          ...transition,
+          session: {
+            ...transition.session,
+            lastPoint: event.point,
+            lastModifiers: captureModifiers(event),
+          },
+        };
+      }
+      return transition;
     },
 
     onPointerUp(event, context): CanvasToolTransition {
@@ -2059,11 +2116,17 @@ function createSelectTool(id: CanvasToolId, exactLayer: boolean, uniformScale = 
           };
         }
         const clickDragThreshold = Math.max(0.5, Math.min(4, 1.5 * getCanvasUnitsPerPixel(context)));
+        const movedSinceLastMove =
+          !rawSession.lastPoint ||
+          Math.hypot(event.point.x - rawSession.lastPoint.x, event.point.y - rawSession.lastPoint.y) > 1e-9;
         const shouldEvaluateFinalUp =
-          Boolean(rawSession.previewNode) ||
-          Math.hypot(event.point.x - rawSession.start.x, event.point.y - rawSession.start.y) >=
-            clickDragThreshold;
-        const moveRes = shouldEvaluateFinalUp ? this.onPointerMove(event, context) : {};
+          movedSinceLastMove &&
+          (Boolean(rawSession.previewNode) ||
+            Math.hypot(event.point.x - rawSession.start.x, event.point.y - rawSession.start.y) >=
+              clickDragThreshold);
+        const moveRes = shouldEvaluateFinalUp
+          ? this.onPointerMove(withSessionModifiers(event, rawSession.lastModifiers), context)
+          : {};
         const session = moveRes.session?.kind === 'smart-handle' ? moveRes.session : rawSession;
         if (
           (session.handle.kind === 'autolayout-padding' || session.handle.kind === 'autolayout-gap') &&
@@ -2090,12 +2153,18 @@ function createSelectTool(id: CanvasToolId, exactLayer: boolean, uniformScale = 
       }
       if (rawSession.kind === 'anchor-edit') {
         const clickDragThreshold = Math.max(0.5, Math.min(4, 1.5 * getCanvasUnitsPerPixel(context)));
+        const movedSinceLastMove =
+          !rawSession.lastPoint ||
+          Math.hypot(event.point.x - rawSession.lastPoint.x, event.point.y - rawSession.lastPoint.y) > 1e-9;
         const shouldEvaluateFinalUp =
-          Boolean(rawSession.previewNode) ||
-          Boolean(rawSession.altPendingToggle) ||
-          Math.hypot(event.point.x - rawSession.start.x, event.point.y - rawSession.start.y) >=
-            clickDragThreshold;
-        const moveRes = shouldEvaluateFinalUp ? this.onPointerMove(event, context) : {};
+          movedSinceLastMove &&
+          (Boolean(rawSession.previewNode) ||
+            Boolean(rawSession.altPendingToggle) ||
+            Math.hypot(event.point.x - rawSession.start.x, event.point.y - rawSession.start.y) >=
+              clickDragThreshold);
+        const moveRes = shouldEvaluateFinalUp
+          ? this.onPointerMove(withSessionModifiers(event, rawSession.lastModifiers), context)
+          : {};
         const session = moveRes.session?.kind === 'anchor-edit' ? moveRes.session : rawSession;
         if (session.altPendingToggle && !session.passedDeadzone) {
           const ref = session.anchorRef;
@@ -2178,11 +2247,17 @@ function createSelectTool(id: CanvasToolId, exactLayer: boolean, uniformScale = 
           event.point.x - rawSession.start.x,
           event.point.y - rawSession.start.y,
         );
+        const movedSinceLastMove =
+          !rawSession.lastPoint ||
+          Math.hypot(event.point.x - rawSession.lastPoint.x, event.point.y - rawSession.lastPoint.y) > 1e-9;
         const shouldEvaluateFinalUp =
-          Boolean(rawSession.previewNodes) ||
-          rawSession.mode !== 'move' ||
-          pointerDistFromStart >= clickDragThreshold;
-        const moveRes = shouldEvaluateFinalUp ? this.onPointerMove(event, context) : {};
+          movedSinceLastMove &&
+          (Boolean(rawSession.previewNodes) ||
+            rawSession.mode !== 'move' ||
+            pointerDistFromStart >= clickDragThreshold);
+        const moveRes = shouldEvaluateFinalUp
+          ? this.onPointerMove(withSessionModifiers(event, rawSession.lastModifiers), context)
+          : {};
         const session = moveRes.session?.kind === 'select-transform' ? moveRes.session : rawSession;
         if (session.cloneMode && session.previewNodes && session.previewNodes.length > 0) {
           const moved = session.nodes.some((orig, idx) => {
