@@ -3,6 +3,7 @@ export type GestureAbortReason =
   | 'redo'
   | 'blur'
   | 'pointercancel'
+  | 'lostpointercapture'
   | 'tool-change'
   | 'document-change'
   | 'escape'

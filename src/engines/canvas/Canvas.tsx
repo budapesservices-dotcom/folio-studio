@@ -1411,6 +1411,14 @@ export function Canvas({
     lastActivePointerInputRef.current = null;
   };
 
+  const handleLostPointerCapture = (event: JSX.TargetedPointerEvent<SVGSVGElement>) => {
+    handleRigLostPointerCapture(event);
+    const activeSession = toolSessionRef.current;
+    if (!activeSession) return;
+    if (!('pointerId' in activeSession) || activeSession.pointerId !== event.pointerId) return;
+    abortActiveGesture('lostpointercapture');
+  };
+
   syncActiveSessionModifiersRef.current = (event: KeyboardEvent) => {
     const lastInput = lastActivePointerInputRef.current;
     if (!toolReady || !toolSessionRef.current || !lastInput) return;
@@ -1904,7 +1912,7 @@ export function Canvas({
             onPointerUp={finishPointer}
             onPointerCancelCapture={handlePrototypePointerCancelCapture}
             onPointerCancel={cancelPointer}
-            onLostPointerCapture={handleRigLostPointerCapture}
+            onLostPointerCapture={handleLostPointerCapture}
             onClickCapture={handlePrototypeClick}
             onDblClickCapture={handleDoubleClick}
             onContextMenu={(event) => {
