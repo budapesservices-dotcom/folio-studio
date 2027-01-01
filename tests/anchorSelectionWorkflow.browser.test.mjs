@@ -1,0 +1,534 @@
+import { setTimeout as delay } from 'node:timers/promises';
+import { resolve } from 'node:path';
+import { createServer as createViteServer } from 'vite';
+import { describe, expect, it } from 'vitest';
+import { createBlankProject, createVectorPathNode } from '../src/core/document/factory';
+import { findChromium, launchChromiumSession } from './helpers/chromiumHarness.mjs';
+
+const chromium = findChromium();
+const browserIt = chromium && typeof WebSocket !== 'undefined' ? it : it.skip;
+const ARTBOARD = 'svg.artboard[data-workspace="main"]';
+const SELECTED_ANCHORS = ARTBOARD + ' .canvas-vector-anchor[data-anchor-selected="true"][data-anchor-node-id]';
+
+const ANCHOR_IDS = {
+  left: ['left-a', 'left-b', 'left-c', 'left-d'],
+  right: ['right-a', 'right-b', 'right-c', 'right-d'],
+};
+const TOP_ANCHORS = [
+  ['path-left', 'left-a'],
+  ['path-left', 'left-b'],
+  ['path-right', 'right-a'],
+  ['path-right', 'right-b'],
+];
+const BOTTOM_ANCHORS = [
+  ['path-left', 'left-c'],
+  ['path-left', 'left-d'],
+  ['path-right', 'right-c'],
+  ['path-right', 'right-d'],
+];
+
+function createAnchorPath(id, points) {
+  return createVectorPathNode(
+    points.map(([pointId, x, y]) => ({
+      id: pointId,
+      x,
+      y,
+      pointType: 'corner',
+    })),
+    {
+      id,
+      name: id === 'path-left' ? 'Left Anchor Fixture' : 'Right Anchor Fixture',
+      closed: true,
+      pathKind: 'pen',
+      fill: 'none',
+      stroke: '#182033',
+      strokeWidth: 3,
+    },
+  );
+}
+
+function createAnchorFixtureProject() {
+  const project = createBlankProject('Anchor Workflow Browser Fixture');
+  const page = project.pages.find((item) => item.id === project.activePageId) ?? project.pages[0];
+  page.document.background = '#ffffff';
+  page.document.nodes = [
+    createAnchorPath('path-left', [
+      ['left-a', 300, 300],
+      ['left-b', 460, 300],
+      ['left-c', 460, 460],
+      ['left-d', 300, 460],
+    ]),
+    createAnchorPath('path-right', [
+      ['right-a', 710, 300],
+      ['right-b', 870, 300],
+      ['right-c', 870, 460],
+      ['right-d', 710, 460],
+    ]),
+  ];
+  return project;
+}
+
+async function startViteApp() {
+  const server = await createViteServer({
+    configFile: resolve(process.cwd(), 'vite.config.ts'),
+    base: '/',
+    mode: 'test',
+    logLevel: 'error',
+    clearScreen: false,
+    server: { host: '127.0.0.1', port: 0, strictPort: false, open: false },
+  });
+  await server.listen();
+  const address = server.httpServer?.address();
+  if (!address || typeof address === 'string') {
+    await server.close();
+    throw new Error('Vite did not expose its HTTP server address.');
+  }
+  return {
+    url: 'http://127.0.0.1:' + address.port + '/',
+    close: () => server.close(),
+  };
+}
+
+async function waitFor(browser, expression, description, timeout = 30000) {
+  const deadline = Date.now() + timeout;
+  let lastError = null;
+  while (Date.now() < deadline) {
+    try {
+      if (await browser.evaluate('Boolean(' + expression + ')')) return;
+    } catch (error) {
+      lastError = error;
+    }
+    await delay(50);
+  }
+  throw new Error(
+    'Timed out waiting for ' + description +
+    (lastError ? ': ' + String(lastError) : '') +
+    '; console=' + JSON.stringify(browser.consoleErrors ?? []) +
+    '; page=' + JSON.stringify(browser.pageErrors ?? []),
+  );
+}
+
+async function key(browser, keyName, code, virtualKeyCode) {
+  await browser.send('Input.dispatchKeyEvent', {
+    type: 'keyDown',
+    key: keyName,
+    code,
+    windowsVirtualKeyCode: virtualKeyCode,
+    nativeVirtualKeyCode: virtualKeyCode,
+  });
+  await browser.send('Input.dispatchKeyEvent', {
+    type: 'keyUp',
+    key: keyName,
+    code,
+    windowsVirtualKeyCode: virtualKeyCode,
+    nativeVirtualKeyCode: virtualKeyCode,
+  });
+}
+
+async function seedProject(browser, project) {
+  const serialized = JSON.stringify(project);
+  return browser.evaluate(
+    '(async()=>{const project=' + serialized + ';' +
+    'const open=indexedDB.open("folio-studio",3);' +
+    'open.onupgradeneeded=()=>{const db=open.result;' +
+    'if(!db.objectStoreNames.contains("projects"))db.createObjectStore("projects",{keyPath:"metadata.id"});' +
+    'if(!db.objectStoreNames.contains("app-state"))db.createObjectStore("app-state",{keyPath:"key"});' +
+    'if(!db.objectStoreNames.contains("templates"))db.createObjectStore("templates",{keyPath:"id"});};' +
+    'const db=await new Promise((resolve,reject)=>{' +
+    'open.onsuccess=()=>resolve(open.result);' +
+    'open.onerror=()=>reject(open.error||new Error("IndexedDB open failed while seeding anchor fixture"));' +
+    'open.onblocked=()=>reject(new Error("IndexedDB blocked while seeding anchor fixture"));});' +
+    'try{if(db.version!==3)throw new Error("Expected IndexedDB v3, got "+db.version);' +
+    'const tx=db.transaction(["projects","app-state"],"readwrite");' +
+    'tx.objectStore("projects").clear();tx.objectStore("projects").put(project);' +
+    'tx.objectStore("app-state").clear();' +
+    'tx.objectStore("app-state").put({key:"active-project",projectId:project.metadata.id});' +
+    'await new Promise((resolve,reject)=>{tx.oncomplete=resolve;' +
+    'tx.onerror=()=>reject(tx.error||new Error("Anchor fixture transaction failed"));' +
+    'tx.onabort=()=>reject(tx.error||new Error("Anchor fixture transaction aborted"));});' +
+    'return project.metadata.id;}finally{db.close();}})()',
+  );
+}
+
+async function artboardPoint(browser, x, y) {
+  return browser.evaluate('(() => {' +
+    'const svg=document.querySelector(' + JSON.stringify(ARTBOARD) + ');' +
+    'if(!(svg instanceof SVGSVGElement))throw new Error("Main Canvas artboard is missing");' +
+    'const point=svg.createSVGPoint();point.x=' + Number(x) + ';point.y=' + Number(y) + ';' +
+    'const matrix=svg.getScreenCTM();if(!matrix)throw new Error("Artboard has no screen CTM");' +
+    'const screen=point.matrixTransform(matrix);return {x:screen.x,y:screen.y};})()');
+}
+
+async function anchorScreenPoint(browser, nodeId, pointId) {
+  return browser.evaluate('(() => {' +
+    'const svg=document.querySelector(' + JSON.stringify(ARTBOARD) + ');' +
+    'const selector=' + JSON.stringify(
+      '.canvas-vector-anchor[data-anchor-node-id="' + nodeId + '"][data-anchor-point-id="' + pointId + '"][data-anchor-part="anchor"]',
+    ) + ';' +
+    'const anchor=svg?.querySelector(selector);' +
+    'if(!anchor)throw new Error("Interactive anchor marker is missing: "+selector);' +
+    'const rect=anchor.getBoundingClientRect();' +
+    'return {x:rect.left+rect.width/2,y:rect.top+rect.height/2};})()');
+}
+
+async function pointerClick(browser, point, modifiers = 0) {
+  await browser.send('Input.dispatchMouseEvent', {
+    type: 'mouseMoved', x: point.x, y: point.y, modifiers,
+  });
+  await browser.send('Input.dispatchMouseEvent', {
+    type: 'mousePressed', x: point.x, y: point.y, button: 'left', clickCount: 1, modifiers,
+  });
+  await browser.send('Input.dispatchMouseEvent', {
+    type: 'mouseReleased', x: point.x, y: point.y, button: 'left', clickCount: 1, modifiers,
+  });
+}
+
+async function dragArtboardPath(browser, points) {
+  const screenPoints = [];
+  for (const point of points) screenPoints.push(await artboardPoint(browser, point.x, point.y));
+  const first = screenPoints[0];
+  await browser.send('Input.dispatchMouseEvent', {
+    type: 'mouseMoved', x: first.x, y: first.y,
+  });
+  await browser.send('Input.dispatchMouseEvent', {
+    type: 'mousePressed', x: first.x, y: first.y, button: 'left', clickCount: 1,
+  });
+  for (const point of screenPoints.slice(1)) {
+    await browser.send('Input.dispatchMouseEvent', {
+      type: 'mouseMoved', x: point.x, y: point.y, buttons: 1,
+    });
+  }
+  const last = screenPoints[screenPoints.length - 1];
+  await browser.send('Input.dispatchMouseEvent', {
+    type: 'mouseReleased', x: last.x, y: last.y, button: 'left', clickCount: 1,
+  });
+}
+
+async function dragAnchor(browser, nodeId, pointId, destination) {
+  const start = await anchorScreenPoint(browser, nodeId, pointId);
+  const end = await artboardPoint(browser, destination.x, destination.y);
+  const midpoint = { x: (start.x + end.x) / 2, y: (start.y + end.y) / 2 };
+  await browser.send('Input.dispatchMouseEvent', {
+    type: 'mouseMoved', x: start.x, y: start.y,
+  });
+  await browser.send('Input.dispatchMouseEvent', {
+    type: 'mousePressed', x: start.x, y: start.y, button: 'left', clickCount: 1,
+  });
+  await browser.send('Input.dispatchMouseEvent', {
+    type: 'mouseMoved', x: midpoint.x, y: midpoint.y, buttons: 1,
+  });
+  await browser.send('Input.dispatchMouseEvent', {
+    type: 'mouseMoved', x: end.x, y: end.y, buttons: 1,
+  });
+  await browser.send('Input.dispatchMouseEvent', {
+    type: 'mouseReleased', x: end.x, y: end.y, button: 'left', clickCount: 1,
+  });
+}
+
+async function chooseTool(browser, toolId) {
+  const groupToolId = ['select', 'direct-selection', 'lasso-selection', 'magic-wand'].includes(toolId)
+    ? 'select'
+    : 'pen';
+  await browser.click('[data-testid="tool-rack-btn-' + groupToolId + '"]');
+  await waitFor(
+    browser,
+    'Boolean(document.querySelector(' + JSON.stringify('[data-testid="tool-rack-item-' + toolId + '"]') + '))',
+    toolId + ' Tool Rack menu item',
+  );
+  await browser.click('[data-testid="tool-rack-item-' + toolId + '"]');
+  await waitFor(
+    browser,
+    'document.querySelector(' + JSON.stringify(ARTBOARD) + ')?.getAttribute("data-tool") === ' + JSON.stringify(toolId) +
+      ' && document.querySelector(' + JSON.stringify(ARTBOARD) + ')?.getAttribute("data-tool-ready") === "true"',
+    toolId + ' becomes the active, ready Canvas tool',
+  );
+}
+
+function selectedAnchorKeysExpression() {
+  return 'Array.from(document.querySelectorAll(' + JSON.stringify(SELECTED_ANCHORS) + '))' +
+    '.map((element)=>element.getAttribute("data-anchor-node-id")+":"+element.getAttribute("data-anchor-point-id")).sort()';
+}
+
+function expectedSelectionExpression(keys) {
+  const expected = keys.map(([nodeId, pointId]) => nodeId + ':' + pointId).sort();
+  return 'JSON.stringify(' + selectedAnchorKeysExpression() + ') === ' + JSON.stringify(JSON.stringify(expected));
+}
+
+async function readStoredPaths(browser) {
+  return browser.evaluate(
+    '(async()=>{const open=indexedDB.open("folio-studio");' +
+    'const db=await new Promise((resolve,reject)=>{open.onsuccess=()=>resolve(open.result);' +
+    'open.onerror=()=>reject(open.error||new Error("Could not open project database for anchor verification"));' +
+    'open.onblocked=()=>reject(new Error("Project database read was blocked"));});' +
+    'try{const tx=db.transaction("projects","readonly");' +
+    'const request=tx.objectStore("projects").get(' + JSON.stringify('') + ');' +
+    'const projectId=await new Promise((resolve,reject)=>{request.onsuccess=()=>resolve(request.result);' +
+    'request.onerror=()=>reject(request.error||new Error("Could not read project snapshot"));});' +
+    'return projectId;}finally{db.close();}})()',
+  );
+}
+
+async function readFixturePathGeometry(browser, projectId) {
+  return browser.evaluate(
+    '(async()=>{const open=indexedDB.open("folio-studio");' +
+    'const db=await new Promise((resolve,reject)=>{open.onsuccess=()=>resolve(open.result);' +
+    'open.onerror=()=>reject(open.error||new Error("Could not open project database"));});' +
+    'try{const tx=db.transaction("projects","readonly");' +
+    'const request=tx.objectStore("projects").get(' + JSON.stringify(projectId) + ');' +
+    'const project=await new Promise((resolve,reject)=>{request.onsuccess=()=>resolve(request.result);' +
+    'request.onerror=()=>reject(request.error||new Error("Could not read anchor project snapshot"));});' +
+    'const page=project?.pages?.find((item)=>item.id===project.activePageId)||project?.pages?.[0];' +
+    'return (page?.document?.nodes||[]).filter((node)=>node.type==="path").map((node)=>({' +
+    'id:node.id,x:node.x,y:node.y,points:(node.points||[]).map((point)=>({id:point.id,x:point.x,y:point.y}))}));' +
+    '}finally{db.close();}})()',
+  );
+}
+
+async function waitForStoredGeometry(browser, projectId, predicate, description, timeout = 20000) {
+  const deadline = Date.now() + timeout;
+  let last = [];
+  while (Date.now() < deadline) {
+    try {
+      last = await readFixturePathGeometry(browser, projectId);
+      if (predicate(last)) return last;
+    } catch {
+      // IndexedDB can briefly be busy while the application is committing its save transaction.
+    }
+    await delay(100);
+  }
+  throw new Error('Timed out waiting for ' + description + '; last snapshot=' + JSON.stringify(last));
+}
+
+function worldPoint(paths, nodeId, pointId) {
+  const node = paths.find((item) => item.id === nodeId);
+  const point = node?.points.find((item) => item.id === pointId);
+  if (!node || !point) throw new Error('Missing anchor ' + nodeId + '/' + pointId);
+  return { x: node.x + point.x, y: node.y + point.y };
+}
+
+function expectPointNear(actual, expected, description) {
+  expect(actual.x, description + ' x').toBeCloseTo(expected.x, 1);
+  expect(actual.y, description + ' y').toBeCloseTo(expected.y, 1);
+}
+
+describe('Real Chromium vector-anchor workflow', () => {
+  browserIt(
+    'selects anchors by Lasso and marquee, preserves the handoff, shift-toggles, multi-drags, and verifies Undo/Redo',
+    async () => {
+      let vite;
+      let browser;
+      try {
+        const project = createAnchorFixtureProject();
+        vite = await startViteApp();
+        browser = await launchChromiumSession(vite.url, {
+          chromiumBin: chromium,
+          profilePrefix: 'folio-anchor-workflow-chromium-',
+          matchUrlPrefix: vite.url,
+        });
+        await browser.send('Emulation.setDeviceMetricsOverride', {
+          width: 1680, height: 1080, deviceScaleFactor: 1, mobile: false,
+        });
+        await browser.send('Storage.clearDataForOrigin', {
+          origin: new URL(vite.url).origin,
+          storageTypes: 'all',
+        });
+        await browser.navigateToSeedPage();
+        const projectId = await seedProject(browser, project);
+        await browser.navigate(vite.url);
+
+        await waitFor(
+          browser,
+          'document.querySelector(".app-shell")?.getAttribute("aria-busy") === "false"',
+          'real Folio App hydration from the seeded IndexedDB project',
+        );
+        await waitFor(
+          browser,
+          'document.querySelector(".app-shell")?.getAttribute("data-save-status") === "saved"',
+          'initial fixture persistence settles',
+        );
+        await waitFor(
+          browser,
+          'Boolean(document.querySelector(' + JSON.stringify(ARTBOARD) + '))',
+          'Main Canvas artboard mounts',
+        );
+
+        const baseline = await readFixturePathGeometry(browser, projectId);
+        expect(baseline.map((node) => node.id).sort()).toEqual(['path-left', 'path-right']);
+        const baselinePoints = new Map();
+        for (const [nodeId, ids] of Object.entries(ANCHOR_IDS)) {
+          const pathId = nodeId === 'left' ? 'path-left' : 'path-right';
+          for (const pointId of ids) baselinePoints.set(pathId + ':' + pointId, worldPoint(baseline, pathId, pointId));
+        }
+
+        // Real Tool Rack interaction: switch to Lasso and change its target using the native select.
+        await chooseTool(browser, 'lasso-selection');
+        await browser.focus('select[aria-label="Lasso selection target"]');
+        await key(browser, 'ArrowDown', 'ArrowDown', 40);
+        await key(browser, 'Enter', 'Enter', 13);
+        expect(await browser.evaluate(
+          'document.querySelector("select[aria-label=\\"Lasso selection target\\"]")?.value',
+        )).toBe('anchors');
+
+        // Real pointer-down/move/up loop encloses the upper anchors on both paths.
+        await dragArtboardPath(browser, [
+          { x: 260, y: 255 },
+          { x: 910, y: 255 },
+          { x: 910, y: 350 },
+          { x: 260, y: 350 },
+          { x: 260, y: 255 },
+        ]);
+        await waitFor(
+          browser,
+          'document.querySelector(' + JSON.stringify(ARTBOARD) + ')?.getAttribute("data-tool-session-kind") === "idle"',
+          'Anchor Lasso pointer session completes',
+        );
+
+        // The handoff is verified in the mounted Canvas, not through the pure reconciliation helper.
+        await chooseTool(browser, 'direct-selection');
+        await waitFor(
+          browser,
+          expectedSelectionExpression(TOP_ANCHORS),
+          'the four Lasso-selected anchor markers survive the Direct Selection handoff',
+        );
+        expect(await browser.evaluate(selectedAnchorKeysExpression())).toEqual(
+          TOP_ANCHORS.map(([nodeId, pointId]) => nodeId + ':' + pointId).sort(),
+        );
+
+        // Direct Selection marquee over the lower edge selects anchors on already-selected paths.
+        await dragArtboardPath(browser, [
+          { x: 260, y: 420 },
+          { x: 910, y: 420 },
+          { x: 910, y: 505 },
+          { x: 260, y: 505 },
+          { x: 260, y: 420 },
+        ]);
+        await waitFor(
+          browser,
+          expectedSelectionExpression(BOTTOM_ANCHORS),
+          'Direct Selection marquee replaces the current anchor set with the four lower anchors',
+        );
+
+        // Shift-click is a real modifier gesture: first add, then remove the same anchor.
+        await pointerClick(browser, await anchorScreenPoint(browser, 'path-left', 'left-a'), 8);
+        const withShiftAdded = [...BOTTOM_ANCHORS, ['path-left', 'left-a']];
+        await waitFor(
+          browser,
+          expectedSelectionExpression(withShiftAdded),
+          'Shift-click adds one anchor without dropping the current multi-anchor selection',
+        );
+        await pointerClick(browser, await anchorScreenPoint(browser, 'path-left', 'left-a'), 8);
+        await waitFor(
+          browser,
+          expectedSelectionExpression(BOTTOM_ANCHORS),
+          'Shift-clicking the selected anchor removes only that anchor',
+        );
+
+        // Drag one selected anchor; all selected anchors across both paths must move by the same world delta.
+        const delta = { x: 30, y: 24 };
+        const start = worldPoint(baseline, 'path-left', 'left-d');
+        await dragAnchor(browser, 'path-left', 'left-d', {
+          x: start.x + delta.x,
+          y: start.y + delta.y,
+        });
+        await waitFor(
+          browser,
+          'document.querySelector(' + JSON.stringify(ARTBOARD) + ')?.getAttribute("data-tool-session-kind") === "idle"',
+          'multi-anchor drag ends and commits its pointer session',
+        );
+
+        const moved = await waitForStoredGeometry(
+          browser,
+          projectId,
+          (paths) => {
+            try {
+              return BOTTOM_ANCHORS.every(([nodeId, pointId]) => {
+                const before = worldPoint(baseline, nodeId, pointId);
+                const after = worldPoint(paths, nodeId, pointId);
+                return Math.abs(after.x - before.x - delta.x) < 0.02 &&
+                  Math.abs(after.y - before.y - delta.y) < 0.02;
+              });
+            } catch {
+              return false;
+            }
+          },
+          'all four selected anchors to persist with one shared translation',
+        );
+
+        for (const [nodeId, pointId] of BOTTOM_ANCHORS) {
+          const before = worldPoint(baseline, nodeId, pointId);
+          expectPointNear(worldPoint(moved, nodeId, pointId), {
+            x: before.x + delta.x,
+            y: before.y + delta.y,
+          }, nodeId + '/' + pointId + ' moved');
+        }
+        for (const [nodeId, pointId] of TOP_ANCHORS) {
+          expectPointNear(worldPoint(moved, nodeId, pointId), baselinePoints.get(nodeId + ':' + pointId),
+            nodeId + '/' + pointId + ' remained unchanged');
+        }
+
+        // Undo and Redo use the visible Tool Rack controls and verify durable project geometry.
+        await waitFor(
+          browser,
+          'document.querySelector("button[aria-label=\\"Undo\\"]")?.disabled === false',
+          'Undo becomes enabled after the committed anchor edit',
+        );
+        await browser.click('button[aria-label="Undo"]');
+        const undone = await waitForStoredGeometry(
+          browser,
+          projectId,
+          (paths) => BOTTOM_ANCHORS.every(([nodeId, pointId]) => {
+            const before = worldPoint(baseline, nodeId, pointId);
+            const after = worldPoint(paths, nodeId, pointId);
+            return Math.abs(after.x - before.x) < 0.02 && Math.abs(after.y - before.y) < 0.02;
+          }),
+          'Undo to restore all original anchor coordinates',
+        );
+        for (const [nodeId, pointId] of BOTTOM_ANCHORS) {
+          expectPointNear(worldPoint(undone, nodeId, pointId), worldPoint(baseline, nodeId, pointId),
+            nodeId + '/' + pointId + ' restored by Undo');
+        }
+
+        await waitFor(
+          browser,
+          'document.querySelector("button[aria-label=\\"Redo\\"]")?.disabled === false',
+          'Redo becomes enabled after Undo',
+        );
+        await browser.click('button[aria-label="Redo"]');
+        const redone = await waitForStoredGeometry(
+          browser,
+          projectId,
+          (paths) => BOTTOM_ANCHORS.every(([nodeId, pointId]) => {
+            const before = worldPoint(baseline, nodeId, pointId);
+            const after = worldPoint(paths, nodeId, pointId);
+            return Math.abs(after.x - before.x - delta.x) < 0.02 &&
+              Math.abs(after.y - before.y - delta.y) < 0.02;
+          }),
+          'Redo to restore the complete multi-anchor translation',
+        );
+        for (const [nodeId, pointId] of BOTTOM_ANCHORS) {
+          const before = worldPoint(baseline, nodeId, pointId);
+          expectPointNear(worldPoint(redone, nodeId, pointId), {
+            x: before.x + delta.x,
+            y: before.y + delta.y,
+          }, nodeId + '/' + pointId + ' restored by Redo');
+        }
+
+        // Changing the owner-object selection must clear stale anchor highlights.
+        await chooseTool(browser, 'select');
+        const blank = await artboardPoint(browser, 1120, 700);
+        await pointerClick(browser, blank);
+        await waitFor(
+          browser,
+          'document.querySelectorAll(' + JSON.stringify(SELECTED_ANCHORS) + ').length === 0',
+          'clearing the selected Path owners also clears anchor highlights',
+        );
+
+        expect(browser.pageErrors).toEqual([]);
+      } finally {
+        await browser?.close();
+        await vite?.close();
+      }
+    },
+    120000,
+  );
+});
