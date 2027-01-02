@@ -305,6 +305,179 @@ function expectedSelectionExpression(keys) {
   return 'JSON.stringify(' + selectedAnchorKeysExpression() + ') === ' + JSON.stringify(JSON.stringify(expected));
 }
 
+async function beginAnchorPointerTrace(browser) {
+  await browser.evaluate(
+    '(() => {' +
+    'const svg=document.querySelector(' + JSON.stringify(ARTBOARD) + ');' +
+    'if(!(svg instanceof SVGSVGElement))throw new Error("Cannot trace Anchor marquee: artboard missing");' +
+    'const matrix=svg.getScreenCTM();' +
+    'const rect=svg.getBoundingClientRect();' +
+    'const tracker={active:true,events:[],captureOps:[],mutations:[]};' +
+    'const originalSet=svg.setPointerCapture.bind(svg);' +
+    'const originalRelease=svg.releasePointerCapture.bind(svg);' +
+    'svg.setPointerCapture=(id)=>{tracker.captureOps.push({op:"set",id});return originalSet(id);};' +
+    'svg.releasePointerCapture=(id)=>{tracker.captureOps.push({op:"release",id,hasCapture:svg.hasPointerCapture(id)});return originalRelease(id);};' +
+    'const observer=new MutationObserver((records)=>{for(const record of records){tracker.mutations.push({type:record.type,added:Array.from(record.addedNodes).map((node)=>node instanceof Element?node.tagName+":"+node.getAttribute("class"):node.nodeName),removed:Array.from(record.removedNodes).map((node)=>node instanceof Element?node.tagName+":"+node.getAttribute("class"):node.nodeName)});}});' +
+    'observer.observe(svg.parentNode,{childList:true});' +
+    'const nodeFor=(target)=>target instanceof Element?target.closest("[data-node-id]"):null;' +
+    'const anchorFor=(target)=>target instanceof Element?target.closest(".canvas-vector-anchor"):null;' +
+    'const describe=(target)=>{' +
+      'const node=nodeFor(target);const anchor=anchorFor(target);' +
+      'return {' +
+        'tag:target instanceof Element?target.tagName:null,' +
+        'nodeId:node?.getAttribute("data-node-id")??null,' +
+        'anchorNodeId:anchor?.getAttribute("data-anchor-node-id")??null,' +
+        'anchorPointId:anchor?.getAttribute("data-anchor-point-id")??null,' +
+        'anchorPart:anchor?.getAttribute("data-anchor-part")??null' +
+      '};' +
+    '};' +
+    'const record=(event)=>{' +
+      'if(!tracker.active)return;' +
+      'const hasCoordinates=Number.isFinite(event.clientX)&&Number.isFinite(event.clientY);' +
+      'if(!hasCoordinates){tracker.events.push({type:event.type,hasFocus:document.hasFocus(),visibility:document.visibilityState,activeElement:document.activeElement?.tagName??null});' +
+        'if(tracker.events.length>80)tracker.events.shift();return;}' +
+      'const point=svg.createSVGPoint();point.x=event.clientX;point.y=event.clientY;' +
+      'const local=matrix?point.matrixTransform(matrix.inverse()):null;' +
+      'const hit=document.elementFromPoint(event.clientX,event.clientY);' +
+      'tracker.events.push({' +
+        'type:event.type,clientX:event.clientX,clientY:event.clientY,' +
+        'localX:local?.x??null,localY:local?.y??null,' +
+        'button:event.button,buttons:event.buttons,pointerId:event.pointerId??null,pointerType:event.pointerType??null,' +
+        'target:describe(event.target),hit:describe(hit),' +
+        'tool:svg.getAttribute("data-tool"),session:svg.getAttribute("data-tool-session-kind"),' +
+        'pointerCaptured:svg.getAttribute("data-pointer-captured"),' +
+        'svgConnected:svg.isConnected,sameCurrentSvg:svg===document.querySelector(' + JSON.stringify(ARTBOARD) + '),' +
+        'hasPointerCapture:event.pointerId!==undefined?svg.hasPointerCapture(event.pointerId):null,' +
+        'hasFocus:document.hasFocus(),visibility:document.visibilityState,activeElement:document.activeElement?.tagName??null' +
+      '});' +
+      'if(tracker.events.length>80)tracker.events.shift();' +
+    '};' +
+    'for(const type of ["gotpointercapture","pointerdown","pointermove","pointerup","pointercancel","lostpointercapture","pointerout","pointerleave","mousedown","mousemove","mouseup","blur","focus","visibilitychange"])window.addEventListener(type,record,true);' +
+    'window.__folioAnchorPointerTrace=tracker;' +
+    'window.__folioAnchorCoordinateSnapshot={' +
+      'artboardRect:{left:rect.left,top:rect.top,right:rect.right,bottom:rect.bottom,width:rect.width,height:rect.height},' +
+      'viewBox:{x:svg.viewBox.baseVal.x,y:svg.viewBox.baseVal.y,width:svg.viewBox.baseVal.width,height:svg.viewBox.baseVal.height},' +
+      'screenMatrix:matrix?{a:matrix.a,b:matrix.b,c:matrix.c,d:matrix.d,e:matrix.e,f:matrix.f}:null,' +
+      'paths:Array.from(svg.querySelectorAll("[data-node-id]")).map((node)=>{' +
+        'const path=node.querySelector("path[data-folio-path-main-geometry=\\\"true\\\"]");' +
+        'const bounds=node.getBoundingClientRect();' +
+        'return {id:node.getAttribute("data-node-id"),left:bounds.left,top:bounds.top,right:bounds.right,bottom:bounds.bottom,' +
+          'pathD:path?.getAttribute("d")??null,pathBox:path?(()=>{const b=path.getBBox();return {x:b.x,y:b.y,width:b.width,height:b.height};})():null};' +
+      '}).slice(0,24)' +
+    '};' +
+    '})()',
+  );
+}
+
+async function waitForAnchorSelection(browser, keys, description, timeout = 30000) {
+  try {
+    await waitFor(browser, expectedSelectionExpression(keys), description, timeout);
+  } catch (error) {
+    let liveState = null;
+    try {
+      liveState = await browser.evaluate(
+        '(() => {' +
+        'const svg=document.querySelector(' + JSON.stringify(ARTBOARD) + ');' +
+        'if(!svg)return {artboard:"missing"};' +
+        'const anchors=Array.from(svg.querySelectorAll(".canvas-vector-anchor"));' +
+        'const toKey=(el)=>el.getAttribute("data-anchor-node-id")+":"+el.getAttribute("data-anchor-point-id");' +
+        'return {' +
+        'tool:svg.getAttribute("data-tool"),' +
+        'session:svg.getAttribute("data-tool-session-kind"),' +
+        'pointerCaptured:svg.getAttribute("data-pointer-captured"),' +
+        'selected:anchors.filter((el)=>el.getAttribute("data-anchor-selected")==="true").map(toKey).sort(),' +
+        'visibleMarkers:anchors.map((el)=>({key:toKey(el),selected:el.getAttribute("data-anchor-selected"),part:el.getAttribute("data-anchor-part")})).slice(0,32),' +
+        'selectionContours:Array.from(svg.querySelectorAll("[data-selection-contour]")).map((el)=>el.getAttribute("data-selection-contour")),' +
+        'coordinateSnapshot:window.__folioAnchorCoordinateSnapshot??null,' +
+        'pointerTrace:window.__folioAnchorPointerTrace?.events??[],' +
+        'captureOps:window.__folioAnchorPointerTrace?.captureOps??[],' +
+        'domMutations:window.__folioAnchorPointerTrace?.mutations??[]' +
+        '};})()',
+      );
+    } catch (diagnosticError) {
+      liveState = { diagnosticError: String(diagnosticError) };
+    }
+    throw new Error(String(error) + '; live-anchor-state=' + JSON.stringify(liveState));
+  }
+}
+
+
+async function waitForAnchorPointerRelease(browser, timeout = 5000) {
+  const expression =
+    '(() => {' +
+    'const svg=document.querySelector(' + JSON.stringify(ARTBOARD) + ');' +
+    'const trace=window.__folioAnchorPointerTrace;' +
+    'if(!svg||!trace)return false;' +
+    'const downs=trace.events.filter((event)=>event.type==="pointerdown"&&event.buttons===1);' +
+    'const lastDown=downs[downs.length-1];' +
+    'if(!lastDown||lastDown.pointerId===null)return false;' +
+    'const pointerUp=trace.events.some((event)=>event.type==="pointerup"&&event.pointerId===lastDown.pointerId);' +
+    'return pointerUp&&svg.getAttribute("data-tool-session-kind")==="idle"&&' +
+      'svg.getAttribute("data-pointer-captured")==="false"&&!svg.hasPointerCapture(lastDown.pointerId);' +
+    '})()';
+  try {
+    await waitFor(
+      browser,
+      expression,
+      'Direct Selection marquee pointerup, idle session, and native/internal capture release',
+      timeout,
+    );
+  } catch (error) {
+    let releaseState = null;
+    try {
+      releaseState = await browser.evaluate(
+        '(() => {' +
+        'const svg=document.querySelector(' + JSON.stringify(ARTBOARD) + ');' +
+        'const trace=window.__folioAnchorPointerTrace;' +
+        'const events=trace?.events??[];' +
+        'const downs=events.filter((event)=>event.type==="pointerdown"&&event.buttons===1);' +
+        'const lastDown=downs[downs.length-1]??null;' +
+        'const pointerId=lastDown?.pointerId??null;' +
+        'return {' +
+          'tool:svg?.getAttribute("data-tool")??null,' +
+          'session:svg?.getAttribute("data-tool-session-kind")??null,' +
+          'pointerCaptured:svg?.getAttribute("data-pointer-captured")??null,' +
+          'pointerId,' +
+          'nativeCapture:pointerId!==null&&svg?svg.hasPointerCapture(pointerId):null,' +
+          'matchingEvents:pointerId===null?events.slice(-24):events.filter((event)=>event.pointerId===pointerId),' +
+          'captureOps:trace?.captureOps??[],' +
+          'domMutations:trace?.mutations??[]' +
+        '};})()',
+      );
+    } catch (diagnosticError) {
+      releaseState = { diagnosticError: String(diagnosticError) };
+    }
+    throw new Error(String(error) + '; anchor-pointer-release-state=' + JSON.stringify(releaseState));
+  }
+
+  return browser.evaluate(
+    '(() => {' +
+    'const svg=document.querySelector(' + JSON.stringify(ARTBOARD) + ');' +
+    'const trace=window.__folioAnchorPointerTrace;' +
+    'const events=trace?.events??[];' +
+    'const downs=events.filter((event)=>event.type==="pointerdown"&&event.buttons===1);' +
+    'const pointerId=downs[downs.length-1]?.pointerId??null;' +
+    'const pointerEvents=pointerId===null?[]:events.filter((event)=>event.pointerId===pointerId);' +
+    'const activeLosses=pointerEvents.map((event,index)=>({event,index})).filter(({event})=>event.type==="lostpointercapture"&&event.buttons>0);' +
+    'const unrecoveredActiveLosses=activeLosses.filter(({index})=>{' +
+      'const afterLoss=pointerEvents.slice(index+1);' +
+      'const nextPointerUp=afterLoss.findIndex((event)=>event.type==="pointerup");' +
+      'const beforePointerUp=nextPointerUp<0?afterLoss:afterLoss.slice(0,nextPointerUp);' +
+      'return !beforePointerUp.some((event)=>event.type==="gotpointercapture");' +
+    '}).length;' +
+    'return {' +
+      'session:svg?.getAttribute("data-tool-session-kind")??null,' +
+      'pointerCaptured:svg?.getAttribute("data-pointer-captured")??null,' +
+      'pointerId,' +
+      'nativeCapture:pointerId!==null&&svg?svg.hasPointerCapture(pointerId):null,' +
+      'pointerUpSeen:pointerId!==null&&events.some((event)=>event.type==="pointerup"&&event.pointerId===pointerId),' +
+      'lostCaptureSeen:pointerId!==null&&events.some((event)=>event.type==="lostpointercapture"&&event.pointerId===pointerId),' +
+      'activeCaptureLossCount:activeLosses.length,' +
+      'unrecoveredActiveCaptureLossCount:unrecoveredActiveLosses' +
+    '};})()',
+  );
+}
+
 async function readLiveAnchorWorldPoint(browser, nodeId, pointId) {
   return browser.evaluate(
     `(() => {
@@ -579,7 +752,8 @@ describe('Real Chromium vector-anchor workflow', () => {
           'document.querySelector("select[aria-label=\\"Lasso selection target\\"]")?.value',
         )).toBe('anchors');
 
-        // Real pointer-down/move/up loop encloses the upper anchors on both paths.
+        // Trace the whole Lasso → Direct Selection → Anchor marquee gesture chain.
+        await beginAnchorPointerTrace(browser);
         await dragArtboardPath(browser, [
           { x: 260, y: 255 },
           { x: 910, y: 255 },
@@ -595,9 +769,9 @@ describe('Real Chromium vector-anchor workflow', () => {
 
         // The handoff is verified in the mounted Canvas, not through the pure reconciliation helper.
         await chooseTool(browser, 'direct-selection');
-        await waitFor(
+        await waitForAnchorSelection(
           browser,
-          expectedSelectionExpression(TOP_ANCHORS),
+          TOP_ANCHORS,
           'the four Lasso-selected anchor markers survive the Direct Selection handoff',
         );
         expect(await browser.evaluate(selectedAnchorKeysExpression())).toEqual(
@@ -633,16 +807,41 @@ describe('Real Chromium vector-anchor workflow', () => {
           'native double-click changes the point type without replacing Anchor selection with a Path selection',
         );
 
-        // Direct Selection marquee over the lower edge selects anchors on already-selected paths.
+        // Continue the pointer trace captured before Lasso so tool handoff and marquee share one event timeline.
         await dragArtboardPath(browser, [
           { x: 260, y: 420 },
           { x: 910, y: 505 },
         ]);
-        await waitFor(
+        await waitForAnchorSelection(
           browser,
-          expectedSelectionExpression(BOTTOM_ANCHORS),
+          BOTTOM_ANCHORS,
           'Direct Selection marquee replaces the current anchor set with the four lower anchors',
         );
+        // Do not stop at selection output: wait for the native pointerup lifecycle and
+        // the Canvas session/capture state to settle before recording the trace.
+        const pointerReleaseState = await waitForAnchorPointerRelease(browser);
+        expect(pointerReleaseState.session).toBe('idle');
+        expect(pointerReleaseState.pointerCaptured).toBe('false');
+        expect(pointerReleaseState.nativeCapture).toBe(false);
+        expect(pointerReleaseState.pointerUpSeen).toBe(true);
+        expect(pointerReleaseState.unrecoveredActiveCaptureLossCount).toBe(0);
+        const pointerLifecycle = await browser.evaluate(
+          '(() => {' +
+          'const trace=window.__folioAnchorPointerTrace;' +
+          'const svg=document.querySelector(' + JSON.stringify(ARTBOARD) + ');' +
+          'if(trace)trace.active=false;' +
+          'return trace?{' +
+            'events:trace.events.filter((event)=>["gotpointercapture","pointerdown","pointermove","pointerup","pointercancel","lostpointercapture","blur","focus"].includes(event.type)),' +
+            'captureOps:trace.captureOps,' +
+            'domMutations:trace.mutations,' +
+            'settled:{session:svg?.getAttribute("data-tool-session-kind")??null,pointerCaptured:svg?.getAttribute("data-pointer-captured")??null}' +
+          '}:null;' +
+          '})()',
+        );
+        console.log('[FOLIO_ANCHOR_POINTER_LIFECYCLE] '+JSON.stringify({
+          ...pointerLifecycle,
+          pointerReleaseState,
+        }));
 
         // Shift-click is a real modifier gesture: first add, then remove the same anchor.
         await pointerClick(browser, await anchorScreenPoint(browser, 'path-left', 'left-a'), 8);
