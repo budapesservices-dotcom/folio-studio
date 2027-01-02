@@ -128,6 +128,9 @@ export function WorkspaceApplicationView({ workspace }: WorkspaceApplicationView
             (node) => node.type === 'path' && focusedEditor.state.selectedNodeIds.includes(node.id),
           ))
         : undefined}
+      data-test-document-path-geometry={import.meta.env.MODE === 'test'
+        ? JSON.stringify(focusedDocument.nodes.filter((node) => node.type === 'path'))
+        : undefined}
       data-test-history-path-delta={import.meta.env.MODE === 'test'
         ? JSON.stringify({
             last: focusedEditor.state.past[focusedEditor.state.past.length - 1]?.pages.flatMap((page) => ({
