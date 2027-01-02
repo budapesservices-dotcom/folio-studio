@@ -187,8 +187,8 @@ export function resolveEffectiveTool(
   if (isCanvasToolId(preferred) && supported.has(preferred)) return preferred;
 
   const fallbacks: readonly CanvasToolId[] = mode === 'animation'
-    ? ['bone-select', 'hand', 'select', 'scrubby-zoom']
-    : ['select', 'hand', 'bone-select', 'scrubby-zoom'];
+    ? ['bone-select', 'hand', 'scrubby-zoom']
+    : ['select', 'hand', 'scrubby-zoom'];
 
   for (const candidate of fallbacks) {
     if (supported.has(candidate)) return candidate;
