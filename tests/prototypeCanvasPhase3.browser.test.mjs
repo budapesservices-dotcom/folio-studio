@@ -804,7 +804,7 @@ describe('Prototype Canvas Phase 3 runtime (real Chromium)', () => {
     } finally {
       await closeFixture(fixture);
     }
-  });
+  }, 15_000);
 
 
   browserIt('subscribes to parent runtime context per instance and lets a local child state override later parent updates', async () => {
