@@ -84,6 +84,8 @@ export function getPrototypeNodePathDelta(
 
 export interface CanvasProps {
   document: FolioDocument;
+  /** Unresolved editor AST used as the source of truth for edits; may differ from the rendered document. */
+  canonicalDocument?: FolioDocument;
   components?: ComponentDefinition[];
   assets?: readonly AssetReference[];
   designTokens?: DesignTokenCollection;
