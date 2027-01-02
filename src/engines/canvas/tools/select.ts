@@ -1061,9 +1061,18 @@ function createSelectTool(id: CanvasToolId, exactLayer: boolean, uniformScale = 
 
       // Direct Selection (A): live rotation-safe vector anchor & Bezier handle editing!
       if (exactLayer && event.anchorHit) {
-        const pathNode = context.selectableNodes.find(
-          (node): node is PathNode => node.id === event.anchorHit?.nodeId && node.type === 'path',
-        );
+        // Hit-testing uses layout-resolved Canvas nodes, but edits must start from
+        // the canonical AST node. Committing a resolved clone would normalize layout
+        // geometry into the document and make the previous state impossible to undo
+        // back to its original representation.
+        const hitPathId = event.anchorHit.nodeId;
+        const pathNode =
+          context.document.nodes.find(
+            (node): node is PathNode => node.id === hitPathId && node.type === 'path',
+          ) ??
+          context.selectableNodes.find(
+            (node): node is PathNode => node.id === hitPathId && node.type === 'path',
+          );
         if (pathNode) {
           const hitContourId = event.anchorHit.contourId ?? MAIN_CONTOUR_ID;
           const resolved = event.anchorHit.pointId
@@ -1104,7 +1113,7 @@ function createSelectTool(id: CanvasToolId, exactLayer: boolean, uniformScale = 
               const multiNodeIdSet = new Set(nodeIds);
               const nodeById =
                 context.staticNodeById ?? new Map(context.canvasNodes.map((n) => [n.id, n]));
-              const multiNodes = context.selectableNodes.filter(
+              const multiNodes = context.document.nodes.filter(
                 (n): n is PathNode =>
                   n.type === 'path' &&
                   multiNodeIdSet.has(n.id) &&
@@ -1140,7 +1149,7 @@ function createSelectTool(id: CanvasToolId, exactLayer: boolean, uniformScale = 
               const multiNodeIdSet = new Set(nodeIds);
               const nodeById =
                 context.staticNodeById ?? new Map(context.canvasNodes.map((n) => [n.id, n]));
-              const multiNodes = context.selectableNodes.filter(
+              const multiNodes = context.document.nodes.filter(
                 (n): n is PathNode =>
                   n.type === 'path' &&
                   multiNodeIdSet.has(n.id) &&
