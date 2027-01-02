@@ -150,6 +150,23 @@ async function seedProject(browser, project) {
   );
 }
 
+async function artboardPathStrokePoint(browser, nodeId, fraction = 0.15) {
+  return browser.evaluate(
+    '(() => {' +
+    'const svg = document.querySelector(' + JSON.stringify(ARTBOARD) + ');' +
+    'const wrapper = svg?.querySelector('[data-node-id="' + ' + JSON.stringify(nodeId) + ' + '"]');' +
+    'const path = wrapper?.querySelector('path[data-folio-path-main-geometry="true"]');' +
+    'if (!(path instanceof SVGPathElement)) throw new Error("Visible Path geometry is missing for " + ' + JSON.stringify(nodeId) + ');' +
+    'const total = path.getTotalLength();' +
+    'if (!Number.isFinite(total) || total <= 0) throw new Error("Visible Path geometry has no length");' +
+    'const local = path.getPointAtLength(Math.max(0.05, Math.min(0.95, ' + Number(0.15) + ')) * total);' +
+    'const point = svg.createSVGPoint(); point.x = local.x; point.y = local.y;' +
+    'const screen = point.matrixTransform(path.getScreenCTM());' +
+    'return { x: screen.x, y: screen.y, local: { x: local.x, y: local.y }, totalLength: total, path: path.outerHTML };' +
+    '})()',
+  );
+}
+
 async function artboardPoint(browser, x, y) {
   return browser.evaluate('(() => {' +
     'const svg=document.querySelector(' + JSON.stringify(ARTBOARD) + ');' +
@@ -823,7 +840,7 @@ describe('Real Chromium vector-anchor workflow', () => {
         const blank = await artboardPoint(browser, 1120, 700);
         await pointerClick(browser, blank);
         await chooseTool(browser, 'direct-selection');
-        const ownerReselectPoint = await artboardPoint(browser, 380, 300);
+        const ownerReselectPoint = await artboardPathStrokePoint(browser, 'path-left');
         const ownerReselectBefore = await browser.evaluate(`(() => {
           const svg = document.querySelector('svg.artboard[data-workspace="main"]');
           const point = { x: ${ownerReselectPoint.x}, y: ${ownerReselectPoint.y} };
