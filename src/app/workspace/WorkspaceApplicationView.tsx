@@ -128,6 +128,54 @@ export function WorkspaceApplicationView({ workspace }: WorkspaceApplicationView
             (node) => node.type === 'path' && focusedEditor.state.selectedNodeIds.includes(node.id),
           ))
         : undefined}
+      data-test-history-last-path-before={import.meta.env.MODE === 'test'
+        ? JSON.stringify(focusedEditor.state.past[focusedEditor.state.past.length - 1]?.pages.flatMap(
+            (page) => page.documentDelta?.removedOrPreviousNodes
+              .filter(([, node]) => node.type === 'path')
+              .map(([id, node]) => ({
+                id,
+                x: node.x,
+                y: node.y,
+                points: node.type === 'path' ? node.points.map((point) => ({ id: point.id, x: point.x, y: point.y })) : [],
+              })) ?? [],
+          ) ?? [])
+        : undefined}
+      data-test-history-last-path-after={import.meta.env.MODE === 'test'
+        ? JSON.stringify(focusedEditor.state.past[focusedEditor.state.past.length - 1]?.pages.flatMap(
+            (page) => page.documentDelta?.addedOrNextNodes
+              .filter(([, node]) => node.type === 'path')
+              .map(([id, node]) => ({
+                id,
+                x: node.x,
+                y: node.y,
+                points: node.type === 'path' ? node.points.map((point) => ({ id: point.id, x: point.x, y: point.y })) : [],
+              })) ?? [],
+          ) ?? [])
+        : undefined}
+      data-test-history-redo-path-before={import.meta.env.MODE === 'test'
+        ? JSON.stringify(focusedEditor.state.future[0]?.pages.flatMap(
+            (page) => page.documentDelta?.removedOrPreviousNodes
+              .filter(([, node]) => node.type === 'path')
+              .map(([id, node]) => ({
+                id,
+                x: node.x,
+                y: node.y,
+                points: node.type === 'path' ? node.points.map((point) => ({ id: point.id, x: point.x, y: point.y })) : [],
+              })) ?? [],
+          ) ?? [])
+        : undefined}
+      data-test-history-redo-path-after={import.meta.env.MODE === 'test'
+        ? JSON.stringify(focusedEditor.state.future[0]?.pages.flatMap(
+            (page) => page.documentDelta?.addedOrNextNodes
+              .filter(([, node]) => node.type === 'path')
+              .map(([id, node]) => ({
+                id,
+                x: node.x,
+                y: node.y,
+                points: node.type === 'path' ? node.points.map((point) => ({ id: point.id, x: point.x, y: point.y })) : [],
+              })) ?? [],
+          ) ?? [])
+        : undefined}
       aria-busy={isHydrating}
       onMouseLeave={() => {
         if (panelResize.resizingPanelRef.current === null) toolShell.toolbarHintStore.setHint(DEFAULT_TOOLBAR_HINT);
