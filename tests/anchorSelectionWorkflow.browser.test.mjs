@@ -823,7 +823,69 @@ describe('Real Chromium vector-anchor workflow', () => {
         const blank = await artboardPoint(browser, 1120, 700);
         await pointerClick(browser, blank);
         await chooseTool(browser, 'direct-selection');
-        await pointerClick(browser, await artboardPoint(browser, 380, 300));
+        const ownerReselectPoint = await artboardPoint(browser, 380, 300);
+        const ownerReselectBefore = await browser.evaluate(`() => {
+          const svg = document.querySelector('svg.artboard[data-workspace="main"]');
+          const point = { x: ${ownerReselectPoint.x}, y: ${ownerReselectPoint.y} };
+          const describe = (element) => element instanceof Element ? {
+            tag: element.tagName,
+            id: element.id,
+            className: typeof element.className === 'string' ? element.className : element.className?.baseVal ?? '',
+            nodeId: element.getAttribute('data-node-id'),
+            anchorNodeId: element.getAttribute('data-anchor-node-id'),
+            pointerEvents: getComputedStyle(element).pointerEvents,
+            fill: getComputedStyle(element).fill,
+            stroke: getComputedStyle(element).stroke,
+            rect: element.getBoundingClientRect().toJSON(),
+          } : null;
+          const worldPoint = svg?.createSVGPoint();
+          if (worldPoint) { worldPoint.x = point.x; worldPoint.y = point.y; }
+          const matrix = svg?.getScreenCTM();
+          const world = worldPoint && matrix ? worldPoint.matrixTransform(matrix.inverse()) : null;
+          return {
+            point,
+            world: world ? { x: world.x, y: world.y } : null,
+            hit: describe(document.elementFromPoint(point.x, point.y)),
+            stack: document.elementsFromPoint(point.x, point.y).slice(0, 8).map(describe),
+            pathElements: Array.from(svg?.querySelectorAll('[data-node-id="path-left"]') ?? []).map(describe),
+            selectedContours: svg?.querySelectorAll('[data-selection-contour]').length ?? -1,
+            selectedAnchors: svg?.querySelectorAll('.canvas-vector-anchor[data-anchor-selected="true"]').length ?? -1,
+            tool: svg?.getAttribute('data-tool'),
+            session: svg?.getAttribute('data-tool-session-kind'),
+          };
+        }`);
+        await browser.evaluate(`() => {
+          const svg = document.querySelector('svg.artboard[data-workspace="main"]');
+          window.__folioOwnerReselectTrace = [];
+          for (const type of ['pointermove', 'pointerdown', 'pointerup']) {
+            svg?.addEventListener(type, (event) => {
+              const target = event.target instanceof Element ? event.target : null;
+              window.__folioOwnerReselectTrace.push({
+                type,
+                clientX: event.clientX,
+                clientY: event.clientY,
+                target: target?.tagName ?? null,
+                nodeId: target?.closest('[data-node-id]')?.getAttribute('data-node-id') ?? null,
+                anchorNodeId: target?.closest('[data-anchor-node-id]')?.getAttribute('data-anchor-node-id') ?? null,
+                session: svg.getAttribute('data-tool-session-kind'),
+              });
+            }, true);
+          }
+        }`);
+        console.log('[PathOwnerReselectBefore]', JSON.stringify(ownerReselectBefore));
+        await pointerClick(browser, ownerReselectPoint);
+        await delay(100);
+        const ownerReselectAfter = await browser.evaluate(`() => {
+          const svg = document.querySelector('svg.artboard[data-workspace="main"]');
+          return {
+            selectedContours: Array.from(svg?.querySelectorAll('[data-selection-contour]') ?? []).map((e) => e.getAttribute('data-selection-contour')),
+            selectedAnchors: svg?.querySelectorAll('.canvas-vector-anchor[data-anchor-selected="true"]').length ?? -1,
+            tool: svg?.getAttribute('data-tool'),
+            session: svg?.getAttribute('data-tool-session-kind'),
+            trace: window.__folioOwnerReselectTrace ?? [],
+          };
+        }`);
+        console.log('[PathOwnerReselectAfter]', JSON.stringify(ownerReselectAfter));
         await waitFor(
           browser,
           'Boolean(document.querySelector(' + JSON.stringify(ARTBOARD) + ')?.querySelector("[data-selection-contour=\\\"path-left\\\"]"))',
