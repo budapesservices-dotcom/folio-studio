@@ -406,10 +406,25 @@ describe('Real Chromium vector-anchor workflow', () => {
           'neighbor Anchor remains unchanged');
         await waitFor(
           browser,
-          'document.querySelector("button[aria-label=\\"Undo\\"]")?.disabled === false',
+          'document.querySelector("button[aria-label=\\\"Undo\\\"]")?.disabled === false',
           'Undo becomes enabled after editing an initially unselected Path Anchor',
         );
+        await waitFor(
+          browser,
+          'document.querySelector(".app-shell")?.getAttribute("data-save-status") === "saved"',
+          'the first-click Anchor edit finishes autosaving before Undo',
+        );
         await browser.click('button[aria-label="Undo"]');
+        await waitFor(
+          browser,
+          'document.querySelector("button[aria-label=\\\"Redo\\\"]")?.disabled === false',
+          'Redo becomes enabled after the visible Tool Rail Undo action',
+        );
+        await waitFor(
+          browser,
+          'document.querySelector(".app-shell")?.getAttribute("data-save-status") === "saved"',
+          'Undo result finishes autosaving before the geometry assertion',
+        );
         await waitForStoredGeometry(
           browser,
           projectId,
