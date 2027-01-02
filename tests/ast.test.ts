@@ -137,4 +137,35 @@ describe('Native AST compatibility view', () => {
     expect(firstView.getNode('root-back')?.name).toBe('Root back');
     expect(nextView.getNode('root-back')?.name).toBe('Updated root');
   });
+
+  it('keeps immutable AST views isolated when address IDs contain NUL characters', () => {
+    const source = makeDocument();
+    const document = Object.freeze({
+      ...source,
+      nodes: Object.freeze([...source.nodes]) as unknown as DesignNode[],
+    }) as FolioDocument;
+
+    // These distinct four-part addresses collide under the old NUL-delimited key.
+    const firstAddress = {
+      projectId: 'project\0page',
+      owner: { kind: 'component' as const, id: 'card' },
+      documentId: document.id,
+    };
+    const secondAddress = {
+      projectId: 'project',
+      owner: { kind: 'page' as const, id: 'component\0card' },
+      documentId: document.id,
+    };
+
+    const firstView = createDocumentAstView(document, firstAddress);
+    const secondView = createDocumentAstView(document, secondAddress);
+    const repeatedFirstView = createDocumentAstView(document, firstAddress);
+
+    expect(firstView).not.toBe(secondView);
+    expect(firstView.address).toEqual(firstAddress);
+    expect(secondView.address).toEqual(secondAddress);
+    expect(repeatedFirstView).toBe(firstView);
+  });
+
+
 });

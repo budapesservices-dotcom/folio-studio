@@ -79,8 +79,9 @@ export function createDocumentAstView(
   }
 
   const isImmutable = Object.isFrozen(document) && Object.isFrozen(document.nodes);
+  // Encode the address as a tuple so IDs containing NUL cannot alias a different address.
   const cacheKey = isImmutable
-    ? `${address.projectId}\0${owner.kind}\0${owner.id}\0${address.documentId}`
+    ? JSON.stringify([address.projectId, owner.kind, owner.id, address.documentId])
     : '';
   if (isImmutable) {
     const cached = frozenAstViewCache.get(document)?.get(cacheKey);
