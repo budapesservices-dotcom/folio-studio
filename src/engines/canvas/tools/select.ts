@@ -1086,21 +1086,6 @@ function createSelectTool(id: CanvasToolId, exactLayer: boolean, uniformScale = 
               pointId: anchorRef.pointId,
               pointIndex: resolved.pointIndex,
             };
-            if (event.anchorHit.part === 'anchor' && (event.detail ?? 0) >= 2) {
-              const toggled =
-                toggleAnchorPointTypeByRef(pathNode, anchorRef) ??
-                (anchorRef.contourId === MAIN_CONTOUR_ID
-                  ? toggleAnchorPointType(pathNode, resolved.pointIndex)
-                  : null);
-              if (!toggled) return { preventDefault: true };
-              return {
-                commitNodes: [{ ...toggled, shapeMeta: undefined }],
-                selection: [pathNode.id],
-                selectedAnchors: [anchorRef],
-                activeAnchor,
-                preventDefault: true,
-              };
-            }
             // Match object selection: Shift and Ctrl/Cmd all toggle membership.
             // Alt only edits the point when no selection modifier is held.
             const togglesAnchorSelection = event.shiftKey || event.ctrlKey || event.metaKey;
@@ -1110,16 +1095,11 @@ function createSelectTool(id: CanvasToolId, exactLayer: boolean, uniformScale = 
             const alreadySelected = existingAnchors.some((ref) => isSameAnchorRef(ref, anchorRef));
 
             if (event.anchorHit.part === 'anchor' && togglesAnchorSelection) {
-              if (alreadySelected) {
-                const nextAnchors = existingAnchors.filter((ref) => !isSameAnchorRef(ref, anchorRef));
-                return {
-                  selection: resolveAnchorSelectionNodes(nextAnchors, pathNode.id, context.canvasNodes),
-                  selectedAnchors: nextAnchors,
-                  activeAnchor: deriveActiveAnchorFromSelection(nextAnchors, context.canvasNodes),
-                  preventDefault: true,
-                };
-              }
-              const nextAnchors: AnchorRef[] = [...existingAnchors, anchorRef];
+              // Keep the current multi-selection alive through pointer movement. A modifier
+              // click removes a selected Anchor on release; a modifier drag moves the set.
+              const nextAnchors: AnchorRef[] = alreadySelected
+                ? [...existingAnchors]
+                : [...existingAnchors, anchorRef];
               const nodeIds = resolveAnchorSelectionNodes(nextAnchors, pathNode.id, context.canvasNodes);
               const multiNodeIdSet = new Set(nodeIds);
               const nodeById =
@@ -1144,6 +1124,7 @@ function createSelectTool(id: CanvasToolId, exactLayer: boolean, uniformScale = 
                   start: event.point,
                   selectedAnchors: nextAnchors,
                   ...(multiNodes.length > 0 ? { multiNodes } : {}),
+                  ...(alreadySelected ? { toggleAnchorOnClick: true } : {}),
                   ...(altPendingToggle
                     ? { altPendingToggle: true, passedDeadzone: false, zoomAtStart: context.zoom }
                     : {}),
@@ -1474,6 +1455,47 @@ function createSelectTool(id: CanvasToolId, exactLayer: boolean, uniformScale = 
           ...(autoLayoutReorder ? { autoLayoutReorder } : {}),
         },
         capturePointer: true,
+        preventDefault: true,
+      };
+    },
+
+    onDoubleClick(event, context): CanvasToolTransition {
+      if (!exactLayer || !event.anchorHit || event.anchorHit.part !== 'anchor') return {};
+      const pathNode = context.selectableNodes.find(
+        (node): node is PathNode => node.id === event.anchorHit?.nodeId && node.type === 'path',
+      );
+      if (!pathNode) return { preventDefault: true };
+      const contourId = event.anchorHit.contourId ?? MAIN_CONTOUR_ID;
+      const resolved = event.anchorHit.pointId
+        ? findAnchorByRef(pathNode, { contourId, pointId: event.anchorHit.pointId })
+        : (() => {
+            const contour = getPathContours(pathNode).find((item) => item.contourId === contourId);
+            if (!contour) return null;
+            const point = contour.points[event.anchorHit!.pointIndex];
+            return point ? { contour, pointIndex: event.anchorHit!.pointIndex, point } : null;
+          })();
+      if (!resolved) return { preventDefault: true };
+      const anchorRef: AnchorRef = {
+        nodeId: pathNode.id,
+        contourId: resolved.contour.contourId,
+        pointId: resolved.point.id,
+      };
+      const toggled =
+        toggleAnchorPointTypeByRef(pathNode, anchorRef) ??
+        (anchorRef.contourId === MAIN_CONTOUR_ID
+          ? toggleAnchorPointType(pathNode, resolved.pointIndex)
+          : null);
+      if (!toggled) return { preventDefault: true };
+      return {
+        commitNodes: [{ ...toggled, shapeMeta: undefined }],
+        selection: [pathNode.id],
+        selectedAnchors: [anchorRef],
+        activeAnchor: {
+          nodeId: pathNode.id,
+          contourId: anchorRef.contourId,
+          pointId: anchorRef.pointId,
+          pointIndex: resolved.pointIndex,
+        },
         preventDefault: true,
       };
     },
@@ -2375,6 +2397,25 @@ function createSelectTool(id: CanvasToolId, exactLayer: boolean, uniformScale = 
         };
       }
       if (rawSession.kind === 'anchor-edit') {
+        if (rawSession.toggleAnchorOnClick) {
+          const screenDistance = Math.hypot(
+            event.point.x - rawSession.start.x,
+            event.point.y - rawSession.start.y,
+          ) * Math.max(0.01, context.zoom);
+          if (screenDistance < 4 && rawSession.anchorRef) {
+            const nextAnchors = (rawSession.selectedAnchors ?? context.selectedAnchors ?? [])
+              .filter((ref) => !isSameAnchorRef(ref, rawSession.anchorRef!));
+            return {
+              selection: resolveAnchorSelectionNodes(nextAnchors, rawSession.node.id, context.canvasNodes),
+              selectedAnchors: nextAnchors,
+              activeAnchor: deriveActiveAnchorFromSelection(nextAnchors, context.canvasNodes),
+              session: null,
+              previewNodes: null,
+              guides: [],
+              preventDefault: true,
+            };
+          }
+        }
         const clickDragThreshold = Math.max(0.5, Math.min(4, 1.5 * getCanvasUnitsPerPixel(context)));
         const movedSinceLastMove =
           !rawSession.lastPoint ||
@@ -2471,6 +2512,25 @@ function createSelectTool(id: CanvasToolId, exactLayer: boolean, uniformScale = 
         const nodeById = context.staticNodeById ?? new Map(context.canvasNodes.map((node) => [node.id, node]));
         if (exactLayer) {
           const editablePathMap = new Map<string, PathNode>();
+          const rect = {
+            minX: box.x,
+            minY: box.y,
+            maxX: box.x + box.width,
+            maxY: box.y + box.height,
+          };
+          const marqueeCandidateIds = context.spatialIndex
+            ? new Set(context.spatialIndex.queryRect(rect))
+            : null;
+          for (const node of context.selectableNodes) {
+            if (marqueeCandidateIds && !marqueeCandidateIds.has(node.id)) continue;
+            if (
+              node.type === 'path' &&
+              node.visible !== false &&
+              !isNodeEffectivelyLocked(node, nodeById, context.layerStates)
+            ) {
+              editablePathMap.set(node.id, node);
+            }
+          }
           for (const node of context.selectedNodes) {
             if (
               node.type === 'path' &&
@@ -2496,31 +2556,23 @@ function createSelectTool(id: CanvasToolId, exactLayer: boolean, uniformScale = 
           }
           const selectedEditablePaths = Array.from(editablePathMap.values());
           if (selectedEditablePaths.length > 0) {
-            const rect = {
-              minX: box.x,
-              minY: box.y,
-              maxX: box.x + box.width,
-              maxY: box.y + box.height,
+            const nextAnchors = selectAnchorsInWorldRect(rect, selectedEditablePaths, nodeById, {
+              existing: context.selectedAnchors,
+              additive: session.additive,
+              subtractive: session.subtractive,
+            });
+            return {
+              selection: nextAnchors.length > 0
+                ? resolveAnchorSelectionNodes(nextAnchors, selectedEditablePaths[0].id, context.canvasNodes)
+                : [],
+              selectedAnchors: nextAnchors,
+              activeAnchor: deriveActiveAnchorFromSelection(nextAnchors, context.canvasNodes),
+              session: null,
+              previewNodes: null,
+              previewCreateNodes: null,
+              guides: [],
+              preventDefault: true,
             };
-            const rawHits = selectAnchorsInWorldRect(rect, selectedEditablePaths, nodeById);
-            if (rawHits.length > 0) {
-              const nextAnchors = selectAnchorsInWorldRect(rect, selectedEditablePaths, nodeById, {
-                existing: context.selectedAnchors,
-                additive: session.additive,
-                subtractive: session.subtractive,
-              });
-              const fallbackNodeId = selectedEditablePaths[0].id;
-              return {
-                selection: resolveAnchorSelectionNodes(nextAnchors, fallbackNodeId, context.canvasNodes),
-                selectedAnchors: nextAnchors,
-                activeAnchor: deriveActiveAnchorFromSelection(nextAnchors, context.canvasNodes),
-                session: null,
-                previewNodes: null,
-                previewCreateNodes: null,
-                guides: [],
-                preventDefault: true,
-              };
-            }
           }
         }
         const spatialIds = context.spatialIndex

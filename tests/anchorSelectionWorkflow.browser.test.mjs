@@ -219,24 +219,24 @@ async function dragArtboardPath(browser, points) {
   });
 }
 
-async function dragAnchor(browser, nodeId, pointId, destination) {
+async function dragAnchor(browser, nodeId, pointId, destination, modifiers = 0) {
   const start = await anchorScreenPoint(browser, nodeId, pointId);
   const end = await artboardPoint(browser, destination.x, destination.y);
   const midpoint = { x: (start.x + end.x) / 2, y: (start.y + end.y) / 2 };
   await browser.send('Input.dispatchMouseEvent', {
-    type: 'mouseMoved', x: start.x, y: start.y,
+    type: 'mouseMoved', x: start.x, y: start.y, modifiers,
   });
   await browser.send('Input.dispatchMouseEvent', {
-    type: 'mousePressed', x: start.x, y: start.y, button: 'left', clickCount: 1,
+    type: 'mousePressed', x: start.x, y: start.y, button: 'left', clickCount: 1, modifiers,
   });
   await browser.send('Input.dispatchMouseEvent', {
-    type: 'mouseMoved', x: midpoint.x, y: midpoint.y, buttons: 1,
+    type: 'mouseMoved', x: midpoint.x, y: midpoint.y, buttons: 1, modifiers,
   });
   await browser.send('Input.dispatchMouseEvent', {
-    type: 'mouseMoved', x: end.x, y: end.y, buttons: 1,
+    type: 'mouseMoved', x: end.x, y: end.y, buttons: 1, modifiers,
   });
   await browser.send('Input.dispatchMouseEvent', {
-    type: 'mouseReleased', x: end.x, y: end.y, button: 'left', clickCount: 1,
+    type: 'mouseReleased', x: end.x, y: end.y, button: 'left', clickCount: 1, modifiers,
   });
 }
 
@@ -365,6 +365,78 @@ describe('Real Chromium vector-anchor workflow', () => {
           for (const pointId of ids) baselinePoints.set(pathId + ':' + pointId, worldPoint(baseline, pathId, pointId));
         }
 
+        // Direct Selection: first-click an Anchor on an unselected Path and drag only that point.
+        await chooseTool(browser, 'direct-selection');
+        const firstAnchorBefore = worldPoint(baseline, 'path-left', 'left-a');
+        const firstAnchorHover = await artboardPoint(browser, firstAnchorBefore.x, firstAnchorBefore.y);
+        await browser.send('Input.dispatchMouseEvent', {
+          type: 'mouseMoved', x: firstAnchorHover.x, y: firstAnchorHover.y,
+        });
+        await waitFor(
+          browser,
+          'Boolean(document.querySelector(' + JSON.stringify(ARTBOARD + ' .canvas-vector-anchor[data-anchor-node-id="path-left"][data-anchor-point-id="left-a"]') + '))',
+          'hovering an unselected Path reveals its interactive Anchor markers',
+        );
+        await pointerClick(browser, await anchorScreenPoint(browser, 'path-left', 'left-a'));
+        await waitFor(
+          browser,
+          expectedSelectionExpression([['path-left', 'left-a']]),
+          'a plain first click selects the Anchor directly without preselecting the Path',
+        );
+        const firstAnchorDelta = { x: 20, y: 14 };
+        await dragAnchor(browser, 'path-left', 'left-a', {
+          x: firstAnchorBefore.x + firstAnchorDelta.x,
+          y: firstAnchorBefore.y + firstAnchorDelta.y,
+        });
+        const firstAnchorMoved = await waitForStoredGeometry(
+          browser,
+          projectId,
+          (paths) => {
+            const after = worldPoint(paths, 'path-left', 'left-a');
+            return Math.abs(after.x - firstAnchorBefore.x - firstAnchorDelta.x) < 0.02 &&
+              Math.abs(after.y - firstAnchorBefore.y - firstAnchorDelta.y) < 0.02;
+          },
+          'first-click Anchor drag to persist as a point edit, not a whole-Path transform',
+        );
+        expectPointNear(worldPoint(firstAnchorMoved, 'path-left', 'left-a'), {
+          x: firstAnchorBefore.x + firstAnchorDelta.x,
+          y: firstAnchorBefore.y + firstAnchorDelta.y,
+        }, 'unselected Path Anchor moved');
+        expectPointNear(worldPoint(firstAnchorMoved, 'path-left', 'left-b'), worldPoint(baseline, 'path-left', 'left-b'),
+          'neighbor Anchor remains unchanged');
+        await waitFor(
+          browser,
+          'document.querySelector("button[aria-label=\\"Undo\\"]")?.disabled === false',
+          'Undo becomes enabled after editing an initially unselected Path Anchor',
+        );
+        await browser.click('button[aria-label="Undo"]');
+        await waitForStoredGeometry(
+          browser,
+          projectId,
+          (paths) => {
+            const restored = worldPoint(paths, 'path-left', 'left-a');
+            return Math.abs(restored.x - firstAnchorBefore.x) < 0.02 &&
+              Math.abs(restored.y - firstAnchorBefore.y) < 0.02;
+          },
+          'Undo to restore the first-click Anchor edit',
+        );
+
+        // Direct Selection marquee works on Paths that were not preselected.
+        await chooseTool(browser, 'select');
+        await pointerClick(browser, await artboardPoint(browser, 1120, 700));
+        await chooseTool(browser, 'direct-selection');
+        await dragArtboardPath(browser, [
+          { x: 260, y: 420 },
+          { x: 910, y: 505 },
+        ]);
+        await waitFor(
+          browser,
+          expectedSelectionExpression(BOTTOM_ANCHORS),
+          'Direct Selection marquee selects Anchors on unselected Paths without selecting whole shapes',
+        );
+        await chooseTool(browser, 'select');
+        await pointerClick(browser, await artboardPoint(browser, 1120, 700));
+
         // Real Tool Rack interaction: switch to Lasso and change its target using the native select.
         await chooseTool(browser, 'lasso-selection');
         await browser.focus('select[aria-label="Lasso selection target"]');
@@ -422,6 +494,11 @@ describe('Real Chromium vector-anchor workflow', () => {
           typedPaths.find((node) => node.id === primaryAnchor[0])?.points
             .find((point) => point.id === primaryAnchor[1])?.pointType,
         ).toBe('smooth');
+        await waitFor(
+          browser,
+          expectedSelectionExpression([primaryAnchor]),
+          'native double-click changes the point type without replacing Anchor selection with a Path selection',
+        );
 
         // Direct Selection marquee over the lower edge selects anchors on already-selected paths.
         await dragArtboardPath(browser, [
@@ -470,11 +547,16 @@ describe('Real Chromium vector-anchor workflow', () => {
         await dragAnchor(browser, 'path-left', 'left-d', {
           x: start.x + delta.x,
           y: start.y + delta.y,
-        });
+        }, 8);
         await waitFor(
           browser,
           'document.querySelector(' + JSON.stringify(ARTBOARD) + ')?.getAttribute("data-tool-session-kind") === "idle"',
-          'multi-anchor drag ends and commits its pointer session',
+          'Shift-drag selected multi-anchor group ends and commits its pointer session',
+        );
+        await waitFor(
+          browser,
+          expectedSelectionExpression(BOTTOM_ANCHORS),
+          'Shift-drag moves the selected Anchor group instead of toggling the pressed point off',
         );
 
         const moved = await waitForStoredGeometry(

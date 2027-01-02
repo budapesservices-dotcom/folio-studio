@@ -161,6 +161,8 @@ export interface AnchorEditSession {
   multiNodes?: PathNode[];
   previewNodes?: PathNode[];
   collapseToSingleOnClick?: boolean;
+  /** Toggle an already-selected anchor only if a modifier gesture ends without a drag. */
+  toggleAnchorOnClick?: boolean;
   symmetricConvert?: boolean;
   altPendingToggle?: boolean;
   passedDeadzone?: boolean;
@@ -369,6 +371,7 @@ export interface CanvasToolHandler {
   readonly shortcut?: string;
   readonly workspaces?: readonly ToolWorkspaceScope[];
   onPointerDown(event: CanvasToolPointerInput, context: CanvasToolContext): CanvasToolTransition;
+  onDoubleClick?(event: CanvasToolPointerInput, context: CanvasToolContext): CanvasToolTransition;
   onPointerMove(event: CanvasToolPointerInput, context: CanvasToolContext): CanvasToolTransition;
   onPointerUp(event: CanvasToolPointerInput, context: CanvasToolContext): CanvasToolTransition;
   onPointerCancel(event: CanvasToolPointerInput, context: CanvasToolContext): CanvasToolTransition;
