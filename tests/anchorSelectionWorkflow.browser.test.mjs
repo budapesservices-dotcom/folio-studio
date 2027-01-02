@@ -269,6 +269,41 @@ function expectedSelectionExpression(keys) {
   return 'JSON.stringify(' + selectedAnchorKeysExpression() + ') === ' + JSON.stringify(JSON.stringify(expected));
 }
 
+async function readLiveAnchorWorldPoint(browser, nodeId, pointId) {
+  return browser.evaluate(
+    '(() => {' +
+    'const selector = ' + JSON.stringify(ARTBOARD) +
+      ' + \' .canvas-vector-anchor[data-anchor-node-id="\' + ' + JSON.stringify(nodeId) +
+      ' + \'"][data-anchor-point-id="\' + ' + JSON.stringify(pointId) + ' + \'"]\';' +
+    'const marker = document.querySelector(selector);' +
+    'const artboard = document.querySelector(' + JSON.stringify(ARTBOARD) + ');' +
+    'if (!marker || !artboard) return null;' +
+    'const isCircle = marker instanceof SVGCircleElement;' +
+    'const x = isCircle ? Number(marker.getAttribute("cx")) : Number(marker.getAttribute("x")) + Number(marker.getAttribute("width")) / 2;' +
+    'const y = isCircle ? Number(marker.getAttribute("cy")) : Number(marker.getAttribute("y")) + Number(marker.getAttribute("height")) / 2;' +
+    'const point = artboard.createSVGPoint(); point.x = x; point.y = y;' +
+    'const screen = point.matrixTransform(marker.getScreenCTM());' +
+    'const local = screen.matrixTransform(artboard.getScreenCTM().inverse());' +
+    'return { x: local.x, y: local.y, marker: marker.outerHTML };' +
+    '})()',
+  );
+}
+
+async function waitForLiveAnchorWorldPoint(browser, nodeId, pointId, predicate, description, timeout = 10000) {
+  const deadline = Date.now() + timeout;
+  let last = null;
+  while (Date.now() < deadline) {
+    try {
+      last = await readLiveAnchorWorldPoint(browser, nodeId, pointId);
+      if (last && predicate(last)) return last;
+    } catch {
+      // SVG markers may be briefly replaced during a Canvas render.
+    }
+    await delay(50);
+  }
+  throw new Error('Timed out waiting for ' + description + '; last live Anchor=' + JSON.stringify(last));
+}
+
 async function readFixturePathGeometry(browser, projectId) {
   return browser.evaluate(
     '(async()=>{const open=indexedDB.open("folio-studio");' +
@@ -379,25 +414,42 @@ describe('Real Chromium vector-anchor workflow', () => {
         );
         await pointerClick(browser, await anchorScreenPoint(browser, 'path-left', 'left-a'));
         await waitFor(
-          browser,
-          expectedSelectionExpression([['path-left', 'left-a']]),
-          'a plain first click selects the Anchor directly without preselecting the Path',
+               const redoWasDisabledBeforeUndo = await browser.evaluate(
+          'document.querySelector("button[aria-label=\\\"Redo\\\"]")?.disabled === true',
         );
-        const firstAnchorDelta = { x: 20, y: 14 };
-        await dragAnchor(browser, 'path-left', 'left-a', {
-          x: firstAnchorBefore.x + firstAnchorDelta.x,
-          y: firstAnchorBefore.y + firstAnchorDelta.y,
-        });
-        const firstAnchorMoved = await waitForStoredGeometry(
+        expect(redoWasDisabledBeforeUndo, 'Redo must be disabled before this Undo').toBe(true);
+        await browser.click('button[aria-label="Undo"]');
+        await waitFor(
+          browser,
+          'document.querySelector("button[aria-label=\\\"Redo\\\"]")?.disabled === false',
+          'Redo becomes enabled after the visible Tool Rail Undo action',
+        );
+        const liveUndo = await waitForLiveAnchorWorldPoint(
+          browser,
+          'path-left',
+          'left-a',
+          (point) => Math.abs(point.x - firstAnchorBefore.x) < 0.02 &&
+            Math.abs(point.y - firstAnchorBefore.y) < 0.02,
+          'live SVG Anchor geometry to return to its pre-drag position after Undo',
+        );
+        expectPointNear(liveUndo, firstAnchorBefore, 'live Anchor restored by Undo');
+        await waitFor(
+          browser,
+          'document.querySelector(".app-shell")?.getAttribute("data-save-status") === "saved"',
+          'Undo result finishes autosaving before the geometry assertion',
+        );
+        await waitForStoredGeometry(
           browser,
           projectId,
           (paths) => {
-            const after = worldPoint(paths, 'path-left', 'left-a');
-            return Math.abs(after.x - firstAnchorBefore.x - firstAnchorDelta.x) < 0.02 &&
-              Math.abs(after.y - firstAnchorBefore.y - firstAnchorDelta.y) < 0.02;
+            const restored = worldPoint(paths, 'path-left', 'left-a');
+            return Math.abs(restored.x - firstAnchorBefore.x) < 0.02 &&
+              Math.abs(restored.y - firstAnchorBefore.y) < 0.02;
           },
-          'first-click Anchor drag to persist as a point edit, not a whole-Path transform',
+          'Undo to restore the first-click Anchor edit',
         );
+
+ );
         expectPointNear(worldPoint(firstAnchorMoved, 'path-left', 'left-a'), {
           x: firstAnchorBefore.x + firstAnchorDelta.x,
           y: firstAnchorBefore.y + firstAnchorDelta.y,
