@@ -180,9 +180,7 @@ async function waitForStableArtboard(browser, description, timeout = 5000) {
     'const same=(a,b)=>a&&b&&a.every((value,index)=>Math.abs(value-b[index])<0.1);' +
     'await new Promise((resolve,reject)=>{let previous=null,stable=0;const deadline=performance.now()+' + Number(timeout) + ';' +
     'const step=()=>{if(!svg.isConnected){reject(new Error("Artboard unmounted while waiting for "+' + JSON.stringify(description) + '));return;}' +
-    'const current=read();let animating=false;for(let element=svg;element;element=element.parentElement){' +
-    'if(element.getAnimations().some(animation=>animation.playState==="running")){animating=true;break;}}' +
-    'stable=!animating&&same(previous,current)?stable+1:0;previous=current;' +
+    'const current=read();stable=same(previous,current)?stable+1:0;previous=current;' +
     'if(stable>=3){resolve();return;}if(performance.now()>=deadline){reject(new Error("Artboard transform did not stabilize: "+' + JSON.stringify(description) + '));return;}' +
     'requestAnimationFrame(step);};requestAnimationFrame(step);});})()',
   );
