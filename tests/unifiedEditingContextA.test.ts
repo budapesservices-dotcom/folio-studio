@@ -182,10 +182,14 @@ describe('unified editing context — Phase A.1', () => {
 
     const designCapabilities = resolveEditorCapabilities(pageAddress, 'design');
     const animationCapabilities = resolveEditorCapabilities(pageAddress, 'animation');
+    const restrictedDesignCapabilities = {
+      ...designCapabilities,
+      supportedTools: new Set<CanvasToolId>(['select', 'hand', 'scrubby-zoom']),
+    };
 
     expect(resolveEffectiveTool(preferences, 'design', designCapabilities)).toBe('pen');
     expect(resolveEffectiveTool(preferences, 'animation', animationCapabilities)).toBe('bone-create');
-    expect(resolveEffectiveTool(preferences, 'design', animationCapabilities)).toBe('select');
+    expect(resolveEffectiveTool(preferences, 'design', restrictedDesignCapabilities)).toBe('select');
     expect(preferences).toEqual({ design: 'pen', animation: 'bone-create' });
     expect(DEFAULT_PREFERRED_TOOL_BY_MODE).toEqual({
       design: 'select',
