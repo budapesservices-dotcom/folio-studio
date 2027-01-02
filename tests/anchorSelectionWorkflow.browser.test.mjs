@@ -672,7 +672,8 @@ describe('Real Chromium vector-anchor workflow', () => {
           'document.querySelector("select[aria-label=\\"Lasso selection target\\"]")?.value',
         )).toBe('anchors');
 
-        // Real pointer-down/move/up loop encloses the upper anchors on both paths.
+        // Trace the whole Lasso → Direct Selection → Anchor marquee gesture chain.
+        await beginAnchorPointerTrace(browser);
         await dragArtboardPath(browser, [
           { x: 260, y: 255 },
           { x: 910, y: 255 },
@@ -688,9 +689,9 @@ describe('Real Chromium vector-anchor workflow', () => {
 
         // The handoff is verified in the mounted Canvas, not through the pure reconciliation helper.
         await chooseTool(browser, 'direct-selection');
-        await waitFor(
+        await waitForAnchorSelection(
           browser,
-          expectedSelectionExpression(TOP_ANCHORS),
+          TOP_ANCHORS,
           'the four Lasso-selected anchor markers survive the Direct Selection handoff',
         );
         expect(await browser.evaluate(selectedAnchorKeysExpression())).toEqual(
@@ -726,8 +727,7 @@ describe('Real Chromium vector-anchor workflow', () => {
           'native double-click changes the point type without replacing Anchor selection with a Path selection',
         );
 
-        // Capture the real pointer path and SVG coordinate transform only around this marquee gesture.
-        await beginAnchorPointerTrace(browser);
+        // Continue the pointer trace captured before Lasso so tool handoff and marquee share one event timeline.
         await dragArtboardPath(browser, [
           { x: 260, y: 420 },
           { x: 910, y: 505 },
