@@ -824,7 +824,7 @@ describe('Real Chromium vector-anchor workflow', () => {
         await pointerClick(browser, blank);
         await chooseTool(browser, 'direct-selection');
         const ownerReselectPoint = await artboardPoint(browser, 380, 300);
-        const ownerReselectBefore = await browser.evaluate(`() => {
+        const ownerReselectBefore = await browser.evaluate(`(() => {
           const svg = document.querySelector('svg.artboard[data-workspace="main"]');
           const point = { x: ${ownerReselectPoint.x}, y: ${ownerReselectPoint.y} };
           const describe = (element) => element instanceof Element ? {
@@ -853,8 +853,8 @@ describe('Real Chromium vector-anchor workflow', () => {
             tool: svg?.getAttribute('data-tool'),
             session: svg?.getAttribute('data-tool-session-kind'),
           };
-        }`);
-        await browser.evaluate(`() => {
+        })()`);
+        await browser.evaluate(`(() => {
           const svg = document.querySelector('svg.artboard[data-workspace="main"]');
           window.__folioOwnerReselectTrace = [];
           for (const type of ['pointermove', 'pointerdown', 'pointerup']) {
@@ -871,11 +871,11 @@ describe('Real Chromium vector-anchor workflow', () => {
               });
             }, true);
           }
-        }`);
+        })()`);
         console.log('[PathOwnerReselectBefore]', JSON.stringify(ownerReselectBefore));
         await pointerClick(browser, ownerReselectPoint);
         await delay(100);
-        const ownerReselectAfter = await browser.evaluate(`() => {
+        const ownerReselectAfter = await browser.evaluate(`(() => {
           const svg = document.querySelector('svg.artboard[data-workspace="main"]');
           return {
             selectedContours: Array.from(svg?.querySelectorAll('[data-selection-contour]') ?? []).map((e) => e.getAttribute('data-selection-contour')),
@@ -884,7 +884,7 @@ describe('Real Chromium vector-anchor workflow', () => {
             session: svg?.getAttribute('data-tool-session-kind'),
             trace: window.__folioOwnerReselectTrace ?? [],
           };
-        }`);
+        })()`);
         console.log('[PathOwnerReselectAfter]', JSON.stringify(ownerReselectAfter));
         await waitFor(
           browser,
