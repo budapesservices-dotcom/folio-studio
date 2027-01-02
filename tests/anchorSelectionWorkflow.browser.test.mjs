@@ -398,6 +398,16 @@ describe('Real Chromium vector-anchor workflow', () => {
 
         const baseline = await readFixturePathGeometry(browser, projectId);
         expect(baseline.map((node) => node.id).sort()).toEqual(['path-left', 'path-right']);
+        const editorStateBeforeFirstClick = await browser.evaluate(
+          '(() => { const shell = document.querySelector(".app-shell"); return {' +
+          'past: Number(shell?.getAttribute("data-test-history-past") ?? -1),' +
+          'paths: JSON.parse(shell?.getAttribute("data-test-document-path-geometry") ?? "[]")' +
+          '}; })()',
+        );
+        console.log('[AnchorBeforeFirstClickDiagnostic]', JSON.stringify({
+          baseline: baseline.find((node) => node.id === 'path-left'),
+          editorStateBeforeFirstClick,
+        }));
         const baselinePoints = new Map();
         for (const [nodeId, ids] of Object.entries(ANCHOR_IDS)) {
           const pathId = nodeId === 'left' ? 'path-left' : 'path-right';
