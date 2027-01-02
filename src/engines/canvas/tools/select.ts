@@ -1683,6 +1683,15 @@ function createSelectTool(id: CanvasToolId, exactLayer: boolean, uniformScale = 
       }
 
       if (session.kind === 'anchor-edit') {
+        const anchorZoom = Math.max(0.01, session.zoomAtStart ?? context.zoom ?? 1);
+        const anchorScreenDistance = Math.hypot(
+          event.point.x - session.start.x,
+          event.point.y - session.start.y,
+        ) * anchorZoom;
+        const passedDeadzone = session.passedDeadzone ?? false;
+        if (!passedDeadzone && anchorScreenDistance < 4) {
+          return { session, preventDefault: true };
+        }
         if (
           session.part === 'anchor' &&
           session.selectedAnchors &&
@@ -1762,15 +1771,7 @@ function createSelectTool(id: CanvasToolId, exactLayer: boolean, uniformScale = 
 
         const inverseWorldMatrix = getNodeWorldToGeometryLocalMatrix(session.node, context);
         if (!inverseWorldMatrix) return { preventDefault: true };
-        let passedDeadzone = session.passedDeadzone ?? true;
-        if (session.altPendingToggle && !passedDeadzone) {
-          const zoom = Math.max(0.01, session.zoomAtStart ?? context.zoom ?? 1);
-          const screenDist = Math.hypot(event.point.x - session.start.x, event.point.y - session.start.y) * zoom;
-          if (screenDist < 4) {
-            return { preventDefault: true };
-          }
-          passedDeadzone = true;
-        }
+        let passedDeadzone = true;
         const localDelta = applyMatrixToVector(inverseWorldMatrix, {
           x: event.point.x - session.start.x,
           y: event.point.y - session.start.y,
