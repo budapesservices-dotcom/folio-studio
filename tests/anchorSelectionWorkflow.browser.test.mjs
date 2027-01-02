@@ -305,6 +305,34 @@ function expectedSelectionExpression(keys) {
   return 'JSON.stringify(' + selectedAnchorKeysExpression() + ') === ' + JSON.stringify(JSON.stringify(expected));
 }
 
+async function waitForAnchorSelection(browser, keys, description, timeout = 30000) {
+  try {
+    await waitFor(browser, expectedSelectionExpression(keys), description, timeout);
+  } catch (error) {
+    let liveState = null;
+    try {
+      liveState = await browser.evaluate(
+        '(() => {' +
+        'const svg=document.querySelector(' + JSON.stringify(ARTBOARD) + ');' +
+        'if(!svg)return {artboard:"missing"};' +
+        'const anchors=Array.from(svg.querySelectorAll(".canvas-vector-anchor"));' +
+        'const toKey=(el)=>el.getAttribute("data-anchor-node-id")+":"+el.getAttribute("data-anchor-point-id");' +
+        'return {' +
+        'tool:svg.getAttribute("data-tool"),' +
+        'session:svg.getAttribute("data-tool-session-kind"),' +
+        'pointerCaptured:svg.getAttribute("data-pointer-captured"),' +
+        'selected:anchors.filter((el)=>el.getAttribute("data-anchor-selected")==="true").map(toKey).sort(),' +
+        'visibleMarkers:anchors.map((el)=>({key:toKey(el),selected:el.getAttribute("data-anchor-selected"),part:el.getAttribute("data-anchor-part")})).slice(0,32),' +
+        'selectionContours:Array.from(svg.querySelectorAll("[data-selection-contour]")).map((el)=>el.getAttribute("data-selection-contour"))' +
+        '};})()',
+      );
+    } catch (diagnosticError) {
+      liveState = { diagnosticError: String(diagnosticError) };
+    }
+    throw new Error(String(error) + '; live-anchor-state=' + JSON.stringify(liveState));
+  }
+}
+
 async function readLiveAnchorWorldPoint(browser, nodeId, pointId) {
   return browser.evaluate(
     `(() => {
@@ -638,9 +666,9 @@ describe('Real Chromium vector-anchor workflow', () => {
           { x: 260, y: 420 },
           { x: 910, y: 505 },
         ]);
-        await waitFor(
+        await waitForAnchorSelection(
           browser,
-          expectedSelectionExpression(BOTTOM_ANCHORS),
+          BOTTOM_ANCHORS,
           'Direct Selection marquee replaces the current anchor set with the four lower anchors',
         );
 
