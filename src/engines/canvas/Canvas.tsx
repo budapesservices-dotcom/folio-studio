@@ -139,6 +139,7 @@ function applyCanvasAnimationFrameToSvgLazy(
 
 export function Canvas({
   document,
+  canonicalDocument,
   components = [],
   assets = [],
   designTokens,
@@ -856,6 +857,7 @@ export function Canvas({
 
   const createToolContext = (): CanvasToolContext => ({
     document,
+    canonicalDocument: canonicalDocument ?? document,
     canvasNodes,
     selectableNodes,
     otherNodes: selectableNodes,
