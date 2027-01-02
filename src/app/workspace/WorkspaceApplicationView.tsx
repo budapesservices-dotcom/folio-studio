@@ -359,6 +359,7 @@ export function WorkspaceApplicationView({ workspace }: WorkspaceApplicationView
         size={windows.canvasSize}
         zIndex={getWindowZIndex(windows.windowOrder, 'main-canvas')}
         document={mainCanvasDocument}
+        canonicalDocument={activeDocument}
         components={state.project.components}
         designTokens={designSystem.designTokens}
         assets={state.project.assets}
