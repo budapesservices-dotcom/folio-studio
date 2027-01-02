@@ -428,6 +428,21 @@ describe('Real Chromium vector-anchor workflow', () => {
           expectedSelectionExpression([['path-left', 'left-a']]),
           'a plain first click selects the Anchor directly without preselecting the Path',
         );
+        const editorStateBeforeDrag = await browser.evaluate(
+          '(() => { const shell = document.querySelector(".app-shell"); return {' +
+          'past: Number(shell?.getAttribute("data-test-history-past") ?? -1),' +
+          'paths: JSON.parse(shell?.getAttribute("data-test-selected-path-geometry") ?? "[]")' +
+          '}; })()',
+        );
+        console.log('[AnchorPreDragDiagnostic]', JSON.stringify({
+          baseline: baseline.find((node) => node.id === 'path-left'),
+          editorStateBeforeDrag,
+        }));
+        expectPointNear(
+          worldPoint(editorStateBeforeDrag.paths, 'path-left', 'left-a'),
+          firstAnchorBefore,
+          'canonical Main Canvas editor geometry before drag matches persisted baseline',
+        );
         const firstAnchorDelta = { x: 20, y: 14 };
         await dragAnchor(browser, 'path-left', 'left-a', {
           x: firstAnchorBefore.x + firstAnchorDelta.x,
@@ -502,7 +517,8 @@ describe('Real Chromium vector-anchor workflow', () => {
           'past: Number(shell?.getAttribute("data-test-history-past") ?? -1),' +
           'future: Number(shell?.getAttribute("data-test-history-future") ?? -1),' +
           'paths: JSON.parse(shell?.getAttribute("data-test-selected-path-geometry") ?? "[]"),' +
-          'historyDelta: JSON.parse(shell?.getAttribute("data-test-history-path-delta") ?? "{}").redo ?? []' +
+          'historyDelta: JSON.parse(shell?.getAttribute("data-test-history-path-delta") ?? "{}").redo ?? [],' +
+          'remainingHistoryDelta: JSON.parse(shell?.getAttribute("data-test-history-path-delta") ?? "{}").last ?? []' +
           '}; })()',
         ));
         expect(editorStateAfterUndo.editor).toBe('main');
@@ -513,7 +529,9 @@ describe('Real Chromium vector-anchor workflow', () => {
         ).toBe(historyBeforeUndo.past - 1);
         console.log('[AnchorUndoDiagnostic]', JSON.stringify({
           baseline: worldPoint(baseline, 'path-left', 'left-a'),
+          baselinePath: baseline.find((node) => node.id === 'path-left'),
           persistedAfterDrag: worldPoint(firstAnchorMoved, 'path-left', 'left-a'),
+          editorStateBeforeDrag,
           historyBeforeUndo,
           editorStateAfterUndo,
         }));
