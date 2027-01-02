@@ -528,14 +528,18 @@ describe('Direct Selection P1 — Anchor Marquee, Anchor Lasso, Overlay Sync, Lo
     const context = makeContext([resolvedProjection], [], { canonicalDocument });
     const down = directSelectionTool.onPointerDown(
       makePointer(
-        { x: 300, y: 258.51 },
-        { anchorHit: {
-          nodeId: canonical.id,
-          contourId: MAIN_CONTOUR_ID,
-          pointId: 'a',
-          pointIndex: 0,
-          part: 'anchor',
-        } },
+        { x: 300, y: 300 },
+        {
+          clientX: 500,
+          clientY: 400,
+          anchorHit: {
+            nodeId: canonical.id,
+            contourId: MAIN_CONTOUR_ID,
+            pointId: 'a',
+            pointIndex: 0,
+            part: 'anchor',
+          },
+        },
       ),
       context,
     );
@@ -546,22 +550,24 @@ describe('Direct Selection P1 — Anchor Marquee, Anchor Lasso, Overlay Sync, Lo
       { nodeId: canonical.id, contourId: MAIN_CONTOUR_ID, pointId: 'a' },
     ]);
 
+    // A re-render may change the Canvas-to-world transform after pointer-down.
+    // The physical cursor has not moved, so this must remain a click, not a drag preview.
     const clickMove = directSelectionTool.onPointerMove(
-      makePointer({ x: 300, y: 258.51 }),
+      makePointer({ x: 300, y: 258.51 }, { clientX: 500, clientY: 400 }),
       { ...context, session: down.session ?? null },
     );
     expect(clickMove.previewNodes).toBeUndefined();
     expect(clickMove.session?.kind).toBe('anchor-edit');
 
     const clickUp = directSelectionTool.onPointerUp(
-      makePointer({ x: 300, y: 258.51 }),
+      makePointer({ x: 300, y: 258.51 }, { clientX: 500, clientY: 400 }),
       { ...context, session: clickMove.session ?? down.session ?? null },
     );
     expect(clickUp.commitNodes).toBeUndefined();
     expect(clickUp.session).toBeNull();
 
     const dragMove = directSelectionTool.onPointerMove(
-      makePointer({ x: 320, y: 272.51 }),
+      makePointer({ x: 320, y: 314 }, { clientX: 520, clientY: 414 }),
       { ...context, session: down.session ?? null },
     );
     expect(dragMove.previewNodes).toHaveLength(1);
