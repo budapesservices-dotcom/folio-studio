@@ -120,31 +120,6 @@ export function WorkspaceApplicationView({ workspace }: WorkspaceApplicationView
       } as JSX.CSSProperties}
       data-active-window={windows.activeWindowId}
       data-save-status={fileLifecycle.saveStatus}
-      data-test-active-editor={import.meta.env.MODE === 'test' ? activeEditorId : undefined}
-      data-test-history-past={import.meta.env.MODE === 'test' ? focusedEditor.state.past.length : undefined}
-      data-test-history-future={import.meta.env.MODE === 'test' ? focusedEditor.state.future.length : undefined}
-      data-test-selected-path-geometry={import.meta.env.MODE === 'test'
-        ? JSON.stringify(focusedDocument.nodes.filter(
-            (node) => node.type === 'path' && focusedEditor.state.selectedNodeIds.includes(node.id),
-          ))
-        : undefined}
-      data-test-document-path-geometry={import.meta.env.MODE === 'test'
-        ? JSON.stringify(focusedDocument.nodes.filter((node) => node.type === 'path'))
-        : undefined}
-      data-test-history-path-delta={import.meta.env.MODE === 'test'
-        ? JSON.stringify({
-            last: focusedEditor.state.past[focusedEditor.state.past.length - 1]?.pages.flatMap((page) => ({
-              pageId: page.pageId,
-              before: page.documentDelta?.removedOrPreviousNodes.filter(([, node]) => node.type === 'path').map(([id, node]) => ({ id, x: node.x, y: node.y, points: node.type === 'path' ? node.points.map((point) => ({ id: point.id, x: point.x, y: point.y })) : [] })) ?? [],
-              after: page.documentDelta?.addedOrNextNodes.filter(([, node]) => node.type === 'path').map(([id, node]) => ({ id, x: node.x, y: node.y, points: node.type === 'path' ? node.points.map((point) => ({ id: point.id, x: point.x, y: point.y })) : [] })) ?? [],
-            })) ?? [],
-            redo: focusedEditor.state.future[0]?.pages.flatMap((page) => ({
-              pageId: page.pageId,
-              before: page.documentDelta?.removedOrPreviousNodes.filter(([, node]) => node.type === 'path').map(([id, node]) => ({ id, x: node.x, y: node.y, points: node.type === 'path' ? node.points.map((point) => ({ id: point.id, x: point.x, y: point.y })) : [] })) ?? [],
-              after: page.documentDelta?.addedOrNextNodes.filter(([, node]) => node.type === 'path').map(([id, node]) => ({ id, x: node.x, y: node.y, points: node.type === 'path' ? node.points.map((point) => ({ id: point.id, x: point.x, y: point.y })) : [] })) ?? [],
-            })) ?? [],
-          })
-        : undefined}
       aria-busy={isHydrating}
       onMouseLeave={() => {
         if (panelResize.resizingPanelRef.current === null) toolShell.toolbarHintStore.setHint(DEFAULT_TOOLBAR_HINT);
