@@ -336,6 +336,8 @@ export function Canvas({
   });
   const lastActivePointerInputRef = useRef<CanvasToolPointerInput | null>(null);
   const capturedPointerRef = useRef<{ svg: SVGSVGElement; pointerId: number } | null>(null);
+  // A browser may revoke capture mid-gesture. Permit one active-pointer recovery per gesture.
+  const lostPointerCaptureRecoveryRef = useRef<number | null>(null);
   const pendingInlineEditRef = useRef<InlineTextEditState | null>(null);
   const prevDocumentIdRef = useRef<string>(document.id);
 
@@ -515,6 +517,7 @@ export function Canvas({
       gestureControllerRef.current?.endGesture();
     }
     if (!next) {
+      lostPointerCaptureRecoveryRef.current = null;
       lastActivePointerInputRef.current = null;
       releaseCapturedPointer();
     }
@@ -1315,6 +1318,7 @@ export function Canvas({
   };
 
   const handlePointerDown = (event: JSX.TargetedPointerEvent<SVGSVGElement>) => {
+    if (!toolSessionRef.current) lostPointerCaptureRecoveryRef.current = null;
     flushPendingNudge();
     if (prototypeMode === 'interact') {
       event.stopPropagation();
@@ -1498,6 +1502,27 @@ export function Canvas({
     const activeSession = toolSessionRef.current;
     if (!activeSession) return;
     if (!('pointerId' in activeSession) || activeSession.pointerId !== event.pointerId) return;
+
+    // A lost-capture notification can arrive while the physical pointer is still down.
+    // Recover once before aborting so a transient browser capture loss cannot cancel a drag.
+    if (
+      event.buttons > 0 &&
+      event.isPrimary &&
+      event.currentTarget.isConnected &&
+      lostPointerCaptureRecoveryRef.current !== event.pointerId
+    ) {
+      lostPointerCaptureRecoveryRef.current = event.pointerId;
+      if (capturedPointerRef.current?.pointerId === event.pointerId) {
+        capturedPointerRef.current = null;
+      }
+      capturePointer(event.currentTarget, event.pointerId);
+      try {
+        if (event.currentTarget.hasPointerCapture(event.pointerId)) return;
+      } catch {
+        // Fall through to the normal abort path if capture cannot be verified.
+      }
+    }
+
     abortActiveGesture('lostpointercapture');
   };
 
