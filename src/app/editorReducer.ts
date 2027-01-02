@@ -23,9 +23,10 @@ import type {
   PrototypeScopeAST,
 } from '../core/document/types';
 import type { DocumentAddress } from '../core/document/ast';
+import { createPageDocumentAddress, resolveDocumentByAddress } from './unifiedEditingContext';
 import { getPageApplicationId, getProjectApplications } from '../core/document/applications';
 import { pruneLogicGraphsForDeletedComponent } from '../engines/prototype/validator';
-import { getActiveDocument, updateActiveDocument } from '../core/document/project';
+import { getActiveDocument } from '../core/document/project';
 import { canReparentPrototypeState, getPrototypeStateSubtreeIds, normalizePrototypeScopeV1ToV2 } from '../core/document/prototypeScopeTree';
 import { areDocumentsStructurallyEqual } from '../core/document/equality';
 import { classifyNodeChange } from '../core/document/nodeChanges';
@@ -76,33 +77,33 @@ export interface EditorState {
 export type EditorAction =
   | { type: 'select-node'; nodeId: string | null }
   | { type: 'select-nodes'; nodeIds: string[] }
-  | { type: 'add-node'; node: DesignNode }
-  | { type: 'add-nodes'; nodes: DesignNode[] }
-  | { type: 'replace-node'; node: DesignNode; coalesceKey?: string }
-  | { type: 'set-nodes-properties'; nodeIds: string[]; properties: Partial<Pick<DesignNode, 'visible' | 'locked' | 'layerColor' | 'overlay'>> }
-  | { type: 'rename-nodes'; updates: Array<{ nodeId: string; name: string }> }
-  | { type: 'replace-node-with-nodes'; nodeId: string; nodes: DesignNode[] }
-  | { type: 'replace-nodes'; removeIds: string[]; insertNodes: DesignNode[]; selectIds?: string[]; coalesceKey?: string }
-  | { type: 'edit-node'; node: DesignNode; coalesceKey: string }
+  | { type: 'add-node'; node: DesignNode; targetAddress?: DocumentAddress }
+  | { type: 'add-nodes'; nodes: DesignNode[]; targetAddress?: DocumentAddress }
+  | { type: 'replace-node'; node: DesignNode; coalesceKey?: string; targetAddress?: DocumentAddress }
+  | { type: 'set-nodes-properties'; nodeIds: string[]; properties: Partial<Pick<DesignNode, 'visible' | 'locked' | 'layerColor' | 'overlay'>>; targetAddress?: DocumentAddress }
+  | { type: 'rename-nodes'; updates: Array<{ nodeId: string; name: string }>; targetAddress?: DocumentAddress }
+  | { type: 'replace-node-with-nodes'; nodeId: string; nodes: DesignNode[]; targetAddress?: DocumentAddress }
+  | { type: 'replace-nodes'; removeIds: string[]; insertNodes: DesignNode[]; selectIds?: string[]; coalesceKey?: string; targetAddress?: DocumentAddress }
+  | { type: 'edit-node'; node: DesignNode; coalesceKey: string; targetAddress?: DocumentAddress }
   | { type: 'commit-edit' }
-  | { type: 'delete-nodes'; nodeIds: string[] }
-  | { type: 'set-nodes-canvas-state'; nodeIds: string[]; onCanvas: boolean }
-  | { type: 'transform-nodes'; nodes: DesignNode[]; coalesceKey?: string }
-  | { type: 'delete-node'; nodeId: string }
-  | { type: 'move-layer'; nodeId: string; targetId: string; position: LayerDropPosition }
-  | { type: 'move-layers'; nodeIds: string[]; targetId: string; position: LayerDropPosition }
-  | { type: 'group-layers'; nodeIds: string[] }
-  | { type: 'ungroup-layers'; nodeIds: string[] }
-  | { type: 'mask-layer'; nodeId: string }
-  | { type: 'unmask-layer'; nodeId: string }
+  | { type: 'delete-nodes'; nodeIds: string[]; targetAddress?: DocumentAddress }
+  | { type: 'set-nodes-canvas-state'; nodeIds: string[]; onCanvas: boolean; targetAddress?: DocumentAddress }
+  | { type: 'transform-nodes'; nodes: DesignNode[]; coalesceKey?: string; targetAddress?: DocumentAddress }
+  | { type: 'delete-node'; nodeId: string; targetAddress?: DocumentAddress }
+  | { type: 'move-layer'; nodeId: string; targetId: string; position: LayerDropPosition; targetAddress?: DocumentAddress }
+  | { type: 'move-layers'; nodeIds: string[]; targetId: string; position: LayerDropPosition; targetAddress?: DocumentAddress }
+  | { type: 'group-layers'; nodeIds: string[]; targetAddress?: DocumentAddress }
+  | { type: 'ungroup-layers'; nodeIds: string[]; targetAddress?: DocumentAddress }
+  | { type: 'mask-layer'; nodeId: string; targetAddress?: DocumentAddress }
+  | { type: 'unmask-layer'; nodeId: string; targetAddress?: DocumentAddress }
   | { type: 'rename-project'; name: string }
   | { type: 'add-page'; page: FolioPage }
   | { type: 'set-active-page'; pageId: string }
   | { type: 'create-app'; application: FolioApplication; homePage: FolioPage }
   | { type: 'set-active-app'; applicationId: string }
   | { type: 'rename-app'; applicationId: string; name: string }
-  | { type: 'set-document-background'; background: string }
-  | { type: 'set-document-size'; width: number; height: number; heightMode?: DocumentHeightMode; minHeight?: number; coalesceKey?: string }
+  | { type: 'set-document-background'; background: string; targetAddress?: DocumentAddress }
+  | { type: 'set-document-size'; width: number; height: number; heightMode?: DocumentHeightMode; minHeight?: number; coalesceKey?: string; targetAddress?: DocumentAddress }
   | { type: 'add-component'; component: ComponentDefinition }
   | { type: 'sync-component-document'; componentId: string; expectedMasterDocument: FolioDocument; expectedUpdatedAt: string; document: FolioDocument; animations?: AnimationClip[]; stateMachines?: AnimationStateMachine[]; updatedAt: string }
   | { type: 'rename-component'; componentId: string; expectedMasterDocument: FolioDocument; expectedUpdatedAt: string; name: string }
@@ -129,6 +130,29 @@ export type EditorAction =
   | { type: 'replace-project'; project: FolioProject }
   | { type: 'undo' }
   | { type: 'redo' };
+
+const DOCUMENT_MUTATION_ACTION_TYPES: ReadonlySet<EditorAction['type']> = new Set([
+  'add-node',
+  'add-nodes',
+  'replace-node',
+  'set-nodes-properties',
+  'rename-nodes',
+  'replace-node-with-nodes',
+  'replace-nodes',
+  'edit-node',
+  'delete-nodes',
+  'set-nodes-canvas-state',
+  'transform-nodes',
+  'delete-node',
+  'move-layer',
+  'move-layers',
+  'group-layers',
+  'ungroup-layers',
+  'mask-layer',
+  'unmask-layer',
+  'set-document-background',
+  'set-document-size',
+]);
 
 export function createEditorState(project: FolioProject): EditorState {
   return { project: normalizeProjectLayerDocuments(project), past: [], future: [], selectedNodeId: null, selectedNodeIds: [], historyGroup: null };
@@ -197,6 +221,104 @@ function removeNodesFromLayers(nodes: DesignNode[], requestedIds: Iterable<strin
     const { clipMaskBaseId: _clipMaskBaseId, ...unmasked } = node;
     return unmasked as DesignNode;
   });
+}
+
+/**
+ * Replace exactly one Page or Component document. The address is validated as a
+ * complete project/owner/document tuple before the updater is invoked.
+ *
+ * Returning null rejects stale or foreign addresses (or an updater rejection);
+ * returning the input document preserves the original Project reference.
+ */
+export function updateDocumentByAddress(
+  project: FolioProject,
+  address: DocumentAddress,
+  updater: (document: FolioDocument) => FolioDocument | null,
+): FolioProject | null {
+  if (
+    !address
+    || typeof address.projectId !== 'string'
+    || address.projectId.trim().length === 0
+    || address.projectId !== project.metadata.id
+    || typeof address.documentId !== 'string'
+    || address.documentId.trim().length === 0
+    || !address.owner
+    || (address.owner.kind !== 'page' && address.owner.kind !== 'component')
+    || typeof address.owner.id !== 'string'
+    || address.owner.id.trim().length === 0
+    || typeof updater !== 'function'
+  ) {
+    return null;
+  }
+
+  const currentDocument = resolveDocumentByAddress(project, address);
+  if (!currentDocument) return null;
+
+  const nextDocument = updater(currentDocument);
+  if (!nextDocument || nextDocument.id !== currentDocument.id) return null;
+  if (nextDocument === currentDocument) return project;
+
+  if (address.owner.kind === 'page') {
+    return {
+      ...project,
+      pages: project.pages.map((page) => page.id === address.owner.id
+        ? { ...page, document: nextDocument }
+        : page),
+    };
+  }
+
+  return {
+    ...project,
+    components: project.components.map((component) => component.id === address.owner.id
+      ? { ...component, document: nextDocument }
+      : component),
+  };
+}
+
+function existingSelectionInDocument(document: FolioDocument, ids: readonly string[]): string[] {
+  const available = new Set(document.nodes.map((node) => node.id));
+  return [...new Set(ids)].filter((id) => available.has(id));
+}
+
+/** Compatibility boundary for legacy Page-only actions. */
+function resolveLegacyPageAddress(project: FolioProject): DocumentAddress | null {
+  const page = project.pages.find((candidate) => candidate.id === project.activePageId) ?? project.pages[0];
+  return page ? createPageDocumentAddress(project, page.id) : null;
+}
+
+function touchAddressedProject(project: FolioProject, address: DocumentAddress): FolioProject {
+  const nextProject = touch(project);
+  if (address.owner.kind !== 'component') return nextProject;
+
+  const updatedAt = nextProject.metadata.updatedAt;
+  return {
+    ...nextProject,
+    components: nextProject.components.map((component) => component.id === address.owner.id
+      ? { ...component, updatedAt }
+      : component),
+  };
+}
+
+function commitAddressedDocumentUpdate(
+  project: FolioProject,
+  address: DocumentAddress,
+  document: FolioDocument,
+): FolioProject | null {
+  const updated = updateDocumentByAddress(project, address, () => document);
+  if (!updated || updated === project) return null;
+  return touchAddressedProject(updated, address);
+}
+
+function cleanupDeletedReferencesForAddress(
+  project: FolioProject,
+  removedNodeIds: ReadonlySet<string>,
+  address: DocumentAddress,
+): FolioProject {
+  // Cross-studio Logic/Animation/Code references are Page-scoped today.
+  // A Component node ID must never be interpreted as a deleted Page node ID.
+  return address.owner.kind === 'page'
+    ? cleanupDeletedNodeReferences(project, removedNodeIds, address.owner.id).project
+    : project;
 }
 
 function unbindTokenIdsFromNodes(nodes: DesignNode[], removeSet: ReadonlySet<string>): DesignNode[] {
@@ -542,7 +664,21 @@ function updatePrototypeScopeOwner(
 }
 
 export function editorReducer(state: EditorState, action: EditorAction): EditorState {
-  const document = getActiveDocument(state.project);
+  const hasExplicitTargetAddress = Object.prototype.hasOwnProperty.call(action, 'targetAddress');
+  const needsDocumentAddress = hasExplicitTargetAddress || DOCUMENT_MUTATION_ACTION_TYPES.has(action.type);
+  const targetAddress = hasExplicitTargetAddress
+    ? (action as { targetAddress?: DocumentAddress }).targetAddress ?? null
+    : needsDocumentAddress
+      ? resolveLegacyPageAddress(state.project)
+      : null;
+  const addressedDocument = targetAddress
+    ? resolveDocumentByAddress(state.project, targetAddress)
+    : null;
+
+  // Invalid explicit targets are rejected; they never fall back to the active Page.
+  // Legacy Page-only mutations resolve once to a concrete Page address at this boundary.
+  if (hasExplicitTargetAddress && !addressedDocument) return state;
+  const document = addressedDocument ?? getActiveDocument(state.project);
 
   switch (action.type) {
     case 'select-node': {
@@ -568,7 +704,7 @@ export function editorReducer(state: EditorState, action: EditorAction): EditorS
     }
 
     case 'add-node':
-      return editorReducer(state, { type: 'add-nodes', nodes: [action.node] });
+      return editorReducer(state, { type: 'add-nodes', nodes: [action.node], ...(action.targetAddress !== undefined ? { targetAddress: action.targetAddress } : {}) });
 
     case 'add-nodes': {
       if (action.nodes.length === 0) return state;
@@ -576,12 +712,13 @@ export function editorReducer(state: EditorState, action: EditorAction): EditorS
         ...document,
         nodes: [...document.nodes, ...action.nodes],
       };
-      const next = touch(updateActiveDocument(state.project, nextDocument));
+      const next = targetAddress ? commitAddressedDocumentUpdate(state.project, targetAddress, nextDocument) : null;
+      if (!next) return state;
       const addedIdSet = new Set(action.nodes.map((node) => node.id));
       const rootIds = action.nodes
         .filter((node) => !node.parentId || !addedIdSet.has(node.parentId))
         .map((node) => node.id);
-      const ids = rootIds.length > 0 ? rootIds : action.nodes.map((node) => node.id);
+      const ids = existingSelectionInDocument(nextDocument, rootIds.length > 0 ? rootIds : action.nodes.map((node) => node.id));
       return withSnapshot(state, next, ids.length === 1 ? ids[0] : null, ids);
     }
 
@@ -621,12 +758,14 @@ export function editorReducer(state: EditorState, action: EditorAction): EditorS
       }
 
       const cleanedDocument = cleanupDocumentDanglingRigBindings({ ...document, nodes }).document;
-      const updatedProject = updateActiveDocument(state.project, cleanedDocument);
+      if (!targetAddress) return state;
+      const updatedProject = updateDocumentByAddress(state.project, targetAddress, () => cleanedDocument);
+      if (!updatedProject) return state;
       const cleanedProject = targetRemoved
-        ? cleanupDeletedNodeReferences(updatedProject, new Set([action.nodeId]), state.project.activePageId).project
+        ? cleanupDeletedReferencesForAddress(updatedProject, new Set([action.nodeId]), targetAddress)
         : updatedProject;
-      const next = touch(cleanedProject);
-      const ids = existingSelection(next, action.nodes.map((node) => node.id));
+      const next = touchAddressedProject(cleanedProject, targetAddress);
+      const ids = existingSelectionInDocument(cleanedDocument, action.nodes.map((node) => node.id));
       return withSnapshot(state, next, ids.length === 1 ? ids[0] : null, ids);
     }
 
@@ -661,13 +800,15 @@ export function editorReducer(state: EditorState, action: EditorAction): EditorS
         document.nodes.filter((node) => !finalIds.has(node.id)).map((node) => node.id),
       );
       const cleanedDocument = cleanupDocumentDanglingRigBindings({ ...document, nodes }).document;
-      const updatedProject = updateActiveDocument(state.project, cleanedDocument);
+      if (!targetAddress) return state;
+      const updatedProject = updateDocumentByAddress(state.project, targetAddress, () => cleanedDocument);
+      if (!updatedProject) return state;
       const cleanedProject = actuallyRemovedIds.size > 0
-        ? cleanupDeletedNodeReferences(updatedProject, actuallyRemovedIds, state.project.activePageId).project
+        ? cleanupDeletedReferencesForAddress(updatedProject, actuallyRemovedIds, targetAddress)
         : updatedProject;
-      const next = touch(cleanedProject);
-      const ids = existingSelection(
-        next,
+      const next = touchAddressedProject(cleanedProject, targetAddress);
+      const ids = existingSelectionInDocument(
+        cleanedDocument,
         action.selectIds ?? action.insertNodes.map((node) => node.id),
       );
       if (action.coalesceKey) {
@@ -697,7 +838,9 @@ export function editorReducer(state: EditorState, action: EditorAction): EditorS
         nodes: document.nodes.map((node) => (node.id === action.node.id ? action.node : node)),
       };
       const cleanedDocument = cleanupDocumentDanglingRigBindings(nextDocument).document;
-      const nextProject = touch(updateActiveDocument(state.project, cleanedDocument));
+      if (!targetAddress) return state;
+      const nextProject = commitAddressedDocumentUpdate(state.project, targetAddress, cleanedDocument);
+      if (!nextProject) return state;
       const past = pushDeltaToPast(state, nextProject, action.coalesceKey);
       const nextHistoryGroup =
         action.coalesceKey && past.length > 0 && past[past.length - 1].coalesceKey === action.coalesceKey
@@ -729,7 +872,8 @@ export function editorReducer(state: EditorState, action: EditorAction): EditorS
           : next;
       });
       if (nodes.every((node, index) => node === document.nodes[index])) return state;
-      return withSnapshot(state, touch(updateActiveDocument(state.project, { ...document, nodes })));
+      const next = targetAddress ? commitAddressedDocumentUpdate(state.project, targetAddress, { ...document, nodes }) : null;
+      return next ? withSnapshot(state, next) : state;
     }
 
     case 'rename-nodes': {
@@ -743,7 +887,8 @@ export function editorReducer(state: EditorState, action: EditorAction): EditorS
         return { ...node, name };
       });
       if (!changed) return state;
-      return withSnapshot(state, touch(updateActiveDocument(state.project, { ...document, nodes })));
+      const next = targetAddress ? commitAddressedDocumentUpdate(state.project, targetAddress, { ...document, nodes }) : null;
+      return next ? withSnapshot(state, next) : state;
     }
 
     case 'replace-node': {
@@ -754,7 +899,9 @@ export function editorReducer(state: EditorState, action: EditorAction): EditorS
         nodes: document.nodes.map((node) => (node.id === action.node.id ? action.node : node)),
       };
       const cleanedDocument = cleanupDocumentDanglingRigBindings(nextDocument).document;
-      const nextProject = touch(updateActiveDocument(state.project, cleanedDocument));
+      if (!targetAddress) return state;
+      const nextProject = commitAddressedDocumentUpdate(state.project, targetAddress, cleanedDocument);
+      if (!nextProject) return state;
       if (action.coalesceKey) {
         const nextPast = pushDeltaToPast(state, nextProject, action.coalesceKey);
         return {
@@ -783,7 +930,9 @@ export function editorReducer(state: EditorState, action: EditorAction): EditorS
       });
       if (!changed) return state;
       const cleanedDocument = cleanupDocumentDanglingRigBindings({ ...document, nodes }).document;
-      const nextProject = touch(updateActiveDocument(state.project, cleanedDocument));
+      if (!targetAddress) return state;
+      const nextProject = commitAddressedDocumentUpdate(state.project, targetAddress, cleanedDocument);
+      if (!nextProject) return state;
       if (action.coalesceKey) {
         const nextPast = pushDeltaToPast(state, nextProject, action.coalesceKey);
         return {
@@ -803,20 +952,24 @@ export function editorReducer(state: EditorState, action: EditorAction): EditorS
     case 'move-layer': {
       const nodes = moveLayer(document.nodes, action.nodeId, action.targetId, action.position);
       if (nodes === document.nodes) return state;
-      return withSnapshot(state, touch(updateActiveDocument(state.project, { ...document, nodes })));
+      const next = targetAddress ? commitAddressedDocumentUpdate(state.project, targetAddress, { ...document, nodes }) : null;
+      return next ? withSnapshot(state, next) : state;
     }
 
     case 'move-layers': {
       const nodes = moveLayers(document.nodes, action.nodeIds, action.targetId, action.position);
       if (nodes === document.nodes) return state;
-      return withSnapshot(state, touch(updateActiveDocument(state.project, { ...document, nodes })));
+      const next = targetAddress ? commitAddressedDocumentUpdate(state.project, targetAddress, { ...document, nodes }) : null;
+      return next ? withSnapshot(state, next) : state;
     }
 
     case 'group-layers': {
       const nodes = groupLayers(document.nodes, action.nodeIds);
       if (nodes === document.nodes) return state;
       const group = nodes.find((node) => node.type === 'group' && !document.nodes.some((old) => old.id === node.id));
-      const next = touch(updateActiveDocument(state.project, { ...document, nodes }));
+      if (!targetAddress) return state;
+      const next = commitAddressedDocumentUpdate(state.project, targetAddress, { ...document, nodes });
+      if (!next) return state;
       const selectedIds = group ? [group.id] : [];
       return withSnapshot(state, next, selectedIds.length === 1 ? selectedIds[0] : null, selectedIds);
     }
@@ -834,24 +987,28 @@ export function editorReducer(state: EditorState, action: EditorAction): EditorS
           return nextNode && nextNode.parentId !== node.parentId;
         })
         .map((node) => node.id);
-      const updatedProject = updateActiveDocument(state.project, { ...document, nodes });
+      if (!targetAddress) return state;
+      const updatedProject = updateDocumentByAddress(state.project, targetAddress, () => ({ ...document, nodes }));
+      if (!updatedProject) return state;
       const cleanedProject = removedGroupIds.size > 0
-        ? cleanupDeletedNodeReferences(updatedProject, removedGroupIds, state.project.activePageId).project
+        ? cleanupDeletedReferencesForAddress(updatedProject, removedGroupIds, targetAddress)
         : updatedProject;
-      const next = touch(cleanedProject);
+      const next = touchAddressedProject(cleanedProject, targetAddress);
       return withSnapshot(state, next, promotedIds.length === 1 ? promotedIds[0] : null, promotedIds);
     }
 
     case 'mask-layer': {
       const nodes = createClippingMask(document.nodes, action.nodeId);
       if (nodes === document.nodes) return state;
-      return withSnapshot(state, touch(updateActiveDocument(state.project, { ...document, nodes })));
+      const next = targetAddress ? commitAddressedDocumentUpdate(state.project, targetAddress, { ...document, nodes }) : null;
+      return next ? withSnapshot(state, next) : state;
     }
 
     case 'unmask-layer': {
       const nodes = removeClippingMask(document.nodes, action.nodeId);
       if (nodes === document.nodes) return state;
-      return withSnapshot(state, touch(updateActiveDocument(state.project, { ...document, nodes })));
+      const next = targetAddress ? commitAddressedDocumentUpdate(state.project, targetAddress, { ...document, nodes }) : null;
+      return next ? withSnapshot(state, next) : state;
     }
 
     case 'set-nodes-canvas-state': {
@@ -864,7 +1021,8 @@ export function editorReducer(state: EditorState, action: EditorAction): EditorS
         return { ...node, onCanvas: action.onCanvas };
       });
       if (!changed) return state;
-      return withSnapshot(state, touch(updateActiveDocument(state.project, { ...document, nodes })));
+      const next = targetAddress ? commitAddressedDocumentUpdate(state.project, targetAddress, { ...document, nodes }) : null;
+      return next ? withSnapshot(state, next) : state;
     }
 
     case 'delete-nodes': {
@@ -875,12 +1033,11 @@ export function editorReducer(state: EditorState, action: EditorAction): EditorS
       const actuallyRemovedIds = new Set(
         document.nodes.filter((node) => !remainingIds.has(node.id)).map((node) => node.id),
       );
-      const cleanedProject = cleanupDeletedNodeReferences(
-        updateActiveDocument(state.project, { ...document, nodes }),
-        actuallyRemovedIds,
-        state.project.activePageId,
-      ).project;
-      const next = touch(cleanedProject);
+      if (!targetAddress) return state;
+      const updatedProject = updateDocumentByAddress(state.project, targetAddress, () => ({ ...document, nodes }));
+      if (!updatedProject) return state;
+      const cleanedProject = cleanupDeletedReferencesForAddress(updatedProject, actuallyRemovedIds, targetAddress);
+      const next = touchAddressedProject(cleanedProject, targetAddress);
       const selected = state.selectedNodeIds.filter((id) => remainingIds.has(id));
       return withSnapshot(state, next, selected.length === 1 ? selected[0] : null, selected);
     }
@@ -892,12 +1049,11 @@ export function editorReducer(state: EditorState, action: EditorAction): EditorS
       const actuallyRemovedIds = new Set(
         document.nodes.filter((node) => !remainingIds.has(node.id)).map((node) => node.id),
       );
-      const cleanedProject = cleanupDeletedNodeReferences(
-        updateActiveDocument(state.project, { ...document, nodes }),
-        actuallyRemovedIds,
-        state.project.activePageId,
-      ).project;
-      const next = touch(cleanedProject);
+      if (!targetAddress) return state;
+      const updatedProject = updateDocumentByAddress(state.project, targetAddress, () => ({ ...document, nodes }));
+      if (!updatedProject) return state;
+      const cleanedProject = cleanupDeletedReferencesForAddress(updatedProject, actuallyRemovedIds, targetAddress);
+      const next = touchAddressedProject(cleanedProject, targetAddress);
       const selected = state.selectedNodeIds.filter((id) => remainingIds.has(id));
       return withSnapshot(state, next, selected.length === 1 ? selected[0] : null, selected);
     }
@@ -1000,17 +1156,17 @@ export function editorReducer(state: EditorState, action: EditorAction): EditorS
     }
 
     case 'set-document-background': {
-      const currentDoc = getActiveDocument(state.project);
-      if (currentDoc.background === action.background) return state;
-      const next = updateActiveDocument(state.project, {
-        ...currentDoc,
+      if (document.background === action.background || !targetAddress) return state;
+      const next = commitAddressedDocumentUpdate(state.project, targetAddress, {
+        ...document,
         background: action.background,
       });
-      return withSnapshot(state, next);
+      return next ? withSnapshot(state, next) : state;
     }
 
     case 'set-document-size': {
-      const currentDoc = getActiveDocument(state.project);
+      const currentDoc = document;
+      if (!targetAddress) return state;
       const nextWidth = Math.max(64, Math.min(8192, Math.round(action.width)));
       const nextHeight = Math.max(64, Math.min(8192, Math.round(action.height)));
       if (!Number.isFinite(nextWidth) || !Number.isFinite(nextHeight)) return state;
@@ -1039,7 +1195,8 @@ export function editorReducer(state: EditorState, action: EditorAction): EditorS
       if (nextMinHeight !== undefined) {
         nextDoc.minHeight = nextMinHeight;
       }
-      const next = touch(updateActiveDocument(state.project, nextDoc));
+      const next = commitAddressedDocumentUpdate(state.project, targetAddress, nextDoc);
+      if (!next) return state;
       if (action.coalesceKey) {
         return {
           ...state,
