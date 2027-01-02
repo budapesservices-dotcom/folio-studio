@@ -67,8 +67,6 @@ function makePointer(overrides: Partial<CanvasToolPointerInput> = {}): CanvasToo
     pointerId: 1,
     button: 0,
     point,
-    clientX: overrides.clientX ?? point.x,
-    clientY: overrides.clientY ?? point.y,
     viewportAnchor: { x: 0, y: 0 },
     targetNodeId: null,
     resizeHandle: null,
