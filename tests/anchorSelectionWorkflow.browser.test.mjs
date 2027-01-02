@@ -432,7 +432,7 @@ describe('Real Chromium vector-anchor workflow', () => {
           firstAnchorBefore,
           'live unselected Anchor agrees with its seeded document geometry before any edit',
         );
-        await browser.evaluate(`() => {
+        await browser.evaluate(`(() => {
           const svg = document.querySelector('svg.artboard[data-workspace="main"]');
           window.__folioAnchorPointerTrace = [];
           if (!svg) throw new Error('Anchor trace could not find Main Canvas SVG');
@@ -454,7 +454,7 @@ describe('Real Chromium vector-anchor workflow', () => {
               });
             }, true);
           }
-        })`);
+        })()`);
         await pointerClick(browser, await anchorScreenPoint(browser, 'path-left', 'left-a'));
         console.log('[AnchorPointerTrace]', JSON.stringify(await browser.evaluate('window.__folioAnchorPointerTrace ?? []')));
         await waitFor(
