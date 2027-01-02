@@ -1063,27 +1063,15 @@ export function Canvas({
   const resolveShapeAwareHitNodeId = (point: { x: number; y: number }): string | null => {
     const tol = 4 * invZoom;
     const spatialHits = spatialIndex.queryPoint(point.x, point.y, Math.max(8, tol * 2));
+    if (spatialHits.length === 0) return null;
     const candidateIds = new Set(spatialHits);
-    const hits = spatialHits.length > 0
-      ? hitTestStack(point, visibleRenderNodes, {
-          strokeTolerance: tol,
-          layerStates,
-          candidateIds,
-          nodeById,
-        })
-      : [];
-    const hitId = hits[0]?.id ?? null;
-    if (import.meta.env.MODE === 'test') {
-      svgRef.current?.setAttribute('data-test-shape-hit', JSON.stringify({
-        point,
-        tolerance: tol,
-        spatialHitIds: spatialHits,
-        geometricHitIds: hits.map((node) => node.id),
-        visiblePathIds: visibleRenderNodes.filter((node): node is PathNode => node.type === 'path').map((node) => node.id),
-        directSelectionPathIds: Array.from(directSelectionPathById.keys()),
-      }));
-    }
-    return hitId;
+    const hits = hitTestStack(point, visibleRenderNodes, {
+      strokeTolerance: tol,
+      layerStates,
+      candidateIds,
+      nodeById,
+    });
+    return hits[0]?.id ?? null;
   };
 
   const createPointerInput = (event: JSX.TargetedPointerEvent<SVGSVGElement>): CanvasToolPointerInput => {
