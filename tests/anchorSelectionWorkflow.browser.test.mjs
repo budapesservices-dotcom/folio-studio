@@ -901,6 +901,7 @@ describe('Real Chromium vector-anchor workflow', () => {
             selectedAnchors: svg?.querySelectorAll('.canvas-vector-anchor[data-anchor-selected="true"]').length ?? -1,
             tool: svg?.getAttribute('data-tool'),
             session: svg?.getAttribute('data-tool-session-kind'),
+            shapeHit: svg?.getAttribute('data-test-shape-hit'),
             trace: window.__folioOwnerReselectTrace ?? [],
           };
         })()`);
