@@ -1170,9 +1170,8 @@ function createSelectTool(id: CanvasToolId, exactLayer: boolean, uniformScale = 
                   selectedAnchors: nextAnchors,
                   ...(multiNodes.length > 0 ? { multiNodes } : {}),
                   collapseToSingleOnClick: true,
-                  ...(altPendingToggle
-                    ? { altPendingToggle: true, passedDeadzone: false, zoomAtStart: context.zoom }
-                    : {}),
+                  zoomAtStart: context.zoom,
+                  ...(altPendingToggle ? { altPendingToggle: true, passedDeadzone: false } : {}),
                 },
                 capturePointer: true,
                 preventDefault: true,
