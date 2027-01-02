@@ -476,7 +476,9 @@ describe('Real Chromium vector-anchor workflow', () => {
           '(() => { const shell = document.querySelector(".app-shell"); return {' +
           'editor: shell?.getAttribute("data-test-active-editor"),' +
           'past: Number(shell?.getAttribute("data-test-history-past") ?? -1),' +
-          'future: Number(shell?.getAttribute("data-test-history-future") ?? -1)' +
+          'future: Number(shell?.getAttribute("data-test-history-future") ?? -1),' +
+          'deltaBefore: JSON.parse(shell?.getAttribute("data-test-history-last-path-before") ?? "[]"),' +
+          'deltaAfter: JSON.parse(shell?.getAttribute("data-test-history-last-path-after") ?? "[]")' +
           '}; })()',
         );
         expect(historyBeforeUndo.editor, 'Undo toolbar must target the Main Canvas editor').toBe('main');
@@ -500,7 +502,9 @@ describe('Real Chromium vector-anchor workflow', () => {
           'editor: shell?.getAttribute("data-test-active-editor"),' +
           'past: Number(shell?.getAttribute("data-test-history-past") ?? -1),' +
           'future: Number(shell?.getAttribute("data-test-history-future") ?? -1),' +
-          'paths: JSON.parse(shell?.getAttribute("data-test-selected-path-geometry") ?? "[]")' +
+          'paths: JSON.parse(shell?.getAttribute("data-test-selected-path-geometry") ?? "[]"),' +
+          'deltaBefore: JSON.parse(shell?.getAttribute("data-test-history-redo-path-before") ?? "[]"),' +
+          'deltaAfter: JSON.parse(shell?.getAttribute("data-test-history-redo-path-after") ?? "[]")' +
           '}; })()',
         ));
         expect(editorStateAfterUndo.editor).toBe('main');
@@ -509,6 +513,12 @@ describe('Real Chromium vector-anchor workflow', () => {
           editorStateAfterUndo.past,
           'Undo must consume exactly one history entry',
         ).toBe(historyBeforeUndo.past - 1);
+        console.log('[AnchorUndoDiagnostic]', JSON.stringify({
+          baseline: worldPoint(baseline, 'path-left', 'left-a'),
+          persistedAfterDrag: worldPoint(firstAnchorMoved, 'path-left', 'left-a'),
+          historyBeforeUndo,
+          editorStateAfterUndo,
+        }));
         expectPointNear(
           worldPoint(editorStateAfterUndo.paths, 'path-left', 'left-a'),
           firstAnchorBefore,
