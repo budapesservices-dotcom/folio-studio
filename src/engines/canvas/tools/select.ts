@@ -102,6 +102,19 @@ function isSameAnchorRef(a: AnchorRef, b: AnchorRef): boolean {
   return a.nodeId === b.nodeId && a.contourId === b.contourId && a.pointId === b.pointId;
 }
 
+function getAnchorScreenDistance(
+  start: { x: number; y: number },
+  startClientX: number | undefined,
+  startClientY: number | undefined,
+  event: CanvasToolPointerInput,
+  fallbackZoom: number,
+): number {
+  if (typeof startClientX === 'number' && typeof startClientY === 'number') {
+    return Math.hypot(event.clientX - startClientX, event.clientY - startClientY);
+  }
+  return Math.hypot(event.point.x - start.x, event.point.y - start.y) * Math.max(0.01, fallbackZoom);
+}
+
 function resolveAnchorSelectionNodes(
   anchors: readonly AnchorRef[],
   fallbackNodeId: string,
@@ -1132,6 +1145,8 @@ function createSelectTool(id: CanvasToolId, exactLayer: boolean, uniformScale = 
                   anchorRef,
                   part: event.anchorHit.part,
                   start: event.point,
+                  startClientX: event.clientX,
+                  startClientY: event.clientY,
                   selectedAnchors: nextAnchors,
                   ...(multiNodes.length > 0 ? { multiNodes } : {}),
                   ...(alreadySelected ? { toggleAnchorOnClick: true } : {}),
@@ -1167,6 +1182,8 @@ function createSelectTool(id: CanvasToolId, exactLayer: boolean, uniformScale = 
                   anchorRef,
                   part: event.anchorHit.part,
                   start: event.point,
+                  startClientX: event.clientX,
+                  startClientY: event.clientY,
                   selectedAnchors: nextAnchors,
                   ...(multiNodes.length > 0 ? { multiNodes } : {}),
                   collapseToSingleOnClick: true,
@@ -1190,6 +1207,8 @@ function createSelectTool(id: CanvasToolId, exactLayer: boolean, uniformScale = 
                 anchorRef,
                 part: event.anchorHit.part,
                 start: event.point,
+                startClientX: event.clientX,
+                startClientY: event.clientY,
                 zoomAtStart: context.zoom,
                 ...(altPendingToggle ? { altPendingToggle: true, passedDeadzone: false } : {}),
               },
@@ -1680,11 +1699,13 @@ function createSelectTool(id: CanvasToolId, exactLayer: boolean, uniformScale = 
       }
 
       if (session.kind === 'anchor-edit') {
-        const anchorZoom = Math.max(0.01, session.zoomAtStart ?? context.zoom ?? 1);
-        const anchorScreenDistance = Math.hypot(
-          event.point.x - session.start.x,
-          event.point.y - session.start.y,
-        ) * anchorZoom;
+        const anchorScreenDistance = getAnchorScreenDistance(
+          session.start,
+          session.startClientX,
+          session.startClientY,
+          event,
+          session.zoomAtStart ?? context.zoom ?? 1,
+        );
         let passedDeadzone = session.passedDeadzone ?? false;
         if (!passedDeadzone && anchorScreenDistance < 4) {
           return { session, preventDefault: true };
@@ -2411,10 +2432,13 @@ function createSelectTool(id: CanvasToolId, exactLayer: boolean, uniformScale = 
       }
       if (rawSession.kind === 'anchor-edit') {
         if (rawSession.toggleAnchorOnClick) {
-          const screenDistance = Math.hypot(
-            event.point.x - rawSession.start.x,
-            event.point.y - rawSession.start.y,
-          ) * Math.max(0.01, context.zoom);
+          const screenDistance = getAnchorScreenDistance(
+            rawSession.start,
+            rawSession.startClientX,
+            rawSession.startClientY,
+            event,
+            rawSession.zoomAtStart ?? context.zoom ?? 1,
+          );
           if (screenDistance < 4 && rawSession.anchorRef) {
             const nextAnchors = (rawSession.selectedAnchors ?? context.selectedAnchors ?? [])
               .filter((ref) => !isSameAnchorRef(ref, rawSession.anchorRef!));
