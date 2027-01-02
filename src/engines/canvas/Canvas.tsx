@@ -1075,7 +1075,21 @@ export function Canvas({
   };
 
   const createPointerInput = (event: JSX.TargetedPointerEvent<SVGSVGElement>): CanvasToolPointerInput => {
-    const raw = buildCanvasPointerInput(event, scrollAreaRef.current);
+    let raw = buildCanvasPointerInput(event, scrollAreaRef.current);
+    const anchorSession = toolSessionRef.current?.kind === 'anchor-edit'
+      ? toolSessionRef.current
+      : null;
+    const lockedScreenToWorld = anchorSession?.screenToWorldAtStart;
+    if (lockedScreenToWorld) {
+      const [a, b, c, d, e, f] = lockedScreenToWorld;
+      raw = {
+        ...raw,
+        point: {
+          x: a * raw.clientX + c * raw.clientY + e,
+          y: b * raw.clientX + d * raw.clientY + f,
+        },
+      };
+    }
     // Freehand drawing/erasing doesn't need expensive per-move shape hit-testing while dragging
     if (toolSessionRef.current?.kind === 'freehand') {
       return raw;
