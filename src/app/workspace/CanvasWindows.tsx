@@ -1232,6 +1232,7 @@ export interface ComponentCanvasWindowProps {
   size: { width: number; height: number };
   zIndex: number;
   document: FolioDocument | null;
+  canonicalDocument?: FolioDocument | null;
   components: ComponentDefinition[];
   designTokens: DesignTokenCollection;
   assets?: readonly AssetReference[];
@@ -1325,6 +1326,7 @@ export function ComponentCanvasWindow({
   size,
   zIndex,
   document,
+  canonicalDocument,
   components,
   designTokens,
   assets,
@@ -1701,6 +1703,7 @@ export function ComponentCanvasWindow({
                     prototypeMode={prototypeMode}
                     onPrototypeEvent={onPrototypeEvent}
                 document={safeDocument}
+                canonicalDocument={canonicalDocument ?? safeDocument}
                 components={components}
                 designTokens={designTokens}
                 assets={assets}
