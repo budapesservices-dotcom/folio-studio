@@ -498,6 +498,7 @@ export interface MainCanvasWindowProps {
   size: { width: number; height: number };
   zIndex: number;
   document: FolioDocument;
+  canonicalDocument?: FolioDocument;
   components: ComponentDefinition[];
   designTokens: DesignTokenCollection;
   assets?: readonly AssetReference[];
@@ -587,6 +588,7 @@ export function MainCanvasWindow({
   size,
   zIndex,
   document,
+  canonicalDocument,
   components,
   designTokens,
   assets,
@@ -1026,6 +1028,7 @@ export function MainCanvasWindow({
                     prototypeMode={prototypeMode}
                     onPrototypeEvent={onPrototypeEvent}
                     document={document}
+                    canonicalDocument={canonicalDocument ?? document}
                     components={components}
                     designTokens={designTokens}
                     assets={assets}
@@ -1134,6 +1137,7 @@ export function MainCanvasWindow({
                     prototypeMode={prototypeMode}
                     onPrototypeEvent={onPrototypeEvent}
                 document={document}
+                canonicalDocument={canonicalDocument ?? document}
                 components={components}
                 designTokens={designTokens}
                 assets={assets}
