@@ -779,7 +779,7 @@ export function Canvas({
     toolId === 'paint-bucket' ||
     (toolId === 'shape-builder' && Boolean(shapeBuilderHoverArrangement)) ||
     toolId === 'direct-selection' ||
-    (altHeld && Boolean(selectionBounds) && (toolId === 'select' || toolId === 'direct-selection'));
+    (altHeld && Boolean(selectionBounds) && toolId === 'select');
 
   useEffect(() => {
     if (needsHoverTracking) {
@@ -1098,7 +1098,7 @@ export function Canvas({
       ? {
           ...raw,
           anchorHit: effectiveAnchorHit,
-          targetNodeId: raw.targetNodeId ?? effectiveAnchorHit?.nodeId ?? null,
+          targetNodeId: effectiveAnchorHit?.nodeId ?? raw.targetNodeId ?? null,
         }
       : raw;
     if (
