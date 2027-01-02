@@ -1,5 +1,12 @@
 import type { EditorAction } from './editorReducer';
-import type { DesignNode, DesignTokenCollection, FolioDocument } from '../core/document/types';
+import type {
+  AnimationClip,
+  AnimationStateMachine,
+  DesignNode,
+  DesignTokenCollection,
+  FolioDocument,
+} from '../core/document/types';
+import type { DocumentAddress } from '../core/document/ast';
 import { isAutoLayoutContainerNode } from '../core/document/layers';
 import { applyAutoLayoutToNodes } from '../engines/layout/autoLayout';
 import { normalizeChildForFlex, normalizeChildForGrid } from '../engines/layout/childNormalization';
@@ -76,6 +83,13 @@ export interface NativeCommandAdapterContext {
   designTokens?: DesignTokenCollection;
   /** Live canonical component master document reference verified by CAS before reducer execution. */
   liveComponentMasterDocument?: FolioDocument;
+  /** CAS snapshot for Component-owned animation and State Machine resources. */
+  componentResourceSnapshot?: Readonly<{
+    componentId: string;
+    updatedAt: string;
+    animations: readonly AnimationClip[];
+    stateMachines: readonly AnimationStateMachine[];
+  }>;
 }
 
 export interface NativeCommandDefinition {
@@ -91,6 +105,51 @@ export interface NativeCommandDefinition {
   resetsHistory?: boolean;
   validatePayload(value: unknown): ValidationOutcome<NativeCommandPayload>;
   toEditorActions(command: NativeCommand, context: NativeCommandAdapterContext): readonly EditorAction[];
+}
+
+function getCommandDocumentAddress(command: NativeCommand): DocumentAddress | undefined {
+  if (command.target.kind === 'document') return command.target.address;
+  if (command.target.kind === 'node') return command.target.ref.document;
+  return undefined;
+}
+
+function withCommandDocumentAddress<T extends EditorAction>(action: T, command: NativeCommand): T {
+  const targetAddress = getCommandDocumentAddress(command);
+  return targetAddress ? ({ ...action, targetAddress } as T) : action;
+}
+
+function createComponentResourceSyncAction(
+  command: NativeCommand,
+  context: NativeCommandAdapterContext,
+  updates: {
+    animations?: readonly AnimationClip[];
+    stateMachines?: readonly AnimationStateMachine[];
+  },
+): Extract<EditorAction, { type: 'sync-component-document' }> | null {
+  const address = getCommandDocumentAddress(command);
+  const snapshot = context.componentResourceSnapshot;
+  const document = context.liveComponentMasterDocument;
+  if (
+    !address ||
+    address.owner.kind !== 'component' ||
+    !snapshot ||
+    snapshot.componentId !== address.owner.id ||
+    !document ||
+    document.id !== address.documentId
+  ) {
+    return null;
+  }
+
+  return withCommandDocumentAddress({
+    type: 'sync-component-document',
+    componentId: address.owner.id,
+    document,
+    expectedMasterDocument: document,
+    expectedUpdatedAt: snapshot.updatedAt,
+    updatedAt: command.issuedAt,
+    ...(updates.animations !== undefined ? { animations: [...updates.animations] } : {}),
+    ...(updates.stateMachines !== undefined ? { stateMachines: [...updates.stateMachines] } : {}),
+  }, command) as Extract<EditorAction, { type: 'sync-component-document' }>;
 }
 
 /**
@@ -135,7 +194,7 @@ export const NATIVE_COMMAND_REGISTRY = Object.freeze({
       });
 
       if (!hasNewFlowChild || existingNodes.length + normalizedCreatedNodes.length === 0) {
-        return [{ type: 'add-nodes', nodes: normalizedCreatedNodes }];
+        return [withCommandDocumentAddress({ type: 'add-nodes', nodes: normalizedCreatedNodes }, command)];
       }
 
       // Creation and reparenting must converge on the same canonical Stack/Grid slot.
@@ -147,10 +206,10 @@ export const NATIVE_COMMAND_REGISTRY = Object.freeze({
         context.designTokens,
       );
       const solvedById = new Map(solvedNodes.map((node) => [node.id, node]));
-      return [{
+      return [withCommandDocumentAddress({
         type: 'add-nodes',
         nodes: normalizedCreatedNodes.map((node) => solvedById.get(node.id) ?? node),
-      }];
+      }, command)];
     },
   }),
   'node.replace': Object.freeze({
@@ -161,11 +220,11 @@ export const NATIVE_COMMAND_REGISTRY = Object.freeze({
     validatePayload: validateNodeReplacePayload,
     toEditorActions(command: NativeCommand): readonly EditorAction[] {
       if (command.type !== 'node.replace') return [];
-      return [{
+      return [withCommandDocumentAddress({
         type: 'replace-node',
         node: command.payload.node,
         ...(command.payload.coalesceKey ? { coalesceKey: command.payload.coalesceKey } : {}),
-      }];
+      }, command)];
     },
   }),
   'node.transform': Object.freeze({
@@ -180,11 +239,11 @@ export const NATIVE_COMMAND_REGISTRY = Object.freeze({
         ...node,
         ...command.payload.nodes[index].transform,
       }));
-      return [{
+      return [withCommandDocumentAddress({
         type: 'transform-nodes',
         nodes,
         ...(command.payload.coalesceKey ? { coalesceKey: command.payload.coalesceKey } : {}),
-      }];
+      }, command)];
     },
   }),
   'node.set-properties': Object.freeze({
@@ -201,11 +260,11 @@ export const NATIVE_COMMAND_REGISTRY = Object.freeze({
       if (requested.locked !== undefined) properties.locked = requested.locked;
       if ('layerColor' in requested) properties.layerColor = requested.layerColor ?? undefined;
       if (requested.overlay !== undefined) properties.overlay = requested.overlay;
-      return [{
+      return [withCommandDocumentAddress({
         type: 'set-nodes-properties',
         nodeIds: command.payload.nodes.map((ref) => ref.nodeId),
         properties,
-      }];
+      }, command)];
     },
   }),
   'node.rename': Object.freeze({
@@ -216,10 +275,10 @@ export const NATIVE_COMMAND_REGISTRY = Object.freeze({
     validatePayload: validateNodeRenamePayload,
     toEditorActions(command: NativeCommand): readonly EditorAction[] {
       if (command.type !== 'node.rename') return [];
-      return [{
+      return [withCommandDocumentAddress({
         type: 'rename-nodes',
         updates: command.payload.updates.map((entry) => ({ nodeId: entry.ref.nodeId, name: entry.name })),
-      }];
+      }, command)];
     },
   }),
   'node.delete': Object.freeze({
@@ -230,7 +289,7 @@ export const NATIVE_COMMAND_REGISTRY = Object.freeze({
     validatePayload: validateNodeDeletePayload,
     toEditorActions(command: NativeCommand): readonly EditorAction[] {
       if (command.type !== 'node.delete') return [];
-      return [{ type: 'delete-nodes', nodeIds: command.payload.nodes.map((ref) => ref.nodeId) }];
+      return [withCommandDocumentAddress({ type: 'delete-nodes', nodeIds: command.payload.nodes.map((ref) => ref.nodeId) }, command)];
     },
   }),
   'node.set-canvas-state': Object.freeze({
@@ -241,11 +300,11 @@ export const NATIVE_COMMAND_REGISTRY = Object.freeze({
     validatePayload: validateNodeSetCanvasStatePayload,
     toEditorActions(command: NativeCommand): readonly EditorAction[] {
       if (command.type !== 'node.set-canvas-state') return [];
-      return [{
+      return [withCommandDocumentAddress({
         type: 'set-nodes-canvas-state',
         nodeIds: command.payload.nodes.map((ref) => ref.nodeId),
         onCanvas: command.payload.onCanvas,
-      }];
+      }, command)];
     },
   }),
   'layer.move': Object.freeze({
@@ -256,12 +315,12 @@ export const NATIVE_COMMAND_REGISTRY = Object.freeze({
     validatePayload: validateLayerMovePayload,
     toEditorActions(command: NativeCommand): readonly EditorAction[] {
       if (command.type !== 'layer.move') return [];
-      return [{
+      return [withCommandDocumentAddress({
         type: 'move-layer',
         nodeId: command.payload.node.nodeId,
         targetId: command.payload.target.nodeId,
         position: command.payload.position,
-      }];
+      }, command)];
     },
   }),
   'layer.move-many': Object.freeze({
@@ -272,12 +331,12 @@ export const NATIVE_COMMAND_REGISTRY = Object.freeze({
     validatePayload: validateLayerMoveManyPayload,
     toEditorActions(command: NativeCommand): readonly EditorAction[] {
       if (command.type !== 'layer.move-many') return [];
-      return [{
+      return [withCommandDocumentAddress({
         type: 'move-layers',
         nodeIds: command.payload.nodes.map((ref) => ref.nodeId),
         targetId: command.payload.target.nodeId,
         position: command.payload.position,
-      }];
+      }, command)];
     },
   }),
   'layer.group': Object.freeze({
@@ -288,7 +347,7 @@ export const NATIVE_COMMAND_REGISTRY = Object.freeze({
     validatePayload: validateLayerGroupPayload,
     toEditorActions(command: NativeCommand): readonly EditorAction[] {
       if (command.type !== 'layer.group') return [];
-      return [{ type: 'group-layers', nodeIds: command.payload.nodes.map((ref) => ref.nodeId) }];
+      return [withCommandDocumentAddress({ type: 'group-layers', nodeIds: command.payload.nodes.map((ref) => ref.nodeId) }, command)];
     },
   }),
   'layer.ungroup': Object.freeze({
@@ -299,7 +358,7 @@ export const NATIVE_COMMAND_REGISTRY = Object.freeze({
     validatePayload: validateLayerUngroupPayload,
     toEditorActions(command: NativeCommand): readonly EditorAction[] {
       if (command.type !== 'layer.ungroup') return [];
-      return [{ type: 'ungroup-layers', nodeIds: command.payload.nodes.map((ref) => ref.nodeId) }];
+      return [withCommandDocumentAddress({ type: 'ungroup-layers', nodeIds: command.payload.nodes.map((ref) => ref.nodeId) }, command)];
     },
   }),
   'layer.create-clipping-mask': Object.freeze({
@@ -310,7 +369,7 @@ export const NATIVE_COMMAND_REGISTRY = Object.freeze({
     validatePayload: validateLayerClippingMaskPayload,
     toEditorActions(command: NativeCommand): readonly EditorAction[] {
       if (command.type !== 'layer.create-clipping-mask') return [];
-      return [{ type: 'mask-layer', nodeId: command.payload.node.nodeId }];
+      return [withCommandDocumentAddress({ type: 'mask-layer', nodeId: command.payload.node.nodeId }, command)];
     },
   }),
   'layer.remove-clipping-mask': Object.freeze({
@@ -321,7 +380,7 @@ export const NATIVE_COMMAND_REGISTRY = Object.freeze({
     validatePayload: validateLayerClippingMaskPayload,
     toEditorActions(command: NativeCommand): readonly EditorAction[] {
       if (command.type !== 'layer.remove-clipping-mask') return [];
-      return [{ type: 'unmask-layer', nodeId: command.payload.node.nodeId }];
+      return [withCommandDocumentAddress({ type: 'unmask-layer', nodeId: command.payload.node.nodeId }, command)];
     },
   }),
 } satisfies Record<Phase2NativeCommand['type'], NativeCommandDefinition>);
@@ -410,7 +469,7 @@ export const EXTENDED_NATIVE_COMMAND_REGISTRY = Object.freeze({
     validatePayload: validateDocumentSetBackgroundPayload,
     toEditorActions(command: NativeCommand): readonly EditorAction[] {
       if (command.type !== 'document.set-background') return [];
-      return [{ type: 'set-document-background', background: command.payload.background }];
+      return [withCommandDocumentAddress({ type: 'set-document-background', background: command.payload.background }, command)];
     },
   }),
   'document.set-size': Object.freeze({
@@ -421,14 +480,14 @@ export const EXTENDED_NATIVE_COMMAND_REGISTRY = Object.freeze({
     validatePayload: validateDocumentSetSizePayload,
     toEditorActions(command: NativeCommand): readonly EditorAction[] {
       if (command.type !== 'document.set-size') return [];
-      return [{
+      return [withCommandDocumentAddress({
         type: 'set-document-size',
         width: command.payload.width,
         height: command.payload.height,
         ...(command.payload.heightMode !== undefined ? { heightMode: command.payload.heightMode } : {}),
         ...(command.payload.minHeight !== undefined ? { minHeight: command.payload.minHeight } : {}),
         ...(command.payload.coalesceKey !== undefined ? { coalesceKey: command.payload.coalesceKey } : {}),
-      }];
+      }, command)];
     },
   }),
   'component.create': Object.freeze({
@@ -605,25 +664,40 @@ export const EXTENDED_NATIVE_COMMAND_REGISTRY = Object.freeze({
   'animation.create-clip': Object.freeze({
     type: 'animation.create-clip' as const,
     commandVersion: 1 as const,
-    allowedTargets: Object.freeze(['project'] as const),
+    allowedTargets: Object.freeze(['project', 'document'] as const),
     requiredPermission: 'animation.update',
     validatePayload: validateAnimationCreateClipPayload,
-    toEditorActions(command: NativeCommand): readonly EditorAction[] {
+    toEditorActions(command: NativeCommand, context: NativeCommandAdapterContext): readonly EditorAction[] {
       if (command.type !== 'animation.create-clip') return [];
-      return [{
-        type: 'create-animation-clip',
-        clip: command.payload.clip,
-      }];
+      const address = getCommandDocumentAddress(command);
+      if (address?.owner.kind === 'component') {
+        const resources = context.componentResourceSnapshot;
+        if (!resources || resources.animations.some((clip) => clip.id === command.payload.clip.id)) return [];
+        const action = createComponentResourceSyncAction(command, context, {
+          animations: [...resources.animations, command.payload.clip],
+        });
+        return action ? [action] : [];
+      }
+      return [{ type: 'create-animation-clip', clip: command.payload.clip }];
     },
   }),
   'animation.update-clip': Object.freeze({
     type: 'animation.update-clip' as const,
     commandVersion: 1 as const,
-    allowedTargets: Object.freeze(['project'] as const),
+    allowedTargets: Object.freeze(['project', 'document'] as const),
     requiredPermission: 'animation.update',
     validatePayload: validateAnimationUpdateClipPayload,
-    toEditorActions(command: NativeCommand): readonly EditorAction[] {
+    toEditorActions(command: NativeCommand, context: NativeCommandAdapterContext): readonly EditorAction[] {
       if (command.type !== 'animation.update-clip') return [];
+      const address = getCommandDocumentAddress(command);
+      if (address?.owner.kind === 'component') {
+        const resources = context.componentResourceSnapshot;
+        if (!resources || !resources.animations.some((clip) => clip.id === command.payload.clip.id)) return [];
+        const action = createComponentResourceSyncAction(command, context, {
+          animations: resources.animations.map((clip) => clip.id === command.payload.clip.id ? command.payload.clip : clip),
+        });
+        return action ? [action] : [];
+      }
       return [{
         type: 'update-animation-clip',
         clip: command.payload.clip,
@@ -634,15 +708,21 @@ export const EXTENDED_NATIVE_COMMAND_REGISTRY = Object.freeze({
   'animation.delete-clip': Object.freeze({
     type: 'animation.delete-clip' as const,
     commandVersion: 1 as const,
-    allowedTargets: Object.freeze(['project'] as const),
+    allowedTargets: Object.freeze(['project', 'document'] as const),
     requiredPermission: 'animation.update',
     validatePayload: validateAnimationDeleteClipPayload,
-    toEditorActions(command: NativeCommand): readonly EditorAction[] {
+    toEditorActions(command: NativeCommand, context: NativeCommandAdapterContext): readonly EditorAction[] {
       if (command.type !== 'animation.delete-clip') return [];
-      return [{
-        type: 'delete-animation-clip',
-        clipId: command.payload.clipId,
-      }];
+      const address = getCommandDocumentAddress(command);
+      if (address?.owner.kind === 'component') {
+        const resources = context.componentResourceSnapshot;
+        if (!resources || !resources.animations.some((clip) => clip.id === command.payload.clipId)) return [];
+        const action = createComponentResourceSyncAction(command, context, {
+          animations: resources.animations.filter((clip) => clip.id !== command.payload.clipId),
+        });
+        return action ? [action] : [];
+      }
+      return [{ type: 'delete-animation-clip', clipId: command.payload.clipId }];
     },
   }),
   'animation.update-custom-easings': Object.freeze({
@@ -662,25 +742,40 @@ export const EXTENDED_NATIVE_COMMAND_REGISTRY = Object.freeze({
   'state-machine.create': Object.freeze({
     type: 'state-machine.create' as const,
     commandVersion: 1 as const,
-    allowedTargets: Object.freeze(['project'] as const),
+    allowedTargets: Object.freeze(['project', 'document'] as const),
     requiredPermission: 'animation.update',
     validatePayload: validateStateMachineCreatePayload,
-    toEditorActions(command: NativeCommand): readonly EditorAction[] {
+    toEditorActions(command: NativeCommand, context: NativeCommandAdapterContext): readonly EditorAction[] {
       if (command.type !== 'state-machine.create') return [];
-      return [{
-        type: 'create-state-machine',
-        stateMachine: command.payload.stateMachine,
-      }];
+      const address = getCommandDocumentAddress(command);
+      if (address?.owner.kind === 'component') {
+        const resources = context.componentResourceSnapshot;
+        if (!resources || resources.stateMachines.some((machine) => machine.id === command.payload.stateMachine.id)) return [];
+        const action = createComponentResourceSyncAction(command, context, {
+          stateMachines: [...resources.stateMachines, command.payload.stateMachine],
+        });
+        return action ? [action] : [];
+      }
+      return [{ type: 'create-state-machine', stateMachine: command.payload.stateMachine }];
     },
   }),
   'state-machine.update': Object.freeze({
     type: 'state-machine.update' as const,
     commandVersion: 1 as const,
-    allowedTargets: Object.freeze(['project'] as const),
+    allowedTargets: Object.freeze(['project', 'document'] as const),
     requiredPermission: 'animation.update',
     validatePayload: validateStateMachineUpdatePayload,
-    toEditorActions(command: NativeCommand): readonly EditorAction[] {
+    toEditorActions(command: NativeCommand, context: NativeCommandAdapterContext): readonly EditorAction[] {
       if (command.type !== 'state-machine.update') return [];
+      const address = getCommandDocumentAddress(command);
+      if (address?.owner.kind === 'component') {
+        const resources = context.componentResourceSnapshot;
+        if (!resources || !resources.stateMachines.some((machine) => machine.id === command.payload.stateMachine.id)) return [];
+        const action = createComponentResourceSyncAction(command, context, {
+          stateMachines: resources.stateMachines.map((machine) => machine.id === command.payload.stateMachine.id ? command.payload.stateMachine : machine),
+        });
+        return action ? [action] : [];
+      }
       return [{
         type: 'update-state-machine',
         stateMachine: command.payload.stateMachine,
@@ -691,15 +786,21 @@ export const EXTENDED_NATIVE_COMMAND_REGISTRY = Object.freeze({
   'state-machine.delete': Object.freeze({
     type: 'state-machine.delete' as const,
     commandVersion: 1 as const,
-    allowedTargets: Object.freeze(['project'] as const),
+    allowedTargets: Object.freeze(['project', 'document'] as const),
     requiredPermission: 'animation.update',
     validatePayload: validateStateMachineDeletePayload,
-    toEditorActions(command: NativeCommand): readonly EditorAction[] {
+    toEditorActions(command: NativeCommand, context: NativeCommandAdapterContext): readonly EditorAction[] {
       if (command.type !== 'state-machine.delete') return [];
-      return [{
-        type: 'delete-state-machine',
-        stateMachineId: command.payload.stateMachineId,
-      }];
+      const address = getCommandDocumentAddress(command);
+      if (address?.owner.kind === 'component') {
+        const resources = context.componentResourceSnapshot;
+        if (!resources || !resources.stateMachines.some((machine) => machine.id === command.payload.stateMachineId)) return [];
+        const action = createComponentResourceSyncAction(command, context, {
+          stateMachines: resources.stateMachines.filter((machine) => machine.id !== command.payload.stateMachineId),
+        });
+        return action ? [action] : [];
+      }
+      return [{ type: 'delete-state-machine', stateMachineId: command.payload.stateMachineId }];
     },
   }),
   'rig.create': Object.freeze({
@@ -782,13 +883,13 @@ export const EXTENDED_NATIVE_COMMAND_REGISTRY = Object.freeze({
     validatePayload: validateNodeReplaceManyPayload,
     toEditorActions(command: NativeCommand): readonly EditorAction[] {
       if (command.type !== 'node.replace-many') return [];
-      return [{
+      return [withCommandDocumentAddress({
         type: 'replace-nodes',
         removeIds: [...command.payload.removeIds],
         insertNodes: [...command.payload.insertNodes],
         ...(command.payload.selectIds !== undefined ? { selectIds: [...command.payload.selectIds] } : {}),
         ...(command.payload.coalesceKey ? { coalesceKey: command.payload.coalesceKey } : {}),
-      }];
+      }, command)];
     },
   }),
   'node.split': Object.freeze({
@@ -799,11 +900,11 @@ export const EXTENDED_NATIVE_COMMAND_REGISTRY = Object.freeze({
     validatePayload: validateNodeSplitPayload,
     toEditorActions(command: NativeCommand): readonly EditorAction[] {
       if (command.type !== 'node.split') return [];
-      return [{
+      return [withCommandDocumentAddress({
         type: 'replace-node-with-nodes',
         nodeId: command.payload.nodeId,
         nodes: [...command.payload.nodes],
-      }];
+      }, command)];
     },
   }),
   'node.update-many': Object.freeze({
@@ -814,11 +915,11 @@ export const EXTENDED_NATIVE_COMMAND_REGISTRY = Object.freeze({
     validatePayload: validateNodeUpdateManyPayload,
     toEditorActions(command: NativeCommand): readonly EditorAction[] {
       if (command.type !== 'node.update-many') return [];
-      return [{
+      return [withCommandDocumentAddress({
         type: 'transform-nodes',
         nodes: [...command.payload.nodes],
         ...(command.payload.coalesceKey ? { coalesceKey: command.payload.coalesceKey } : {}),
-      }];
+      }, command)];
     },
   }),
   'node.edit': Object.freeze({
@@ -829,11 +930,11 @@ export const EXTENDED_NATIVE_COMMAND_REGISTRY = Object.freeze({
     validatePayload: validateNodeEditPayload,
     toEditorActions(command: NativeCommand): readonly EditorAction[] {
       if (command.type !== 'node.edit') return [];
-      return [{
+      return [withCommandDocumentAddress({
         type: 'edit-node',
         node: command.payload.node,
         coalesceKey: command.payload.coalesceKey,
-      }];
+      }, command)];
     },
   }),
   'selection.set': Object.freeze({
