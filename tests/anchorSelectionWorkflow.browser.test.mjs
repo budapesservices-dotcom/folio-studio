@@ -151,17 +151,19 @@ async function seedProject(browser, project) {
 }
 
 async function artboardPathStrokePoint(browser, nodeId, fraction = 0.15) {
+  const sampleFraction = Math.max(0.05, Math.min(0.95, Number(fraction)));
   return browser.evaluate(
     '(() => {' +
     'const svg = document.querySelector(' + JSON.stringify(ARTBOARD) + ');' +
-    'const wrapper = svg?.querySelector('[data-node-id="' + ' + JSON.stringify(nodeId) + ' + '"]');' +
-    'const path = wrapper?.querySelector('path[data-folio-path-main-geometry="true"]');' +
+    'const wrapper = svg?.querySelector(' + JSON.stringify('[data-node-id="' + nodeId + '"]') + ');' +
+    'const path = wrapper?.querySelector("path[data-folio-path-main-geometry=\\\"true\\\"]");' +
     'if (!(path instanceof SVGPathElement)) throw new Error("Visible Path geometry is missing for " + ' + JSON.stringify(nodeId) + ');' +
     'const total = path.getTotalLength();' +
     'if (!Number.isFinite(total) || total <= 0) throw new Error("Visible Path geometry has no length");' +
-    'const local = path.getPointAtLength(Math.max(0.05, Math.min(0.95, ' + Number(0.15) + ')) * total);' +
+    'const local = path.getPointAtLength(' + sampleFraction + ' * total);' +
     'const point = svg.createSVGPoint(); point.x = local.x; point.y = local.y;' +
-    'const screen = point.matrixTransform(path.getScreenCTM());' +
+    'const matrix = path.getScreenCTM(); if (!matrix) throw new Error("Visible Path geometry has no screen CTM");' +
+    'const screen = point.matrixTransform(matrix);' +
     'return { x: screen.x, y: screen.y, local: { x: local.x, y: local.y }, totalLength: total, path: path.outerHTML };' +
     '})()',
   );
