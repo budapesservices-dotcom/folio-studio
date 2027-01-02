@@ -169,6 +169,25 @@ async function artboardPathStrokePoint(browser, nodeId, fraction = 0.15) {
   );
 }
 
+async function waitForStableArtboard(browser, description, timeout = 5000) {
+  await browser.evaluate(
+    '(async()=>{' +
+    'const svg=document.querySelector(' + JSON.stringify(ARTBOARD) + ');' +
+    'if(!(svg instanceof SVGSVGElement))throw new Error("Main Canvas artboard is missing");' +
+    'const read=()=>{const rect=svg.getBoundingClientRect();const matrix=svg.getScreenCTM();' +
+    'if(!matrix)throw new Error("Artboard has no screen CTM");' +
+    'return [rect.left,rect.top,rect.right,rect.bottom,rect.width,rect.height,matrix.a,matrix.b,matrix.c,matrix.d,matrix.e,matrix.f];};' +
+    'const same=(a,b)=>a&&b&&a.every((value,index)=>Math.abs(value-b[index])<0.1);' +
+    'await new Promise((resolve,reject)=>{let previous=null,stable=0;const deadline=performance.now()+' + Number(timeout) + ';' +
+    'const step=()=>{if(!svg.isConnected){reject(new Error("Artboard unmounted while waiting for "+' + JSON.stringify(description) + '));return;}' +
+    'const current=read();let animating=false;for(let element=svg;element;element=element.parentElement){' +
+    'if(element.getAnimations().some(animation=>animation.playState==="running")){animating=true;break;}}' +
+    'stable=!animating&&same(previous,current)?stable+1:0;previous=current;' +
+    'if(stable>=3){resolve();return;}if(performance.now()>=deadline){reject(new Error("Artboard transform did not stabilize: "+' + JSON.stringify(description) + '));return;}' +
+    'requestAnimationFrame(step);};requestAnimationFrame(step);});})()',
+  );
+}
+
 async function artboardPoint(browser, x, y) {
   return browser.evaluate('(() => {' +
     'const svg=document.querySelector(' + JSON.stringify(ARTBOARD) + ');' +
@@ -451,34 +470,7 @@ describe('Real Chromium vector-anchor workflow', () => {
           firstAnchorBefore,
           'live unselected Anchor agrees with its seeded document geometry before any edit',
         );
-        await browser.evaluate(`(() => {
-          const svg = document.querySelector('svg.artboard[data-workspace="main"]');
-          window.__folioAnchorPointerTrace = [];
-          if (!svg) throw new Error('Anchor trace could not find Main Canvas SVG');
-          for (const type of ['pointermove', 'pointerdown', 'pointerup']) {
-            svg.addEventListener(type, (event) => {
-              const targetElement = event.target instanceof Element ? event.target : null;
-              const anchorTarget = targetElement?.closest('[data-anchor-node-id="path-left"]') ?? null;
-              const matrix = svg.getScreenCTM();
-              const point = svg.createSVGPoint();
-              point.x = event.clientX;
-              point.y = event.clientY;
-              const local = matrix ? point.matrixTransform(matrix.inverse()) : null;
-              window.__folioAnchorPointerTrace.push({
-                type, clientX: event.clientX, clientY: event.clientY,
-                buttons: event.buttons, button: event.button, detail: event.detail,
-                targetIsAnchor: Boolean(anchorTarget),
-                sessionKind: svg.getAttribute('data-tool-session-kind'),
-                world: local ? { x: local.x, y: local.y } : null,
-                matrix: matrix ? [matrix.a, matrix.b, matrix.c, matrix.d, matrix.e, matrix.f] : null,
-                rect: svg.getBoundingClientRect().toJSON(),
-                target: event.target.outerHTML.slice(0, 240),
-              });
-            }, true);
-          }
-        })()`);
         await pointerClick(browser, await anchorScreenPoint(browser, 'path-left', 'left-a'));
-        console.log('[AnchorPointerTrace]', JSON.stringify(await browser.evaluate('window.__folioAnchorPointerTrace ?? []')));
         await waitFor(
           browser,
           expectedSelectionExpression([['path-left', 'left-a']]),
@@ -490,10 +482,7 @@ describe('Real Chromium vector-anchor workflow', () => {
           'paths: JSON.parse(shell?.getAttribute("data-test-selected-path-geometry") ?? "[]")' +
           '}; })()',
         );
-        console.log('[AnchorPreDragDiagnostic]', JSON.stringify({
-          baseline: baseline.find((node) => node.id === 'path-left'),
-          editorStateBeforeDrag,
-        }));
+        expect(editorStateBeforeDrag.past).toBe(0);
         expectPointNear(
           worldPoint(editorStateBeforeDrag.paths, 'path-left', 'left-a'),
           firstAnchorBefore,
@@ -842,70 +831,9 @@ describe('Real Chromium vector-anchor workflow', () => {
         const blank = await artboardPoint(browser, 1120, 700);
         await pointerClick(browser, blank);
         await chooseTool(browser, 'direct-selection');
+        await waitForStableArtboard(browser, 'returning to Direct Selection after Undo/Redo');
         const ownerReselectPoint = await artboardPathStrokePoint(browser, 'path-left');
-        const ownerReselectBefore = await browser.evaluate(`(() => {
-          const svg = document.querySelector('svg.artboard[data-workspace="main"]');
-          const point = { x: ${ownerReselectPoint.x}, y: ${ownerReselectPoint.y} };
-          const describe = (element) => element instanceof Element ? {
-            tag: element.tagName,
-            id: element.id,
-            className: typeof element.className === 'string' ? element.className : element.className?.baseVal ?? '',
-            nodeId: element.getAttribute('data-node-id'),
-            anchorNodeId: element.getAttribute('data-anchor-node-id'),
-            pointerEvents: getComputedStyle(element).pointerEvents,
-            fill: getComputedStyle(element).fill,
-            stroke: getComputedStyle(element).stroke,
-            rect: element.getBoundingClientRect().toJSON(),
-          } : null;
-          const worldPoint = svg?.createSVGPoint();
-          if (worldPoint) { worldPoint.x = point.x; worldPoint.y = point.y; }
-          const matrix = svg?.getScreenCTM();
-          const world = worldPoint && matrix ? worldPoint.matrixTransform(matrix.inverse()) : null;
-          return {
-            point,
-            world: world ? { x: world.x, y: world.y } : null,
-            hit: describe(document.elementFromPoint(point.x, point.y)),
-            stack: document.elementsFromPoint(point.x, point.y).slice(0, 8).map(describe),
-            pathElements: Array.from(svg?.querySelectorAll('[data-node-id="path-left"]') ?? []).map(describe),
-            selectedContours: svg?.querySelectorAll('[data-selection-contour]').length ?? -1,
-            selectedAnchors: svg?.querySelectorAll('.canvas-vector-anchor[data-anchor-selected="true"]').length ?? -1,
-            tool: svg?.getAttribute('data-tool'),
-            session: svg?.getAttribute('data-tool-session-kind'),
-          };
-        })()`);
-        await browser.evaluate(`(() => {
-          const svg = document.querySelector('svg.artboard[data-workspace="main"]');
-          window.__folioOwnerReselectTrace = [];
-          for (const type of ['pointermove', 'pointerdown', 'pointerup']) {
-            svg?.addEventListener(type, (event) => {
-              const target = event.target instanceof Element ? event.target : null;
-              window.__folioOwnerReselectTrace.push({
-                type,
-                clientX: event.clientX,
-                clientY: event.clientY,
-                target: target?.tagName ?? null,
-                nodeId: target?.closest('[data-node-id]')?.getAttribute('data-node-id') ?? null,
-                anchorNodeId: target?.closest('[data-anchor-node-id]')?.getAttribute('data-anchor-node-id') ?? null,
-                session: svg.getAttribute('data-tool-session-kind'),
-              });
-            }, true);
-          }
-        })()`);
-        console.log('[PathOwnerReselectBefore]', JSON.stringify(ownerReselectBefore));
         await pointerClick(browser, ownerReselectPoint);
-        await delay(100);
-        const ownerReselectAfter = await browser.evaluate(`(() => {
-          const svg = document.querySelector('svg.artboard[data-workspace="main"]');
-          return {
-            selectedContours: Array.from(svg?.querySelectorAll('[data-selection-contour]') ?? []).map((e) => e.getAttribute('data-selection-contour')),
-            selectedAnchors: svg?.querySelectorAll('.canvas-vector-anchor[data-anchor-selected="true"]').length ?? -1,
-            tool: svg?.getAttribute('data-tool'),
-            session: svg?.getAttribute('data-tool-session-kind'),
-            shapeHit: svg?.getAttribute('data-test-shape-hit'),
-            trace: window.__folioOwnerReselectTrace ?? [],
-          };
-        })()`);
-        console.log('[PathOwnerReselectAfter]', JSON.stringify(ownerReselectAfter));
         await waitFor(
           browser,
           'Boolean(document.querySelector(' + JSON.stringify(ARTBOARD) + ')?.querySelector("[data-selection-contour=\\\"path-left\\\"]"))',
