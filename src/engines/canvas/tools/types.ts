@@ -154,6 +154,9 @@ export interface AnchorEditSession {
   anchorRef?: import('../../../core/document/types').AnchorRef;
   part: 'anchor' | 'handle-in' | 'handle-out';
   start: { x: number; y: number };
+  /** Stable screen-space origin for drag deadzones; world coordinates can shift when the Canvas re-renders. */
+  startClientX?: number;
+  startClientY?: number;
   lastPoint?: { x: number; y: number };
   lastModifiers?: GestureModifierSnapshot;
   previewNode?: PathNode;
