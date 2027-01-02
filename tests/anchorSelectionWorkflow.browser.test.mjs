@@ -305,6 +305,58 @@ function expectedSelectionExpression(keys) {
   return 'JSON.stringify(' + selectedAnchorKeysExpression() + ') === ' + JSON.stringify(JSON.stringify(expected));
 }
 
+async function beginAnchorPointerTrace(browser) {
+  await browser.evaluate(
+    '(() => {' +
+    'const svg=document.querySelector(' + JSON.stringify(ARTBOARD) + ');' +
+    'if(!(svg instanceof SVGSVGElement))throw new Error("Cannot trace Anchor marquee: artboard missing");' +
+    'const matrix=svg.getScreenCTM();' +
+    'const rect=svg.getBoundingClientRect();' +
+    'const tracker={active:true,events:[]};' +
+    'const nodeFor=(target)=>target instanceof Element?target.closest("[data-node-id]"):null;' +
+    'const anchorFor=(target)=>target instanceof Element?target.closest(".canvas-vector-anchor"):null;' +
+    'const describe=(target)=>{' +
+      'const node=nodeFor(target);const anchor=anchorFor(target);' +
+      'return {' +
+        'tag:target instanceof Element?target.tagName:null,' +
+        'nodeId:node?.getAttribute("data-node-id")??null,' +
+        'anchorNodeId:anchor?.getAttribute("data-anchor-node-id")??null,' +
+        'anchorPointId:anchor?.getAttribute("data-anchor-point-id")??null,' +
+        'anchorPart:anchor?.getAttribute("data-anchor-part")??null' +
+      '};' +
+    '};' +
+    'const record=(event)=>{' +
+      'if(!tracker.active)return;' +
+      'const point=svg.createSVGPoint();point.x=event.clientX;point.y=event.clientY;' +
+      'const local=matrix?point.matrixTransform(matrix.inverse()):null;' +
+      'const hit=document.elementFromPoint(event.clientX,event.clientY);' +
+      'tracker.events.push({' +
+        'type:event.type,clientX:event.clientX,clientY:event.clientY,' +
+        'localX:local?.x??null,localY:local?.y??null,' +
+        'button:event.button,buttons:event.buttons,pointerId:event.pointerId??null,pointerType:event.pointerType??null,' +
+        'target:describe(event.target),hit:describe(hit),' +
+        'tool:svg.getAttribute("data-tool"),session:svg.getAttribute("data-tool-session-kind"),' +
+        'pointerCaptured:svg.getAttribute("data-pointer-captured")' +
+      '});' +
+      'if(tracker.events.length>80)tracker.events.shift();' +
+    '};' +
+    'for(const type of ["pointerdown","pointermove","pointerup","lostpointercapture","mousedown","mousemove","mouseup"])window.addEventListener(type,record,true);' +
+    'window.__folioAnchorPointerTrace=tracker;' +
+    'window.__folioAnchorCoordinateSnapshot={' +
+      'artboardRect:{left:rect.left,top:rect.top,right:rect.right,bottom:rect.bottom,width:rect.width,height:rect.height},' +
+      'viewBox:{x:svg.viewBox.baseVal.x,y:svg.viewBox.baseVal.y,width:svg.viewBox.baseVal.width,height:svg.viewBox.baseVal.height},' +
+      'screenMatrix:matrix?{a:matrix.a,b:matrix.b,c:matrix.c,d:matrix.d,e:matrix.e,f:matrix.f}:null,' +
+      'paths:Array.from(svg.querySelectorAll("[data-node-id]")).map((node)=>{' +
+        'const path=node.querySelector("path[data-folio-path-main-geometry=\\\"true\\\"]");' +
+        'const bounds=node.getBoundingClientRect();' +
+        'return {id:node.getAttribute("data-node-id"),left:bounds.left,top:bounds.top,right:bounds.right,bottom:bounds.bottom,' +
+          'pathD:path?.getAttribute("d")??null,pathBox:path?(()=>{const b=path.getBBox();return {x:b.x,y:b.y,width:b.width,height:b.height};})():null};' +
+      '}).slice(0,24)' +
+    '};' +
+    '})()',
+  );
+}
+
 async function waitForAnchorSelection(browser, keys, description, timeout = 30000) {
   try {
     await waitFor(browser, expectedSelectionExpression(keys), description, timeout);
@@ -323,7 +375,9 @@ async function waitForAnchorSelection(browser, keys, description, timeout = 3000
         'pointerCaptured:svg.getAttribute("data-pointer-captured"),' +
         'selected:anchors.filter((el)=>el.getAttribute("data-anchor-selected")==="true").map(toKey).sort(),' +
         'visibleMarkers:anchors.map((el)=>({key:toKey(el),selected:el.getAttribute("data-anchor-selected"),part:el.getAttribute("data-anchor-part")})).slice(0,32),' +
-        'selectionContours:Array.from(svg.querySelectorAll("[data-selection-contour]")).map((el)=>el.getAttribute("data-selection-contour"))' +
+        'selectionContours:Array.from(svg.querySelectorAll("[data-selection-contour]")).map((el)=>el.getAttribute("data-selection-contour")),' +
+        'coordinateSnapshot:window.__folioAnchorCoordinateSnapshot??null,' +
+        'pointerTrace:window.__folioAnchorPointerTrace?.events??[]' +
         '};})()',
       );
     } catch (diagnosticError) {
@@ -661,11 +715,13 @@ describe('Real Chromium vector-anchor workflow', () => {
           'native double-click changes the point type without replacing Anchor selection with a Path selection',
         );
 
-        // Direct Selection marquee over the lower edge selects anchors on already-selected paths.
+        // Capture the real pointer path and SVG coordinate transform only around this marquee gesture.
+        await beginAnchorPointerTrace(browser);
         await dragArtboardPath(browser, [
           { x: 260, y: 420 },
           { x: 910, y: 505 },
         ]);
+        await browser.evaluate('if(window.__folioAnchorPointerTrace)window.__folioAnchorPointerTrace.active=false');
         await waitForAnchorSelection(
           browser,
           BOTTOM_ANCHORS,
