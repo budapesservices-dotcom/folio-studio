@@ -333,6 +333,9 @@ async function beginAnchorPointerTrace(browser) {
     '};' +
     'const record=(event)=>{' +
       'if(!tracker.active)return;' +
+      'const hasCoordinates=Number.isFinite(event.clientX)&&Number.isFinite(event.clientY);' +
+      'if(!hasCoordinates){tracker.events.push({type:event.type,hasFocus:document.hasFocus(),visibility:document.visibilityState,activeElement:document.activeElement?.tagName??null});' +
+        'if(tracker.events.length>80)tracker.events.shift();return;}' +
       'const point=svg.createSVGPoint();point.x=event.clientX;point.y=event.clientY;' +
       'const local=matrix?point.matrixTransform(matrix.inverse()):null;' +
       'const hit=document.elementFromPoint(event.clientX,event.clientY);' +
@@ -732,12 +735,23 @@ describe('Real Chromium vector-anchor workflow', () => {
           { x: 260, y: 420 },
           { x: 910, y: 505 },
         ]);
-        await browser.evaluate('if(window.__folioAnchorPointerTrace)window.__folioAnchorPointerTrace.active=false');
         await waitForAnchorSelection(
           browser,
           BOTTOM_ANCHORS,
           'Direct Selection marquee replaces the current anchor set with the four lower anchors',
         );
+        const pointerLifecycle = await browser.evaluate(
+          '(() => {' +
+          'const trace=window.__folioAnchorPointerTrace;' +
+          'if(trace)trace.active=false;' +
+          'return trace?{' +
+            'events:trace.events.filter((event)=>["gotpointercapture","pointerdown","pointermove","pointerup","pointercancel","lostpointercapture","blur","focus"].includes(event.type)),' +
+            'captureOps:trace.captureOps,' +
+            'domMutations:trace.mutations' +
+          '}:null;' +
+          '})()',
+        );
+        console.log('[FOLIO_ANCHOR_POINTER_LIFECYCLE] '+JSON.stringify(pointerLifecycle));
 
         // Shift-click is a real modifier gesture: first add, then remove the same anchor.
         await pointerClick(browser, await anchorScreenPoint(browser, 'path-left', 'left-a'), 8);
