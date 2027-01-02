@@ -1066,8 +1066,9 @@ function createSelectTool(id: CanvasToolId, exactLayer: boolean, uniformScale = 
         // geometry into the document and make the previous state impossible to undo
         // back to its original representation.
         const hitPathId = event.anchorHit.nodeId;
+        const canonicalDocument = context.canonicalDocument ?? context.document;
         const pathNode =
-          context.document.nodes.find(
+          canonicalDocument.nodes.find(
             (node): node is PathNode => node.id === hitPathId && node.type === 'path',
           ) ??
           context.selectableNodes.find(
@@ -1113,7 +1114,7 @@ function createSelectTool(id: CanvasToolId, exactLayer: boolean, uniformScale = 
               const multiNodeIdSet = new Set(nodeIds);
               const nodeById =
                 context.staticNodeById ?? new Map(context.canvasNodes.map((n) => [n.id, n]));
-              const multiNodes = context.document.nodes.filter(
+              const multiNodes = (context.canonicalDocument ?? context.document).nodes.filter(
                 (n): n is PathNode =>
                   n.type === 'path' &&
                   multiNodeIdSet.has(n.id) &&
@@ -1149,7 +1150,7 @@ function createSelectTool(id: CanvasToolId, exactLayer: boolean, uniformScale = 
               const multiNodeIdSet = new Set(nodeIds);
               const nodeById =
                 context.staticNodeById ?? new Map(context.canvasNodes.map((n) => [n.id, n]));
-              const multiNodes = context.document.nodes.filter(
+              const multiNodes = (context.canonicalDocument ?? context.document).nodes.filter(
                 (n): n is PathNode =>
                   n.type === 'path' &&
                   multiNodeIdSet.has(n.id) &&
@@ -1470,9 +1471,14 @@ function createSelectTool(id: CanvasToolId, exactLayer: boolean, uniformScale = 
 
     onDoubleClick(event, context): CanvasToolTransition {
       if (!exactLayer || !event.anchorHit || event.anchorHit.part !== 'anchor') return {};
-      const pathNode = context.selectableNodes.find(
-        (node): node is PathNode => node.id === event.anchorHit?.nodeId && node.type === 'path',
-      );
+      const canonicalDocument = context.canonicalDocument ?? context.document;
+      const pathNode =
+        canonicalDocument.nodes.find(
+          (node): node is PathNode => node.id === event.anchorHit?.nodeId && node.type === 'path',
+        ) ??
+        context.selectableNodes.find(
+          (node): node is PathNode => node.id === event.anchorHit?.nodeId && node.type === 'path',
+        );
       if (!pathNode) return { preventDefault: true };
       const contourId = event.anchorHit.contourId ?? MAIN_CONTOUR_ID;
       const resolved = event.anchorHit.pointId
