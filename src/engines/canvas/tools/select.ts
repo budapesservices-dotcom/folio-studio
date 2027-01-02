@@ -1135,9 +1135,8 @@ function createSelectTool(id: CanvasToolId, exactLayer: boolean, uniformScale = 
                   selectedAnchors: nextAnchors,
                   ...(multiNodes.length > 0 ? { multiNodes } : {}),
                   ...(alreadySelected ? { toggleAnchorOnClick: true } : {}),
-                  ...(altPendingToggle
-                    ? { altPendingToggle: true, passedDeadzone: false, zoomAtStart: context.zoom }
-                    : {}),
+                  zoomAtStart: context.zoom,
+                  ...(altPendingToggle ? { altPendingToggle: true, passedDeadzone: false } : {}),
                 },
                 capturePointer: true,
                 preventDefault: true,
@@ -1192,9 +1191,8 @@ function createSelectTool(id: CanvasToolId, exactLayer: boolean, uniformScale = 
                 anchorRef,
                 part: event.anchorHit.part,
                 start: event.point,
-                ...(altPendingToggle
-                  ? { altPendingToggle: true, passedDeadzone: false, zoomAtStart: context.zoom }
-                  : {}),
+                zoomAtStart: context.zoom,
+                ...(altPendingToggle ? { altPendingToggle: true, passedDeadzone: false } : {}),
               },
               capturePointer: true,
               preventDefault: true,
@@ -1688,10 +1686,11 @@ function createSelectTool(id: CanvasToolId, exactLayer: boolean, uniformScale = 
           event.point.x - session.start.x,
           event.point.y - session.start.y,
         ) * anchorZoom;
-        const passedDeadzone = session.passedDeadzone ?? false;
+        let passedDeadzone = session.passedDeadzone ?? false;
         if (!passedDeadzone && anchorScreenDistance < 4) {
           return { session, preventDefault: true };
         }
+        passedDeadzone = true;
         if (
           session.part === 'anchor' &&
           session.selectedAnchors &&
@@ -1771,7 +1770,6 @@ function createSelectTool(id: CanvasToolId, exactLayer: boolean, uniformScale = 
 
         const inverseWorldMatrix = getNodeWorldToGeometryLocalMatrix(session.node, context);
         if (!inverseWorldMatrix) return { preventDefault: true };
-        let passedDeadzone = true;
         const localDelta = applyMatrixToVector(inverseWorldMatrix, {
           x: event.point.x - session.start.x,
           y: event.point.y - session.start.y,
