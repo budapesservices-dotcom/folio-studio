@@ -2,7 +2,7 @@
 
 - **Status:** Accepted
 - **Date:** 2027-01-02
-- **Baseline Commit:** \`9e5c35be6b126506803be82280693acf0a42e537\`
+- **Baseline Commit:** `9e5c35be6b126506803be82280693acf0a42e537`
 - **Supersedes:** Dual-canvas workspace (MainCanvasWindow + ComponentCanvasWindow) dan shadow-buffer editing Component Master sebagaimana dijelaskan pada WORKSPACE_ARCHITECTURE_V1.md.
 - **Preserves:**
   - FOLIO_PROTOTYPE_DOCK_AND_MAP_ARCHITECTURE.md: satu renderer editor utama, dua proyeksi Dock/Map, dan PrototypeScopeAST.
