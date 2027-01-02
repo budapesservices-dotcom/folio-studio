@@ -458,10 +458,13 @@ async function waitForAnchorPointerRelease(browser, timeout = 5000) {
     'const downs=events.filter((event)=>event.type==="pointerdown"&&event.buttons===1);' +
     'const pointerId=downs[downs.length-1]?.pointerId??null;' +
     'const pointerEvents=pointerId===null?[]:events.filter((event)=>event.pointerId===pointerId);' +
-    'const pointerUpIndex=pointerEvents.findIndex((event)=>event.type==="pointerup");' +
     'const activeLosses=pointerEvents.map((event,index)=>({event,index})).filter(({event})=>event.type==="lostpointercapture"&&event.buttons>0);' +
-    'const unrecoveredActiveLosses=activeLosses.filter(({index})=>!pointerEvents.some((event,nextIndex)=>' +
-      'nextIndex>index&&event.type==="gotpointercapture"&&(pointerUpIndex<0||nextIndex<pointerUpIndex))).length;' +
+    'const unrecoveredActiveLosses=activeLosses.filter(({index})=>{' +
+      'const afterLoss=pointerEvents.slice(index+1);' +
+      'const nextPointerUp=afterLoss.findIndex((event)=>event.type==="pointerup");' +
+      'const beforePointerUp=nextPointerUp<0?afterLoss:afterLoss.slice(0,nextPointerUp);' +
+      'return !beforePointerUp.some((event)=>event.type==="gotpointercapture");' +
+    '}).length;' +
     'return {' +
       'session:svg?.getAttribute("data-tool-session-kind")??null,' +
       'pointerCaptured:svg?.getAttribute("data-pointer-captured")??null,' +
