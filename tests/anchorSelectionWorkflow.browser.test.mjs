@@ -472,6 +472,15 @@ describe('Real Chromium vector-anchor workflow', () => {
           'document.querySelector(".app-shell")?.getAttribute("data-save-status") === "saved"',
           'the first-click Anchor edit finishes autosaving before Undo',
         );
+        const historyBeforeUndo = await browser.evaluate(
+          '(() => { const shell = document.querySelector(".app-shell"); return {' +
+          'editor: shell?.getAttribute("data-test-active-editor"),' +
+          'past: Number(shell?.getAttribute("data-test-history-past") ?? -1),' +
+          'future: Number(shell?.getAttribute("data-test-history-future") ?? -1)' +
+          '}; })()',
+        );
+        expect(historyBeforeUndo.editor, 'Undo toolbar must target the Main Canvas editor').toBe('main');
+        expect(historyBeforeUndo.past, 'Anchor edit must be present in the Main Canvas history').toBeGreaterThan(0);
         const redoWasDisabledBeforeUndo = await browser.evaluate(
           'document.querySelector("button[aria-label=\\\"Redo\\\"]")?.disabled === true',
         );
@@ -481,6 +490,29 @@ describe('Real Chromium vector-anchor workflow', () => {
           browser,
           'document.querySelector("button[aria-label=\\\"Redo\\\"]")?.disabled === false',
           'Redo becomes enabled after the visible Tool Rail Undo action',
+        );
+        const editorStateAfterUndo = await waitFor(
+          browser,
+          'Number(document.querySelector(".app-shell")?.getAttribute("data-test-history-future") ?? 0) > 0',
+          'Main Canvas history records an Undo transition',
+        ).then(async () => browser.evaluate(
+          '(() => { const shell = document.querySelector(".app-shell"); return {' +
+          'editor: shell?.getAttribute("data-test-active-editor"),' +
+          'past: Number(shell?.getAttribute("data-test-history-past") ?? -1),' +
+          'future: Number(shell?.getAttribute("data-test-history-future") ?? -1),' +
+          'paths: JSON.parse(shell?.getAttribute("data-test-selected-path-geometry") ?? "[]")' +
+          '}; })()',
+        ));
+        expect(editorStateAfterUndo.editor).toBe('main');
+        expect(editorStateAfterUndo.future, 'Undo must move one item into Redo history').toBeGreaterThan(0);
+        expect(
+          editorStateAfterUndo.past,
+          'Undo must consume exactly one history entry',
+        ).toBe(historyBeforeUndo.past - 1);
+        expectPointNear(
+          worldPoint(editorStateAfterUndo.paths, 'path-left', 'left-a'),
+          firstAnchorBefore,
+          'canonical Main Canvas editor state restored by Undo',
         );
         const liveUndo = await waitForLiveAnchorWorldPoint(
           browser,
