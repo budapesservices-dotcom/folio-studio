@@ -271,21 +271,25 @@ function expectedSelectionExpression(keys) {
 
 async function readLiveAnchorWorldPoint(browser, nodeId, pointId) {
   return browser.evaluate(
-    '(() => {' +
-    'const selector = ' + JSON.stringify(ARTBOARD) +
-      ' + \' .canvas-vector-anchor[data-anchor-node-id="\' + ' + JSON.stringify(nodeId) +
-      ' + \'"][data-anchor-point-id="\' + ' + JSON.stringify(pointId) + ' + \'"]\';' +
-    'const marker = document.querySelector(selector);' +
-    'const artboard = document.querySelector(' + JSON.stringify(ARTBOARD) + ');' +
-    'if (!marker || !artboard) return null;' +
-    'const isCircle = marker instanceof SVGCircleElement;' +
-    'const x = isCircle ? Number(marker.getAttribute("cx")) : Number(marker.getAttribute("x")) + Number(marker.getAttribute("width")) / 2;' +
-    'const y = isCircle ? Number(marker.getAttribute("cy")) : Number(marker.getAttribute("y")) + Number(marker.getAttribute("height")) / 2;' +
-    'const point = artboard.createSVGPoint(); point.x = x; point.y = y;' +
-    'const screen = point.matrixTransform(marker.getScreenCTM());' +
-    'const local = screen.matrixTransform(artboard.getScreenCTM().inverse());' +
-    'return { x: local.x, y: local.y, marker: marker.outerHTML };' +
-    '})()',
+    `(() => {
+      const selector = ${JSON.stringify(ARTBOARD)} +
+        ' .canvas-vector-anchor[data-anchor-node-id="' + ${JSON.stringify(nodeId)} +
+        '"][data-anchor-point-id="' + ${JSON.stringify(pointId)} + '"]';
+      const marker = document.querySelector(selector);
+      const artboard = document.querySelector(${JSON.stringify(ARTBOARD)});
+      if (!marker || !artboard) return null;
+      const isCircle = marker instanceof SVGCircleElement;
+      const x = isCircle ? Number(marker.getAttribute('cx')) :
+        Number(marker.getAttribute('x')) + Number(marker.getAttribute('width')) / 2;
+      const y = isCircle ? Number(marker.getAttribute('cy')) :
+        Number(marker.getAttribute('y')) + Number(marker.getAttribute('height')) / 2;
+      const point = artboard.createSVGPoint();
+      point.x = x;
+      point.y = y;
+      const screen = point.matrixTransform(marker.getScreenCTM());
+      const local = screen.matrixTransform(artboard.getScreenCTM().inverse());
+      return { x: local.x, y: local.y, marker: marker.outerHTML };
+    })()`,
   );
 }
 
@@ -414,7 +418,42 @@ describe('Real Chromium vector-anchor workflow', () => {
         );
         await pointerClick(browser, await anchorScreenPoint(browser, 'path-left', 'left-a'));
         await waitFor(
-               const redoWasDisabledBeforeUndo = await browser.evaluate(
+          browser,
+          expectedSelectionExpression([['path-left', 'left-a']]),
+          'a plain first click selects the Anchor directly without preselecting the Path',
+        );
+        const firstAnchorDelta = { x: 20, y: 14 };
+        await dragAnchor(browser, 'path-left', 'left-a', {
+          x: firstAnchorBefore.x + firstAnchorDelta.x,
+          y: firstAnchorBefore.y + firstAnchorDelta.y,
+        });
+        const firstAnchorMoved = await waitForStoredGeometry(
+          browser,
+          projectId,
+          (paths) => {
+            const after = worldPoint(paths, 'path-left', 'left-a');
+            return Math.abs(after.x - firstAnchorBefore.x - firstAnchorDelta.x) < 0.02 &&
+              Math.abs(after.y - firstAnchorBefore.y - firstAnchorDelta.y) < 0.02;
+          },
+          'first-click Anchor drag to persist as a point edit, not a whole-Path transform',
+        );
+        expectPointNear(worldPoint(firstAnchorMoved, 'path-left', 'left-a'), {
+          x: firstAnchorBefore.x + firstAnchorDelta.x,
+          y: firstAnchorBefore.y + firstAnchorDelta.y,
+        }, 'unselected Path Anchor moved');
+        expectPointNear(worldPoint(firstAnchorMoved, 'path-left', 'left-b'), worldPoint(baseline, 'path-left', 'left-b'),
+          'neighbor Anchor remains unchanged');
+        await waitFor(
+          browser,
+          'document.querySelector("button[aria-label=\\\"Undo\\\"]")?.disabled === false',
+          'Undo becomes enabled after editing an initially unselected Path Anchor',
+        );
+        await waitFor(
+          browser,
+          'document.querySelector(".app-shell")?.getAttribute("data-save-status") === "saved"',
+          'the first-click Anchor edit finishes autosaving before Undo',
+        );
+        const redoWasDisabledBeforeUndo = await browser.evaluate(
           'document.querySelector("button[aria-label=\\\"Redo\\\"]")?.disabled === true',
         );
         expect(redoWasDisabledBeforeUndo, 'Redo must be disabled before this Undo').toBe(true);
@@ -433,45 +472,6 @@ describe('Real Chromium vector-anchor workflow', () => {
           'live SVG Anchor geometry to return to its pre-drag position after Undo',
         );
         expectPointNear(liveUndo, firstAnchorBefore, 'live Anchor restored by Undo');
-        await waitFor(
-          browser,
-          'document.querySelector(".app-shell")?.getAttribute("data-save-status") === "saved"',
-          'Undo result finishes autosaving before the geometry assertion',
-        );
-        await waitForStoredGeometry(
-          browser,
-          projectId,
-          (paths) => {
-            const restored = worldPoint(paths, 'path-left', 'left-a');
-            return Math.abs(restored.x - firstAnchorBefore.x) < 0.02 &&
-              Math.abs(restored.y - firstAnchorBefore.y) < 0.02;
-          },
-          'Undo to restore the first-click Anchor edit',
-        );
-
- );
-        expectPointNear(worldPoint(firstAnchorMoved, 'path-left', 'left-a'), {
-          x: firstAnchorBefore.x + firstAnchorDelta.x,
-          y: firstAnchorBefore.y + firstAnchorDelta.y,
-        }, 'unselected Path Anchor moved');
-        expectPointNear(worldPoint(firstAnchorMoved, 'path-left', 'left-b'), worldPoint(baseline, 'path-left', 'left-b'),
-          'neighbor Anchor remains unchanged');
-        await waitFor(
-          browser,
-          'document.querySelector("button[aria-label=\\\"Undo\\\"]")?.disabled === false',
-          'Undo becomes enabled after editing an initially unselected Path Anchor',
-        );
-        await waitFor(
-          browser,
-          'document.querySelector(".app-shell")?.getAttribute("data-save-status") === "saved"',
-          'the first-click Anchor edit finishes autosaving before Undo',
-        );
-        await browser.click('button[aria-label="Undo"]');
-        await waitFor(
-          browser,
-          'document.querySelector("button[aria-label=\\\"Redo\\\"]")?.disabled === false',
-          'Redo becomes enabled after the visible Tool Rail Undo action',
-        );
         await waitFor(
           browser,
           'document.querySelector(".app-shell")?.getAttribute("data-save-status") === "saved"',
