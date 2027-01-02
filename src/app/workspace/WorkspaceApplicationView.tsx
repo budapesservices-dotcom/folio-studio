@@ -120,6 +120,14 @@ export function WorkspaceApplicationView({ workspace }: WorkspaceApplicationView
       } as JSX.CSSProperties}
       data-active-window={windows.activeWindowId}
       data-save-status={fileLifecycle.saveStatus}
+      data-test-active-editor={import.meta.env.MODE === 'test' ? activeEditorId : undefined}
+      data-test-history-past={import.meta.env.MODE === 'test' ? focusedEditor.state.past.length : undefined}
+      data-test-history-future={import.meta.env.MODE === 'test' ? focusedEditor.state.future.length : undefined}
+      data-test-selected-path-geometry={import.meta.env.MODE === 'test'
+        ? JSON.stringify(focusedDocument.nodes.filter(
+            (node) => node.type === 'path' && focusedEditor.state.selectedNodeIds.includes(node.id),
+          ))
+        : undefined}
       aria-busy={isHydrating}
       onMouseLeave={() => {
         if (panelResize.resizingPanelRef.current === null) toolShell.toolbarHintStore.setHint(DEFAULT_TOOLBAR_HINT);
