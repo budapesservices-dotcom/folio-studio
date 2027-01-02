@@ -432,7 +432,31 @@ describe('Real Chromium vector-anchor workflow', () => {
           firstAnchorBefore,
           'live unselected Anchor agrees with its seeded document geometry before any edit',
         );
+        await browser.evaluate(`() => {
+          const svg = document.querySelector('svg.artboard[data-workspace="main"]');
+          window.__folioAnchorPointerTrace = [];
+          if (!svg) throw new Error('Anchor trace could not find Main Canvas SVG');
+          for (const type of ['pointermove', 'pointerdown', 'pointerup']) {
+            svg.addEventListener(type, (event) => {
+              if (!(event.target instanceof Element) || !event.target.closest('[data-anchor-node-id="path-left"]')) return;
+              const matrix = svg.getScreenCTM();
+              const point = svg.createSVGPoint();
+              point.x = event.clientX;
+              point.y = event.clientY;
+              const local = matrix ? point.matrixTransform(matrix.inverse()) : null;
+              window.__folioAnchorPointerTrace.push({
+                type, clientX: event.clientX, clientY: event.clientY,
+                buttons: event.buttons, button: event.button, detail: event.detail,
+                world: local ? { x: local.x, y: local.y } : null,
+                matrix: matrix ? [matrix.a, matrix.b, matrix.c, matrix.d, matrix.e, matrix.f] : null,
+                rect: svg.getBoundingClientRect().toJSON(),
+                target: event.target.outerHTML.slice(0, 240),
+              });
+            }, true);
+          }
+        })`);
         await pointerClick(browser, await anchorScreenPoint(browser, 'path-left', 'left-a'));
+        console.log('[AnchorPointerTrace]', JSON.stringify(await browser.evaluate('window.__folioAnchorPointerTrace ?? []')));
         await waitFor(
           browser,
           expectedSelectionExpression([['path-left', 'left-a']]),
