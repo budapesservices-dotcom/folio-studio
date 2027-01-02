@@ -1,5 +1,6 @@
 import type { JSX } from 'preact';
 import type { DesignNode } from '../../core/document/types';
+import type { Matrix2D } from '../../core/transform';
 import type { PlanarFace } from '../../core/document/vector';
 import {
   getComputeKernels,
@@ -318,12 +319,23 @@ export function buildCanvasPointerInput(
   }
 
   const scrollRect = scrollArea?.getBoundingClientRect();
+  const screenMatrix = event.currentTarget.getScreenCTM();
+  const screenDeterminant = screenMatrix
+    ? screenMatrix.a * screenMatrix.d - screenMatrix.b * screenMatrix.c
+    : 0;
+  const screenToWorldMatrix: Matrix2D | undefined = screenMatrix && Math.abs(screenDeterminant) > 1e-9
+    ? (() => {
+        const inverse = screenMatrix.inverse();
+        return [inverse.a, inverse.b, inverse.c, inverse.d, inverse.e, inverse.f] as Matrix2D;
+      })()
+    : undefined;
   return {
     pointerId: event.pointerId,
     button: event.button,
     point: toCanvasPoint(event.currentTarget, event.clientX, event.clientY),
     clientX: event.clientX,
     clientY: event.clientY,
+    screenToWorldMatrix,
     viewportAnchor: scrollRect ? {
       x: event.clientX - scrollRect.left - scrollRect.width / 2,
       y: event.clientY - scrollRect.top - scrollRect.height / 2,

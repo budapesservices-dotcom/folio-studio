@@ -64,12 +64,11 @@ function makeDoc(nodes: DesignNode[]): FolioDocument {
 }
 
 function makePointer(overrides: Partial<CanvasToolPointerInput> = {}): CanvasToolPointerInput {
+  const point = overrides.point ?? { x: 100, y: 100 };
   return {
     pointerId: 1,
     button: 0,
-    point: { x: 100, y: 100 },
-    clientX: 100,
-    clientY: 100,
+    point,
     viewportAnchor: { x: 0, y: 0 },
     targetNodeId: null,
     resizeHandle: null,
@@ -82,6 +81,10 @@ function makePointer(overrides: Partial<CanvasToolPointerInput> = {}): CanvasToo
     ctrlKey: false,
     metaKey: false,
     ...overrides,
+    // Model the same screen-coordinate movement as the world-coordinate movement
+    // unless a test explicitly supplies a different viewport mapping.
+    clientX: overrides.clientX ?? point.x,
+    clientY: overrides.clientY ?? point.y,
   };
 }
 

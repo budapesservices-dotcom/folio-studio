@@ -32,6 +32,8 @@ export interface UseCanvasOverlayDerivativesParams {
   selectedNodeIds: string[];
   selectedNodes: DesignNode[];
   selectedPathNodes: PathNode[];
+  /** Paths temporarily shown for Direct Selection Anchor hover affordances. */
+  vectorAnchorPaths?: PathNode[];
   selectionBounds: Bounds | null;
   nodeById: Map<string, DesignNode>;
   layerStates: ReturnType<typeof getEffectiveLayerStates>;
@@ -58,6 +60,7 @@ export function useCanvasOverlayDerivatives({
   selectedNodeIds,
   selectedNodes,
   selectedPathNodes,
+  vectorAnchorPaths,
   selectionBounds,
   nodeById,
   layerStates,
@@ -74,7 +77,7 @@ export function useCanvasOverlayDerivatives({
 }: UseCanvasOverlayDerivativesParams) {
   const effectiveCursor = toolId === 'eraser' && hoverPoint ? 'none' : toolCursor;
   const isActiveEraserDrag = toolId === 'eraser' && toolSession?.kind === 'freehand' && toolSession.mode === 'eraser';
-  const showVectorAnchors = VECTOR_OVERLAY_TOOLS.has(toolId) && selectedPathNodes.length > 0;
+  const showVectorAnchors = VECTOR_OVERLAY_TOOLS.has(toolId) && (vectorAnchorPaths ?? selectedPathNodes).length > 0;
   const vectorAnchorsInteractive = toolId === 'direct-selection' || toolId === 'anchor-point';
   const showSelectionBox = Boolean(selectionBounds) &&
     toolId !== 'shape-builder' &&

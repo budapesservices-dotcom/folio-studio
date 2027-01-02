@@ -3,7 +3,7 @@ import { computeTextVerticalOffset, wrapTextLines } from '../../core/document/ty
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'preact/hooks';
 import { lazy, Suspense } from 'preact/compat';
 import type { JSX } from 'preact';
-import type { AnchorRef, ComponentDefinition, DesignNode, TextNode } from '../../core/document/types';
+import type { AnchorRef, ComponentDefinition, DesignNode, PathNode, TextNode } from '../../core/document/types';
 import { getBreakpointCanvasWidth } from '../layout/autoLayout';
 import {
   createToolOperation,
@@ -139,6 +139,7 @@ function applyCanvasAnimationFrameToSvgLazy(
 
 export function Canvas({
   document,
+  canonicalDocument,
   components = [],
   assets = [],
   designTokens,
@@ -778,8 +779,8 @@ export function Canvas({
     toolId === 'eraser' ||
     toolId === 'paint-bucket' ||
     (toolId === 'shape-builder' && Boolean(shapeBuilderHoverArrangement)) ||
-    (toolId === 'direct-selection' && selectedPathNodes.length > 0) ||
-    (altHeld && Boolean(selectionBounds) && (toolId === 'select' || toolId === 'direct-selection'));
+    toolId === 'direct-selection' ||
+    (altHeld && Boolean(selectionBounds) && toolId === 'select');
 
   useEffect(() => {
     if (needsHoverTracking) {
@@ -798,6 +799,47 @@ export function Canvas({
     ? getLoadedStudioTool(toolId)!
     : getLoadedStudioTool('select')!;
 
+  // Direct Selection must hit-test any editable Path, not only Paths already selected.
+  // This keeps first-click Anchor editing immediate while the spatial index limits per-pointer work.
+  const directSelectionPathById = useMemo(() => {
+    const paths = new Map<string, PathNode>();
+    if (toolId !== 'direct-selection') return paths;
+    for (const node of selectableNodes) {
+      if (node.type !== 'path' || node.visible === false || node.onCanvas === false) continue;
+      const state = layerStates.get(node.id);
+      if (state && (!state.visible || state.locked)) continue;
+      paths.set(node.id, node);
+    }
+    return paths;
+  }, [toolId, selectableNodes, layerStates]);
+
+  const directSelectionOverlayPaths = useMemo(() => {
+    if (toolId !== 'direct-selection' || !hoverNodeId) return selectedPathNodes;
+    const hoveredPath = directSelectionPathById.get(hoverNodeId);
+    if (!hoveredPath || selectedPathNodes.some((node) => node.id === hoveredPath.id)) return selectedPathNodes;
+    return [...selectedPathNodes, hoveredPath];
+  }, [toolId, hoverNodeId, directSelectionPathById, selectedPathNodes]);
+
+  const resolveDirectSelectionHitPaths = (
+    point: { x: number; y: number },
+    preferredNodeId?: string | null,
+  ): PathNode[] => {
+    const candidateIds = spatialIndex.queryPoint(point.x, point.y, Math.max(8, 16 * invZoom));
+    const candidates: PathNode[] = [];
+    const seen = new Set<string>();
+    const addPath = (nodeId: string) => {
+      if (seen.has(nodeId)) return;
+      const node = directSelectionPathById.get(nodeId);
+      if (!node) return;
+      seen.add(nodeId);
+      candidates.push(node);
+    };
+    for (const node of selectedPathNodes) addPath(node.id);
+    for (const nodeId of candidateIds) addPath(nodeId);
+    if (preferredNodeId) addPath(preferredNodeId);
+    return candidates;
+  };
+
   const activeAnchor = useMemo(
     () =>
       selectedAnchors.length > 0
@@ -807,14 +849,15 @@ export function Canvas({
   );
 
   const hoveredAnchor = useMemo(() => {
-    if (toolId !== 'direct-selection' || !hoverPoint || toolSession || selectedPathNodes.length === 0) {
+    if (toolId !== 'direct-selection' || !hoverPoint || toolSession || directSelectionOverlayPaths.length === 0) {
       return null;
     }
-    return hitTestVectorHandles(hoverPoint, selectedPathNodes, { zoom, nodeById });
-  }, [toolId, hoverPoint, toolSession, selectedPathNodes, zoom, nodeById]);
+    return hitTestVectorHandles(hoverPoint, directSelectionOverlayPaths, { zoom, nodeById });
+  }, [toolId, hoverPoint, toolSession, directSelectionOverlayPaths, zoom, nodeById]);
 
   const createToolContext = (): CanvasToolContext => ({
     document,
+    canonicalDocument: canonicalDocument ?? document,
     canvasNodes,
     selectableNodes,
     otherNodes: selectableNodes,
@@ -1032,25 +1075,48 @@ export function Canvas({
   };
 
   const createPointerInput = (event: JSX.TargetedPointerEvent<SVGSVGElement>): CanvasToolPointerInput => {
-    const raw = buildCanvasPointerInput(event, scrollAreaRef.current);
+    let raw = buildCanvasPointerInput(event, scrollAreaRef.current);
+    const anchorSession = toolSessionRef.current?.kind === 'anchor-edit'
+      ? toolSessionRef.current
+      : null;
+    const lockedScreenToWorld = anchorSession?.screenToWorldAtStart;
+    if (lockedScreenToWorld) {
+      const [a, b, c, d, e, f] = lockedScreenToWorld;
+      raw = {
+        ...raw,
+        point: {
+          x: a * raw.clientX + c * raw.clientY + e,
+          y: b * raw.clientX + d * raw.clientY + f,
+        },
+      };
+    }
     // Freehand drawing/erasing doesn't need expensive per-move shape hit-testing while dragging
     if (toolSessionRef.current?.kind === 'freehand') {
       return raw;
     }
     const hasOtherHandleHit =
       raw.resizeHandle !== null || Boolean(raw.rotateHandle) || Boolean(raw.smartHandleHit);
+    const directSelectionCandidates = toolId === 'direct-selection'
+      ? resolveDirectSelectionHitPaths(raw.point, raw.anchorHit?.nodeId ?? raw.targetNodeId)
+      : [];
     const directSelectAnchorHit = shouldHitTestVectorHandles(
       toolId,
       toolSessionRef.current?.kind,
-      selectedPathNodes.length,
+      directSelectionCandidates.length,
       hasOtherHandleHit,
     )
-      ? hitTestVectorHandles(raw.point, selectedPathNodes, { zoom, nodeById })
+      ? hitTestVectorHandles(raw.point, directSelectionCandidates, { zoom, nodeById })
       : null;
-    const effectiveRaw =
-      toolId === 'direct-selection' && selectedPathNodes.length > 0
-        ? { ...raw, anchorHit: directSelectAnchorHit }
-        : raw;
+    // A rendered SVG marker is authoritative; geometry scanning is only a fallback.
+    // In particular, never turn a valid Anchor down-event into an empty-canvas gesture.
+    const effectiveAnchorHit = raw.anchorHit ?? directSelectAnchorHit;
+    const effectiveRaw = toolId === 'direct-selection'
+      ? {
+          ...raw,
+          anchorHit: effectiveAnchorHit,
+          targetNodeId: effectiveAnchorHit?.nodeId ?? raw.targetNodeId ?? null,
+        }
+      : raw;
     if (
       !shouldSkipShapeAwareHitTest(toolId, toolSessionRef.current?.kind) &&
       effectiveRaw.resizeHandle === null &&
@@ -1601,6 +1667,30 @@ export function Canvas({
     }
     if (handleMotionPathDoubleClick(event)) return;
 
+    // Point-type editing belongs to the native dblclick event, not pointerdown.detail.
+    if (toolId === 'direct-selection' && toolReady && activeTool.onDoubleClick) {
+      const raw = buildCanvasPointerInput(
+        event as unknown as JSX.TargetedPointerEvent<SVGSVGElement>,
+        scrollAreaRef.current,
+      );
+      const candidates = resolveDirectSelectionHitPaths(raw.point, raw.anchorHit?.nodeId ?? raw.targetNodeId);
+      const geometricHit = candidates.length > 0
+        ? hitTestVectorHandles(raw.point, candidates, { zoom, nodeById })
+        : null;
+      const anchorHit = raw.anchorHit ?? geometricHit;
+      if (anchorHit?.part === 'anchor') {
+        const transition = activeTool.onDoubleClick({
+          ...raw,
+          pointerId: -1,
+          detail: 2,
+          anchorHit,
+        }, createToolContext());
+        applyToolTransition(transition, undefined, undefined, event);
+        if (transition.preventDefault) event.preventDefault();
+        return;
+      }
+    }
+
     const target = event.target as Element;
     if (!canEditInlineText) return;
     if (toolId !== 'select' && toolId !== 'direct-selection') return;
@@ -1759,6 +1849,7 @@ export function Canvas({
     selectedNodeIds,
     selectedNodes,
     selectedPathNodes,
+    vectorAnchorPaths: directSelectionOverlayPaths,
     selectionBounds,
     nodeById,
     layerStates,
@@ -1986,7 +2077,7 @@ export function Canvas({
             toolSession={toolSession}
             toolOverlay={toolOverlay}
             selectedNodes={selectedNodes}
-            selectedPathNodes={selectedPathNodes}
+            selectedPathNodes={directSelectionOverlayPaths}
             selectionBounds={selectionBounds}
             showSelectionBox={showSelectionBox}
             canResize={canResize}

@@ -59,6 +59,8 @@ export interface CanvasToolPointerInput {
   point: { x: number; y: number };
   clientX: number;
   clientY: number;
+  /** Screen-to-world transform captured from the SVG at event time. */
+  screenToWorldMatrix?: Matrix2D;
   viewportAnchor: { x: number; y: number };
   targetNodeId: string | null;
   resizeHandle: ResizeHandle | null;
@@ -154,6 +156,11 @@ export interface AnchorEditSession {
   anchorRef?: import('../../../core/document/types').AnchorRef;
   part: 'anchor' | 'handle-in' | 'handle-out';
   start: { x: number; y: number };
+  /** Stable screen-space origin for drag deadzones; world coordinates can shift when the Canvas re-renders. */
+  startClientX?: number;
+  startClientY?: number;
+  /** Freeze screen-to-world mapping across layout shifts during an active pointer gesture. */
+  screenToWorldAtStart?: Matrix2D;
   lastPoint?: { x: number; y: number };
   lastModifiers?: GestureModifierSnapshot;
   previewNode?: PathNode;
@@ -161,6 +168,8 @@ export interface AnchorEditSession {
   multiNodes?: PathNode[];
   previewNodes?: PathNode[];
   collapseToSingleOnClick?: boolean;
+  /** Toggle an already-selected anchor only if a modifier gesture ends without a drag. */
+  toggleAnchorOnClick?: boolean;
   symmetricConvert?: boolean;
   altPendingToggle?: boolean;
   passedDeadzone?: boolean;
@@ -287,6 +296,8 @@ export function isCanvasToolSessionOwnedByTool(
 
 export interface CanvasToolContext {
   document: FolioDocument;
+  /** Canonical editor AST; `document` may be a resolved/rendering projection. */
+  canonicalDocument?: FolioDocument;
   canvasNodes: DesignNode[];
   selectableNodes: DesignNode[];
   otherNodes: DesignNode[];
@@ -369,6 +380,7 @@ export interface CanvasToolHandler {
   readonly shortcut?: string;
   readonly workspaces?: readonly ToolWorkspaceScope[];
   onPointerDown(event: CanvasToolPointerInput, context: CanvasToolContext): CanvasToolTransition;
+  onDoubleClick?(event: CanvasToolPointerInput, context: CanvasToolContext): CanvasToolTransition;
   onPointerMove(event: CanvasToolPointerInput, context: CanvasToolContext): CanvasToolTransition;
   onPointerUp(event: CanvasToolPointerInput, context: CanvasToolContext): CanvasToolTransition;
   onPointerCancel(event: CanvasToolPointerInput, context: CanvasToolContext): CanvasToolTransition;

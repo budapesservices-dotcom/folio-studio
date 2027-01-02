@@ -182,6 +182,7 @@ export function WorkspaceSecondaryWindowsHost({
         size={windows.componentCanvasSize}
         zIndex={getWindowZIndex(windows.windowOrder, 'component-canvas')}
         document={componentCanvasDocument}
+        canonicalDocument={componentDocument}
         components={project.components}
         designTokens={designSystem.designTokens}
         assets={componentAssets ?? project.assets}

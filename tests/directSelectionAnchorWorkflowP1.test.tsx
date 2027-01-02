@@ -22,6 +22,7 @@ import type {
 } from '../src/core/document/types';
 import { MAIN_CONTOUR_ID } from '../src/core/document/vector';
 import { applyMatrixToPoint, computeNodeWorldMatrix } from '../src/core/transform';
+import { selectAnchorsInWorldRect } from '../src/engines/canvas/lasso';
 import { CanvasInteractiveOverlays } from '../src/engines/canvas/CanvasOverlays';
 import { lassoSelectionTool } from '../src/engines/canvas/tools/lasso-selection';
 import { deriveActiveAnchorFromSelection, directSelectionTool, reconcileSelectedAnchorsForSelection } from '../src/engines/canvas/tools/select';
@@ -244,14 +245,16 @@ describe('Direct Selection P1 — Anchor Marquee, Anchor Lasso, Overlay Sync, Lo
     );
     expect(upCtrl.selectedAnchors?.map((r) => `${r.nodeId}:${r.pointId}`).sort()).toEqual(['p1:a1', 'p2:a2']);
 
-    // When no PathNode is selected, falls back cleanly to object marquee
+    // Direct Selection can target Anchors on Paths before their owners are selected.
+    const unselectedPathRect = { minX: 40, minY: 40, maxX: 160, maxY: 160 };
+    const expectedUnselectedAnchors = selectAnchorsInWorldRect(unselectedPathRect, nodes, nodeById);
     const downObj = directSelectionTool.onPointerDown(makePointer({ x: 40, y: 40 }), makeContext(nodes, []));
     const upObj = directSelectionTool.onPointerUp(
       makePointer({ x: 160, y: 160 }),
       makeContext(nodes, [], { session: downObj.session ?? null }),
     );
-    expect(upObj.selection).toContain('p1');
-    expect(upObj.selectedAnchors).toEqual([]);
+    expect(upObj.selectedAnchors).toEqual(expectedUnselectedAnchors);
+    expect(upObj.selection).toEqual([...new Set(expectedUnselectedAnchors.map((anchor) => anchor.nodeId))]);
   });
 
   it('2. Anchor Lasso (lassoTarget: anchors) selects anchors across 2 PathNodes with Shift/Ctrl while default objects mode selects objects', () => {
@@ -494,6 +497,84 @@ describe('Direct Selection P1 — Anchor Marquee, Anchor Lasso, Overlay Sync, Lo
     expect(outsideEl?.props?.['data-anchor-selected']).toBe('true');
     expect(outsideEl?.props?.opacity).toBe(0.45);
     expect(outsideEl?.props?.['pointer-events']).toBe('all');
+  });
+
+  it('uses canonical Path geometry for Anchor clicks and never commits a click-only projection normalization', () => {
+    const canonical = makePathNode('canonical-path', [
+      pt('a', 0, 0),
+      pt('b', 160, 0),
+      pt('c', 160, 160),
+      pt('d', 0, 160),
+    ], { x: 300, y: 300, width: 160, height: 160 });
+    const resolvedProjection: PathNode = {
+      ...canonical,
+      y: 258.51,
+      height: 201.49,
+      points: [
+        pt('a', 0, 0),
+        pt('b', 160, 41.49),
+        pt('c', 160, 201.49),
+        pt('d', 0, 201.49),
+      ],
+    };
+    const canonicalDocument = {
+      id: 'canonical-anchor-document',
+      name: 'Canonical Anchor Document',
+      width: 1200,
+      height: 800,
+      background: '#ffffff',
+      nodes: [canonical],
+    };
+    const context = makeContext([resolvedProjection], [], { canonicalDocument });
+    const down = directSelectionTool.onPointerDown(
+      makePointer(
+        { x: 300, y: 300 },
+        {
+          clientX: 500,
+          clientY: 400,
+          anchorHit: {
+            nodeId: canonical.id,
+            contourId: MAIN_CONTOUR_ID,
+            pointId: 'a',
+            pointIndex: 0,
+            part: 'anchor',
+          },
+        },
+      ),
+      context,
+    );
+
+    expect(down.session?.kind).toBe('anchor-edit');
+    expect(down.session?.kind === 'anchor-edit' ? down.session.node : null).toEqual(canonical);
+    expect(down.selectedAnchors).toEqual([
+      { nodeId: canonical.id, contourId: MAIN_CONTOUR_ID, pointId: 'a' },
+    ]);
+
+    // A re-render may change the Canvas-to-world transform after pointer-down.
+    // The physical cursor has not moved, so this must remain a click, not a drag preview.
+    const clickMove = directSelectionTool.onPointerMove(
+      makePointer({ x: 300, y: 258.51 }, { clientX: 500, clientY: 400 }),
+      { ...context, session: down.session ?? null },
+    );
+    expect(clickMove.previewNodes).toBeUndefined();
+    expect(clickMove.session?.kind).toBe('anchor-edit');
+
+    const clickUp = directSelectionTool.onPointerUp(
+      makePointer({ x: 300, y: 258.51 }, { clientX: 500, clientY: 400 }),
+      { ...context, session: clickMove.session ?? down.session ?? null },
+    );
+    expect(clickUp.commitNodes).toBeUndefined();
+    expect(clickUp.session).toBeNull();
+
+    const dragMove = directSelectionTool.onPointerMove(
+      makePointer({ x: 320, y: 314 }, { clientX: 520, clientY: 414 }),
+      { ...context, session: down.session ?? null },
+    );
+    expect(dragMove.previewNodes).toHaveLength(1);
+    const preview = dragMove.previewNodes?.[0] as PathNode;
+    expect(preview.y).toBe(canonical.y);
+    expect(preview.points[0].x).toBeCloseTo(20, 2);
+    expect(preview.points[0].y).toBeCloseTo(14, 2);
   });
 
   it('6. Atomic Undo/Redo across 2 PathNodes via editorReducer: 1 history entry restores and reapplies both PathNodes', () => {
