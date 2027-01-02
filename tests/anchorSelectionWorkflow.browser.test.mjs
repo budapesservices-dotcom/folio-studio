@@ -416,6 +416,12 @@ describe('Real Chromium vector-anchor workflow', () => {
           'Boolean(document.querySelector(' + JSON.stringify(ARTBOARD + ' .canvas-vector-anchor[data-anchor-node-id="path-left"][data-anchor-point-id="left-a"]') + '))',
           'hovering an unselected Path reveals its interactive Anchor markers',
         );
+        const liveAnchorBeforeClick = await readLiveAnchorWorldPoint(browser, 'path-left', 'left-a');
+        expectPointNear(
+          liveAnchorBeforeClick,
+          firstAnchorBefore,
+          'live unselected Anchor agrees with its seeded document geometry before any edit',
+        );
         await pointerClick(browser, await anchorScreenPoint(browser, 'path-left', 'left-a'));
         await waitFor(
           browser,
@@ -443,6 +449,19 @@ describe('Real Chromium vector-anchor workflow', () => {
         }, 'unselected Path Anchor moved');
         expectPointNear(worldPoint(firstAnchorMoved, 'path-left', 'left-b'), worldPoint(baseline, 'path-left', 'left-b'),
           'neighbor Anchor remains unchanged');
+        const liveAnchorAfterDrag = await waitForLiveAnchorWorldPoint(
+          browser,
+          'path-left',
+          'left-a',
+          (point) => Math.abs(point.x - firstAnchorBefore.x - firstAnchorDelta.x) < 0.02 &&
+            Math.abs(point.y - firstAnchorBefore.y - firstAnchorDelta.y) < 0.02,
+          'live SVG Anchor geometry to match the committed drag before Undo',
+        );
+        expectPointNear(
+          liveAnchorAfterDrag,
+          { x: firstAnchorBefore.x + firstAnchorDelta.x, y: firstAnchorBefore.y + firstAnchorDelta.y },
+          'live Anchor after drag',
+        );
         await waitFor(
           browser,
           'document.querySelector("button[aria-label=\\\"Undo\\\"]")?.disabled === false',
