@@ -438,7 +438,8 @@ describe('Real Chromium vector-anchor workflow', () => {
           if (!svg) throw new Error('Anchor trace could not find Main Canvas SVG');
           for (const type of ['pointermove', 'pointerdown', 'pointerup']) {
             svg.addEventListener(type, (event) => {
-              if (!(event.target instanceof Element) || !event.target.closest('[data-anchor-node-id="path-left"]')) return;
+              const targetElement = event.target instanceof Element ? event.target : null;
+              const anchorTarget = targetElement?.closest('[data-anchor-node-id="path-left"]') ?? null;
               const matrix = svg.getScreenCTM();
               const point = svg.createSVGPoint();
               point.x = event.clientX;
@@ -447,6 +448,8 @@ describe('Real Chromium vector-anchor workflow', () => {
               window.__folioAnchorPointerTrace.push({
                 type, clientX: event.clientX, clientY: event.clientY,
                 buttons: event.buttons, button: event.button, detail: event.detail,
+                targetIsAnchor: Boolean(anchorTarget),
+                sessionKind: svg.getAttribute('data-tool-session-kind'),
                 world: local ? { x: local.x, y: local.y } : null,
                 matrix: matrix ? [matrix.a, matrix.b, matrix.c, matrix.d, matrix.e, matrix.f] : null,
                 rect: svg.getBoundingClientRect().toJSON(),
