@@ -244,14 +244,16 @@ describe('Direct Selection P1 — Anchor Marquee, Anchor Lasso, Overlay Sync, Lo
     );
     expect(upCtrl.selectedAnchors?.map((r) => `${r.nodeId}:${r.pointId}`).sort()).toEqual(['p1:a1', 'p2:a2']);
 
-    // When no PathNode is selected, falls back cleanly to object marquee
+    // Direct Selection can target Anchors on Paths before their owners are selected.
+    const unselectedPathRect = { minX: 40, minY: 40, maxX: 160, maxY: 160 };
+    const expectedUnselectedAnchors = selectAnchorsInWorldRect(unselectedPathRect, nodes, nodeById);
     const downObj = directSelectionTool.onPointerDown(makePointer({ x: 40, y: 40 }), makeContext(nodes, []));
     const upObj = directSelectionTool.onPointerUp(
       makePointer({ x: 160, y: 160 }),
       makeContext(nodes, [], { session: downObj.session ?? null }),
     );
-    expect(upObj.selection).toContain('p1');
-    expect(upObj.selectedAnchors).toEqual([]);
+    expect(upObj.selectedAnchors).toEqual(expectedUnselectedAnchors);
+    expect(upObj.selection).toEqual([...new Set(expectedUnselectedAnchors.map((anchor) => anchor.nodeId))]);
   });
 
   it('2. Anchor Lasso (lassoTarget: anchors) selects anchors across 2 PathNodes with Shift/Ctrl while default objects mode selects objects', () => {

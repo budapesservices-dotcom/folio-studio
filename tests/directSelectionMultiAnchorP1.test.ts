@@ -104,15 +104,17 @@ function makeContext(
 }
 
 describe('Direct Selection P1 — Multi-Anchor Selection, Atomic Drag, Delete & Anchor Lasso/Marquee', () => {
-  it('1. Shift-click adds anchor B to [A] and toggles off A without starting a drag session', () => {
+  it('1. Shift-click toggles an Anchor only on release, while Shift-drag preserves and moves the selected set', () => {
     const path = makePathNode('p1', [
       pt('a', 0, 0),
       pt('b', 100, 0),
       pt('c', 100, 100),
       pt('d', 0, 100),
     ]);
+    const anchorA = { nodeId: 'p1', contourId: MAIN_CONTOUR_ID, pointId: 'a' };
+    const anchorB = { nodeId: 'p1', contourId: MAIN_CONTOUR_ID, pointId: 'b' };
 
-    // Click A
+    // Click A.
     const downA = directSelectionTool.onPointerDown(
       makePointer(
         { x: 0, y: 0 },
@@ -120,9 +122,9 @@ describe('Direct Selection P1 — Multi-Anchor Selection, Atomic Drag, Delete & 
       ),
       makeContext([path], ['p1']),
     );
-    expect(downA.selectedAnchors).toEqual([{ nodeId: 'p1', contourId: MAIN_CONTOUR_ID, pointId: 'a' }]);
+    expect(downA.selectedAnchors).toEqual([anchorA]);
 
-    // Shift-click B -> [A, B]
+    // Shift-click B -> [A, B].
     const downB = directSelectionTool.onPointerDown(
       makePointer(
         { x: 100, y: 0 },
@@ -133,14 +135,11 @@ describe('Direct Selection P1 — Multi-Anchor Selection, Atomic Drag, Delete & 
       ),
       makeContext([path], ['p1'], { selectedAnchors: downA.selectedAnchors }),
     );
-    expect(downB.selectedAnchors).toEqual([
-      { nodeId: 'p1', contourId: MAIN_CONTOUR_ID, pointId: 'a' },
-      { nodeId: 'p1', contourId: MAIN_CONTOUR_ID, pointId: 'b' },
-    ]);
+    expect(downB.selectedAnchors).toEqual([anchorA, anchorB]);
     expect(downB.session?.kind).toBe('anchor-edit');
 
-    // Shift-click A again -> toggle off A, leaving [B] with no drag session
-    const toggleOffA = directSelectionTool.onPointerDown(
+    // Pressing Shift on selected A preserves [A, B] while pointer movement is still possible.
+    const shiftDragDown = directSelectionTool.onPointerDown(
       makePointer(
         { x: 0, y: 0 },
         {
@@ -150,11 +149,51 @@ describe('Direct Selection P1 — Multi-Anchor Selection, Atomic Drag, Delete & 
       ),
       makeContext([path], ['p1'], { selectedAnchors: downB.selectedAnchors }),
     );
-    expect(toggleOffA.selectedAnchors).toEqual([
-      { nodeId: 'p1', contourId: MAIN_CONTOUR_ID, pointId: 'b' },
-    ]);
-    expect(toggleOffA.session).toBeUndefined();
-    expect(toggleOffA.activeAnchor?.pointId).toBe('b');
+    expect(shiftDragDown.selectedAnchors).toEqual([anchorA, anchorB]);
+    expect(shiftDragDown.session?.kind).toBe('anchor-edit');
+    expect(shiftDragDown.session?.kind === 'anchor-edit' && shiftDragDown.session.toggleAnchorOnClick).toBe(true);
+
+    const shiftDragMove = directSelectionTool.onPointerMove(
+      makePointer({ x: 24, y: 18 }, { shiftKey: true }),
+      makeContext([path], ['p1'], {
+        session: shiftDragDown.session ?? null,
+        selectedAnchors: shiftDragDown.selectedAnchors,
+      }),
+    );
+    const shiftDragUp = directSelectionTool.onPointerUp(
+      makePointer({ x: 24, y: 18 }, { shiftKey: true }),
+      makeContext([path], ['p1'], {
+        session: shiftDragMove.session ?? shiftDragDown.session ?? null,
+        selectedAnchors: shiftDragDown.selectedAnchors,
+      }),
+    );
+    expect(shiftDragUp.commitNodes).toHaveLength(1);
+    expect(shiftDragDown.selectedAnchors).toEqual([anchorA, anchorB]);
+
+    // A Shift-click with no drag removes A only on pointer-up, preserving B.
+    const toggleOffDown = directSelectionTool.onPointerDown(
+      makePointer(
+        { x: 0, y: 0 },
+        {
+          shiftKey: true,
+          anchorHit: { nodeId: 'p1', contourId: MAIN_CONTOUR_ID, pointId: 'a', pointIndex: 0, part: 'anchor' },
+        },
+      ),
+      makeContext([path], ['p1'], { selectedAnchors: downB.selectedAnchors }),
+    );
+    expect(toggleOffDown.selectedAnchors).toEqual([anchorA, anchorB]);
+    expect(toggleOffDown.session?.kind).toBe('anchor-edit');
+
+    const toggleOffUp = directSelectionTool.onPointerUp(
+      makePointer({ x: 0, y: 0 }, { shiftKey: true }),
+      makeContext([path], ['p1'], {
+        session: toggleOffDown.session ?? null,
+        selectedAnchors: toggleOffDown.selectedAnchors,
+      }),
+    );
+    expect(toggleOffUp.selectedAnchors).toEqual([anchorB]);
+    expect(toggleOffUp.session).toBeNull();
+    expect(toggleOffUp.activeAnchor?.pointId).toBe('b');
   });
 
   it('2. Shift-click spans compound path subpaths and multiple PathNodes, updating selection union', () => {

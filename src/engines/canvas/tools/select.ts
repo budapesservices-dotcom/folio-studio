@@ -2510,19 +2510,20 @@ function createSelectTool(id: CanvasToolId, exactLayer: boolean, uniformScale = 
           };
         }
         const nodeById = context.staticNodeById ?? new Map(context.canvasNodes.map((node) => [node.id, node]));
+        const rect = {
+          minX: box.x,
+          minY: box.y,
+          maxX: box.x + box.width,
+          maxY: box.y + box.height,
+        };
+        // Query the broad phase once and reuse it for Anchor and ordinary object marquee paths.
+        const spatialIds = context.spatialIndex
+          ? new Set(context.spatialIndex.queryRect(rect))
+          : null;
         if (exactLayer) {
           const editablePathMap = new Map<string, PathNode>();
-          const rect = {
-            minX: box.x,
-            minY: box.y,
-            maxX: box.x + box.width,
-            maxY: box.y + box.height,
-          };
-          const marqueeCandidateIds = context.spatialIndex
-            ? new Set(context.spatialIndex.queryRect(rect))
-            : null;
           for (const node of context.selectableNodes) {
-            if (marqueeCandidateIds && !marqueeCandidateIds.has(node.id)) continue;
+            if (spatialIds && !spatialIds.has(node.id)) continue;
             if (
               node.type === 'path' &&
               node.visible !== false &&
@@ -2556,35 +2557,30 @@ function createSelectTool(id: CanvasToolId, exactLayer: boolean, uniformScale = 
           }
           const selectedEditablePaths = Array.from(editablePathMap.values());
           if (selectedEditablePaths.length > 0) {
-            const nextAnchors = selectAnchorsInWorldRect(rect, selectedEditablePaths, nodeById, {
-              existing: context.selectedAnchors,
-              additive: session.additive,
-              subtractive: session.subtractive,
-            });
-            return {
-              selection: nextAnchors.length > 0
-                ? resolveAnchorSelectionNodes(nextAnchors, selectedEditablePaths[0].id, context.canvasNodes)
-                : [],
-              selectedAnchors: nextAnchors,
-              activeAnchor: deriveActiveAnchorFromSelection(nextAnchors, context.canvasNodes),
-              session: null,
-              previewNodes: null,
-              previewCreateNodes: null,
-              guides: [],
-              preventDefault: true,
-            };
+            // A box that merely overlaps a Path but contains no Anchor remains an
+            // ordinary object marquee; it must not silently consume the gesture.
+            const rawHits = selectAnchorsInWorldRect(rect, selectedEditablePaths, nodeById);
+            if (rawHits.length > 0) {
+              const nextAnchors = selectAnchorsInWorldRect(rect, selectedEditablePaths, nodeById, {
+                existing: context.selectedAnchors,
+                additive: session.additive,
+                subtractive: session.subtractive,
+              });
+              return {
+                selection: nextAnchors.length > 0
+                  ? resolveAnchorSelectionNodes(nextAnchors, selectedEditablePaths[0].id, context.canvasNodes)
+                  : [],
+                selectedAnchors: nextAnchors,
+                activeAnchor: deriveActiveAnchorFromSelection(nextAnchors, context.canvasNodes),
+                session: null,
+                previewNodes: null,
+                previewCreateNodes: null,
+                guides: [],
+                preventDefault: true,
+              };
+            }
           }
         }
-        const spatialIds = context.spatialIndex
-          ? new Set(
-              context.spatialIndex.queryRect({
-                minX: box.x,
-                minY: box.y,
-                maxX: box.x + box.width,
-                maxY: box.y + box.height,
-              }),
-            )
-          : null;
         const ids = context.selectableNodes
           .filter((node) => {
             if (spatialIds && !spatialIds.has(node.id)) return false;
