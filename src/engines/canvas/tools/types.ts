@@ -289,6 +289,8 @@ export function isCanvasToolSessionOwnedByTool(
 
 export interface CanvasToolContext {
   document: FolioDocument;
+  /** Canonical editor AST; `document` may be a resolved/rendering projection. */
+  canonicalDocument?: FolioDocument;
   canvasNodes: DesignNode[];
   selectableNodes: DesignNode[];
   otherNodes: DesignNode[];
