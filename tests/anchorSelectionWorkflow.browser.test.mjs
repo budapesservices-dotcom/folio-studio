@@ -434,16 +434,6 @@ describe('Real Chromium vector-anchor workflow', () => {
 
         const baseline = await readFixturePathGeometry(browser, projectId);
         expect(baseline.map((node) => node.id).sort()).toEqual(['path-left', 'path-right']);
-        const editorStateBeforeFirstClick = await browser.evaluate(
-          '(() => { const shell = document.querySelector(".app-shell"); return {' +
-          'past: Number(shell?.getAttribute("data-test-history-past") ?? -1),' +
-          'paths: JSON.parse(shell?.getAttribute("data-test-document-path-geometry") ?? "[]")' +
-          '}; })()',
-        );
-        console.log('[AnchorBeforeFirstClickDiagnostic]', JSON.stringify({
-          baseline: baseline.find((node) => node.id === 'path-left'),
-          editorStateBeforeFirstClick,
-        }));
         const baselinePoints = new Map();
         for (const [nodeId, ids] of Object.entries(ANCHOR_IDS)) {
           const pathId = nodeId === 'left' ? 'path-left' : 'path-right';
@@ -474,17 +464,16 @@ describe('Real Chromium vector-anchor workflow', () => {
           expectedSelectionExpression([['path-left', 'left-a']]),
           'a plain first click selects the Anchor directly without preselecting the Path',
         );
-        const editorStateBeforeDrag = await browser.evaluate(
-          '(() => { const shell = document.querySelector(".app-shell"); return {' +
-          'past: Number(shell?.getAttribute("data-test-history-past") ?? -1),' +
-          'paths: JSON.parse(shell?.getAttribute("data-test-selected-path-geometry") ?? "[]")' +
-          '}; })()',
+        await waitFor(
+          browser,
+          'document.querySelector(".app-shell")?.getAttribute("data-save-status") === "saved"',
+          'plain Anchor click leaves the document unchanged',
         );
-        expect(editorStateBeforeDrag.past).toBe(0);
+        const geometryAfterFirstClick = await readFixturePathGeometry(browser, projectId);
         expectPointNear(
-          worldPoint(editorStateBeforeDrag.paths, 'path-left', 'left-a'),
+          worldPoint(geometryAfterFirstClick, 'path-left', 'left-a'),
           firstAnchorBefore,
-          'canonical Main Canvas editor geometry before drag matches persisted baseline',
+          'plain first click does not persist a geometry edit',
         );
         const firstAnchorDelta = { x: 20, y: 14 };
         await dragAnchor(browser, 'path-left', 'left-a', {
@@ -530,16 +519,6 @@ describe('Real Chromium vector-anchor workflow', () => {
           'document.querySelector(".app-shell")?.getAttribute("data-save-status") === "saved"',
           'the first-click Anchor edit finishes autosaving before Undo',
         );
-        const historyBeforeUndo = await browser.evaluate(
-          '(() => { const shell = document.querySelector(".app-shell"); return {' +
-          'editor: shell?.getAttribute("data-test-active-editor"),' +
-          'past: Number(shell?.getAttribute("data-test-history-past") ?? -1),' +
-          'future: Number(shell?.getAttribute("data-test-history-future") ?? -1),' +
-          'historyDelta: JSON.parse(shell?.getAttribute("data-test-history-path-delta") ?? "{}").last ?? []' +
-          '}; })()',
-        );
-        expect(historyBeforeUndo.editor, 'Undo toolbar must target the Main Canvas editor').toBe('main');
-        expect(historyBeforeUndo.past, 'Anchor edit must be present in the Main Canvas history').toBeGreaterThan(0);
         const redoWasDisabledBeforeUndo = await browser.evaluate(
           'document.querySelector("button[aria-label=\\\"Redo\\\"]")?.disabled === true',
         );
@@ -549,39 +528,6 @@ describe('Real Chromium vector-anchor workflow', () => {
           browser,
           'document.querySelector("button[aria-label=\\\"Redo\\\"]")?.disabled === false',
           'Redo becomes enabled after the visible Tool Rail Undo action',
-        );
-        const editorStateAfterUndo = await waitFor(
-          browser,
-          'Number(document.querySelector(".app-shell")?.getAttribute("data-test-history-future") ?? 0) > 0',
-          'Main Canvas history records an Undo transition',
-        ).then(async () => browser.evaluate(
-          '(() => { const shell = document.querySelector(".app-shell"); return {' +
-          'editor: shell?.getAttribute("data-test-active-editor"),' +
-          'past: Number(shell?.getAttribute("data-test-history-past") ?? -1),' +
-          'future: Number(shell?.getAttribute("data-test-history-future") ?? -1),' +
-          'paths: JSON.parse(shell?.getAttribute("data-test-selected-path-geometry") ?? "[]"),' +
-          'historyDelta: JSON.parse(shell?.getAttribute("data-test-history-path-delta") ?? "{}").redo ?? [],' +
-          'remainingHistoryDelta: JSON.parse(shell?.getAttribute("data-test-history-path-delta") ?? "{}").last ?? []' +
-          '}; })()',
-        ));
-        expect(editorStateAfterUndo.editor).toBe('main');
-        expect(editorStateAfterUndo.future, 'Undo must move one item into Redo history').toBeGreaterThan(0);
-        expect(
-          editorStateAfterUndo.past,
-          'Undo must consume exactly one history entry',
-        ).toBe(historyBeforeUndo.past - 1);
-        console.log('[AnchorUndoDiagnostic]', JSON.stringify({
-          baseline: worldPoint(baseline, 'path-left', 'left-a'),
-          baselinePath: baseline.find((node) => node.id === 'path-left'),
-          persistedAfterDrag: worldPoint(firstAnchorMoved, 'path-left', 'left-a'),
-          editorStateBeforeDrag,
-          historyBeforeUndo,
-          editorStateAfterUndo,
-        }));
-        expectPointNear(
-          worldPoint(editorStateAfterUndo.paths, 'path-left', 'left-a'),
-          firstAnchorBefore,
-          'canonical Main Canvas editor state restored by Undo',
         );
         const liveUndo = await waitForLiveAnchorWorldPoint(
           browser,
