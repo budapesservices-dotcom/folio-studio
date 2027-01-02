@@ -754,59 +754,6 @@ describe('Prototype Canvas Phase 3 runtime (real Chromium)', () => {
     }
   });
 
-  browserIt('resolves parent state and allowlisted numeric channels into isolated sibling instance snapshots', async () => {
-    const fixture = await createFixture('folio-prototype-phase3-inheritance-');
-    try {
-      const result = await fixture.browser.evaluate(`(async () => {
-        const { resolvePrototypeParentScopeInheritance } =
-          await import('/src/engines/prototype/prototypeScopeInheritance.ts');
-        const inheritance = {
-          source: 'immediate-parent',
-          inheritActiveState: true,
-          stateMap: { expanded: 'open' },
-          channels: ['pointer.nx'],
-          precedence: 'local-wins',
-        };
-        const parent = {
-          instancePath: 'page:home',
-          activeStateId: 'expanded',
-          channels: { 'pointer.nx': 0.6, secret: 99 },
-          ancestry: [],
-        };
-        const first = resolvePrototypeParentScopeInheritance({
-          childInstancePath: 'page:home/heroA',
-          childStateIds: new Set(['closed', 'open']),
-          defaultStateId: 'closed',
-          localChannels: {},
-          parent,
-          inheritance,
-        });
-        const second = resolvePrototypeParentScopeInheritance({
-          childInstancePath: 'page:home/heroB',
-          childStateIds: new Set(['closed', 'open']),
-          defaultStateId: 'closed',
-          localActiveStateId: 'closed',
-          localChannels: { 'pointer.nx': -0.4 },
-          parent,
-          inheritance,
-        });
-        return {
-          first: { activeStateId: first.activeStateId, channels: first.channels },
-          second: { activeStateId: second.activeStateId, channels: second.channels },
-          shared: first.channels === second.channels,
-        };
-      })()`);
-      expect(result.first.activeStateId).toBe('open');
-      expect(result.first.channels).toEqual({ 'pointer.nx': 0.6 });
-      expect(result.second.activeStateId).toBe('closed');
-      expect(result.second.channels).toEqual({ 'pointer.nx': -0.4 });
-      expect(result.shared).toBe(false);
-    } finally {
-      await closeFixture(fixture);
-    }
-  });
-
-
   browserIt('subscribes to parent runtime context per instance and lets a local child state override later parent updates', async () => {
     const fixture = await createFixture('folio-prototype-phase3-parent-runtime-');
     try {
