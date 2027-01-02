@@ -22,6 +22,7 @@ import type {
 } from '../src/core/document/types';
 import { MAIN_CONTOUR_ID } from '../src/core/document/vector';
 import { applyMatrixToPoint, computeNodeWorldMatrix } from '../src/core/transform';
+import { selectAnchorsInWorldRect } from '../src/engines/canvas/lasso';
 import { CanvasInteractiveOverlays } from '../src/engines/canvas/CanvasOverlays';
 import { lassoSelectionTool } from '../src/engines/canvas/tools/lasso-selection';
 import { deriveActiveAnchorFromSelection, directSelectionTool, reconcileSelectedAnchorsForSelection } from '../src/engines/canvas/tools/select';
