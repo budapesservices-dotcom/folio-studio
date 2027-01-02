@@ -59,6 +59,8 @@ export interface CanvasToolPointerInput {
   point: { x: number; y: number };
   clientX: number;
   clientY: number;
+  /** Screen-to-world transform captured from the SVG at event time. */
+  screenToWorldMatrix?: Matrix2D;
   viewportAnchor: { x: number; y: number };
   targetNodeId: string | null;
   resizeHandle: ResizeHandle | null;
@@ -157,6 +159,8 @@ export interface AnchorEditSession {
   /** Stable screen-space origin for drag deadzones; world coordinates can shift when the Canvas re-renders. */
   startClientX?: number;
   startClientY?: number;
+  /** Freeze screen-to-world mapping across layout shifts during an active pointer gesture. */
+  screenToWorldAtStart?: Matrix2D;
   lastPoint?: { x: number; y: number };
   lastModifiers?: GestureModifierSnapshot;
   previewNode?: PathNode;
