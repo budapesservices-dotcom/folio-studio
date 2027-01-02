@@ -401,6 +401,73 @@ async function waitForAnchorSelection(browser, keys, description, timeout = 3000
   }
 }
 
+
+async function waitForAnchorPointerRelease(browser, timeout = 5000) {
+  const expression =
+    '(() => {' +
+    'const svg=document.querySelector(' + JSON.stringify(ARTBOARD) + ');' +
+    'const trace=window.__folioAnchorPointerTrace;' +
+    'if(!svg||!trace)return false;' +
+    'const downs=trace.events.filter((event)=>event.type==="pointerdown"&&event.buttons===1);' +
+    'const lastDown=downs[downs.length-1];' +
+    'if(!lastDown||lastDown.pointerId===null)return false;' +
+    'const pointerUp=trace.events.some((event)=>event.type==="pointerup"&&event.pointerId===lastDown.pointerId);' +
+    'return pointerUp&&svg.getAttribute("data-tool-session-kind")==="idle"&&' +
+      'svg.getAttribute("data-pointer-captured")==="false"&&!svg.hasPointerCapture(lastDown.pointerId);' +
+    '})()';
+  try {
+    await waitFor(
+      browser,
+      expression,
+      'Direct Selection marquee pointerup, idle session, and native/internal capture release',
+      timeout,
+    );
+  } catch (error) {
+    let releaseState = null;
+    try {
+      releaseState = await browser.evaluate(
+        '(() => {' +
+        'const svg=document.querySelector(' + JSON.stringify(ARTBOARD) + ');' +
+        'const trace=window.__folioAnchorPointerTrace;' +
+        'const events=trace?.events??[];' +
+        'const downs=events.filter((event)=>event.type==="pointerdown"&&event.buttons===1);' +
+        'const lastDown=downs[downs.length-1]??null;' +
+        'const pointerId=lastDown?.pointerId??null;' +
+        'return {' +
+          'tool:svg?.getAttribute("data-tool")??null,' +
+          'session:svg?.getAttribute("data-tool-session-kind")??null,' +
+          'pointerCaptured:svg?.getAttribute("data-pointer-captured")??null,' +
+          'pointerId,' +
+          'nativeCapture:pointerId!==null&&svg?svg.hasPointerCapture(pointerId):null,' +
+          'matchingEvents:pointerId===null?events.slice(-24):events.filter((event)=>event.pointerId===pointerId),' +
+          'captureOps:trace?.captureOps??[],' +
+          'domMutations:trace?.mutations??[]' +
+        '};})()',
+      );
+    } catch (diagnosticError) {
+      releaseState = { diagnosticError: String(diagnosticError) };
+    }
+    throw new Error(String(error) + '; anchor-pointer-release-state=' + JSON.stringify(releaseState));
+  }
+
+  return browser.evaluate(
+    '(() => {' +
+    'const svg=document.querySelector(' + JSON.stringify(ARTBOARD) + ');' +
+    'const trace=window.__folioAnchorPointerTrace;' +
+    'const events=trace?.events??[];' +
+    'const downs=events.filter((event)=>event.type==="pointerdown"&&event.buttons===1);' +
+    'const pointerId=downs[downs.length-1]?.pointerId??null;' +
+    'return {' +
+      'session:svg?.getAttribute("data-tool-session-kind")??null,' +
+      'pointerCaptured:svg?.getAttribute("data-pointer-captured")??null,' +
+      'pointerId,' +
+      'nativeCapture:pointerId!==null&&svg?svg.hasPointerCapture(pointerId):null,' +
+      'pointerUpSeen:pointerId!==null&&events.some((event)=>event.type==="pointerup"&&event.pointerId===pointerId),' +
+      'lostCaptureSeen:pointerId!==null&&events.some((event)=>event.type==="lostpointercapture"&&event.pointerId===pointerId)' +
+    '};})()',
+  );
+}
+
 async function readLiveAnchorWorldPoint(browser, nodeId, pointId) {
   return browser.evaluate(
     `(() => {
@@ -740,18 +807,26 @@ describe('Real Chromium vector-anchor workflow', () => {
           BOTTOM_ANCHORS,
           'Direct Selection marquee replaces the current anchor set with the four lower anchors',
         );
+        // Do not stop at selection output: wait for the native pointerup lifecycle and
+        // the Canvas session/capture state to settle before recording the trace.
+        const pointerReleaseState = await waitForAnchorPointerRelease(browser);
         const pointerLifecycle = await browser.evaluate(
           '(() => {' +
           'const trace=window.__folioAnchorPointerTrace;' +
+          'const svg=document.querySelector(' + JSON.stringify(ARTBOARD) + ');' +
           'if(trace)trace.active=false;' +
           'return trace?{' +
             'events:trace.events.filter((event)=>["gotpointercapture","pointerdown","pointermove","pointerup","pointercancel","lostpointercapture","blur","focus"].includes(event.type)),' +
             'captureOps:trace.captureOps,' +
-            'domMutations:trace.mutations' +
+            'domMutations:trace.mutations,' +
+            'settled:{session:svg?.getAttribute("data-tool-session-kind")??null,pointerCaptured:svg?.getAttribute("data-pointer-captured")??null}' +
           '}:null;' +
           '})()',
         );
-        console.log('[FOLIO_ANCHOR_POINTER_LIFECYCLE] '+JSON.stringify(pointerLifecycle));
+        console.log('[FOLIO_ANCHOR_POINTER_LIFECYCLE] '+JSON.stringify({
+          ...pointerLifecycle,
+          pointerReleaseState,
+        }));
 
         // Shift-click is a real modifier gesture: first add, then remove the same anchor.
         await pointerClick(browser, await anchorScreenPoint(browser, 'path-left', 'left-a'), 8);
