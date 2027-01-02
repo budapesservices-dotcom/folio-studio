@@ -457,13 +457,20 @@ async function waitForAnchorPointerRelease(browser, timeout = 5000) {
     'const events=trace?.events??[];' +
     'const downs=events.filter((event)=>event.type==="pointerdown"&&event.buttons===1);' +
     'const pointerId=downs[downs.length-1]?.pointerId??null;' +
+    'const pointerEvents=pointerId===null?[]:events.filter((event)=>event.pointerId===pointerId);' +
+    'const pointerUpIndex=pointerEvents.findIndex((event)=>event.type==="pointerup");' +
+    'const activeLosses=pointerEvents.map((event,index)=>({event,index})).filter(({event})=>event.type==="lostpointercapture"&&event.buttons>0);' +
+    'const unrecoveredActiveLosses=activeLosses.filter(({index})=>!pointerEvents.some((event,nextIndex)=>' +
+      'nextIndex>index&&event.type==="gotpointercapture"&&(pointerUpIndex<0||nextIndex<pointerUpIndex))).length;' +
     'return {' +
       'session:svg?.getAttribute("data-tool-session-kind")??null,' +
       'pointerCaptured:svg?.getAttribute("data-pointer-captured")??null,' +
       'pointerId,' +
       'nativeCapture:pointerId!==null&&svg?svg.hasPointerCapture(pointerId):null,' +
       'pointerUpSeen:pointerId!==null&&events.some((event)=>event.type==="pointerup"&&event.pointerId===pointerId),' +
-      'lostCaptureSeen:pointerId!==null&&events.some((event)=>event.type==="lostpointercapture"&&event.pointerId===pointerId)' +
+      'lostCaptureSeen:pointerId!==null&&events.some((event)=>event.type==="lostpointercapture"&&event.pointerId===pointerId),' +
+      'activeCaptureLossCount:activeLosses.length,' +
+      'unrecoveredActiveCaptureLossCount:unrecoveredActiveLosses' +
     '};})()',
   );
 }
@@ -810,6 +817,11 @@ describe('Real Chromium vector-anchor workflow', () => {
         // Do not stop at selection output: wait for the native pointerup lifecycle and
         // the Canvas session/capture state to settle before recording the trace.
         const pointerReleaseState = await waitForAnchorPointerRelease(browser);
+        expect(pointerReleaseState.session).toBe('idle');
+        expect(pointerReleaseState.pointerCaptured).toBe('false');
+        expect(pointerReleaseState.nativeCapture).toBe(false);
+        expect(pointerReleaseState.pointerUpSeen).toBe(true);
+        expect(pointerReleaseState.unrecoveredActiveCaptureLossCount).toBe(0);
         const pointerLifecycle = await browser.evaluate(
           '(() => {' +
           'const trace=window.__folioAnchorPointerTrace;' +
